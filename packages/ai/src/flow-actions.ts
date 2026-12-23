@@ -43,6 +43,8 @@ export interface ActionScope {
   stepText?: string;
   /** Puts a line about the current step in the flow's warnings. */
   warnStep?: (message: string) => void;
+  /** Set once a click, a check or a key press of the current step was sent: the step then takes no other way. */
+  clicked?: boolean;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -259,6 +261,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       stopIfHalted();
       if (el === undefined) {
         // only a key press can name no element
+        scope.clicked = true;
         await page.keyboard.press((action as Extract<Action, { kind: 'press' }>).key);
         scope.acted?.('can-open');
         return undefined;
@@ -267,17 +270,32 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       const label = action.kind === 'click' ? await labelToClick(el, actionMs) : null;
       // reading the element takes turns of the page: a stop that came meanwhile is heard before it is touched
       stopIfHalted();
-      if (label !== null) await clickByLabel(el, label, actionMs, stopIfHalted);
-      else if (action.kind === 'click') await el.click({ timeout: actionMs });
-      else if (action.kind === 'press') await el.press(action.key, { timeout: actionMs });
-      else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
-      else if (action.kind === 'select') await el.selectOption(action.value, { timeout: actionMs });
-      else if (action.kind === 'check') await el.check({ timeout: actionMs });
-      else await el.uncheck({ timeout: actionMs });
+      // asked again right before the input is sent: from there on the step has pressed something, whatever comes of it
+      const sending = (): void => {
+        stopIfHalted();
+        if (PRESSES.has(action.kind)) scope.clicked = true;
+      };
+      if (label !== null) {
+        if (!(await clickByLabel(page, el, label, actionMs, sending))) scope.warnStep?.('the click on the label of the box did not change it');
+      } else if (action.kind === 'click') await triedFirst((o) => el.click(o), actionMs, sending);
+      else if (action.kind === 'check') await triedFirst((o) => el.check(o), actionMs, sending);
+      else if (action.kind === 'uncheck') await triedFirst((o) => el.uncheck(o), actionMs, sending);
+      else if (action.kind === 'press') {
+        sending();
+        await el.press(action.key, { timeout: actionMs });
+      } else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
+      else await el.selectOption(action.value, { timeout: actionMs });
       scope.acted?.(tabEffect(action, opensTab));
       return fp;
     }
   }
+}
+
+/** A trial first, which fails where nothing would be sent: what fails in it has pressed nothing. */
+async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Promise<void>, timeout: number, sending: () => void): Promise<void> {
+  await input({ timeout, trial: true });
+  sending();
+  await input({ timeout });
 }
 
 /** What an action on an element can do about tabs: no browser lets a fill or a select open one. */
@@ -345,15 +363,15 @@ async function answering(scope: ActionScope, alternatives: Action[], whole: bool
  */
 async function outweighedByText(scope: ActionScope, t: Locator): Promise<boolean> {
   if (scope.namedTexts === undefined) return false;
-  return (await namesPartOfToggle(scope.page, t)) && (await saysExactly(scope.page, scope.namedTexts));
+  return (await namesPartOfToggle(scope.page, t)) && (await saysExactly(scope.page, scope.namedTexts, locate(scope.page, t)));
 }
 
-/** The alternatives but the switches, checkboxes and radio buttons that answer to a part of their name only. */
+/** The alternatives but the switches, checkboxes and radio buttons that a text of the page outweighs. */
 async function withoutPartToggles(scope: ActionScope, alternatives: Action[]): Promise<Action[]> {
   const kept: Action[] = [];
   for (const alt of alternatives) {
     const target = targetOf(alt);
-    if (target === undefined || !(await namesPartOfToggle(scope.page, target))) kept.push(alt);
+    if (target === undefined || !(await outweighedByText(scope, target))) kept.push(alt);
   }
   return kept;
 }

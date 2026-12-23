@@ -31,8 +31,19 @@ const SAYS_NOTHING: Array<[string, string]> = [
   ...['data-testid', 'data-test', 'data-test-id', 'data-cy', 'data-qa', 'data-astro-source-file', 'data-astro-source-loc'].map((name): [string, string] => [`${name}="header"`, `${name}="footer"`]),
   ...['data-v-', 'data-astro-cid-', 'data-s-'].map((marker): [string, string] => [`${marker}11aa=""`, `${marker}22bb=""`]),
 ];
+/** A list of two rows, each with a link to `href` that only a script handles. */
+const rows = (href: string, name: string, sends: string): string =>
+  `<ul><li>Ann <a href="${href}">${name}</a></li><li>Bob <a href="${href}">${name}</a></li></ul><script>for (const a of document.querySelectorAll('a')) a.addEventListener('click', (e) => { e.preventDefault(); fetch('${sends}'); })</script>`;
+/** What acts on a click of its own inside a label, as the tag that opens it and the one that closes it. */
+const ACTING_PARTS: Array<[string, string]> = [
+  ['a', 'a'],
+  ['span tabindex="0"', 'span'],
+  ['span contenteditable="true"', 'span'],
+  ['span role="option"', 'span'],
+  ['span role="menuitemcheckbox"', 'span'],
+];
 /** Attributes that say a script or a library handles the click. */
-const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click'];
+const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click', 'up-method', 'up-follow', 'data-dismiss', 'data-bs-dismiss'];
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
 const hooked = (script: string): string =>
   page(`<button id="first">Copy link</button><button id="second">Copy key</button><script>
@@ -105,6 +116,19 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/label-radio-chosen': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="radio" checked><label class="drawn" for="c">Express</label>`)),
         '/terms': target('Terms of service'),
         '/label-word': respond.html(page(`<label><input type="checkbox" onchange="${says('Agreed')}">I agree to the <b>Terms</b></label>`)),
+        // a box that does not show at once what its click did
+        '/box-confirm': respond.html(page(`${HIDDEN}${box(`onclick="fetch('/confirm-clicked'); if (!confirm('Sure?')) event.preventDefault()"`)}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/box-late-set': respond.html(page(`${HIDDEN}${box(`onclick="event.preventDefault(); fetch('/late-set'); setTimeout(() => { this.checked = true; }, 3000)"`)}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/box-indeterminate': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" onchange="this.checked = false; this.indeterminate = true"><label class="drawn" for="c">Select all</label>`)),
+        // two buttons of an account menu, and the same page with the second one gone
+        '/menu-both': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button><button onclick="fetch('/edited')">Edit</button>`)),
+        '/menu-one': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button>`)),
+        '/check-refuses': respond.html(page(`<label><input type="checkbox" onclick="fetch('/check-clicked'); event.preventDefault()">Terms</label>`)),
+        // one checkbox, whose label says the name of the step as a text of its own
+        '/news-plain': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}">Newsletter weekly</label>`)),
+        '/news-bold': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}"><b>Newsletter</b> weekly</label>`)),
+        // labels that hold something else that acts on a click, in their middle
+        ...Object.fromEntries(ACTING_PARTS.map(([open, close], i) => [`/label-part-${i}`, respond.html(page(`${HIDDEN}${box()}<label for="c" style="display: inline-block">I agree to <${open} id="t">our very long terms of service</${close}> ok</label><script>document.querySelector('#t').addEventListener('click', () => fetch('/part-clicked'))</script>`))])),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
         // several links of one name: one address, written two ways, is one choice
@@ -141,6 +165,18 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         // these stay one choice: a section of this page that exists, and equal data
         '/section': respond.html(page(`${twins('href="#part"')}<h2 id="part">Part</h2>`)),
         '/data-same': respond.html(page(twins('href="/reference" data-track="nav"'))),
+        // a placeholder address under a base resolves elsewhere, and is a placeholder all the same
+        '/items/list': respond.html(page(`<base href="/">${rows('#!', 'Remove', '/removed')}`)),
+        // the path the flow is on, with another query or a slash at its end
+        '/items': respond.html(page(rows('/items', 'Archive', '/archived'))),
+        '/folder/': respond.html(page(rows('/folder', 'Archive', '/archived'))),
+        '/folder': respond.html(page(rows('/folder/?page=2', 'Archive', '/archived'))),
+        // one address, told apart by another attribute
+        '/id-differs': respond.html(page('<a href="/reference" id="one">Open</a><a href="/reference" id="two">Open</a>')),
+        '/title-differs': respond.html(page('<a href="/reference" title="Open Ann">Open</a><a href="/reference" title="Open Bob">Open</a>')),
+        '/aria-differs': respond.html(page('<a href="/reference" aria-label="Open Ann">Open</a><a href="/reference" aria-label="Open Bob">Open</a>')),
+        '/id-inside-differs': respond.html(page('<a href="/reference"><span id="three">Open</span></a><a href="/reference"><span id="four">Open</span></a>')),
+        '/deed-erase': respond.html(page('<a href="/reference">Löschen</a><a href="/reference">Löschen</a>')),
         // the name of the step signs out or deletes: the links are never one choice, however plain
         '/deed-delete': respond.html(page('<a href="/reference">Delete</a><a href="/reference">Delete</a>')),
         '/deed-sign-out': respond.html(page('<a href="/reference">Sign out</a><a href="/reference">Sign out</a>')),
@@ -267,6 +303,10 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['two differ in data-id beside a test label', '/data-id-differs'],
     ['two differ in data-version', '/data-version-differs'],
     ['two differ in data-size', '/data-size-differs'],
+    ['is a fragment of this page, though the fragment names an element of it', '/section'],
+    ['two differ in their id', '/id-differs'],
+    ['two differ in their title', '/title-differs'],
+    ['two differ in the id of what is inside them', '/id-inside-differs'],
     ...HANDLED.map((attribute, i): [string, string] => [`has ${attribute}`, `/handled-${i}`]),
   ])('takes none of two links of one address that %s', async (_what, url) => {
     const { result } = await runLinks(url, 'Click "Open"');
@@ -274,7 +314,6 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   });
 
   it.each([
-    ['lead to a section of this page that exists', '/section'],
     ['hold the same data', '/data-same'],
     ...SAYS_NOTHING.map(([header], i): [string, string] => [`differ only in ${header.split('=')[0]}`, `/labelled-${i}`]),
     ['differ only in a style marker of what is inside them', '/labelled-inside'],
@@ -287,6 +326,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['Delete', '/deed-delete'],
     ['Sign out', '/deed-sign-out'],
     ['Unsubscribe me', '/deed-leave'],
+    ['Löschen', '/deed-erase'],
   ])('takes none of two plain links when the step is named "%s"', async (name, url) => {
     const { result } = await runLinks(url, `Click "${name}"`);
     expect(result.steps).toEqual([{ index: 0, text: `Click "${name}"`, status: 'skipped-no-model', reason: `${twoLinks(name)}; the step signs out or deletes, so none of the links is taken on its own` }]);
@@ -297,6 +337,27 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(result.steps).toMatchObject([{ status: 'skipped-no-model' }]);
     expect(links.requests.map((r) => r.url)).toContain('/rows'); // positive control: the page was loaded
     expect(links.requests.map((r) => r.url)).not.toContain('/removed');
+  });
+
+  it.each([
+    ['are told apart by their aria-label', '/aria-differs', 'Open'],
+  ])('takes none of two links that %s', async (_what, url, name) => {
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toMatchObject([{ status: 'skipped-no-model', reason: expect.stringContaining(NOT_PLAIN) }]);
+  });
+
+  it.each([
+    ['a placeholder address under a base', '/items/list', 'Remove', '/removed'],
+    ['the path of the page, which the flow opened with a query', '/items?page=2', 'Archive', '/archived'],
+    ['the path of the page without its slash at the end', '/folder/', 'Archive', '/archived'],
+    ['the path of the page with a slash and a query', '/folder', 'Archive', '/archived'],
+  ])('presses no row whose link is %s and is handled by script, and sends nothing', async (_what, url, name, sent) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toMatchObject([{ status: 'skipped-no-model', reason: expect.stringContaining(NOT_PLAIN) }]);
+    const asked = links.requests.slice(before).map((r) => r.url);
+    expect(asked).toContain(url); // positive control: the page was loaded
+    expect(asked).not.toContain(sent);
   });
 
   it('takes none of two such links from the cache either', async () => {
@@ -444,9 +505,85 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(links.requests.slice(before).map((r) => r.url)).not.toContain('/terms');
   });
 
-  it('fails the step when the click on the label leaves the box as it was', async () => {
-    const { result } = await runLinks('/label-refuses', 'Click "Gift wrap"');
-    expect(result.steps).toMatchObject([{ status: 'failed', error: 'the click on the label of the box did not change it' }]);
+  const UNCHANGED = 'shop flow f step 0 ("Click "Gift wrap""): the click on the label of the box did not change it';
+
+  it('warns, and fails nothing on its account, when the click on the label leaves the box as it was', async () => {
+    const { result, warnings } = await runLinks('/label-refuses', 'Click "Gift wrap"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(warnings).toEqual([UNCHANGED]);
+  });
+
+  it('lets the expectation decide after a box that did not change, and runs the flow no second time', async () => {
+    const { result } = await runLinks('/label-refuses', 'Click "Gift wrap"', 'shows "Changed"');
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'passed' }], expect: { status: 'failed' } });
+  });
+
+  /** How often the page asked for `path` since `before`. */
+  const asks = (path: string, before: number): number => links.requests.slice(before).filter((r) => r.url === path).length;
+
+  it('takes a dialog that the click opened for a change, and clicks once', async () => {
+    const before = links.requests.length;
+    const { result, warnings } = await runLinks('/box-confirm', 'Click "Gift wrap"');
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(warnings).toEqual([]);
+    expect(asks('/confirm-clicked', before)).toBe(1);
+  });
+
+  it('clicks a box from the cache once, although it is set only 3 seconds after the click', async () => {
+    const quick = await runLinks('/label-late', 'Click "Gift wrap"');
+    expect(quick.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]); // positive control: it is cached
+    const before = links.requests.length;
+    const { result, warnings } = await runLinks('/box-late-set', 'Click "Gift wrap"', undefined, { cacheDir: quick.dir });
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+    expect(warnings).toEqual([UNCHANGED]);
+    expect(asks('/late-set', before)).toBe(1);
+  });
+
+  it('takes a box that became indeterminate for changed', async () => {
+    const { result, warnings } = await runLinks('/box-indeterminate', 'Click "Select all"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(warnings).toEqual([]);
+  });
+
+  const MENU = { actions: [{ kind: 'click', target: { role: 'button', name: 'Open menu' } }, { kind: 'click', target: { role: 'button', name: 'Edit' } }] };
+  const NOTHING_ELSE = 'the step had clicked, so nothing else was tried';
+
+  it('tries neither rules nor the model, and no second attempt, after a cached action that clicked', async () => {
+    const answers = () => client(fakeModel([{ when: 'Edit the account', reply: MENU }]));
+    const both = await runLinks('/menu-both', 'Edit the account', undefined, { model: answers() });
+    expect(both.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'model' }]); // positive control: it is cached
+    const before = links.requests.length;
+    const { result } = await runLinks('/menu-one', 'Edit the account', undefined, { model: answers(), cacheDir: both.dir });
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0, steps: [{ status: 'failed', resolvedBy: 'cache', error: expect.stringContaining(NOTHING_ELSE) }] });
+    expect(asks('/opened', before)).toBe(1);
+  });
+
+  it('runs the flow no second time after an answer of the model that clicked', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/menu-one', 'Edit the account', undefined, { model: client(fakeModel([{ when: 'Edit the account', reply: MENU }])) });
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1, steps: [{ status: 'failed', resolvedBy: 'model', error: expect.stringContaining(NOTHING_ELSE) }] });
+    expect(asks('/opened', before)).toBe(1);
+  });
+
+  it('checks a box once when the check of a rule fails after its click', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/check-refuses', 'Check "Terms"');
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'rules', error: expect.stringContaining(NOTHING_ELSE) }] });
+    expect(asks('/check-clicked', before)).toBe(1);
+  });
+
+  it('clicks a cached box by its role, although its label says the name of the step as a text of its own', async () => {
+    const plain = await runLinks('/news-plain', 'Click "Newsletter"', 'shows "Subscribed"');
+    expect(plain.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]); // positive control: it is cached by role
+    const { result } = await runLinks('/news-bold', 'Click "Newsletter"', 'shows "Subscribed"', { cacheDir: plain.dir });
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  it.each(ACTING_PARTS.map(([open], i): [string, number] => [open, i]))('ticks the box beside <%s> in its label, and does not click that', async (_what, i) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(`/label-part-${i}`, 'Click "I agree to our very long terms of service ok"', 'shows "Changed"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(asks('/part-clicked', before)).toBe(0);
   });
 
   it.each([

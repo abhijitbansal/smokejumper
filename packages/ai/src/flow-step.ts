@@ -58,6 +58,18 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     return done('failed', resolvedBy, e.message);
   };
 
+  // A step that pressed something and then failed ends there: another way, or another attempt of the flow, would press it
+  // again, and place an order twice
+  const failedAfterClick = (e: unknown, resolvedBy: StepResult['resolvedBy']): StepResult => {
+    const halted = ctx.halted();
+    if (halted !== null) return stoppedBy(halted, resolvedBy);
+    // the click can have left the app without the guard seeing it: a redirect hop is not routed
+    const strayed = ctx.guard.foreignOrigin(ctx.page);
+    if (strayed !== null) return leftApp(strayed, resolvedBy);
+    trace.clicked = true;
+    return done('failed', resolvedBy, `${msg(e)}; the step had clicked, so nothing else was tried`);
+  };
+
   // A navigation that the guard stopped after an earlier step returned, in another tab, or while the page loaded is on record:
   // a cached or rule action must not act on the half-navigating page, and no step goes on once the flow cannot (F5, D352).
   const resolvedBy = (): StepResult['resolvedBy'] => (st.healedFrom ? 'cache' : st.lastError ? 'rules' : undefined);
@@ -65,7 +77,7 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     const halted = ctx.halted();
     return halted === null ? null : stoppedBy(halted, resolvedBy());
   };
-  return { done, remember, leftApp, openedElsewhere, stoppedBy, resolvedBy, stopBefore };
+  return { done, remember, leftApp, openedElsewhere, stoppedBy, failedAfterClick, resolvedBy, stopBefore };
 }
 type Outcomes = ReturnType<typeof stepOutcomes>;
 
@@ -82,6 +94,7 @@ async function tryCached(ctx: FlowRunCtx, st: StepState, o: Outcomes, cached: Ca
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'cache');
     if (e instanceof NewTabError) return o.openedElsewhere(e, 'cache');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'cache');
+    if (ctx.clicked) return o.failedAfterClick(e, 'cache');
     st.healedFrom = cached.actions;
     st.lastError = msg(e);
     return null;
@@ -105,6 +118,7 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'rules');
     if (e instanceof NewTabError) return o.openedElsewhere(e, 'rules');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'rules');
+    if (ctx.clicked) return o.failedAfterClick(e, 'rules');
     st.lastError = msg(e);
     return null;
   }
@@ -156,7 +170,7 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'model');
     if (e instanceof NewTabError) return o.openedElsewhere(e, 'model');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'model');
-    return o.done('failed', 'model', msg(e));
+    return ctx.clicked ? o.failedAfterClick(e, 'model') : o.done('failed', 'model', msg(e));
   }
 }
 
@@ -174,6 +188,7 @@ export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: numb
   if (stoppedAtStart !== null) return stoppedAtStart;
   // for the cached and the model's actions too, not only for the rule's own
   ctx.stepText = text;
+  ctx.clicked = false;
   ctx.warnStep = (message) => ctx.env.warn(`${ctx.spec.id} flow ${ctx.flow.id} step ${index} ("${text}"): ${message}`);
   ctx.namedTexts = (parseStepRule(text) ?? []).flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
 

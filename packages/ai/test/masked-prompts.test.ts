@@ -112,7 +112,7 @@ function flowOn(at: string, snapshot: string, reply: unknown) {
     cache: { get: () => undefined, set: (entry: unknown) => cached.push(entry) },
     counters: { calls: 0 },
   } as unknown as FlowRunCtx;
-  const trace: StepTrace = { offOrigin: false, safetyStopped: false, pending: undefined };
+  const trace: StepTrace = { offOrigin: false, safetyStopped: false, clicked: false, pending: undefined };
   return { ctx, trace, sent, cached, fake };
 }
 

@@ -6,7 +6,7 @@ import type { Page } from 'playwright';
 import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
 
 /** A page with one element; `onRead` runs while the element is read, as a navigation of the page could. */
-function fakePage(onRead: () => void): { page: Page; clicks: string[] } {
+function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { page: Page; clicks: string[] } {
   const clicks: string[] = [];
   const element = {
     filter: () => element,
@@ -16,9 +16,10 @@ function fakePage(onRead: () => void): { page: Page; clicks: string[] } {
       return ['button||Save||', false];
     },
     evaluateHandle: async () => ({ asElement: () => null }),
-    click: async () => void clicks.push('click'),
+    // a trial sends nothing
+    click: async (o?: { trial?: boolean }) => void (o?.trial ? onTrial() : clicks.push('click')),
   };
-  return { page: { context: () => ({}), locator: () => element } as unknown as Page, clicks };
+  return { page: { context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
 }
 
 function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope {
@@ -27,6 +28,30 @@ function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope 
 }
 
 const CLICK = [{ kind: 'click' as const, target: { css: '#save' } }];
+const PRESSING = [CLICK[0]!, { kind: 'press' as const, key: 'Enter' }] as const;
+
+describe('a step is on record as having pressed something', () => {
+  it.each([
+    ['a click', PRESSING[0]],
+    ['a key pressed on no element', PRESSING[1]],
+  ])('after %s', async (_what, action) => {
+    const scope = scopeOf(fakePage(() => undefined).page, () => null);
+    await runActions(scope, [action]);
+    expect(scope.clicked).toBe(true);
+  });
+
+  it('not when the click fails before anything is sent', async () => {
+    const { page } = fakePage(
+      () => undefined,
+      () => {
+        throw new Error('not visible');
+      },
+    );
+    const scope = scopeOf(page, () => null);
+    await expect(runActions(scope, CLICK)).rejects.toThrow('not visible');
+    expect(scope.clicked).toBeFalsy();
+  });
+});
 
 describe('a stop that comes while the element is read', () => {
   it('ends the flow before the element is clicked', async () => {
@@ -34,6 +59,18 @@ describe('a stop that comes while the element is read', () => {
     const { page, clicks } = fakePage(() => {
       stop = new SafetyStopError('/logout');
     });
+    await expect(runActions(scopeOf(page, () => stop), CLICK)).rejects.toBeInstanceOf(SafetyStopError);
+    expect(clicks).toEqual([]);
+  });
+
+  it('ends the flow without a click when the stop comes while the click waits for the element', async () => {
+    let stop: SafetyStopError | null = null;
+    const { page, clicks } = fakePage(
+      () => undefined,
+      () => {
+        stop = new SafetyStopError('/logout');
+      },
+    );
     await expect(runActions(scopeOf(page, () => stop), CLICK)).rejects.toBeInstanceOf(SafetyStopError);
     expect(clicks).toEqual([]);
   });
