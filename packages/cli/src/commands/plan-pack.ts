@@ -4,6 +4,7 @@ import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText, savedPageText } from '@smokejumper/core';
 import { MAX_SUMMARY_CHARS, MAX_TAGS } from '@smokejumper/spec';
 import type { Io } from '../io';
+import type { Scrub } from '../provenance/known-secrets';
 import { savedTextScrubberOf } from '../provenance/run-setup';
 import type { Session } from '../session';
 import { plainLine } from '../text';
@@ -24,12 +25,12 @@ const MAX_TITLE_SHOWN = 300;
 const MAX_PAGE_TEXT_CHARS = 12_000;
 
 /**
- * The links of a page that go into the pack: http(s) links to the origin of the base URL (no `mailto:`, `javascript:` or
- * `data:` href, no other site), redacted first and then clipped to a line, at most `MAX_LINKS`.
+ * The distinct links of a page as a pack lists them, in the order of the page: http(s) links to the origin of the base URL
+ * (no `mailto:`, `javascript:` or `data:` href, no other site), redacted first and then clipped to a line.
  */
-export function packLinks(links: string[], baseURL: string): string[] {
+function listedLinks(links: readonly string[], baseURL: string): string[] {
   const origin = new URL(baseURL).origin;
-  const kept: string[] = [];
+  const listed = new Set<string>();
   for (const link of links) {
     let u: URL;
     try {
@@ -37,10 +38,27 @@ export function packLinks(links: string[], baseURL: string): string[] {
     } catch {
       continue;
     }
-    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.origin === origin) kept.push(clipLine(redactText(link), MAX_LINE_CHARS));
-    if (kept.length >= MAX_LINKS) break;
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.origin === origin) listed.add(clipLine(redactText(link), MAX_LINE_CHARS));
   }
-  return kept;
+  return [...listed];
+}
+
+/** The links that every one of the planned pages has (a header, a footer); none with a single page. */
+function sharedLinks(pages: ReadonlyArray<readonly string[]>, baseURL: string): ReadonlySet<string> {
+  const [first, ...others] = pages.map((links) => listedLinks(links, baseURL));
+  if (first === undefined || others.length === 0) return new Set();
+  const sets = others.map((links) => new Set(links));
+  return new Set(first.filter((link) => sets.every((set) => set.has(link))));
+}
+
+/**
+ * The links of a page that go into the pack: the page's own before the `shared` ones, at most `MAX_LINKS`, and how many
+ * distinct ones are left out.
+ */
+function packLinks(links: readonly string[], baseURL: string, shared: ReadonlySet<string>): { links: string[]; leftOut: number } {
+  const listed = listedLinks(links, baseURL);
+  const ordered = [...listed.filter((link) => !shared.has(link)), ...listed.filter((link) => shared.has(link))];
+  return { links: ordered.slice(0, MAX_LINKS), leftOut: Math.max(0, ordered.length - MAX_LINKS) };
 }
 
 // C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the command pack.md prints
@@ -53,19 +71,69 @@ export const plural = (n: number, one: string, many: string): string => (n === 1
  * entry of `pack.json`. The page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its
  * snapshots. The route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237).
  */
-export async function writePackRoute(runDir: string, n: number, page: Crawled, route: string, baseURL: string): Promise<PlanPackRoute> {
+export async function writePackRoute(runDir: string, n: number, page: Crawled, route: string, baseURL: string, shared: ReadonlySet<string> = new Set()): Promise<PlanPackRoute> {
   const screenshot = join('plan', `${n}.png`);
   const snapshot = join('plan', `${n}.yml`);
   if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
   await writeFile(join(runDir, snapshot), `${savedPageText(page.ariaSnapshot, MAX_PAGE_TEXT_CHARS)}\n`);
+  const { links, leftOut } = packLinks(page.links, baseURL, shared);
   return {
     route: redactText(route),
     url: redactText(page.url),
     title: redactText(page.title),
-    links: packLinks(page.links, baseURL),
+    links,
+    ...(leftOut > 0 ? { linksLeftOut: leftOut } : {}),
     ...(page.screenshot ? { screenshot } : {}),
     snapshot,
   };
+}
+
+/** `writePackRoute` for each page of a pack, numbered from 1; each lists its own links before the ones all of them have. */
+export async function writePackRoutes(runDir: string, pages: readonly PlannedPage[], baseURL: string): Promise<PlanPackRoute[]> {
+  const shared = sharedLinks(
+    pages.map(({ page }) => page.links),
+    baseURL,
+  );
+  const routes: PlanPackRoute[] = [];
+  for (const [i, { page, route }] of pages.entries()) routes.push(await writePackRoute(runDir, i + 1, page, route, baseURL, shared));
+  return routes;
+}
+
+/** An address of a route that is not the one the pack holds: both as path and query. */
+export interface LeftOutPage {
+  route: string;
+  address: string;
+  kept: string;
+}
+
+const addressOf = (page: Crawled): string => {
+  const url = new URL(page.url);
+  return `${url.pathname}${url.search}`;
+};
+
+/**
+ * One page for each route, the first planned: a spec is drafted per route, and two requests can end on one (`/about` and
+ * its full URL, or one path with two queries). `leftOut` holds the other addresses; the same address twice is not one.
+ */
+export function onePagePerRoute(planned: readonly PlannedPage[]): { kept: PlannedPage[]; leftOut: LeftOutPage[] } {
+  const byRoute = new Map<string, PlannedPage>();
+  const leftOut: LeftOutPage[] = [];
+  for (const p of planned) {
+    const first = byRoute.get(p.route);
+    if (first === undefined) {
+      byRoute.set(p.route, p);
+      continue;
+    }
+    const [address, kept] = [addressOf(p.page), addressOf(first.page)];
+    if (address !== kept && !leftOut.some((l) => l.route === p.route && l.address === address)) leftOut.push({ route: p.route, address, kept });
+  }
+  return { kept: [...byRoute.values()], leftOut };
+}
+
+/** The warning of an address that was left out, the known secrets and every credential masked. */
+export function leftOutPageLine({ route, address, kept }: LeftOutPage, scrub: Scrub): string {
+  const shown = (text: string): string => plainLine(redactText(scrub(text)));
+  return `warning: skipped ${shown(address)}: one spec for each route, and ${shown(route)} is planned from ${shown(kept)}\n`;
 }
 
 const EXAMPLE_ANSWER = `{
@@ -133,7 +201,8 @@ export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft'
   if (route.links.length === 0) {
     lines.push('- Links: none.');
   } else {
-    lines.push(`- Links (${route.links.length}, same-origin only):`);
+    const more = route.linksLeftOut === undefined ? '' : `; ${route.linksLeftOut} more left out`;
+    lines.push(`- Links (${route.links.length}, same-origin only${more}):`);
     for (const link of route.links) lines.push(`  - ${siteValue(link)}`);
   }
   return lines.join('\n');
@@ -215,9 +284,12 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
   const { config, baseURL, specsDir } = setup;
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
-  const routes: PlanPackRoute[] = [];
   const scrub = savedTextScrubberOf(config, io.env);
-  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, scrubbedPage(page, scrub), scrub(route), baseURL));
+  const routes = await writePackRoutes(
+    runDir,
+    fresh.map(({ page, route }) => ({ page: scrubbedPage(page, scrub), route: scrub(route) })),
+    baseURL,
+  );
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,
@@ -259,10 +331,12 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
   const planned = await visitForPack(io, setup, requests, toVisit, coveredBefore, options);
   if (typeof planned === 'number') return planned;
 
-  // two requests can end on one page (`/about` and its full URL): the pack holds a route once, as an answer names it once
-  const crawled = planned.filter((p, i) => planned.findIndex((q) => q.route === p.route) === i);
+  // the pack holds a route once, as an answer names it once
+  const { kept: crawled, leftOut } = onePagePerRoute(planned);
   const covered = (p: PlannedPage): boolean => specs.some((s) => s.frontmatter.route === p.route) || routeCovered(specs, baseURL, p.page.pathname);
   const fresh = crawled.filter((p) => !covered(p));
+  const scrub = savedTextScrubberOf(config, io.env);
+  for (const page of leftOut) if (fresh.some((p) => p.route === page.route)) io.err(leftOutPageLine(page, scrub));
   const skipped = coveredBefore + crawled.length - fresh.length;
   if (fresh.length === 0) {
     io.err(`plan --pack: no route to pack, ${skipped} ${plural(skipped, 'page already has', 'pages already have')} a spec\n`);

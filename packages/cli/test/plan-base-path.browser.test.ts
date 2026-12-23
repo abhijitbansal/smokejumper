@@ -191,7 +191,7 @@ describe('plan reads a typed route as a path, or a URL, as before (D230)', () =>
     expect(requested()).toContain('/app?tab=1');
     expect(requested()).not.toContain('/app/app?tab=1');
     expect((await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => ({ route: s.frontmatter.route, url: s.frontmatter.url }))).toEqual([
-      { route: '/app', url: '/' },
+      { route: '/app', url: '/?tab=1' },
     ]);
   });
 

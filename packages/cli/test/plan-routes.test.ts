@@ -1,8 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseSpec, type ResolvedConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { parseRouteArg, parseRoutesFile } from '../src/commands/plan-pages';
+import { parseRouteArg, parseRoutesFile, requestCovered, specsCoveringRequest, type PlanSetup } from '../src/commands/plan-pages';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
@@ -52,6 +53,21 @@ describe('parseRoutesFile', () => {
   it.each([[''], ['# only a comment\n'], ['\n  \n']])('refuses %j', (text) =>
     expect(parseRoutesFile(text, 'r.txt')).toEqual({ errors: ['r.txt has no route: write one route per line'] }),
   );
+});
+
+// A draft keeps the query of its page in `url` and not in `route`, so the spec still covers the page, whatever its query.
+describe('a spec whose url has a query', () => {
+  const spec = parseSpec('---\nroute: /item\nurl: /item?id=1\npurpose: An item.\nstatus: draft\n---\n', '/specs/item.md', '/specs').spec;
+  const setup: PlanSetup = { config: {} as ResolvedConfig, baseURL: 'http://shop.test', specsDir: '/specs', specs: [spec] };
+
+  it.each(['/item', '/item?id=1', '/item?id=2', 'http://shop.test/item?tab=a'])('covers %s', (target) => {
+    expect(requestCovered(setup, { target })).toBe(true);
+    expect(specsCoveringRequest(setup, { target }).map((s) => s.id)).toEqual(['item']);
+  });
+
+  it('covers no other page (control)', () => {
+    expect(requestCovered(setup, { target: '/items?id=1' })).toBe(false);
+  });
 });
 
 describe('the route flags of plan exit 2 before any browser run', () => {

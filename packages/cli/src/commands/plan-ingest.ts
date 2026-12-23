@@ -15,10 +15,11 @@ import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type P
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { maskedText, scrubbedDraft } from './plan-scrub';
-import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho, type WrittenDraft } from './plan-write';
+import { appendDraftEntries, atPageAddress, draftFormat, draftLabel, draftText, queryLeftOutLines, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho, type QueryLeftOut, type WrittenDraft } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
 import { NOT_AS_WRITTEN, readWritten, recordWritten, redraftOf, rewriteDraft, type Redraft, type WrittenRecord } from './plan-redraft';
 import { ingestRefresh } from './plan-refresh-ingest';
+import { shellQuote } from './review-pack';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
 import { reviewDay, type RefreshStamp } from './spec-refresh-plan';
@@ -87,7 +88,7 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 };
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
-async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean; scrub: Scrub } | string> {
+async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean; excludeQuery: string[]; scrub: Scrub } | string> {
   const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (config === null) return noConfigMessage(cwd, 'init', search);
   useConfig(session, config, io.env);
@@ -99,7 +100,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?:
   if (unsafe !== null) return unsafe;
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
-  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env), scrub: savedTextScrubberOf(config, io.env) };
+  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env), excludeQuery: config.crawl.excludeQuery, scrub: savedTextScrubberOf(config, io.env) };
 }
 
 /**
@@ -190,18 +191,36 @@ async function readPack(answerFile: string, io: Io): Promise<Loaded<PlanPack>> {
 
 type IngestProject = Exclude<Awaited<ReturnType<typeof projectOf>>, string>;
 /** `replaces`: the draft of an earlier ingest of this run that this one is written over (D440). */
-type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[]; replaces?: Redraft };
+type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[]; replaces?: Redraft; queryLeftOut: QueryLeftOut[] };
 
-/** What stands at each covered route the answer drafts: a draft that may be replaced, or why its spec is left alone. */
-type Standing = Map<string, Redraft | { why: string }>;
+/** The specs that keep a route, and why the answer does not replace them. */
+interface Kept {
+  why: string;
+  specs: Spec[];
+}
+
+/** What stands at each covered route the answer drafts: a draft that may be replaced, or the specs that are left alone. */
+type Standing = Map<string, Redraft | Kept>;
 
 async function standingSpecs(answered: readonly PlanPackRoute[], project: IngestProject, earlier: Map<string, WrittenRecord>): Promise<Standing> {
   const standing: Standing = new Map();
   for (const r of answered) {
     const covering = project.specs.filter((s) => routeCovered([s], project.baseURL, r.route));
-    if (covering.length > 0) standing.set(r.route, await redraftOf(covering, earlier.get(project.scrub(r.route))));
+    if (covering.length === 0) continue;
+    const found = await redraftOf(covering, earlier.get(project.scrub(r.route)));
+    standing.set(r.route, 'why' in found ? { ...found, specs: covering } : found);
   }
   return standing;
+}
+
+/**
+ * The line of a route whose spec is kept: why, which spec it is, and the command that changes it. `plan` skips a covered
+ * route, so the way to a spec that exists is `plan --refresh`, by the spec's own route.
+ */
+function keptLine(shown: string, { why, specs }: Kept): string {
+  const named = specs.map((s) => plainLine(redactText(s.file.endsWith('.md') ? s.relFile : `${s.id} in ${s.relFile}`)));
+  const routes = [...new Set(specs.map((s) => shellQuote(plainLine(redactText(s.frontmatter.route)))))];
+  return `skipped: a spec now covers ${shown} (not replaced: ${why}). Kept: ${named.join(', ')}. To update it: smokejumper plan --refresh ${routes.join(' ')}\n`;
 }
 
 /**
@@ -218,35 +237,32 @@ function collectDrafts(
   packDay: string | null,
   problems: Problem[],
   standing: Standing,
-): { todo: PlannedDraft[]; covered: Map<string, string> } {
+): { todo: PlannedDraft[]; covered: Map<string, Kept> } {
   const note = noteFor(mark.who);
   const todo: PlannedDraft[] = [];
-  const covered = new Map<string, string>();
+  const covered = new Map<string, Kept>();
   if (!parsed.success || problems.length > 0) return { todo, covered };
   for (const [index, given] of parsed.data.drafts.entries()) {
     const packRoute = byRoute.get(given.route) as PlanPackRoute;
     const stands = standing.get(packRoute.route);
     if (stands !== undefined && 'why' in stands) {
-      covered.set(packRoute.route, stands.why);
+      covered.set(packRoute.route, stands);
       continue;
     }
     // an agent may read a known secret off a picture of the page, which is not masked: it goes into no spec and no proposal (D427)
     const item = maskedText(given, project.scrub);
     const route = project.scrub(packRoute.route);
     const planned = PlannerOutputSchema.parse(item);
-    const draft = withFirstReview(
-      draftFromPlannerOutput({ route, url: project.scrub(packRoute.url) }, { ...planned, flows: [] }, note),
-      item,
-      mark.who,
-      packDay,
-    );
+    const pageAddress = project.scrub(packRoute.url);
+    const reviewed = withFirstReview(draftFromPlannerOutput({ route, url: pageAddress }, { ...planned, flows: [] }, note), item, mark.who, packDay);
+    const { draft, queryLeftOut } = atPageAddress(scrubbedDraft(reviewed, project.scrub), pageAddress, project.excludeQuery);
     try {
-      checkDraftParses(project, route, scrubbedDraft(draft, project.scrub), options.format, mark);
+      checkDraftParses(project, route, draft, options.format, mark);
     } catch (e) {
       problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
       continue;
     }
-    todo.push({ route, draft: scrubbedDraft(draft, project.scrub), flows: planned.flows, ...(stands === undefined ? {} : { replaces: stands }) });
+    todo.push({ route, draft, flows: planned.flows, queryLeftOut, ...(stands === undefined ? {} : { replaces: stands }) });
   }
   return { todo, covered };
 }
@@ -291,7 +307,7 @@ async function writeIngested(
   project: IngestProject,
   options: PlanOptions,
   todo: PlannedDraft[],
-  covered: Map<string, string>,
+  covered: Map<string, Kept>,
   mark: { who: DraftWho; day: string },
   target: Awaited<ReturnType<typeof flowsTarget>> | null,
   record: { planDir: string; earlier: Map<string, WrittenRecord> },
@@ -305,10 +321,12 @@ async function writeIngested(
     // a draft was written under the masked route
     const route = project.scrub(r.route);
     const label = labelOf.get(route);
-    const why = refused.has(route) ? NOT_AS_WRITTEN : covered.get(r.route);
+    const changed = refused.has(route) ? todo.find((t) => t.route === route)?.replaces?.spec : undefined;
+    const kept = changed === undefined ? covered.get(r.route) : { why: NOT_AS_WRITTEN, specs: [changed] };
     if (label !== undefined) io.out(`${redrafted.has(route) ? 'redrafted' : 'drafted'} ${plainLine(label)} (${shown})\n`);
-    else io.out(why === undefined ? `not drafted: ${shown}\n` : `skipped: a spec now covers ${shown} (not replaced: ${why})\n`);
+    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept));
   }
+  for (const t of done) if (t.queryLeftOut.length > 0) io.err(queryLeftOutLines(t.route, t.queryLeftOut));
   if (written.length > 0) {
     const problem = await recordWritten(record.planDir, project.root, record.earlier, written);
     if (problem !== null) io.err(`warning: ${plainLine(problem)}; a later ingest of this run will not replace these drafts\n`);

@@ -19,7 +19,7 @@ import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom, runUser } from './run-name';
-import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { atPageAddress, draftLabel, queryLeftOutLines,todayUtc, writeDrafts, type DraftFormat, type QueryLeftOut } from './plan-write';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
 import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
@@ -166,6 +166,7 @@ type PlanSetup = Exclude<Awaited<ReturnType<typeof planSetup>>, { error: string 
 interface Planned {
   route: string;
   draft: DraftSpecResult;
+  queryLeftOut: QueryLeftOut[];
 }
 
 /** A draft for each crawled page that has no spec yet (a skeleton when there is no model), the known secrets out of it. */
@@ -174,7 +175,7 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
     fresh.map(async (crawled) => {
       const page = scrubbedPage(crawled, scrub);
       const route = scrub(routeOf(crawled));
-      const draft = await draftSpec({
+      const drafted = await draftSpec({
         route,
         url: page.url,
         title: page.title,
@@ -184,7 +185,7 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
         client,
         model: config.model.planner,
       });
-      return { route, draft: scrubbedDraft(draft, scrub) };
+      return { route, ...atPageAddress(scrubbedDraft(drafted, scrub), page.url, config.crawl.excludeQuery) };
     }),
   );
 }
@@ -223,6 +224,7 @@ async function writeAndReport(
     `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
   );
   for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
+  for (const d of drafts) if (d.queryLeftOut.length > 0) io.err(queryLeftOutLines(d.route, d.queryLeftOut));
   if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
   if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
   return proposeFlows({
