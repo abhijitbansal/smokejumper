@@ -59,6 +59,8 @@ export interface RunSession {
   queryLinks: Set<string>;
   /** The start URL a crawl was given, while it admits it: the query rule reads it and its redirect hops apart. */
   typedStart?: string;
+  /** The address a crawl's first page was admitted at (after its redirects), for `run.startRoute`. */
+  startPage?: string;
   /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
   robots?: { origin: string; start: string[]; rules: RobotsRules };
   /** The links those rules left out, each once. */

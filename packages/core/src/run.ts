@@ -174,8 +174,11 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...s.skippedByAdmission])].sort();
   const excludedPaths = [...s.excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
   const byRedirect = excludedPaths.filter((p) => s.leftOutByRedirect.has(p));
+  // the route, not the address: the report names no address for it that its pages do not hold already
+  const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
   return {
     pages,
+    ...(startRoute === undefined ? {} : { startRoute }),
     findings: s.findings,
     flows: flowResults,
     judgments,

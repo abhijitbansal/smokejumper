@@ -490,6 +490,8 @@ export interface RunOutcome {
    * crawl ended on its own (D309).
    */
   crawl?: { maxPages: number; moreFound: number };
+  /** The route of the page a crawl started on. Absent in a run, and when that page is not among the pages. */
+  startRoute?: string;
   /**
    * The version the page pass that was asked to read it found (`readAppVersion`: the first page job), already cleaned by
    * `cleanAppVersion` (D347). Absent when none was asked or none was found.
@@ -697,6 +699,8 @@ export interface Report {
     signedIn?: boolean;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
+  /** The route of the page a crawl started on. Absent in a run, and when that page is not among the pages. */
+  startRoute?: string;
     /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
     git?: RunGit | null;
     /** Why `git` is null or `git.dirty` is null. Absent otherwise. */

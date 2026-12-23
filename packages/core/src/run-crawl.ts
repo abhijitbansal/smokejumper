@@ -574,6 +574,7 @@ export async function runCrawl(s: RunSession): Promise<void> {
   s.typedStart = startURL;
   const first = await admit(c, startURL, true);
   delete s.typedStart;
+  if (first) s.startPage = first;
   let round = 0;
   if (first) {
     noteNamed(c.trail, first);

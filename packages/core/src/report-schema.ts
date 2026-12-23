@@ -239,6 +239,7 @@ export const ReportSchema = z.object({
     httpAccess: z.literal(true).optional(),
     signedIn: z.boolean().optional(),
     crawl:z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
+    startRoute: z.string().optional(),
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),

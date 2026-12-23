@@ -333,6 +333,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
     ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
     ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
+    ...(outcome.startRoute !== undefined ? { startRoute: outcome.startRoute } : {}),
     ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
     ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     ...(meta.app !== undefined ? { app: meta.app } : {}),
