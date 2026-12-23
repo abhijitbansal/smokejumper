@@ -1,5 +1,44 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, type Judgment } from '../src/index';
+import { narrowFailure, saveJudgeNarrow } from '../src/judge-input';
+
+/** A page at `http://app.test/shop` that is at `after` once it was pictured: the seam is the screenshot. */
+const pageThatEndsAt = (after: string): Page => {
+  let at = 'http://app.test/shop';
+  return { url: () => at, screenshot: async () => ((at = after), Buffer.from('png')) } as unknown as Page;
+};
+
+describe('saveJudgeNarrow, the narrow picture of the judge input', () => {
+  it('writes the picture of a page that stayed on the origin (positive control)', async () => {
+    const runDir = await makeTempDir('sj-narrow-');
+    expect(await saveJudgeNarrow(pageThatEndsAt('http://app.test/shop'), 'shop', runDir, 'http://app.test')).toBe('screenshots/shop-judge-narrow.png');
+    expect(await readFile(join(runDir, 'screenshots/shop-judge-narrow.png'), 'utf8')).toBe('png');
+  });
+
+  it('writes nothing when the page moved to another origin while it was pictured', async () => {
+    const runDir = await makeTempDir('sj-narrow-');
+    expect(await saveJudgeNarrow(pageThatEndsAt('http://elsewhere.test/shop'), 'shop', runDir, 'http://app.test')).toBeNull();
+    expect(existsSync(join(runDir, 'screenshots/shop-judge-narrow.png'))).toBe(false);
+  });
+});
+
+describe('narrowFailure, the warning of a narrow picture that failed', () => {
+  const token = 'a1b2c3d4'.repeat(4);
+
+  it('keeps the first line and masks a token in the path of an address in it', () => {
+    const error = new Error(`page.screenshot: Timeout at http://app.test/reset/${token} while waiting\nCall log:\n  - more`);
+    expect(narrowFailure(error)).toBe('page.screenshot: Timeout at http://app.test/reset/REDACTED while waiting');
+  });
+
+  it('keeps an error with no address as it is', () => {
+    expect(narrowFailure(new Error('page.setViewportSize: Target closed'))).toBe('page.setViewportSize: Target closed');
+  });
+});
 
 const j = (verdict: Judgment['verdict'], reason: string): Judgment => ({ specId: 's', route: '/s', invariant: 'i', verdict, reason, evidence: {} });
 
