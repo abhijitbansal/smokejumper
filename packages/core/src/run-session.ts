@@ -5,6 +5,7 @@ import { isDestructivePath } from './destructive-paths';
 import { addressPaths, hashQueryListed } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
+import { addressHasUserInfo } from './page-pass-state';
 import type { PassWarning } from './pass-warnings';
 import { newRefusals, type Refusals } from './refusal';
 import type { RobotsRules } from './robots';
@@ -105,7 +106,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     keyOwners: new Map(),
     trustedOrigins: new Set([new URL(plan.baseURL).origin]),
     movedFrom: new Set(),
-    hasAccess: Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined,
+    hasAccess: Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined || addressWithPassword(plan) !== undefined,
     refreshNotes: new Set(),
     scheduled: 0,
     finished: 0,
@@ -171,8 +172,16 @@ export function httpFor(s: RunSession, url: string): HttpOptions | undefined {
   return s.plan.http !== undefined && s.trustedOrigins.has(new URL(url).origin) ? s.plan.http : undefined;
 }
 
-// Whether the pages of `url` get a header or a credential from `http`: the test `sendAccessTo` makes before it sends them.
+/**
+ * The address of the run that holds a password, if one does: the base address, or the start URL of a crawl, whose base
+ * address the CLI cuts to its origin.
+ */
+export const addressWithPassword = (plan: Pick<RunPlan, 'baseURL' | 'crawl'>): string | undefined => [plan.baseURL, plan.crawl?.startURL].find(addressHasUserInfo);
+
+// Whether the pages of `url` get a credential: a header or a password from `http` (the test `sendAccessTo` makes before it
+// sends them), or a password in an address of the run (D455).
 export function sendsAccessTo(s: RunSession, url: string): boolean {
+  if (addressHasUserInfo(url) || (addressWithPassword(s.plan) !== undefined && s.trustedOrigins.has(new URL(url).origin))) return true;
   const http = httpFor(s, url);
   return http !== undefined && (Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined);
 }

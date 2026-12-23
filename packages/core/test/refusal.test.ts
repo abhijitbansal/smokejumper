@@ -20,6 +20,8 @@ describe('isRefusal', () => {
     ['a signed-in crawl', { crawl: true, storageState: '/s.json' }],
     ['a crawl that sends a header', { crawl: true, http: { headers: { 'x-bypass': '1' } } }],
     ['a crawl that sends credentials', { crawl: true, http: { credentials: { username: 'u', password: 'p' } } }],
+    ['a crawl whose base address holds a password', { crawl: true, baseURL: 'http://ann:pw@app.test' }],
+    ['a crawl of a page whose own address holds one', { crawl: true, url: 'http://ann:pw@app.test/a' }],
   ])('never is one in %s', (_name, input) => {
     expect(isRefusal(input, 403)).toBe(false);
   });

@@ -4,6 +4,7 @@ import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
+import { hasHttpAccess } from './http-access';
 import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
@@ -190,7 +191,7 @@ async function probeAdmission(c: Crawler, a: Admission): Promise<MoveState> {
   if (m.downgraded) {
     c.s.warnings.push(
       // an origin the user typed stays trusted even when a chain comes back to it over http
-      `crawl origin ${c.origin} was reached by a downgrade from https to http${c.s.hasAccess && !c.s.trustedOrigins.has(c.origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
+      `crawl origin ${c.origin} was reached by a downgrade from https to http${hasHttpAccess(c.s.plan.http) && !c.s.trustedOrigins.has(c.origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
     );
   }
   return m;
