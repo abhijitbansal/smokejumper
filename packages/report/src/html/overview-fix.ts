@@ -5,7 +5,7 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, criticalityOf, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
+import { elementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { criticalityChip, levelChip, panel } from './parts';
@@ -57,7 +57,8 @@ const CARD_ROUTES = 3;
 /** One card of the fix list: a group, or several that read the same, held as one group over all their routes. */
 interface Card {
   group: FindingGroup;
-  isMerged: boolean;
+  /** the groups it stands for, the first of which it is titled and linked by */
+  groups: FindingGroup[];
 }
 
 const titleFor = (g: FindingGroup): string => titleOf(g.first.source, ruleOf(g), g.first.details?.help);
@@ -80,21 +81,21 @@ function cardsOf(sorted: readonly FindingGroup[]): Card[] {
     const words = sameAs(g);
     const card = words === null ? undefined : byWords.get(words);
     if (card === undefined) {
-      const own = { group: g, isMerged: false };
+      const own = { group: g, groups: [g] };
       cards.push(own);
       if (words !== null) byWords.set(words, own);
       continue;
     }
     const into = card.group;
     card.group = { ...into, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
-    card.isMerged = true;
+    card.groups.push(g);
   }
   return cards;
 }
 
 /** Where a card is: the route and how many URLs or routes it stands for; a merged card names its routes. */
-function whereOf({ group, isMerged }: Card): string {
-  if (isMerged && group.routes.length > 1) {
+function whereOf({ group, groups }: Card): string {
+  if (groups.length > 1 && group.routes.length > 1) {
     const named = group.routes.slice(0, CARD_ROUTES).map((route) => `<code>${e(route)}</code>`).join(', ');
     const rest = group.routes.length - CARD_ROUTES;
     return rest > 0 ? `${named} ${e(COPY.overview.andMore(rest))}` : named;
@@ -107,14 +108,19 @@ function fixItem(ctx: PageCtx, card: Card): string {
   const g = card.group;
   const f = g.first;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
-  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(f)}${whereOf(card)}</p><p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p><p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
 }
 
-/** The thing and how many more are like it, ahead of the route on its line, so a phone's first screen keeps its first fix (D364). */
-function named(f: Finding): string {
+/**
+ * The thing and how many more are like it, ahead of the route on its line, so a phone's first screen keeps its first fix (D364).
+ * The count of the other elements on the page is the one its card on Findings says; with none, the count the check stored.
+ */
+function named({ groups }: Card): string {
+  const { first: f, members } = groups[0] as FindingGroup;
   const thing = thingOf(f);
   if (thing === null) return '';
-  const more = moreLikeIt(f);
+  const here = elementsOn(members, f.route);
+  const more = here.length > 1 ? COPY.findings.moreHere(here.length - 1, here.every((m) => m.selector !== undefined)) : moreLikeIt(f);
   return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 

@@ -97,9 +97,21 @@ export const MEMBERS_PART = `  var fmPin = null;
       beyond.hidden = !member.far;
       if (member.far) fmFill(beyond, member);
     }
+    // the list of the other pages hides the entry of the route on screen, the lists of elements the element on screen
     Array.prototype.forEach.call(row.el.querySelectorAll('[data-other]'), function (item) {
-      item.hidden = item.getAttribute('data-other') === member.id;
+      item.hidden = fmRouteOf(row, item.getAttribute('data-other')) === member.route;
     });
+    Array.prototype.forEach.call(row.el.querySelectorAll('[data-el]'), function (item) {
+      item.hidden = item.getAttribute('data-el') === member.id;
+    });
+    Array.prototype.forEach.call(row.el.querySelectorAll('[data-here]'), function (box) {
+      box.hidden = box.getAttribute('data-here') !== member.route;
+    });
+  }
+
+  function fmRouteOf(row, id) {
+    var found = row.members.filter(function (m) { return m.id === id; })[0];
+    return found ? found.route : null;
   }
 
   // A card that moved or changed under the focus keeps it: on the same control, else on the card's own title.
@@ -111,7 +123,8 @@ export const MEMBERS_PART = `  var fmPin = null;
     if (document.activeElement !== to) to.focus({ preventScroll: true });
   }
 
-  // "Also on": the route filter goes to that page. A width or a search that page does not pass is dropped, or the card would vanish.
+  // "Also on": the route filter goes to that page. An element of the same page ("on this page") sets no route filter. A width or
+  // a search that the member does not pass is dropped, or the card would vanish.
   function fmClick(event) {
     var source = event.target;
     var link = source && source.closest ? source.closest('a[data-also]') : null;
@@ -121,7 +134,7 @@ export const MEMBERS_PART = `  var fmPin = null;
     var member = row ? row.members.filter(function (m) { return m.id === link.getAttribute('data-also'); })[0] : null;
     if (!member) return;
     event.preventDefault();
-    state.route = member.route;
+    if (!link.closest('[data-here]')) state.route = member.route;
     if (state.w !== '' && member.widths.indexOf(Number(state.w)) < 0) state.w = '';
     if (state.q !== '' && member.text.indexOf(state.q.toLowerCase()) < 0) state.q = '';
     fmAsk(row, member.id);

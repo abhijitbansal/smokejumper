@@ -267,8 +267,10 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
-    /** The disclosure of a card that stands for several pages (D414). */
+    /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
+    /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
+    moreHere: (n: number, named: boolean) => `and ${n} more${named ? ` ${n === 1 ? 'element' : 'elements'}` : ''} on this page`,
     address: 'Address',
     /** Under a page past the ones a card renders; the finding's id follows it. */
     beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',

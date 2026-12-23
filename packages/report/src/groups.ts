@@ -50,6 +50,16 @@ export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
   });
 }
 
+/** The members on `route`, one for each element they name; a finding that names no element stands for itself. */
+export function elementsOn(members: readonly Finding[], route: string): Finding[] {
+  const byElement = new Map<string, Finding>();
+  for (const m of members) {
+    const element = m.selector ?? m.id;
+    if (m.route === route && !byElement.has(element)) byElement.set(element, m);
+  }
+  return [...byElement.values()];
+}
+
 /** `seen on N routes` for a row that more than one route shows, else null. */
 export function seenOn(group: FindingGroup): string | null {
   return group.routes.length > 1 ? `seen on ${group.routes.length} routes` : null;
