@@ -174,7 +174,8 @@ export const COPY = {
       const what = [findings > 0 ? plural(findings, 'finding') : '', journeys > 0 ? plural(journeys, 'failed journey') : ''].filter((part) => part !== '').join(' and ');
       return `PASS because ${who}: ${what} would fail an approved spec`;
     },
-    ruleFails: (n: number) => `AI judged ${plural(n, 'spec rule')} as failed. Advisory: this does not fail the run.`,
+    /** follows the AI mark, on one line of a phone's first screen (D364) */
+    ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,
   },
 
   overview: {

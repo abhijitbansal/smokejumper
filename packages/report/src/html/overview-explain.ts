@@ -31,5 +31,5 @@ export function draftsLine(report: Report): string {
 export function judgmentsLine(report: Report): string {
   const failed = [...report.judgments, ...(report.review?.judgments ?? [])].filter((j) => j.verdict === 'fail');
   const rules = Math.max(new Set(failed.map((j) => `${j.route}\u0000${j.invariant}`)).size, countOf(report.summary.judgments?.fail));
-  return rules === 0 ? '' : line('judgments', COPY.verdict.ruleFails(rules));
+  return rules === 0 ? '' : `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(COPY.verdict.ruleFails(rules))}</p>`;
 }
