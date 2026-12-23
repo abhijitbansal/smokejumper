@@ -167,7 +167,7 @@ Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wc
 
 The scan makes no request of its own: it reads the page as it stands, and only waits for audio and video to say how long they are.
 
-One thing axe reports is left out: `aria-hidden-focus` on a focus guard, the element a dialog or a menu puts at its ends to keep the focus inside. It is a `div`, `span` or `button` with `aria-hidden="true"` and a `tabindex` of its own, that takes the focus, holds no element and no text, and is at most 1 by 1 px. It has no `aria-label`, `aria-labelledby` or `title`, and is not editable.
+One thing axe reports is left out: `aria-hidden-focus` on a focus guard, the element a dialog or a menu puts at its ends to keep the focus inside. It is a `div`, `span` or `button` with `aria-hidden="true"` that takes the focus (a `div` or a `span` by a `tabindex` of its own), holds no element and no text, and is at most 1 by 1 px. It has no `aria-label`, `aria-labelledby` or `title`, and is not editable.
 
 Three rules read `low` whatever axe's impact: `landmark-unique`, `region` and `scrollable-region-focusable`. Whether one fails a run under `checks.a11y.gate` still follows the impact, so `scrollable-region-focusable` (serious) still does. A `color-contrast` finding says what was measured, at the end of its message and in `details.contrast`: `(2.16:1, needs 4.5:1)`, and `{ ratio, needed, fg, bg }`.
 

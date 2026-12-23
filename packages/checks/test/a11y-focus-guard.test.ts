@@ -33,6 +33,7 @@ describe('isFocusGuard', () => {
     ['an empty span of no size', {}],
     ['an empty div of 1 by 1 px', { tag: 'div', width: 1, height: 1 }],
     ['an empty button 1 px wide and flat that says its tabindex', { tag: 'button', width: 1, height: 0 }],
+    ['an empty button of 1 px with no tabindex, as a button takes the focus by itself', { tag: 'button', width: 1, height: 0, attributes: {} }],
   ])('is %s that is hidden from readers and takes the focus', (_name, shape) => {
     expect(isFocusGuard(element(shape))).toBe(true);
   });
@@ -50,7 +51,9 @@ describe('isFocusGuard', () => {
     ['is a text area', { tag: 'textarea' }],
     ['is a link', { tag: 'a' }],
     ['is a frame', { tag: 'iframe' }],
-    ['is a button that says no tabindex, as an ordinary button does', { tag: 'button', width: 1, height: 0, attributes: {} }],
+    ['is a span that says no tabindex of its own', { attributes: {} }],
+    ['is a div that says no tabindex of its own', { tag: 'div', attributes: {} }],
+    ['is a button of 1 px with a name', { tag: 'button', width: 1, height: 1, attributes: { 'aria-label': 'Close' } }],
     ['is an editable box that says its tabindex', { tag: 'div', attributes: { tabindex: '0', contenteditable: '' } }],
     ['is an area of a picture', { tag: 'area' }],
     ['is an embedded object', { tag: 'object' }],
