@@ -1,3 +1,4 @@
+import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { redactForIdentity, redactText } from '../src/index';
 
@@ -327,12 +328,23 @@ describe('a code in groups after a trigger word is a token', () => {
     ['two groups', '/invite/M43M-XERT'],
     ['groups of two', '/invite/A1-B2-C3'],
     ['groups of nine, read as words', '/invite/WORKSHOPS-DEVELOPER-SPRING202'],
-    ['groups of unequal length, a date', '/invite/2025-07-14'],
+    ['groups of two among them, a date', '/invite/2025-07-14'],
+    ['groups of unequal length, an order number', '/confirmation/ORD-2025-0001'],
+    ['groups of unequal length, each long enough', '/invite/ABC1-DEF-GHIJ'],
     ['no digit at all', '/reset/FAQ-NEW-OLD'],
     ['lower case', '/reset/ab1-cde-fgh'],
     ['no trigger word', '/product/M43M-XERT-XFAA'],
   ])('but not with %s: %s', (_why, text) => {
     expect(redactText(text)).toBe(text);
+  });
+
+  const codes = fc.integer({ min: 3, max: 8 }).chain((size) =>
+    fc.array(fc.string({ unit: fc.constantFrom(...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), minLength: size, maxLength: size }), { minLength: 3, maxLength: 6 }),
+  );
+
+  // the digit that a code needs stands in place of the first character
+  test.prop([codes])('any three to six groups of one length with a digit are masked', (groups) => {
+    expect(redactText(`/invite/7${groups.join('-').slice(1)}`)).toBe('/invite/REDACTED');
   });
 });
 
@@ -347,6 +359,10 @@ describe('a long run of lower-case letters after a trigger word is a token', () 
 
   it.each([['/reset/kowgovqoobejqtutibydug'], ['/product/kowgovqoobejqtutibydugsv']])('leaves %s', (text) => {
     expect(redactText(text)).toBe(text);
+  });
+
+  test.prop([fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz'), minLength: 23, maxLength: 64 })])('any 23 letters or more are masked', (token) => {
+    expect(redactText(`/reset/${token}`)).toBe('/reset/REDACTED');
   });
 
   // ordinary long names of a help, documentation or blog page: none may read as a token
@@ -379,6 +395,10 @@ describe('a long run of lower-case letters after a trigger word is a token', () 
     'parameterization', 'reproducibility', 'virtualization', 'accountability', 'administratively', 'appropriateness',
     'biotechnological', 'chlorofluorocarbons', 'diversification', 'epidemiologically', 'interoperability', 'maintainability',
     'configurations', 'administrators', 'announcements', 'classifications', 'discontinuation', 'personalisation',
+    'magnetohydrodynamics', 'anthropomorphization', 'compartmentalisation', 'internationalizations', 'deinstitutionalisation',
+    'spectrophotometrically', 'psychophysiologically', 'immunoelectrophoresis', 'electrophysiologically', 'otorhinolaryngological',
+    'magnetoencephalography', 'psychoneuroimmunology', 'radiopharmaceuticals', 'crystallographically', 'photolithographically',
+    'counterdemonstrations',
     // the same, written as a slug of words
     'how-to-reset-your-password', 'getting-started-with-internationalization', 'frequently-asked-questions-about-shipping',
     'terms-and-conditions-of-service', 'privacy-policy-and-cookie-settings', 'announcing-our-new-mobile-application',
