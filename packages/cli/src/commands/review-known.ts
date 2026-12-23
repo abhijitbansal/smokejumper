@@ -23,11 +23,14 @@ export interface KnownFindings {
   more?: number;
 }
 
-/** What tells two pages of a site apart: the path, and the hash of a page that is routed by it (`#/`, `#!/`). */
+/**
+ * What tells two pages of a site apart: the path, the query (`/item?id=1` is not `/item?id=2`: a fault of one, listed as
+ * known for the other, would be left out there), and the hash of a page that is routed by it (`#/`, `#!/`).
+ */
 function pageKey(address: string): string {
   try {
     const url = new URL(address);
-    return `${url.pathname.replace(/\/+$/, '')}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
+    return `${url.pathname.replace(/\/+$/, '')}${url.search}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
   } catch {
     return address;
   }

@@ -99,6 +99,20 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(known).toEqual([['/pricing', undefined]]);
   });
 
+  // `/item?id=1` and `/item?id=2` are two pages: a fault of one, listed as known for the other, would be left out there
+  const item = (id: string, mode: 'crawl' | 'run', query: string): Report => {
+    const base = runOf(id, mode, ['/item']);
+    return { ...base, pages: base.pages.map((page) => ({ ...page, url: `http://localhost:3100/item${query}` })) };
+  };
+
+  it.each<[string, string, boolean]>([
+    ['lists nothing of the page with another query', '?id=2', false],
+    ['lists what was reported on the page with the same query (positive control)', '?id=1', true],
+  ])('%s', async (_what, earlierQuery, listed) => {
+    const { md } = await packedAfter(item(NOW, 'run', '?id=1'), [[item(EARLIER, 'crawl', earlierQuery), [{ route: '/item', title: 'Price is wrong' }]]]);
+    expect(md.includes('Price is wrong')).toBe(listed);
+  });
+
   const signedIn = (rep: Report): Report => ({ ...rep, run: { ...rep.run, signedIn: true } });
 
   // what a signed-in page said must not go to a model with the pack of a run that did not sign in
