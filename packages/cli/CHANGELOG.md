@@ -98,7 +98,7 @@
   - A tab that a click opens late, up to 5 seconds after it, is followed.
   - When several links of one name lead to the same address and nothing tells them apart, the first is clicked. They used to stop the step. Links that a script handles, links to the page itself, and links to delete, remove, cancel or sign out still stop it.
   - `Click "Archive"` no longer turns on a switch or ticks a box named "Archive and delete all" when "Archive" itself is on the page.
-  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name. A box that does not change is a warning, for `Check` and `Uncheck` too, and the expectation of the flow decides; one that asks first or turns partly ticked counts as changed.
+  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name. A box that does not change is a warning, for `Check` and `Uncheck` too, and the expectation of the flow decides; one that asks first or turns partly ticked counts as changed. A step that ticks a box and then does more, such as `check` and then `Order`, stops when the box does not change.
   - A step that has clicked, ticked or pressed a key, chosen an option or gone to an address and then fails is not tried a second way, and the flow is not run again for it, so nothing is sent twice. A filled field may be typed again, and an address that could not be connected to may be tried again.
   - A flow that downloads a file into a new tab no longer ends with `Invalid URL`.
   - When a journey clicks a text and a checkbox or switch holds the same words, it warns and names the box.
