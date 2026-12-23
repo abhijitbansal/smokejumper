@@ -24,6 +24,13 @@ const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
 const box = (attributes = ''): string => `<input class="sr" id="c" type="checkbox" ${attributes} onchange="${says('Changed')}">`;
 /** Two links written alike. */
 const twins = (attributes: string): string => `<a ${attributes}>Open</a><a ${attributes}>Open</a>`;
+/** A link in the header and one in the footer, to one address. */
+const apart = (header: string, footer: string): string => `<header><a href="/reference" ${header}>Open</a></header><footer><a href="/reference" ${footer}>Open</a></footer>`;
+/** What the header and the footer link carry, in pairs that say nothing about what a click does. */
+const SAYS_NOTHING: Array<[string, string]> = [
+  ...['data-testid', 'data-test', 'data-test-id', 'data-cy', 'data-qa', 'data-astro-source-file', 'data-astro-source-loc'].map((name): [string, string] => [`${name}="header"`, `${name}="footer"`]),
+  ...['data-v-', 'data-astro-cid-', 'data-s-'].map((marker): [string, string] => [`${marker}11aa=""`, `${marker}22bb=""`]),
+];
 /** Attributes that say a script or a library handles the click. */
 const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click'];
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
@@ -124,6 +131,13 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         ...Object.fromEntries(HANDLED.map((attribute, i) => [`/handled-${i}`, respond.html(page(twins(`href="/reference" ${attribute}="x"`)))])),
         '/data-differs': respond.html(page('<a href="/reference" data-row="1">Open</a><a href="/reference" data-row="2">Open</a>')),
         '/data-inside-differs': respond.html(page('<a href="/reference"><span data-row="1">Open</span></a><a href="/reference"><span data-row="2">Open</span></a>')),
+        // a header and a footer that differ in test labels or in the markers of scoped styles only
+        ...Object.fromEntries(SAYS_NOTHING.map(([header, footer], i) => [`/labelled-${i}`, respond.html(page(apart(header, footer)))])),
+        '/labelled-inside': respond.html(page('<header><a href="/reference"><span data-v-11aa="">Open</span></a></header><footer><a href="/reference"><span data-v-22bb="">Open</span></a></footer>')),
+        // every other difference counts, beside a test label and in a name that only begins like a marker
+        '/data-id-differs': respond.html(page(apart('data-testid="header" data-id="1"', 'data-testid="footer" data-id="2"'))),
+        '/data-version-differs': respond.html(page(apart('data-version="1"', 'data-version="2"'))),
+        '/data-size-differs': respond.html(page(apart('data-size="s"', 'data-size="l"'))),
         // these stay one choice: a section of this page that exists, and equal data
         '/section': respond.html(page(`${twins('href="#part"')}<h2 id="part">Part</h2>`)),
         '/data-same': respond.html(page(twins('href="/reference" data-track="nav"'))),
@@ -250,6 +264,9 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['is a hash route of this page', '/self-route'],
     ['two differ in their data', '/data-differs'],
     ['two differ in the data of what is inside them', '/data-inside-differs'],
+    ['two differ in data-id beside a test label', '/data-id-differs'],
+    ['two differ in data-version', '/data-version-differs'],
+    ['two differ in data-size', '/data-size-differs'],
     ...HANDLED.map((attribute, i): [string, string] => [`has ${attribute}`, `/handled-${i}`]),
   ])('takes none of two links of one address that %s', async (_what, url) => {
     const { result } = await runLinks(url, 'Click "Open"');
@@ -259,6 +276,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it.each([
     ['lead to a section of this page that exists', '/section'],
     ['hold the same data', '/data-same'],
+    ...SAYS_NOTHING.map(([header], i): [string, string] => [`differ only in ${header.split('=')[0]}`, `/labelled-${i}`]),
+    ['differ only in a style marker of what is inside them', '/labelled-inside'],
   ])('still clicks the first of two links that %s', async (_what, url) => {
     const { result } = await runLinks(url, 'Click "Open"');
     expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
