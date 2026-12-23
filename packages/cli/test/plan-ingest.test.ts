@@ -951,6 +951,6 @@ describe('plan --ingest outcome', () => {
 
     const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
 
-    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2 } });
+    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2, proposals: 0 } });
   });
 });
