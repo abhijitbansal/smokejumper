@@ -38,15 +38,32 @@ Files: `packages/core/src/flow-pass.ts`, `judge-input.ts`, `packages/cli/src/com
 - [ ] `summary.md` and the report's first screen name the statements that a review judged as failed, beside the verdict, without changing the exit code.
 - [ ] A request that repeats only because the run loads the page and a first step goes to the same page again is no duplicate-request finding.
 
-## Task 3: pictures in small jobs, then sort
-**Starts only after the AI part of the build before it is measured on the benchmark.**
+## Task 3: packs that fit the reader
+**Starts when the AI answers of the build before it are written; they come from a packed copy of that build and its frozen skill.** Source: the notes of the site agents. Two writers, split by files.
 
-Files: `packages/cli/src/commands/review-visual.ts`, `review-visual-text.ts`, `review-pack.ts`, `review-merge.ts`, `packages/cli/src/analyze/pack.ts`, `flags.ts`, `skills/smokejumper/references/{review,analyze,answer,checklist}.md`, `SKILL.md`, their tests.
-- [ ] One picture job per 2 routes (`review/visual-1.md`, ...), each with its own answer file and usable by a fresh reader; for an agent without helpers the text says to finish and save one job before opening the next.
-- [ ] Each job says how much of each page its pictures do not show.
-- [ ] A `found: true` with no finding on that page is a warning at the ingest.
-- [ ] A last step sorts before attaching: join one kind of small fault, drop taste and third-party content, name the evidence for a claim about a link or a missing thing. The findings of the crawl's review that a spec run would repeat are listed as known.
-- [ ] An anomaly needs a cause and what it costs a visitor. The analysis pack fits one file read (under 20,000 tokens by characters / 4); flags name the page address with its query, masked.
+### 3a: the review packs
+Files: `packages/cli/src/commands/review-{visual,visual-text,pack,merge,findings}.ts`, `skills/smokejumper/references/{review,answer,checklist}.md`, `SKILL.md`, `docs/review.md`, their tests.
+- [ ] One picture job per 2 routes (`review/visual-1.md`, ...), each with its own answer file, usable by a fresh reader. For an agent without helpers the text says to finish and save one job before opening the next.
+- [ ] Each job lists, per route, what is already reported: the code checks and, when `answer.json` is there, its titles. The reader leaves those out.
+- [ ] The ingest takes all the answer files and drops a repeat itself, across the files and against the code checks, and says which it dropped and why. It drops only what is clearly the same (route, element or quoted text, kind); in doubt both stay. Nobody edits an answer file by hand.
+- [ ] The questions are answered once per page, not per page and width; the file says the type of every key and names the keys of `reviewer`.
+- [ ] A `found: true` with no finding on that page is a warning at the ingest. Each job says how much of a page its pictures do not show.
+- [ ] A blank area of a frame, a video or a lazy box in a picture is no finding unless the page text or a second picture supports it.
+- [ ] A last step sorts before attaching: join one kind of small fault, drop taste and third-party content, name the evidence for a claim about a link or a missing thing.
+- [ ] The pack of a spec run lists what the review of an earlier run of the same pages already reported, as known.
+- [ ] Lines that every route shares are written once. Long selectors are shortened. The start page is always among the reviewed pages.
+- [ ] The line about judge inputs says the one cause that applies.
+
+### 3b: the analysis pack and the plan pack
+Files: `packages/cli/src/analyze/*.ts`, `packages/cli/src/commands/plan-pack.ts`, `plan-ingest.ts` (after the fix pass on them is merged), `skills/smokejumper/references/analyze.md`, `docs/`, their tests.
+- [ ] The analysis pack is at most 40,000 characters for 12 routes at 4 widths. Measured: one token is about 2.1 characters in this file, not 4, and a reader stops at 25,000 tokens. File paths are given once as a pattern relative to the run folder; a route with no flag takes one line.
+- [ ] Addresses that differ only in a part made anew for each view (a long id, a hash, a number run) count as one endpoint in the comparison. A new or gone endpoint of a third party is one line in total.
+- [ ] Flags for the patterns that agents found by hand: a page that redirects to itself or through several hops, the same data asked for more than once by one page, a slow answer body, files with a hash in their name and no cache header, images that fail.
+- [ ] A slow page whose time went into waiting for the first byte or into connecting is flagged once, as the network or server, not once per metric.
+- [ ] An anomaly needs a cause and what it costs a visitor.
+- [ ] The plan pack says how `Click` and `shows` match a name, at which widths flows run, which links hide on a narrow screen and which open a new tab, and that a page text was cut. Links that every route shares are listed once.
+- [ ] `plan --ingest` warns when a `Click` text names no element or several of the page, and when an `expect` already holds before the flow starts. Its last line says to accept the proposals first; one sentence about proposals, not one per spec.
+- [ ] Image requests that fail on a page are reported by the code checks too: find out why the images of one site that answered 403 were not.
 
 ## Task 4: clicks and cards
 Files: `packages/ai/src/rules.ts`, `flow-step.ts`, `packages/report/src/groups.ts`, their tests.
