@@ -55,7 +55,7 @@ export interface RunSession {
   refusals: Refusals;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
-  /** The start URL a crawl was given, while it admits it: the query rule does not apply to its own query. */
+  /** The start URL a crawl was given, while it admits it: the query rule reads it and its redirect hops apart. */
   typedStart?: string;
   /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
   robots?: { origin: string; start: string[]; rules: RobotsRules };
@@ -140,25 +140,17 @@ export function recordLeftOutByRedirect(s: RunSession, requested: string): void 
 
 /**
  * Whether `url`, or the query inside its hash, carries a parameter `crawl.excludeQuery` names; the link is then counted as
- * left out (D438).
+ * left out (D438). While the start address is admitted, its plain query and that of its redirect hops is not judged, and a
+ * query inside a hash only for a visit that carries credentials (`signedIn`) and is not the one the user typed.
  */
-export function leftOutByQuery(s: RunSession, url: URL): boolean {
+export function leftOutByQuery(s: RunSession, url: URL, signedIn = s.hasAccess): boolean {
   const listed = s.plan.excludeQuery ?? [];
-  const byQuery = hasListedQuery(url, listed);
-  const byHashQuery = hashQueryListed(url, listed);
-  if (!(byQuery || byHashQuery) || isTypedQuery(s, url, byQuery, byHashQuery)) return false;
+  const typed = s.typedStart;
+  const byQuery = typed === undefined && hasListedQuery(url, listed);
+  const judgesHash = typed === undefined || (signedIn && hashQueryUrl(url)?.search !== hashQueryUrl(new URL(typed))?.search);
+  if (!byQuery && !(judgesHash && hashQueryListed(url, listed))) return false;
   s.queryLinks.add(url.href);
   return true;
-}
-
-/**
- * Whether the listed parameters of `url` came with the start address the user typed: the same query, and for a hash page the
- * same query inside the hash. So a move to https, to `www.` or to a trailing slash is followed; another listed query is not.
- */
-function isTypedQuery(s: RunSession, url: URL, byQuery: boolean, byHashQuery: boolean): boolean {
-  if (s.typedStart === undefined) return false;
-  const typed = new URL(s.typedStart);
-  return (!byQuery || url.search === typed.search) && (!byHashQuery || hashQueryUrl(url)?.search === hashQueryUrl(typed)?.search);
 }
 
 /** Whether the robots.txt of the crawl origin disallows `url`; the link is then counted as left out (D439). */
@@ -171,7 +163,7 @@ export function leftOutByRobots(s: RunSession, url: URL): boolean {
 // A probe that carries credentials stops before a logout or delete address and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
   const named = addressPaths(url).some((path) => isLeftOut(s, path) || (s.plan.mode === 'crawl' && isExcludedPath(s, path)));
-  return destructiveRoute(url) !== undefined || named || leftOutByQuery(s, url) || leftOutByRobots(s, url);
+  return destructiveRoute(url) !== undefined || named || leftOutByQuery(s, url, true) || leftOutByRobots(s, url);
 }
 
 // What the messages of a crawl call the lists that left a page out.

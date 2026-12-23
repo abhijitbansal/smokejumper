@@ -4,7 +4,7 @@ import { matchesExcludeGlobs } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
 import { savedPageText } from './page-text';
 import { cleanAppVersion } from './app-version';
-import { isDestructivePath, maskPath } from './destructive-paths';
+import { destructiveRoute, maskPath } from './destructive-paths';
 import { addressPaths, isHashPage, routeOfUrl } from './hash-page';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
@@ -78,7 +78,7 @@ function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<stri
     const paths = addressPaths(u);
     // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
     // on the safety list, also when a built-in exclude matches it too (D304): that list is checked first
-    if (guard && paths.some(isDestructivePath)) {
+    if (guard && destructiveRoute(u) !== undefined) {
       st.skippedPaths.add(routeOfUrl(u));
       continue;
     }
