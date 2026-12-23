@@ -181,6 +181,21 @@ describe('how long after an action a tab counts as its own', () => {
     expect(tabs.openedLater()).toBe(true);
   });
 
+  it.each([
+    ['on the app', tabRequest, null],
+    ['on another origin', request('http://other.test/x'), 'http://other.test'],
+  ])('gives a tab asked for too late, %s, no place of an older one that never came', async (_what, asked, stopped) => {
+    const { tabs, first, emit, pass, stop } = clickedAgo(1000, stopped);
+    emit('request', tabRequest); // a download: no page comes of it
+    await tabs.follow(first);
+    pass(9000);
+    emit('request', asked);
+    stop();
+    emit('page', stopped === null ? openedTab : stoppedTab);
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.openedLater()).toBe(true);
+  });
+
   it('counts from the end of the action, not from its start', async () => {
     const { tabs, first, emit, pass } = quietContext();
     tabs.mark();

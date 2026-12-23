@@ -73,6 +73,8 @@ export async function guardOrigin(context: BrowserContext, origin: string): Prom
     foreignOrigin: (page) => {
       const seen = guard.takeBlocked(page);
       if (seen !== null) return seen;
+      // the new tab of a download has a page and no address at all
+      if (!URL.canParse(page.url())) return null;
       const landed = new URL(page.url());
       if (landed.protocol !== 'http:' && landed.protocol !== 'https:') return null;
       return landed.origin === origin ? null : landed.origin;

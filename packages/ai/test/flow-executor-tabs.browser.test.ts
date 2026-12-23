@@ -11,6 +11,9 @@ import { client, QUICK } from './flow-executor-harness';
 
 const page = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body><main>${body}</main></body></html>`;
 
+/** Opens `url` 7 s after the click, past the time a tab is the click's, and writes Done after that. */
+const later = (url: string): string => `setTimeout(() => window.open('${url}'), 7000); setTimeout(() => { document.querySelector('h1').textContent = 'Done'; }, 8500)`;
+
 let browser: Browser;
 let site: TestServer;
 let other: TestServer;
@@ -54,6 +57,13 @@ beforeAll(async () => {
       '/help-slow': respond.delay(3000, respond.html(page('<h1>Help centre</h1><button onclick="this.after(\'Sent\')">Ask</button>'))),
       '/partner-late': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Partner</a>`)),
       '/partner-window-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 1000)">Partner</button>`)),
+      // a click that downloads, in a new tab that never comes, and a tab the page opens by itself 7 s later
+      '/export-own': respond.html(page(`<h1>Shop</h1><a href="/export.csv" target="_blank" onclick="${later('/help')}">Export</a>`)),
+      '/export-partner': respond.html(page(`<h1>Shop</h1><a href="/export.csv" target="_blank" onclick="${later(`${other.url}/x`)}">Export</a>`)),
+      '/export.csv': (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="export.csv"' });
+        res.end('a,b\n');
+      },
       // a tab of its own at once, and one on another origin while the flow settles on the first
       '/partner-after-own': respond.html(page(`<h1>Shop</h1><button onclick="window.open('/help'); setTimeout(() => window.open('${other.url}/x'), 3750)">Help</button>`)),
       // the page opens a tab on its own, a while after it loaded
@@ -191,6 +201,17 @@ describe('a tab that opens a moment after the click', () => {
     const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']), client(fake));
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(other.requests).toEqual([]);
+  });
+
+  it.each([
+    ['on the app', '/export-own'],
+    ['on another origin', '/export-partner'],
+  ])('is not the tab of a click that only downloaded, %s', async (_what, url) => {
+    const { result } = await run(tabSpec(url, ['Click Export'], 'shows "Done"'), null, QUICK.settleMs, false, { resolveMs: 9000 });
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed' }], expect: { status: 'passed' } });
+    expect(site.requests.map((r) => r.url)).toContain('/export.csv'); // positive control: the click asked for the file
     expect(other.requests).toEqual([]);
   });
 

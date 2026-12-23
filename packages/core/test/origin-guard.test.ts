@@ -1,6 +1,6 @@
 // What the origin guard keeps of the new tabs it stopped. The route itself is run against a browser in
 // origin-guard.browser.test.ts; here its handler is called with made-up requests.
-import type { BrowserContext, Route } from 'playwright';
+import type { BrowserContext, Page, Route } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { guardOrigin } from '../src/origin-guard';
 
@@ -32,6 +32,12 @@ describe('the new tabs the guard stopped', () => {
     stopNewTab('http://partner.test/c');
     expect(guard.takeBlockedNewTabs()).toEqual(['http://partner.test', 'http://ads.test']);
     expect(guard.takeBlockedNewTabs()).toEqual([]);
+  });
+
+  it('include no page without an address, as the new tab of a download has none', async () => {
+    const { guard } = await guardAlone();
+    expect(guard.foreignOrigin({ url: () => '' } as unknown as Page)).toBeNull();
+    expect(guard.foreignOrigin({ url: () => 'http://partner.test/a' } as unknown as Page)).toBe('http://partner.test'); // positive control
   });
 
   it('are forgotten when every mark is taken, which gives the latest', async () => {

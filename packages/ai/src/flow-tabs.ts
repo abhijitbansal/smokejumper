@@ -110,8 +110,11 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     if (!isNewTabRequest(request)) return;
     unasked = unasked.filter((at) => now() - at <= REQUEST_AFTER_PAGE_MS);
     if (unasked.length > 0) unasked.shift();
-    else if (tooLate()) return void (later = true);
-    else coming.push(now());
+    else if (tooLate()) {
+      // its page is on the way: an older request that never gave one must not lend it its place
+      coming = [];
+      return void (later = true);
+    } else coming.push(now());
     requests.push(new URL(request.url()).origin);
   };
   context.on('page', onPage);
