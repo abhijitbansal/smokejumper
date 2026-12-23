@@ -227,11 +227,12 @@ function cannotTell(c: Crawler): void {
 }
 
 /**
- * A link that the crawl does not read. When its own address is a sign-in, the run knows of one and has not seen what
- * stands there.
+ * A link that the crawl does not read. When one of its `addresses`, its own or the one it was redirected to, is a
+ * sign-in, the run knows of one and has not seen what stands there.
  */
-function leaveUnread(c: Crawler, url: string): null {
-  if (isSignInAddress(url, c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS)) cannotTell(c);
+function leaveUnread(c: Crawler, ...addresses: string[]): null {
+  const loginPaths = c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS;
+  if (addresses.some((address) => isSignInAddress(address, loginPaths))) cannotTell(c);
   return null;
 }
 
@@ -450,10 +451,13 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   c.budget.asked.add(placeOf(url));
   const probed = await probeAdmission(c, a);
   const landing = landingOfProbe(c, a, probed);
-  if (landing === null) return NOTHING_THERE.has(probed.res.status) ? null : leaveUnread(c, url);
-  if (refusedLanding(c, a, landing.admitted)) return leaveUnread(c, url);
-  if (await refusedOnReprobe(c, a, landing.admitted)) return leaveUnread(c, url);
-  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return leaveUnread(c, url);
+  // where the probe ended, which is not `landing.admitted` for a page that is kept as requested
+  const landed = keepHashPage(probed.res.finalUrl ?? probed.probedFrom, probed.probedFrom);
+  const unread = (): null => leaveUnread(c, url, landed);
+  if (landing === null) return NOTHING_THERE.has(probed.res.status) ? null : unread();
+  if (refusedLanding(c, a, landing.admitted)) return unread();
+  if (await refusedOnReprobe(c, a, landing.admitted)) return unread();
+  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return unread();
   if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
@@ -463,7 +467,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // be found after a variant of it was taken; a page kept as requested is a problem to report
   const dropsAsLanguage = !isStart && !landing.keepRequested && !isSpecAddress(c, landing.admitted);
   if (dropsAsLanguage && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
-  return admitPage(c.budget, cache, landing.admitted, landing.keepRequested, () => leaveUnread(c, url));
+  return admitPage(c.budget, cache, landing.admitted, landing.keepRequested, unread);
 }
 
 /** The jobs of one round: each admitted page at each crawl viewport. */

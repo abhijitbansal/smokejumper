@@ -114,6 +114,8 @@ beforeEach(async () => {
       '/account': (_req, res) => accountAnswer(res),
       '/login': (_req, res) => accountAnswer(res),
       '/login/': (_req, res) => accountAnswer(res),
+      '/signin': html('Sign in'),
+      '/sso/terms': (_req, res) => void res.writeHead(200, { 'content-type': 'application/pdf' }).end('x'),
       '/robots.txt': (_req, res) => void res.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /login\n'),
     },
   });
@@ -601,6 +603,29 @@ describe('a rule that every page of a crawl has to clear', () => {
     ['is redirected to an excluded path', sendsTo('/d'), { excludes: ['/d'] }],
   ])('keeps its findings when a link to /login %s', async (_name, answer, limits) => {
     expect(await crawledTo(['/login'], answer, limits)).toEqual([1, []]);
+  });
+
+  // the address a link is redirected to is one the run knows of too
+  it.each<[string, (res: ServerResponse) => void, Crawled]>([
+    ['past the page limit', sendsTo('/signin'), { maxPages: 2 }],
+    ['that is excluded', sendsTo('/signin'), { excludes: ['/signin'] }],
+    ['that is a file', sendsTo('/sso/terms'), {}],
+  ])('keeps its findings when a link is redirected to a sign-in %s', async (_name, account, limits) => {
+    expect(await crawled(account, limits)).toEqual([1, []]);
+  });
+
+  it('keeps its findings when the page of a spec, kept as requested, is redirected to a sign-in past the page limit', async () => {
+    const specs = [mkSpecIn(root, 'account', 'route: /account\npurpose: p\nstatus: approved')];
+    expect(await crawled(sendsTo('/signin'), { maxPages: 2, plan: { specs } })).toEqual([1, []]);
+  });
+
+  it.each<[string, (res: ServerResponse) => void, Crawled]>([
+    ['to a sign-in that is read', sendsTo('/signin'), {}],
+    ['to a sign-in that is not there', sendsTo('/auth/gone'), {}],
+    ['past the page limit to another page', sendsTo('/d'), { maxPages: 2 }],
+  ])('leaves them out when a link is redirected %s', async (_name, account, limits) => {
+    answers['/signin'] = { runFacts: ['clear'] };
+    expect(await crawled(account, limits)).toEqual([0, ['missing-headers']]);
   });
 
   it('keeps its findings when a link to a sign-in is left out for a query that acts', async () => {
