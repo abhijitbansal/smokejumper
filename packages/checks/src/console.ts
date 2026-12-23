@@ -43,6 +43,9 @@ type Proof =
 
 const OWN: Proof = { kind: 'own' };
 
+/** Whether nothing that is seen later can make this proof the app's own: leaving one out at a limit loses nothing. */
+const isNeverOwn = (proof: Proof): boolean => proof.kind === 'unasked';
+
 const keyOf = (proof: Proof): string => (proof.kind === 'own' ? 'own' : `${proof.kind} ${proof.kind === 'frame' ? proof.url : proof.origin}`);
 
 /** How the documents of one origin answered. */
@@ -197,7 +200,7 @@ class ConsoleSession implements CheckSession {
     if (same) {
       // one occurrence from the app itself makes the finding the app's again
       if (same.proofs.size < MAX_PROOFS_PER_TEXT || same.proofs.has(keyOf(proof))) same.proofs.set(keyOf(proof), proof);
-      else same.proofs.set(keyOf(OWN), OWN);
+      else if (!isNeverOwn(proof)) same.proofs.set(keyOf(OWN), OWN);
       return;
     }
     const entry: Text = { raw: text, suppressedBy, phase, proofs: new Map([[keyOf(proof), proof]]) };
@@ -211,7 +214,7 @@ class ConsoleSession implements CheckSession {
     const key = keyOf(proof);
     if (seen.dropped.has(key)) return;
     if (seen.dropped.size < MAX_FOLDED_TEXTS) seen.dropped.set(key, [shown, entry]);
-    else seen.unjudged = true;
+    else if (!isNeverOwn(proof)) seen.unjudged = true;
   }
 
   /**

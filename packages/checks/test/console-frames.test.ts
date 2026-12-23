@@ -425,6 +425,35 @@ describe('the documents asked where a message was written', () => {
     expect(gating(findings)).toEqual([[true]]);
   });
 
+  // past the messages that are asked, a proof says only that nothing was looked at: however many there are, none is the app's
+  const sites = (count: number) => Array.from({ length: count }, (_, i) => `https://site${i}.example/ad.js`);
+
+  it('stays advisory when past those one text comes at addresses of more sites than are told apart', async () => {
+    const [, findings] = await asking((p) => {
+      times(p, ASKED);
+      for (const site of sites(11)) p.log('no fill', site, 1, 1);
+    });
+    expect(gating(findings)).toEqual([[false]]);
+  });
+
+  it('gates that text when the page writes it too', async () => {
+    const [, findings] = await asking((p) => {
+      times(p, ASKED);
+      for (const site of sites(11)) p.log('no fill', site, 1, 1);
+      p.log('no fill', `${APP}/app.js`, 1, 1);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it('stays advisory when the texts past the list come at addresses of more sites than are kept', async () => {
+    const [, findings] = await asking((p) => {
+      times(p, ASKED);
+      for (let i = 0; i < MAX_FOLDED_TEXTS; i++) p.log(`no fill ${i}`, script, 1, 1);
+      sites(MAX_FOLDED_TEXTS + 1).forEach((site, i) => p.log(`no fill ${MAX_FOLDED_TEXTS + i}`, site, 1, 1));
+    });
+    expect(gating(findings).map((texts) => texts.includes(true))).toEqual([false]);
+  });
+
   it('counts no message at an address of the page\'s own', async () => {
     const [reads, findings] = await asking((p) => {
       times(p, ASKED + 3, `${APP}/app.js`);
