@@ -104,6 +104,8 @@ const routes: Record<string, RouteHandler> = {
   '/perf/module.js': send({ ...js, 'cache-control': CACHED }, 'export {};'),
   '/perf/small.css': send({ 'content-type': 'text/css; charset=utf-8', 'cache-control': CACHED }, cssOfBytes(1000, 4)),
   '/perf/photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(400, 300, 5)),
+  // 88 KB: over the size floor, but a right-sized copy would save less than 100 KB
+  '/perf/small-photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(200, 150, 6)),
   '/perf/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)),
   '/perf/used.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(USED_JS)),
   // a 1x1 PNG after `?ms=` milliseconds (none: at once); cacheable, so only its time is worth a finding
@@ -281,6 +283,14 @@ describe('perf check', () => {
         url: `${env.server.url}/perf/photo.bmp`,
         devServer: false,
       });
+    });
+
+    it('raises nothing for an image shown far smaller than it is when a right-sized one would save little, and the log shows it was read', async () => {
+      const r = await run('clean-oversized-small-saving');
+      const photo = (await requestLog(r)).find((e) => e.url.endsWith('/perf/small-photo.bmp'));
+      expect(photo).toMatchObject({ resourceType: 'image', status: 200, bodyBytes: 90_054 });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
     });
 
     it('raises nothing for an image shown at its natural size, a data: image and an img with no src, and the log shows the image was read', async () => {

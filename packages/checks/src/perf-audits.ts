@@ -50,6 +50,8 @@ export interface AuditOptions {
 }
 
 const BYTES_PER_KB = 1024;
+/** What a right-sized picture has to save before `oversized-image` is worth a row: less is not worth a second file. */
+const MIN_IMAGE_SAVING_BYTES = 100 * BYTES_PER_KB;
 const TEXT_TYPES = new Set([
   'application/javascript',
   'application/x-javascript',
@@ -461,7 +463,10 @@ export function auditImages(
     const renderedArea = image.renderedWidth * image.renderedHeight;
     const neededPixels = renderedArea * opts.devicePixelRatio ** 2;
     const naturalArea = image.naturalWidth * image.naturalHeight;
-    if (renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
+    // by estimate, a file sized for where it is shown is smaller by the share of its pixels that are not needed
+    const saved = entry.bodyBytes * (1 - neededPixels / naturalArea);
+    const overShown = renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels;
+    if (overShown && saved >= MIN_IMAGE_SAVING_BYTES && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
       const ratio = naturalArea / neededPixels;
       oversized.push({
         ...base,

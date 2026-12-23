@@ -195,7 +195,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
-| `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this |
+| `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this. A right-sized file must also save at least 100 KB by estimate, so a value under about 100 changes nothing |
 | `perf.uncompressedTextMinKb` | number above 0, KB | `10` | `perf` check: a text response (HTML, CSS, JS, JSON, SVG) sent with no `content-encoding` must be larger than this |
 | `perf.largeJsKb` | number above 0, KB | `300` | `perf` check: one script that transfers more than this |
 | `perf.heavyPageKb` | number above 0, KB | `3072` | `perf` check: the whole page transfers more than this |
