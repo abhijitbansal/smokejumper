@@ -2,7 +2,7 @@ import { hasListedQuery, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spe
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
-import { isDestructivePath, maskPath } from './destructive-paths';
+import { destructiveRoute, isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
 import { hasHttpAccess } from './http-access';
 import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
@@ -282,7 +282,7 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
 function lostSignIn(c: Crawler, a: Admission, m: MoveState): Landing | null {
   const stopped = new URL(m.res.finalUrl ?? a.url);
   // a stop before a logout path, or before a hash whose query acts, is never a lost sign-in: the page stays unloaded
-  if (addressPaths(stopped).some(isDestructivePath) || hashQueryListed(stopped, c.s.plan.excludeQuery ?? [])) return null;
+  if (destructiveRoute(stopped) !== undefined || hashQueryListed(stopped, c.s.plan.excludeQuery ?? [])) return null;
   if ((a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return null;
   const landing = classifyAdmission(c, a, m);
   return landing?.keepRequested === true && landing.problem !== 'redirected-offsite' ? landing : null;

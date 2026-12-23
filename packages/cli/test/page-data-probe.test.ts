@@ -17,6 +17,8 @@ beforeAll(async () => {
       '/': respond.html('<p>app</p>'),
       '/out': respond.redirect('/#/logout'),
       '/door': respond.redirect('/#!/admin/users'),
+      '/bye': respond.redirect('/#logout'),
+      '/help': respond.html('<p>help</p>'),
     },
   });
 });
@@ -24,6 +26,19 @@ afterAll(() => site.close());
 beforeEach(() => {
   site.requests.length = 0;
 });
+
+/** A browser whose one page loads whatever it is given and then stands at `landed`, as when a script moved it. */
+const browserThatEndsOn = (landed: string): Browser => {
+  const page = {
+    on: () => undefined,
+    goto: async (url: string) => ({ status: () => 200, headers: () => ({ 'content-type': 'text/html' }), url: () => url }),
+    waitForLoadState: async () => undefined,
+    evaluate: async () => [],
+    url: () => landed,
+  };
+  const context = { on: () => undefined, route: async () => undefined, newPage: async () => page, close: async () => undefined };
+  return { newContext: async () => context } as unknown as Browser;
+};
 
 describe('visit with a page that exclude names', () => {
   it('does not load a page whose redirect leads to it (positive control: the probe runs when there is time)', async () => {
@@ -43,9 +58,21 @@ describe('visit with http access, for a redirect into a hash page', () => {
   it.each([
     ['/out', 'it redirects to a logout or delete path (/#/logout)'],
     ['/door', 'redirected to the excluded path /#!/admin/users'],
+    // a router with no slash acts on this one
+    ['/bye', 'it redirects to a logout or delete path (/#logout)'],
   ])('does not load %s', async (door, error) => {
     const page = await visit(browser, `${site.url}${door}`, false, { headers: { 'x-bypass': '1' } }, ['/admin/**']);
     expect(page).toMatchObject({ status: null, error: expect.stringContaining(error) });
     expect(site.requests.map((q) => q.url)).toEqual([door]);
+  });
+
+  it('hands on nothing of a page that a script moved to such a hash', async () => {
+    const page = await visit(browserThatEndsOn(`${site.url}/help#logout`), `${site.url}/help`, false, { headers: { 'x-bypass': '1' } });
+    expect(page).toMatchObject({ status: null, error: expect.stringContaining('it redirects to a logout or delete path (/help#logout)') });
+  });
+
+  // the anchor of the asked address is the link's own word, not a place the app sent the visit to
+  it('goes on to a page asked with such an anchor', async () => {
+    await expect(visit(browser, `${site.url}/help#delete-account`, false, { headers: { 'x-bypass': '1' } })).rejects.toThrow(NO_BROWSER);
   });
 });

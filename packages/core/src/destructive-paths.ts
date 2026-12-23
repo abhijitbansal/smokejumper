@@ -32,6 +32,18 @@ export function isDestructivePath(pathname: string): boolean {
   });
 }
 
+/**
+ * The route to name of an address that a redirect or a script led to, when it is a logout or delete one; else undefined.
+ * `asked` is the address the visit was given. A hash that `asked` did not have is read too, although it names no page: a
+ * router with no slash acts on `#logout`. Its words are decoded twice, as a router may.
+ */
+export function destructiveRoute(to: URL, asked?: URL): string | undefined {
+  if (addressPaths(to).some(isDestructivePath)) return routeOfUrl(to);
+  if (to.hash === (asked?.hash ?? '')) return undefined;
+  const words = to.hash.replace(/^#!?/, '').split('?')[0] as string;
+  return isDestructivePath(decodeSegment(decodeSegment(words))) ? `${to.pathname}${to.hash.split('?')[0]}` : undefined;
+}
+
 /** The request types that load a file and do nothing else. */
 const FILE_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
 /** The extensions of such a file; a development server serves source files (`.tsx`, `.vue`, `.scss`) as scripts. */
@@ -125,10 +137,8 @@ export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPath
   return {
     check: async (url) => {
       const status = await links.check(url);
-      if (status.skipped && status.finalUrl !== undefined) {
-        const stopped = new URL(status.finalUrl);
-        if (addressPaths(stopped).some(isDestructivePath)) skipped.add(routeOfUrl(stopped));
-      }
+      const route = status.skipped && status.finalUrl !== undefined ? destructiveRoute(new URL(status.finalUrl)) : undefined;
+      if (route !== undefined) skipped.add(route);
       return status;
     },
   };
