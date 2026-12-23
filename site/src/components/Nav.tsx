@@ -28,8 +28,11 @@ export function Nav() {
       </nav>
       <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} pages={[howNav, configNav]} onGo={go} />
       <nav className="nav__end" aria-label={tryNav.pages}>
-        <a className="nav__github" href={site.repo} rel="noopener">
+        <a className="nav__ext" href={site.repo} rel="noopener">
           {nav.github}
+        </a>
+        <a className="nav__ext" href={site.npm} rel="noopener">
+          {nav.npm}
         </a>
         {/* a page of its own, not a section: a plain link, no scroll handler */}
         <a className="nav__try" href={tryNav.href}>
