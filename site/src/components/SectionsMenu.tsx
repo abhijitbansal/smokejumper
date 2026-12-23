@@ -4,10 +4,10 @@ import { menuAfter, type MenuEvent } from '../lib/menu';
 export type MenuLink = { readonly label: string; readonly href: string };
 
 /**
- * The section links of the top bar under 72 rem, where the bar has no room for them (T24). A native <details>, so
+ * The section links of the top bar under 76 rem, where the bar has no room for them (T24). A native <details>, so
  * every section is reachable with scripts off, on the Try it page that is built into plain markup and on any phone.
  * The script adds what a menu is expected to do: Escape closes it and the focus goes back to its button, and a link,
- * a click outside or the focus leaving it closes it too. From 72 rem the bar's own list shows and this is hidden.
+ * a click outside or the focus leaving it closes it too. From 76 rem the bar's own list shows and this is hidden.
  */
 export function SectionsMenu({
   label,

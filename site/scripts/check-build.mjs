@@ -15,10 +15,11 @@ const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 const { tryNav, tryMeta, tryCommandLines, tryPrompts, tryFooter } = await import('../src/try-content.ts');
-const { nav, howNav, slash, captures } = await import('../src/content.ts');
+const { nav, site, howNav, slash, captures } = await import('../src/content.ts');
 const { menuAfter } = await import('../src/lib/menu.ts');
 const { mayAutoplay } = await import('../src/lib/motion.ts');
 const how = await import('../src/how-content.ts');
+const { THEME } = await import('../../packages/report/src/html/theme.ts');
 
 for (const file of ['index.html', 'try.html']) {
   if (!existsSync(join(dist, file))) problems.push(`dist/${file} is missing: run npm run build first`);
@@ -84,9 +85,23 @@ if (!problems.length) {
     }
   }
 
+  // One logo: the tab icon and the mark of the bar are the parachute of the report (D319), in its colours.
+  const icon = read('dist/favicon.svg');
+  const { path, plate, mark } = THEME.favicon;
+  for (const part of [path, `.p{fill:${plate}}`, `.m{fill:${mark}}`]) {
+    if (!icon.includes(part)) problems.push(`dist/favicon.svg is not the mark of the report (THEME.favicon of packages/report): it lacks ${part}`);
+  }
+
+  // The npm link is in the bar of all three pages. The main page is drawn by scripts, so look in its source.
+  if (!/href=\{site\.npm\}/.test(read('src/components/Nav.tsx'))) problems.push('src/components/Nav.tsx does not link to site.npm');
+  for (const [name, html] of [['try.html', tryPage], ['how.html', existsSync(join(dist, 'how.html')) ? read('dist/how.html') : '']]) {
+    const end = /<nav class="nav__end"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+    if (!end.includes(`href="${site.npm}"`)) problems.push(`dist/${name}: the top bar has no link to the npm package`);
+  }
+
   checkHowPage(mainPage, tryPage, bundles);
 
-  // T24, the section menu under 72 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
+  // T24, the section menu under 76 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
   // holds a link to every section of the main page. The main page draws its own menu by script from the same component.
   const menu = /<details[^>]*class="nav__menu"[^>]*>([\s\S]*?)<\/details>/.exec(tryPage)?.[1];
   if (!menu) problems.push('dist/try.html: no <details class="nav__menu"> in the markup, so there is no menu without a script');

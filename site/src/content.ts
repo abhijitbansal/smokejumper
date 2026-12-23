@@ -12,6 +12,7 @@ export const site = {
   name: 'smokejumper',
   version: '0.4.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
+  npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
   /** On what came with this release. docs/releasing.md moves it at each release. */
   badge: 'New in 0.4.0',
@@ -31,8 +32,9 @@ export const nav = {
   ],
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
+  npm: 'npm',
   skip: 'Skip to content',
-  /** The button that opens the section links under 72 rem, where the bar has no room for them. */
+  /** The button that opens the section links under 76 rem, where the bar has no room for them. */
   menu: 'Sections',
 } as const;
 

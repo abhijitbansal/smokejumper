@@ -66,6 +66,7 @@ describe('site workflow', () => {
         'commands/**',
         'packages/cli/src/init/config-template.ts',
         'packages/spec/src/config-reference.ts',
+        'packages/report/src/html/theme.ts',
         '.github/workflows/site.yml',
       ].sort(),
     );
