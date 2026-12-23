@@ -556,7 +556,7 @@ function attachLines(pack: ReviewPack): string[] {
     '## Attach the answer',
     '',
     ...(jobs.length > 0
-      ? ['When the answer files are written, run the line below. It takes `answer.json` and the answer of each picture job. Leave out the `--ingest` of a job you did not do.']
+      ? ['When the answer files are written, run the line below. It takes `answer.json` and the answer of each picture job, drops a repeat itself and says which, so do not edit an answer file for that. Leave out the `--ingest` of a job you did not do.']
       : ['When the answer file is written, run:']),
     '',
     '```sh',
@@ -636,7 +636,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '',
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
-    '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.',
+    '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
     '- Do not change any code or file of the project because of a finding.',
     '',

@@ -63,7 +63,7 @@ An answer:
 | `suggestion` | no | up to 500 characters |
 | `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of a picture job's answer (`visual-answer-1.json` and so on) needs it; in `answer.json` it is optional |
 
-Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.
+Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. The attach drops a finding an earlier file already has and says which; two it keeps that are alike get a number behind the later title.
 
 ### Each verdict in `judgments`
 

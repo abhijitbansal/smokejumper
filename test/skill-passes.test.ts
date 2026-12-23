@@ -38,7 +38,8 @@ describe('the skill runs the visual pass as a job of its own', () => {
 
   it('attaches both answers, and reports a problem once', () => {
     expect(lineOf(review, '9. **Attach it.**')).toContain("--ingest '<run directory>/review/visual-answer-1.json'");
-    expect(lineOf(review, '8. **Write the answer**')).toContain('the same route, title and category');
+    expect(lineOf(review, '8. **Write the answer**')).toContain('Do not take repeats out of an answer file by hand: the attach drops');
+    expect(lineOf(review, '9. **Attach it.**')).toContain('It prints a line `dropped ...` for each repeat it left out');
   });
 });
 

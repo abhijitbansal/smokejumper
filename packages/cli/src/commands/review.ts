@@ -222,6 +222,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     },
     refreshable: refresh.refreshable,
     judgeOnly: packed?.judgeOnly === true,
+    codeFindings: report.findings,
   });
   if (!merged.ok) {
     const shown = merged.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
@@ -247,17 +248,22 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   const code = await writeReport(dir, place, next, io, options, refreshing);
   if (code !== 0) return code;
   setOutcome(io, 'review', { specUpdates: merged.updates.length });
-  if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, merged.answer.findings.length, packed, review)}\n`);
+  // never silent: what was dropped is said also with --quiet, and counts with what was attached
+  for (const warning of merged.warnings ?? []) io.err(`warning: ${plainLine(warning)}\n`);
+  const dropped = merged.dropped ?? [];
+  for (const d of dropped) io.err(`dropped ${plainLine(`${d.file} findings[${d.index}] ${JSON.stringify(d.finding.title)} (${d.finding.route}): ${d.reason}`)}\n`);
+  if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, merged.answer.findings.length, packed, review, dropped.length)}\n`);
   return 0;
 }
 
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** What an ingest attached: `attached 21 findings, 14 verdicts`. A judge-only answer attached verdicts alone. */
-function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge | undefined, review: Record<string, unknown>): string {
+function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge | undefined, review: Record<string, unknown>, dropped: number): string {
   const parts = judgeOnly ? [] : [counted(findings, 'finding')];
   if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
-  return `attached ${parts.join(', ')}`;
+  const of = dropped === 0 ? '' : ` (${findings + dropped} in the files, ${dropped} dropped as ${dropped === 1 ? 'a repeat' : 'repeats'})`;
+  return `attached ${parts.join(', ')}${of}`;
 }
 
 /**

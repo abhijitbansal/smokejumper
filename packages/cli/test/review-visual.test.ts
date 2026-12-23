@@ -265,15 +265,15 @@ describe('review --ingest with several answer files', () => {
     expect(kept?.pageAnswers).toEqual([paged]);
   });
 
-  it('refuses two findings with the same route, title and category, names both, and writes nothing', async () => {
+  // the files of a pack of 0.5.0 still attach: what was refused there as a repeat is now dropped and said
+  it('drops the second of two findings with the same route, title and category, and names both', async () => {
     const { cwd, dir } = await packed();
-    const before = await readFile(join(dir, 'report.json'), 'utf8');
     const first = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [finding({ viewport: 1440 })] });
     const second = await answerFile(dir, 'visual-answer.json', { reviewer: {}, findings: [finding({ title: 'Another one' }), finding()] });
     const r = await review(cwd, [dir, '--ingest', first, '--ingest', second]);
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain('answer.json findings[0] and visual-answer.json findings[1] have the same route, title and category');
-    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('dropped visual-answer.json findings[1] "The notice covers the price" (/pricing): repeats answer.json findings[0]');
+    expect((await stored(dir))?.findings.map((f) => f.title)).toEqual(['The notice covers the price', 'Another one']);
   });
 
   // G: one file alone is read as 0.4.0 read it: nothing is refused, and the two are told apart by a number
