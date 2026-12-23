@@ -467,7 +467,7 @@ export interface RunOutcome {
   crawlAuth?: string;
   /**
    * Present for every crawl, absent in a run. `maxPages` is the page limit; `moreFound` is the number of distinct URLs
-   * (hash removed) that passed every admission test and were not visited only because of it, so a floor, 0 when the
+   * (the hash of a hash page kept) that passed every admission test and were not visited only because of it, so a floor, 0 when the
    * crawl ended on its own (D309).
    */
   crawl?: { maxPages: number; moreFound: number };

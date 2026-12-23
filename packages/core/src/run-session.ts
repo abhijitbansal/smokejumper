@@ -47,7 +47,7 @@ export interface RunSession {
   movedToLeftOut: number;
   // Set when such a page pass was the one that reads the start page's links: no size of that page read any.
   droppedStartLinks?: { route: string; url: string; width: number };
-  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // URLs (the hash of a hash page kept, D452) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;
   /** What the site refused in a crawl with no sign-in and no `http` access (D451). */

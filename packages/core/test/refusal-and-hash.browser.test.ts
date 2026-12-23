@@ -1,11 +1,13 @@
 // A crawl of a site that refuses the browser (D451) and of an app with a hash router (D452), in a real browser. Every
 // server is its own, on a loopback port.
+import { writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { executeRun, silentLogger, type RunPlan } from '../src/index';
-import { page, findingCheck, basePlanOf, freshRunDir } from './run-harness';
+import { page, findingCheck, basePlanOf, freshRunDir, mkSpecIn } from './run-harness';
 
 /** 200 to the link probe, `status` to the browser: protection against automated visits answers by who asks. */
 const refusesBrowser =
@@ -65,7 +67,7 @@ describe('a crawl in a real browser', () => {
     try {
       const outcome = await crawl(server);
       expect(documentsAsked(server)).toEqual(['/', '/a', '/b', '/c']);
-      expect(outcome.warnings[0]).toContain('at least 2 more pages were not checked');
+      expect(outcome.warnings[0]).toContain('at least 2 more links were not checked');
     } finally {
       await server.close();
     }
@@ -123,6 +125,46 @@ describe('a crawl in a real browser', () => {
     try {
       const outcome = await crawl(server, { http: { headers: { 'x-preview': '1' } } });
       expect([outcome.pages.map((p) => p.route).sort(), outcome.skippedPaths, server.requests.filter((r) => r.url === '/signed-out')]).toEqual([['/', '/#/a'], ['/#/logout'], []]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('never takes a signed-in spec page to the logout page behind a hash that it redirects to', async () => {
+    const server = await startServer({
+      routes: {
+        '/account': respond.redirect('/#/logout'),
+        '/': hashApp({ '': '<h1>Home</h1>', '#/logout': '<h1>Bye</h1>' }, "if (key === '#/logout') fetch('/signed-out');"),
+      },
+    });
+    try {
+      const root = await freshRunDir();
+      const stateFile = join(root, 'user.json');
+      await writeFile(stateFile, '{"cookies":[],"origins":[]}');
+      const spec = mkSpecIn(root, 'account', 'route: /account\nauth: user');
+      const outcome = await executeRun(
+        basePlanOf(server, root, { specs: [spec], targets: [{ spec, url: '/account', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+      );
+      expect([server.requests.filter((r) => r.url !== '/account'), outcome.skippedPaths, outcome.findings.map((f) => [f.checkId, f.target, f.gating])]).toEqual([
+        [],
+        ['/#/logout'],
+        [['page', 'unreachable', true]],
+      ]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('saves the files of a hash page whose link is longer than a file name may be, one set for each', async () => {
+    const long = `#/${'long-'.repeat(80)}`;
+    const server = await startServer({
+      routes: { '/': hashApp({ '': `<h1>Home</h1><a href="${long}a">a</a> <a href="${long}b">b</a>`, [`${long}a`]: '<h1>A</h1>', [`${long}b`]: '<h1>B</h1>' }) },
+    });
+    try {
+      const outcome = await crawl(server);
+      const screenshots = outcome.pages.map((p) => p.screenshot);
+      expect([outcome.pages.length, new Set(screenshots).size, screenshots.every((s) => s !== undefined && basename(s).length <= 255), outcome.warnings]).toEqual([3, 3, true, []]);
     } finally {
       await server.close();
     }
