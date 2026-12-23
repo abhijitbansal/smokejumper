@@ -102,8 +102,7 @@ describe('a finding with more distinct texts than the check hands on', () => {
 });
 
 describe('exceptions of one target from the app and from another origin', () => {
-  // another host of the site: what another site throws is not reported at all
-  const vendor = (text: string): Logged => ({ text, thrownBy: 'http://cdn.app.test' });
+  const vendor = (text: string): Logged => ({ text, thrownBy: 'http://cdn.test' });
   const own = (text: string): Logged => ({ text, thrownBy: 'http://app.test' });
 
   it.each([

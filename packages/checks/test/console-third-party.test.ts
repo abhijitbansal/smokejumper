@@ -1,138 +1,123 @@
 /**
- * What the script of another site throws or writes to the console is left out. A made-up page stands for Playwright's, with
- * the source text of its `console.error` as the check reads it; console.browser.test.ts has the pages.
+ * A `console.error` written inside a frame of another site is left out; what the page's own document writes is not,
+ * whatever host the script came from, and no exception is. A made-up page and message stand for Playwright's: the
+ * argument of a message answers for the document it was written in. console.browser.test.ts has the pages.
  */
 import type { Page } from 'playwright';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CheckContext, RawFinding } from '@smokejumper/core';
 import { consoleCheck } from '../src/console';
 
 const APP = 'https://www.shop.test';
-const VENDOR = 'https://cdn.vendor.test/tag.js';
-const NATIVE = 'function error() { [native code] }';
+const APP_PAGE = `${APP}/basket`;
+const WIDGET = 'https://embed.vendor.test/widget';
+const VENDOR_SCRIPT = 'https://cdn.vendor.test/tag.js';
+
+/** What the argument of a message says of the document it was written in: its address, no answer, or no argument. */
+type Writer = string | 'fails' | 'silent' | 'none';
 
 interface Act {
-  /** `console.error` called by the script at `url`; 0 and 0 stand for a message no script wrote. */
-  log(text: string, url: string, line?: number, column?: number): void;
+  log(text: string, at: { script: string; document: Writer }): void;
   throws(message: string, topFrame: string): void;
   frame(url: string): void;
 }
 
-async function evaluate(act: (page: Act) => void, { consoleSource = NATIVE as string | null, apiOrigins = [] as string[] } = {}): Promise<RawFinding[]> {
+const argsOf = (document: Writer) => {
+  if (document === 'none') return [];
+  const evaluate = () => (document === 'silent' ? new Promise<never>(() => undefined) : document === 'fails' ? Promise.reject(new Error('frame was detached')) : Promise.resolve(document));
+  return [{ evaluate }];
+};
+
+async function session(act: (page: Act) => void, apiOrigins: string[] = []) {
   const listeners = new Map<string, (event: unknown) => void>();
-  const page = {
-    on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener),
-    mainFrame: () => null,
-    evaluate: async () => {
-      if (consoleSource === null) throw new Error('no page');
-      return consoleSource;
-    },
-  } as unknown as Page;
+  const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener), mainFrame: () => null } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, apiOrigins, suppressions: [], phase: () => 'load' } as unknown as CheckContext);
   await check.setup(page);
   act({
-    log: (text, url, line = 1, column = 9) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url, lineNumber: line, columnNumber: column }) }),
+    log: (text, { script, document }) =>
+      listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: script, lineNumber: 1, columnNumber: 9 }), args: () => argsOf(document) }),
     throws: (message, topFrame) => listeners.get('pageerror')?.({ message, stack: `Error: ${message}\n    at f (${topFrame}:1:2)` }),
     frame: (url) => {
       listeners.get('response')?.({ url: () => url, status: () => 200, headers: () => ({ 'content-type': 'text/html' }), request: () => ({ resourceType: () => 'document' }) });
       listeners.get('framenavigated')?.({ url: () => url });
     },
   });
-  await check.collect(page);
-  return check.evaluate();
+  return check;
 }
 
+const evaluate = async (act: (page: Act) => void, apiOrigins?: string[]): Promise<RawFinding[]> => (await session(act, apiOrigins)).evaluate();
 const rows = (findings: RawFinding[]) => findings.map((f) => [f.message, f.gating]);
 
-describe('what the script of another site throws', () => {
-  it('is left out', async () => {
-    expect(await evaluate((p) => p.throws('vendor boom', VENDOR))).toEqual([]);
-  });
+afterEach(() => void vi.useRealTimers());
 
-  it('is reported as before when the script is of the same site: advisory, with its origin and address', async () => {
-    const [finding] = await evaluate((p) => p.throws('cdn boom', 'https://cdn.shop.test/app.js'));
-    expect(finding).toMatchObject({
-      severity: 'medium',
-      gating: false,
-      details: { scriptOrigin: 'https://cdn.shop.test', location: 'https://cdn.shop.test/app.js' },
+describe('a console.error written inside a frame of another site', () => {
+  it.each<[string, string]>([
+    ['the frame\'s own document', WIDGET],
+    ['a script that the frame loads', VENDOR_SCRIPT],
+  ])('is left out when it is written by %s', async (_name, script) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('inner failed', { script, document: WIDGET });
     });
+    expect(findings).toEqual([]);
   });
 
-  it('gates when the script is of a named origin of another site, and names its address', async () => {
-    const [finding] = await evaluate((p) => p.throws('cdn boom', 'https://cdn.host.test/app.js'), { apiOrigins: ['https://cdn.host.test'] });
-    expect(finding).toMatchObject({ severity: 'high', gating: true, details: { location: 'https://cdn.host.test/app.js' } });
-    expect(finding!.details).not.toHaveProperty('scriptOrigin');
-  });
-
-  it('leaves the finding to the app\'s own throw of the same text', async () => {
+  it('leaves the text that the page writes too, counted once', async () => {
     const [finding] = await evaluate((p) => {
-      p.throws('boom', VENDOR);
-      p.throws('boom', `${APP}/app.js`);
+      p.log('failed', { script: VENDOR_SCRIPT, document: WIDGET });
+      p.log('failed', { script: `${APP}/app.js`, document: APP_PAGE });
     });
-    expect(finding).toMatchObject({ severity: 'high', gating: true, details: { count: 1 } });
+    expect(finding).toMatchObject({ gating: true, details: { count: 1 } });
   });
 });
 
-describe('a console.error written by the script of another site', () => {
-  it('is left out', async () => {
-    expect(await evaluate((p) => p.log('vendor failed', VENDOR))).toEqual([]);
+describe('a console.error of the page is reported as before', () => {
+  it.each<[string, Writer]>([
+    ['the page\'s own document, through a script of another site', APP_PAGE],
+    ['a document that does not say its address', 'about:srcdoc'],
+    ['a document that is gone', 'fails'],
+    ['a message with no argument to ask', 'none'],
+  ])('gates when it is written by %s', async (_name, document) => {
+    expect(rows(await evaluate((p) => p.log('failed', { script: VENDOR_SCRIPT, document })))).toEqual([['console.error: failed', true]]);
   });
 
-  it.each<[string, string]>([
-    ['a script of the same site', 'https://cdn.shop.test/app.js'],
-    ['a script of the page', `${APP}/app.js`],
-    ['code with no address', ''],
-  ])('is not what %s writes, which gates as before', async (_name, url) => {
-    expect(rows(await evaluate((p) => p.log('failed', url)))).toEqual([['console.error: failed', true]]);
+  it('gates when the document gives no answer, after 2 seconds', async () => {
+    vi.useFakeTimers();
+    const check = await session((p) => p.log('failed', { script: VENDOR_SCRIPT, document: 'silent' }));
+    const findings = check.evaluate();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(rows(await findings)).toEqual([['console.error: failed', true]]);
   });
 
-  it('gates for a named origin', async () => {
-    expect(rows(await evaluate((p) => p.log('failed', VENDOR), { apiOrigins: ['https://cdn.vendor.test'] }))).toEqual([['console.error: failed', true]]);
-  });
-
-  // a script that wraps `console.error`, as error trackers do, is where the browser then places every call: the app's too
-  it.each<[string, string | null]>([
-    ['a function of a script', 'function (...args) { send(args); original.apply(console, args); }'],
-    ['a bound function', 'function () { [native code] }'],
-    ['unreadable', null],
-  ])('is kept when console.error is %s', async (_name, consoleSource) => {
-    expect(rows(await evaluate((p) => p.log('failed', VENDOR), { consoleSource }))).toEqual([['console.error: failed', true]]);
-  });
-
-  it('keeps a text that the app writes too', async () => {
-    const findings = await evaluate((p) => {
-      p.log('failed', VENDOR);
-      p.log('failed', `${APP}/app.js`);
-    });
+  it('gates for a frame whose origin apiOrigins lists', async () => {
+    const findings = await evaluate((p) => p.log('failed', { script: VENDOR_SCRIPT, document: WIDGET }), ['https://embed.vendor.test']);
     expect(rows(findings)).toEqual([['console.error: failed', true]]);
   });
 
-  it('leaves out one text of a finding that folds it with the app\'s', async () => {
+  it('keeps an error of a frame on another host of the site as advisory (D454)', async () => {
+    const frame = 'https://help.shop.test/widget';
     const [finding] = await evaluate((p) => {
-      p.log('failed for item 1', VENDOR);
-      p.log('failed for item 2', `${APP}/app.js`);
-    });
-    expect([finding!.message, finding!.gating, finding!.alsoSeen]).toEqual(['console.error: failed for item 2', true, undefined]);
-  });
-
-  it('still reports, as advisory, what the document of a frame of another site writes (D454)', async () => {
-    const [finding] = await evaluate((p) => {
-      p.frame('https://embed.vendor.test/widget');
-      p.log('denied', 'https://embed.vendor.test/widget');
+      p.frame(frame);
+      p.log('denied', { script: frame, document: frame });
     });
     expect(finding).toMatchObject({ gating: false, message: expect.stringContaining('(not gating: written by an embedded frame of') });
   });
 
-  it('leaves out what a script of another site writes inside a frame', async () => {
-    expect(
-      await evaluate((p) => {
-        p.frame('https://embed.vendor.test/widget');
-        p.log('inner failed', 'https://embed.vendor.test/inner.js');
-      }),
-    ).toEqual([]);
+  it('keeps the address of the first time a text was written', async () => {
+    const [finding] = await evaluate((p) => {
+      p.log('failed', { script: VENDOR_SCRIPT, document: APP_PAGE });
+      p.log('failed', { script: `${APP}/app.js`, document: APP_PAGE });
+    });
+    expect(finding!.details).toMatchObject({ count: 2, location: VENDOR_SCRIPT });
   });
+});
 
-  it('keeps a message that no script wrote', async () => {
-    expect(rows(await evaluate((p) => p.log('refused', VENDOR, 0, 0)))).toEqual([['console.error: refused', true]]);
+describe('an exception that a script of another site throws', () => {
+  it('is reported as before, in a frame too: medium and advisory', async () => {
+    const [finding] = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.throws('vendor boom', VENDOR_SCRIPT);
+    });
+    expect(finding).toMatchObject({ severity: 'medium', gating: false, details: { scriptOrigin: 'https://cdn.vendor.test' } });
   });
 });

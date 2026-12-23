@@ -242,8 +242,8 @@ function securityOtherOrigin(rule: string | null, subject: string | null, runOri
  * Whether a finding is about another origin than the run's own. A finding that does not tell is taken to be about another one, so
  * that a change of `apiOrigins` never makes it look fixed. A request says so by `details.url` or `request.url`; a security finding
  * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list decides
- * whether what a script elsewhere throws or writes is reported and gates, so it is one that names a script of another origin
- * (`scriptOrigin`, or a `details.location` there); one with neither is the page's own.
+ * whether an exception of a script elsewhere gates and whether what a frame there writes is reported, so it is one that names
+ * another origin (`scriptOrigin`, or a `details.location` there); one with neither is the page's own.
  */
 function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
   if (runOrigin === null) return true;

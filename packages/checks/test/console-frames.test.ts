@@ -31,8 +31,6 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
   const page = {
     on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener),
     mainFrame: () => main,
-    // `console.error` is the browser's own, as on a page that no script wraps it on
-    evaluate: async () => 'function error() { [native code] }',
   } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page);
@@ -83,8 +81,8 @@ describe('a console.error written by an embedded frame', () => {
   });
 
   it.each([
-    ['is written by a script of another host of the site, such as the app\'s bundle on a CDN', FRAME, 'http://cdn.app.test/bundle.js', {}],
-    ['stands at a script of another site, with no line or column', FRAME, `${EMBED}/inner.js`, {}],
+    ['is written by a script of another origin on the main page, such as the app\'s bundle on a CDN', FRAME, 'https://cdn.app.example/bundle.js', {}],
+    ['is written by a script inside a frame, not by the frame\'s document', FRAME, `${EMBED}/inner.js`, {}],
     ['comes from a frame of the page\'s own origin', `${APP}/inner`, `${APP}/inner`, {}],
     ['comes from a frame of an origin of apiOrigins', FRAME, FRAME, { apiOrigins: [EMBED] }],
     ['comes from a srcdoc frame', 'about:srcdoc', 'about:srcdoc', {}],
@@ -103,11 +101,10 @@ describe('a console.error written by an embedded frame', () => {
     ['JSON', 'application/json'],
     ['a document that no answer was seen for', null],
   ])('still gates when the frame at that address holds %s', async (_name, contentType) => {
-    // a host of the site: the script of another site would be left out, whatever a frame at its address holds
-    const script = 'http://cdn.app.test/app.js';
+    const script = `${EMBED}/app.js`;
     const findings = await evaluate((p) => {
       p.frame(script, contentType);
-      p.log(ERROR, script, 5, 3);
+      p.log(ERROR, script);
     });
     expect(gating(findings)).toEqual([[true]]);
   });
@@ -121,10 +118,9 @@ describe('a console.error written by an embedded frame', () => {
   });
 
   it('still gates when it is on another origin that only the main frame went to', async () => {
-    const elsewhere = 'http://www.app.test/widget';
     const findings = await evaluate((p) => {
-      p.mainFrame(elsewhere);
-      p.log(ERROR, elsewhere, 5, 3);
+      p.mainFrame(FRAME);
+      p.log(ERROR, FRAME);
     });
     expect(gating(findings)).toEqual([[true]]);
   });
@@ -197,7 +193,7 @@ describe('a console.error written by an embedded frame', () => {
     const findings = await evaluate((p) => {
       p.frame(FRAME);
       for (const text of many) p.log(text, FRAME);
-      p.log(own, 'http://cdn.app.test/bundle.js', 5, 3);
+      p.log(own, 'https://cdn.app.example/bundle.js');
     });
     expect(gatesAtAll(findings)).toEqual([true]);
   });
@@ -320,8 +316,8 @@ describe('the browser\'s message that a frame was refused', () => {
   it.each<[string, string, number, number]>([
     ['an eval source map of a dev server', 'webpack-internal:///./src/a.js', 5, 3],
     ['a script with no address', '', 5, 3],
-    ['a script of another host of the site', 'http://cdn.app.test/a.js', 5, 3],
-    ['a script of another host of the site, on its first line', 'http://cdn.app.test/a.js', 17, 0],
+    ['a script of another origin', 'https://cdn.app.example/a.js', 5, 3],
+    ['a script of another origin, on its first line', 'https://cdn.app.example/a.js', 17, 0],
     ['a script of the page, at the start of a line', `${APP}/app.js`, 0, 3],
   ])('still gates, even with a 403, when the sentence was written by %s', async (_name, location, column, line) => {
     const findings = await evaluate((p) => {
@@ -399,8 +395,7 @@ describe('an uncaught exception', () => {
 
   it('still gates when the app\'s own comes after more of another origin\'s than are kept', async () => {
     const [finding] = await evaluate((p) => {
-      // a host of the app's own site: what another site throws is left out before it is counted
-      for (const text of many) p.throws(text, stack('http://static.app.test'));
+      for (const text of many) p.throws(text, stack(EMBED));
       p.throws(`boom ${MAX_FOLDED_TEXTS}`, stack(APP));
     });
     const all = [finding!, ...(finding!.alsoSeen ?? [])];

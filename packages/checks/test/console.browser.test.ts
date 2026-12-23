@@ -9,8 +9,6 @@ const LONG_JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0
 describe('console check', () => {
   let env: Env;
   let other: TestServer;
-  /** The other server by another name: another site. By its address it is another origin of the same one. */
-  let vendor: string;
   beforeAll(async () => {
     other = await startServer({
       routes: {
@@ -20,13 +18,11 @@ describe('console check', () => {
         '/lib.js': respond.text(200, 'window.callIt = function (cb) { cb(); };', 'text/javascript'),
       },
     });
-    vendor = `http://localhost:${other.port}`;
     const page = (body: string) =>
       respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`);
     env = await createEnv({
       routes: {
-        '/console/trigger-vendor-script-error.html': page(`<script src="${vendor}/throws.js"></script>`),
-        '/console/clean-cors.html':page(`<script>fetch('${other.url}/data').catch(function () {});</script>`),
+        '/console/clean-cors.html': page(`<script>fetch('${other.url}/data').catch(function () {});</script>`),
         '/console/trigger-long-secret.html': page(`<script>console.error('${'x '.repeat(230)}${LONG_JWT} tail');</script>`),
         '/console/trigger-script-error.html': page(`<script src="${other.url}/throws.js"></script>`),
         '/console/trigger-same-message-both-origins.html': page(`<script src="${other.url}/throws-dup.js"></script><script>throw new Error('dup boom');</script>`),
@@ -85,14 +81,6 @@ describe('console check', () => {
   ])('raises nothing on %s', async (name) => {
     const r = await run(`${name}.html`);
     expect(summarize(r), name).toEqual([]);
-  });
-
-  it('leaves out an exception thrown by the script of another site, and reports it as high when apiOrigins lists the site', async () => {
-    const left = await run('trigger-vendor-script-error.html');
-    expect(left.warnings).toEqual([]);
-    expect(summarize(left)).toEqual([]);
-    const listed = await run('trigger-vendor-script-error.html', { apiOrigins: [vendor] });
-    expect(listed.findings.map((f) => [f.severity, f.gating, f.details?.['location']])).toEqual([['high', true, `${vendor}/throws.js`]]);
   });
 
   it('reports an exception thrown by a cross-origin script as medium and non-gating, naming the script origin in details', async () => {
@@ -163,8 +151,7 @@ describe('console check on what comes from frames (D454)', () => {
       routes: {
         '/frame.html': page(`<script>console.error('${ERROR}');</script>`),
         '/logs.js': respond.text(200, `console.error('${ERROR}');`, 'text/javascript'),
-        // as an error tracker does: every call of the page is then placed in this script
-        '/wraps.js': respond.text(200, 'var own = console.error; console.error = function () { own.apply(console, arguments); };', 'text/javascript'),
+        '/frame-script.html': page('<script src="/logs.js"></script>'),
         '/refused-403': refusing(403),
         '/refused-200': refusing(200),
       },
@@ -174,9 +161,9 @@ describe('console check on what comes from frames (D454)', () => {
       routes: {
         '/frames/trigger-other-port.html': page(iframe(`${other.url}/frame.html`)),
         '/frames/trigger-other-site.html': page(iframe(`${elsewhere}/frame.html`)),
+        '/frames/trigger-other-site-script.html': page(iframe(`${elsewhere}/frame-script.html`)),
         '/frames/trigger-cdn-script.html': page(`<script src="${other.url}/logs.js"></script>`),
         '/frames/trigger-vendor-script.html': page(`<script src="${elsewhere}/logs.js"></script>`),
-        '/frames/trigger-wrapped-console.html': page(`<script src="${elsewhere}/wraps.js"></script><script>console.error('${ERROR}');</script>`),
         '/frames/trigger-own-frame.html': page(iframe('/frames/inner.html')),
         '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
         '/frames/trigger-refused-403.html': page(iframe(`${other.url}/refused-403`)),
@@ -192,28 +179,28 @@ describe('console check on what comes from frames (D454)', () => {
 
   const run = (name: string) => env.run({ path: `/frames/${name}.html`, checks: [consoleCheck] });
 
-  it.each([
-    ['another origin of the same site', 'trigger-other-port', () => other.url],
-    ['another site', 'trigger-other-site', () => elsewhere],
-  ])('reports an error that a frame of %s writes as advisory, saying why', async (_name, name, origin) => {
-    const r = await run(name);
+  it('reports an error that a frame of another origin of the same site writes as advisory, saying why', async () => {
+    const r = await run('trigger-other-port');
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => [f.message, f.gating])).toEqual([
-      [`console.error: ${ERROR} (not gating: written by an embedded frame of ${origin()}, another site, not by this page)`, false],
+      [`console.error: ${ERROR} (not gating: written by an embedded frame of ${other.url}, another site, not by this page)`, false],
     ]);
   });
 
-  it('leaves out the same error when the script of another site writes it on the main page', async () => {
-    const r = await run('trigger-vendor-script');
+  it.each([
+    ['its own document', 'trigger-other-site'],
+    ['a script it loads', 'trigger-other-site-script'],
+  ])('leaves out an error that a frame of another site writes by %s', async (_name, name) => {
+    const r = await run(name);
     expect(r.warnings).toEqual([]);
     expect(r.findings).toEqual([]);
   });
 
   it.each([
-    ['a script of another origin of the same site writes it on the main page', 'trigger-cdn-script'],
-    ['the page writes it through a console.error that another site\'s script replaced', 'trigger-wrapped-console'],
-    ['a frame of the page\'s own origin writes it', 'trigger-own-frame'],
-  ])('gates the same error when %s', async (_name, name) => {
+    ['a script of another origin on the main page', 'trigger-cdn-script'],
+    ['a script of another site on the main page', 'trigger-vendor-script'],
+    ['a frame of the page\'s own origin', 'trigger-own-frame'],
+  ])('gates the same error when %s writes it', async (_name, name) => {
     const r = await run(name);
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => [f.message, f.gating])).toEqual([[`console.error: ${ERROR}`, true]]);
