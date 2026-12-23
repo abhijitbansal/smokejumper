@@ -1,9 +1,11 @@
 // What a crawl admits, loads and says, with the real link probes against a loopback server. Only the page pass is a fake: it
 // answers as a pass would (status, links, a refused mark) without a browser. The pass itself is covered in the browser tests.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { executeRun, silentLogger, type RunPlan } from '../src/index';
+import { executeRun, silentLogger, type RunDeps, type RunPlan } from '../src/index';
 import { runPagePass, type PagePassInput, type PagePassResult } from '../src/page-pass';
 import { mkSpecIn, freshRunDir } from './run-harness';
 
@@ -78,7 +80,7 @@ afterEach(async () => {
   await server.close();
 });
 
-const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}) =>
+const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}, auth?: RunDeps['auth']) =>
   executeRun(
     {
       mode: 'crawl',
@@ -93,7 +95,7 @@ const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; exclude
       crawl: { startURL: `${server.url}/`, maxPages: limits.maxPages ?? 30, excludes: limits.excludes ?? [], viewports: [1440] },
       ...over,
     },
-    { checks: [], log: silentLogger, browser: {} as Browser },
+    { checks: [], log: silentLogger, browser: {} as Browser, ...(auth ? { auth } : {}) },
   );
 
 const routes = (outcome: Awaited<ReturnType<typeof crawl>>): string[] => outcome.pages.map((page) => page.route).sort();
@@ -153,6 +155,56 @@ describe('a crawl of pages behind a hash', () => {
     answers['/'] = { links: ['/old#/x'] };
     await crawl();
     expect(loaded.sort()).toEqual(['/', '/a#/x']);
+  });
+});
+
+describe('a crawl of a link that is redirected into a page behind a hash', () => {
+  const doors = async (): Promise<void> => {
+    await server.close();
+    server = await startServer({
+      routes: {
+        '/': html('Home'),
+        '/a': html('A'),
+        '/out': respond.redirect('/#/logout'),
+        '/out-bang': respond.redirect('/#!/logout'),
+        '/act': respond.redirect('/#/cart?action=delete'),
+        '/admin-door': respond.redirect('/#/admin/users'),
+      },
+    });
+    answers['/'] = { links: ['/out', '/out-bang', '/act', '/admin-door', '/a'] };
+  };
+
+  it('opens none of them with credentials, and names each by its route behind the hash', async () => {
+    await doors();
+    const outcome = await crawl({ http: { headers: { 'x-bypass': '1' } }, excludeQuery: ['action=delete'] }, { excludes: ['/admin/**'] });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+    expect([outcome.skippedPaths, outcome.excludedPaths, outcome.queryLinks]).toEqual([['/#!/logout', '/#/logout'], ['/#/admin/users'], 1]);
+  });
+
+  it('applies the exclude globs and the query rule to them without credentials too', async () => {
+    await doors();
+    answers['/'] = { links: ['/act', '/admin-door', '/a'] };
+    const outcome = await crawl({ excludeQuery: ['action=delete'] }, { excludes: ['/admin/**'] });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+    expect([outcome.excludedPaths, outcome.queryLinks]).toEqual([['/#/admin/users'], 1]);
+  });
+
+  it('keeps no page of a spec that signs in as requested when it is sent to a logout page or an acting query', async () => {
+    await doors();
+    answers['/'] = { links: ['/out', '/act', '/a'] };
+    const state = join(root, 'state.json');
+    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
+    const specs = [
+      mkSpecIn(root, 'out', 'route: /out\nauth: user\npurpose: p\nstatus: approved'),
+      mkSpecIn(root, 'act', 'route: /act\nauth: user\npurpose: p\nstatus: approved'),
+    ];
+    await crawl({ specs, excludeQuery: ['action=delete'] }, {}, { storageStatePath: async () => state });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+  });
+
+  it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {
+    await crawl({ excludeQuery: ['action=delete'] });
+    expect(vi.mocked(runPagePass).mock.lastCall?.[0].excludeQuery).toEqual(['action=delete']);
   });
 });
 

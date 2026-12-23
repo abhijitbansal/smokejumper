@@ -1,7 +1,7 @@
 // A single-page app with a hash router keeps its pages after the `#`: `/#/product/1`, `/#!/about`. Such a hash is part of the
 // identity of the page (D452). Every other hash is a place on one page and is dropped, as before. The server never sees a
 // hash, so an HTTP probe asks the address without it, and no request guard sees a move from one hash page to another.
-import { routeMatches } from '@smokejumper/spec';
+import { hasListedQuery, routeMatches } from '@smokejumper/spec';
 
 const PAGE_HASH = /^#!?\//;
 
@@ -76,6 +76,12 @@ export function hashQueryUrl(url: URL): URL | undefined {
   if (!isHashPage(url)) return undefined;
   const inside = url.hash.replace(/^#!?/, '');
   return inside.includes('?') ? new URL(`${url.origin}${inside}`) : undefined;
+}
+
+/** Whether the query inside a hash holds a parameter of `listed` (`#/cart?action=delete`), as the query of an address can (D438). */
+export function hashQueryListed(url: URL, listed: readonly string[]): boolean {
+  const inside = hashQueryUrl(url);
+  return inside !== undefined && hasListedQuery(inside, listed);
 }
 
 /**

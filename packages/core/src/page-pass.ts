@@ -86,6 +86,8 @@ export interface PagePassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** `crawl.excludeQuery`: the probe by hand also stops before a hash page whose query holds one of these (D438, D452). */
+  excludeQuery?: string[];
   /**
    * The globs of `exclude` and `--exclude` (D412): a page that a redirect or a script moves to one of them is not checked
    * (`PagePassResult.movedTo`). A landing on the login page stays the finding it is.
@@ -150,6 +152,7 @@ async function navigate(st: PagePassState): Promise<void> {
           ...(input.http ? { http: input.http } : {}),
           ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
           ...(input.crawl === true ? {} : { ownUrl: input.url }),
+          ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
         })
       : undefined;
   if (st.refused?.kind === 'unreachable') {

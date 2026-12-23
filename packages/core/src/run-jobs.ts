@@ -84,6 +84,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
     ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key: job.key,

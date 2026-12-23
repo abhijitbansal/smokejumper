@@ -1,6 +1,7 @@
 import { request as pwRequest, type APIRequestContext } from 'playwright';
 import { ConfigError } from '@smokejumper/spec';
 import { InfraError } from './errors';
+import { addressPaths } from './hash-page';
 import { apiContextOptions, httpContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import type { PagePassResult } from './page-pass';
@@ -86,7 +87,7 @@ async function openProbeCache(s: RunSession, name: string | undefined, skipDestr
   // `secured` cache. Only a cache with neither keeps its 0.2 requests.
   // With no credential, a probe stops only before a page that `exclude` or `--exclude` names (D412), that
   // `crawl.excludeQuery` does (D438) or that robots.txt disallows (D439).
-  const leftOutOnly = { skip: (url: URL) => isLeftOut(s, url.pathname) || leftOutByQuery(s, url) || leftOutByRobots(s, url) };
+  const leftOutOnly = { skip: (url: URL) => addressPaths(url).some((path) => isLeftOut(s, path)) || leftOutByQuery(s, url) || leftOutByRobots(s, url) };
   const guardOptions = name !== undefined || skipDestructiveHops ? { skip: (url: URL) => skipHop(s, url) } : leftOutOnly;
   // With no header and no credential there is nothing to keep from another origin: one context serves them all.
   if (!s.hasAccess) return { api: plain, apiFor: async () => plain, links: createLinkStatusCache(plain, guardOptions) };
