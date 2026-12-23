@@ -96,7 +96,7 @@ describe('the visual pass of review', () => {
     // the paths are relative to the run folder, said once, so no folder name of this machine is in the file (it goes into a zip)
     expect(md).toContain('Every path below is relative to the run folder: the folder above the one that holds this file.');
     expect(md).not.toContain(dir);
-    expect(md).toContain('Write it to `review/visual-answer-1.json`');
+    expect(md).toContain('Write it to the file `visual-answer-1.json` in the folder that holds this file');
   });
 
   // a run folder is input, and its name can hold anything a folder name can
