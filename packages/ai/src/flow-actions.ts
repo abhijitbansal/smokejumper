@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ElementHandle, Locator as PwLocator, Page } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
-import { PLACES_NOTE, placesOf, type Places } from './flow-places';
+import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
 import type { TabEffect } from './flow-tabs';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
@@ -38,6 +38,8 @@ export interface ActionScope {
   actingQuery?: readonly string[];
   /** What the current step's rule looks for: a text of the page that says one of them outweighs a partly named switch. */
   namedTexts?: Locator[];
+  /** The sentence of the current step. */
+  stepText?: string;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -92,12 +94,16 @@ async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise
 /** A match that is a link, or inside one. */
 const IN_A_LINK = ':is(a[href], a[href] *, area[href], [role="link"], [role="link"] *)';
 
-/** What the links among several matches say, or null when the page does not say in time. */
-async function placesAmong(scope: ActionScope, matches: PwLocator): Promise<Places | null> {
+/**
+ * What the links among several matches say, or null when the page does not say in time. `name` is what the action names:
+ * with it or the step's sentence signing out or deleting, links of one address are still not one choice.
+ */
+async function placesAmong(scope: ActionScope, matches: PwLocator, name?: string): Promise<Places | null> {
   // counted first, apart from the page's own scripts: only links are read, in the page
   const links = await within(REASON_MS, matches.and(scope.page.locator(IN_A_LINK)).count());
   if (links === null || links === 0) return links === null ? null : 'none';
-  return within(REASON_MS, placesOf(matches, CONTROLS, scope.actingQuery ?? DEFAULT_EXCLUDE_QUERY));
+  const places = await within(REASON_MS, placesOf(matches, CONTROLS, scope.actingQuery ?? DEFAULT_EXCLUDE_QUERY));
+  return places === 'one' && [scope.stepText, name].some((words) => namesADeed(words ?? '')) ? 'deed' : places;
 }
 
 /**
@@ -111,14 +117,14 @@ async function resolveOne(scope: ActionScope, t: Locator, ms: number, isClick: b
     await scope.lateTab?.();
     seen = await visible().count();
     if (seen === 1) return visible();
-    return isClick && seen > 1 && (await placesAmong(scope, visible())) === 'one' ? visible().first() : null;
+    return isClick && seen > 1 && (await placesAmong(scope, visible(), nameOf(t))) === 'one' ? visible().first() : null;
   });
   if (found) {
     if (isClick && (await outweighedByText(scope, t))) throw new Error(`${JSON.stringify(t)} names it only in part, and the page says "${'name' in t ? t.name : ''}" itself`);
     return found;
   }
   if (seen === 0) throw new Error(`no visible element matches ${JSON.stringify(t)}`);
-  const places = isClick ? await placesAmong(scope, visible()) : null;
+  const places = isClick ? await placesAmong(scope, visible(), nameOf(t)) : null;
   throw new Error(`${JSON.stringify(t)} matches ${seen} visible elements, expected exactly one${PLACES_NOTE[places ?? 'none']}`);
 }
 
@@ -313,7 +319,7 @@ async function answering(scope: ActionScope, alternatives: Action[], whole: bool
     const count = await visibleCount(scope.page, target);
     if (count === 1) return { found, several };
     if (count === 0) continue;
-    const oneChoice = !several && alt.kind === 'click' && (await placesAmong(scope, locate(scope.page, target).filter({ visible: true }))) === 'one';
+    const oneChoice = !several && alt.kind === 'click' && (await placesAmong(scope, locate(scope.page, target).filter({ visible: true }), nameOf(target))) === 'one';
     if (oneChoice) return { found, several };
     several = true;
   }
@@ -453,10 +459,8 @@ async function controlsAmong(matches: PwLocator): Promise<number[] | null> {
   return flags === null ? null : flags.flatMap((is, i) => (is ? [i] : []));
 }
 
-/** The name the alternatives look for: the one of their first target. */
-function nameSought(alternatives: Action[]): string | undefined {
-  const target = alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []))[0];
-  if (target === undefined) return undefined;
+/** The words a locator looks for, or undefined for one that names nothing a person reads. */
+function nameOf(target: Locator): string | undefined {
   if ('role' in target) return target.name;
   if ('label' in target) return target.label;
   if ('placeholder' in target) return target.placeholder;
@@ -484,9 +488,9 @@ export function severalMatches(name: string, count: number, controls: number | n
 
 /** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
 export async function whyUnresolved(scope: ActionScope, alternatives: Action[]): Promise<string | undefined> {
-  const name = nameSought(alternatives);
+  const sought = alternatives.flatMap((alt) => targetOf(alt) ?? []);
+  const name = sought[0] === undefined ? undefined : nameOf(sought[0]);
   if (name === undefined) return undefined;
-  const sought = alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
   const whole = sought.filter((t) => !('text' in t)).flatMap((t) => wholeName(t) ?? []);
   // as the step looked: beside a text that says the name exactly, a switch is not asked by a part of its name
   const exact = await within(REASON_MS, saysExactly(scope.page, sought));
@@ -505,7 +509,7 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     if (count === 1) return `"${name}" did not name one visible element while the step looked for it, and names one now`;
     const controlsAt = await controlsAmong(all);
     // before the names: reading one can leave the page too busy to answer
-    const places = await placesAmong(scope, all);
+    const places = await placesAmong(scope, all, name);
     // the controls are the ones to name; with none, or with no answer, the first matches
     const picked = controlsAt?.length ? controlsAt : [...Array(count).keys()];
     const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));

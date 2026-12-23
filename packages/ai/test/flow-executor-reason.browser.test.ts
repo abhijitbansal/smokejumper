@@ -20,6 +20,10 @@ const HIDDEN = '<style>.sr { position: absolute; width: 1px; height: 1px; margin
 const overlaid = (type: string, name: string): string => `${HIDDEN}<input class="clear" id="c" type="${type}" onchange="${says('Changed')}"><label class="drawn" for="c" style="margin-left: -10px">${name}</label>`;
 // made up, in the shape of a personal access token; joined here so that no scanner reads it as one
 const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+/** Two links written alike. */
+const twins = (attributes: string): string => `<a ${attributes}>Open</a><a ${attributes}>Open</a>`;
+/** Attributes that say a script or a library handles the click. */
+const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click'];
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
 const hooked = (script: string): string =>
   page(`<button id="first">Copy link</button><button id="second">Copy key</button><script>
@@ -97,6 +101,24 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/sign-out': respond.html(page('<a href="/logout">Docs</a><a href="/logout">Docs</a>')),
         '/acting-query': respond.html(page('<a href="/reference?action=delete">Docs</a><a href="/reference?action=delete">Docs</a>')),
         '/own-query': respond.html(page('<a href="/reference?buy=1">Docs</a><a href="/reference?buy=1">Docs</a>')),
+        // links of one address that are not surely plain: each page shows one reason, under a name that acts on nothing
+        '/self-bang': respond.html(page(twins('href="#!"'))),
+        '/self-zero': respond.html(page(twins('href="#0"'))),
+        '/self-path': respond.html(page(twins('href="/self-path"'))),
+        '/self-route': respond.html(page(twins('href="#/docs"'))),
+        ...Object.fromEntries(HANDLED.map((attribute, i) => [`/handled-${i}`, respond.html(page(twins(`href="/reference" ${attribute}="x"`)))])),
+        '/data-differs': respond.html(page('<a href="/reference" data-row="1">Open</a><a href="/reference" data-row="2">Open</a>')),
+        '/data-inside-differs': respond.html(page('<a href="/reference"><span data-row="1">Open</span></a><a href="/reference"><span data-row="2">Open</span></a>')),
+        // these stay one choice: a section of this page that exists, and equal data
+        '/section': respond.html(page(`${twins('href="#part"')}<h2 id="part">Part</h2>`)),
+        '/data-same': respond.html(page(twins('href="/reference" data-track="nav"'))),
+        // the name of the step signs out or deletes: the links are never one choice, however plain
+        '/deed-delete': respond.html(page('<a href="/reference">Delete</a><a href="/reference">Delete</a>')),
+        '/deed-sign-out': respond.html(page('<a href="/reference">Sign out</a><a href="/reference">Sign out</a>')),
+        '/deed-leave': respond.html(page('<a href="/reference">Unsubscribe me</a><a href="/reference">Unsubscribe me</a>')),
+        // a row of a list each, with a handler added by script: what the second row does is not what the first does
+        '/rows': respond.html(page(`<ul><li>One <a href="#!">Delete</a></li><li>Two <a href="#!">Delete</a></li></ul><script>for (const a of document.querySelectorAll('a')) a.addEventListener('click', () => fetch('/removed'));</script>`)),
+        '/lone-open': respond.html(page('<a href="#!">Open</a>')),
         '/reference': target('Reference'),
         '/building': target('Building'),
         '/keys': target('Keys'),
@@ -196,6 +218,52 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   ])('takes none of several links, and says why, when %s', async (_what, url, reason) => {
     const { result } = await runLinks(url, 'Click "Docs"');
     expect(result.steps).toEqual([{ index: 0, text: 'Click "Docs"', status: 'skipped-no-model', reason }]);
+  });
+
+  const twoLinks = (name: string): string => `"${name}" matches 2 visible elements (link "${name}", link "${name}")`;
+
+  it.each([
+    ['is this page with a fragment that names nothing (#!)', '/self-bang'],
+    ['is this page with a fragment that names nothing (#0)', '/self-zero'],
+    ['is this page', '/self-path'],
+    ['is a hash route of this page', '/self-route'],
+    ['two differ in their data', '/data-differs'],
+    ['two differ in the data of what is inside them', '/data-inside-differs'],
+    ...HANDLED.map((attribute, i): [string, string] => [`has ${attribute}`, `/handled-${i}`]),
+  ])('takes none of two links of one address that %s', async (_what, url) => {
+    const { result } = await runLinks(url, 'Click "Open"');
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Open"', status: 'skipped-no-model', reason: `${twoLinks('Open')}${NOT_PLAIN}` }]);
+  });
+
+  it.each([
+    ['lead to a section of this page that exists', '/section'],
+    ['hold the same data', '/data-same'],
+  ])('still clicks the first of two links that %s', async (_what, url) => {
+    const { result } = await runLinks(url, 'Click "Open"');
+    expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
+  });
+
+  it.each([
+    ['Delete', '/deed-delete'],
+    ['Sign out', '/deed-sign-out'],
+    ['Unsubscribe me', '/deed-leave'],
+  ])('takes none of two plain links when the step is named "%s"', async (name, url) => {
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toEqual([{ index: 0, text: `Click "${name}"`, status: 'skipped-no-model', reason: `${twoLinks(name)}; the step signs out or deletes, so none of the links is taken on its own` }]);
+  });
+
+  it('presses no Delete of a list whose rows are handled by script, and sends nothing', async () => {
+    const { result } = await runLinks('/rows', 'Click "Delete"');
+    expect(result.steps).toMatchObject([{ status: 'skipped-no-model' }]);
+    expect(links.requests.map((r) => r.url)).toContain('/rows'); // positive control: the page was loaded
+    expect(links.requests.map((r) => r.url)).not.toContain('/removed');
+  });
+
+  it('takes none of two such links from the cache either', async () => {
+    const one = await runLinks('/lone-open', 'Click "Open"');
+    expect(one.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]); // positive control: it is cached
+    const { result } = await runLinks('/self-bang', 'Click "Open"', undefined, { cacheDir: one.dir });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringContaining('the cached actions no longer work') }]);
   });
 
   it('reads the list of crawl.excludeQuery that the run gives', async () => {
