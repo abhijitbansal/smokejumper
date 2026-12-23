@@ -26,7 +26,7 @@ describe('the rules of a plan pack', () => {
   it('say how a Click name is matched, with the controls in the order a run asks them', async () => {
     const { lines } = await packOf([planned('/a')]);
     expect(lines).toContain(
-      '- How a run finds the name of a `Click`: one visible control of that accessible name, asked as button, link, menu item, tab, switch, checkbox and radio; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken: write a name that only one has.',
+      '- How a run finds the name of a `Click`: one visible control of that accessible name, asked as button, link, menu item, tab, switch, checkbox and radio; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken, except that several plain links (a real address that is not the page itself, no script handler) to one and the same address count as one, unless the name deletes or signs out: write a name that only one has. A switch, checkbox or radio button is not asked by a part of its name when a text of the page says the name exactly: the text is clicked.',
     );
     expect(lines).toContain('- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.');
   });

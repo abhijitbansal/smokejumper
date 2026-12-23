@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown } from '../src/analyze/pack';
-import { ANALYZE, type AnalysisStats, type CallRef, type CompareResult, type Flag, type PageStats } from '../src/analyze/types';
+import { ANALYZE, type AnalysisStats, type CallRef, type CompareResult, type Flag, type Outlier, type PageStats } from '../src/analyze/types';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const RUN_DIR = '/tmp/it\'s a run';
@@ -254,10 +254,46 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(md).toContain('### `/a`');
   });
 
-  it('writes one line for the flags of one kind on one route, with the message of the widest', () => {
-    const flags = [flag('F1', '/a', { viewport: 375, message: 'at 375' }), flag('F2', '/a', { viewport: 1440, message: 'at 1440' })];
-    const lines = markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)).split('\n');
-    expect(lines.filter((line) => /^- F\d/.test(line))).toEqual(['- F1, F2 [outlier-transfer] `/a` at 375, 1440 px: `at 1440`']);
+  const flagLinesOf = (md: string): string[] => md.split('\n').filter((line) => /^- F\d/.test(line));
+  const lcpOutlier = (pageKey: string, viewport: number, value: number, median = 1000): Outlier => ({ metric: 'lcp', page: pageKey, route: '/p/[id]', viewport, value, median, mad: 1, samples: 6, direction: value > median ? 'high' : 'low' });
+  const lcpFlag = (id: string, pageKey: string, viewport: number, ms: number): Flag => flag(id, '/p/[id]', { kind: 'outlier-lcp', viewport, page: pageKey, message: `LCP is ${ms} ms` });
+  const onPath = (path: string, viewport: number): PageStats => page({ route: '/p/[id]', path: `/p/${path}`, viewport, key: `${path}@${viewport}` });
+
+  it('writes one line for the flags of one kind on one page, with the worst value, its width and the range', () => {
+    const stats = statsOf([onPath('a', 375), onPath('a', 1440)], [lcpFlag('F1', 'a@375', 375, 7000), lcpFlag('F2', 'a@1440', 1440, 3000)], { outliers: [lcpOutlier('a@375', 375, 7000), lcpOutlier('a@1440', 1440, 3000)] });
+    expect(flagLinesOf(markdown(stats))).toEqual(['- F1, F2 [outlier-lcp] `/p/[id]` (page `/p/a`) at 375, 1440 px: `LCP is 7000 ms` (at 375 px, the worst; 3000 to 7000 ms); document time to first byte: not measured now, no compare run']);
+  });
+
+  it('keeps flags of two pages of one route apart, so no value is lost', () => {
+    const stats = statsOf([onPath('a', 1440), onPath('b', 1440)], [lcpFlag('F1', 'a@1440', 1440, 3000), lcpFlag('F2', 'b@1440', 1440, 9000)]);
+    const lines = flagLinesOf(markdown(stats));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('- F1 [outlier-lcp] `/p/[id]` (page `/p/a`) at 1440 px: `LCP is 3000 ms`');
+    expect(lines[1]).toContain('- F2 [outlier-lcp] `/p/[id]` (page `/p/b`) at 1440 px: `LCP is 9000 ms`');
+  });
+
+  it('takes as the worst of low outliers the one farthest under the median', () => {
+    const stats = statsOf([onPath('a', 375), onPath('a', 1440)], [lcpFlag('F1', 'a@375', 375, 100), lcpFlag('F2', 'a@1440', 1440, 600)], { outliers: [lcpOutlier('a@375', 375, 100), lcpOutlier('a@1440', 1440, 600)] });
+    expect(flagLinesOf(markdown(stats))[0]).toContain('`LCP is 100 ms` (at 375 px, the worst; 100 to 600 ms)');
+  });
+
+  it('gives the worst of a page-load pattern by its own number', () => {
+    const pattern = (times: number) => ({ kind: 'repeated-data' as const, endpoint: 'GET /x', times, others: 0 });
+    const pages = [page({ route: '/a', viewport: 375, patterns: [pattern(5)] }), page({ route: '/a', viewport: 1440, patterns: [pattern(2)] })];
+    const flags = [375, 1440].map((viewport, i) => flag(`F${i + 1}`, '/a', { kind: 'repeated-data', endpoint: 'GET /x', viewport, page: `a@${viewport}`, message: `asked ${viewport === 375 ? 5 : 2} times` }));
+    expect(flagLinesOf(markdown(statsOf(pages, flags)))).toEqual(['- F1, F2 [repeated-data] `/a` at 375, 1440 px: `asked 5 times` (at 375 px, the worst; 2 to 5 times)']);
+  });
+
+  it('writes every message when a kind has no one number to compare', () => {
+    const flags = [flag('F1', '/a', { kind: 'status-mix', viewport: 375, page: 'a@375', message: '4xx 0 to 2' }), flag('F2', '/a', { kind: 'status-mix', viewport: 1440, page: 'a@1440', message: '5xx 0 to 1' })];
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)));
+    expect(lines).toEqual(['- F1, F2 [status-mix] `/a` at 375, 1440 px: at 375 px `4xx 0 to 2`; at 1440 px `5xx 0 to 1`']);
+  });
+
+  it('writes a message that two widths share once', () => {
+    const flags = [375, 1440].map((viewport, i) => flag(`F${i + 1}`, '/a', { kind: 'endpoint-new', endpoint: 'GET /x', viewport, page: `a@${viewport}`, message: 'x is new' }));
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)));
+    expect(lines).toEqual(['- F1, F2 [endpoint-new] `/a` at 375, 1440 px: `x is new`']);
   });
 
   it('keeps flags of two endpoints apart', () => {
@@ -272,6 +308,85 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(md.length).toBeLessThanOrEqual(40_000);
     expect(md).toMatch(/\d+ more flagged items, F\d+ to F600, are not listed here: cite them by their id from `[^`]*analysis\/stats\.json`\./);
     expect(md).toContain('## Routes (1; 0 left out)');
+  });
+
+  it('names the ids of the flag lines it cuts, and no id that it lists', () => {
+    // F1 to F300 at 1440 px and F301 to F600 at 375 px, in pairs about one call: a cut line leaves out two ids far apart
+    const pair = (i: number, viewport: number): Flag => flag(`F${viewport === 1440 ? i : 300 + i}`, '/a', { kind: 'endpoint-new', endpoint: `GET /api/${i}`, viewport, page: `a@${viewport}`, message: `call ${i} ${'x'.repeat(200)}` });
+    const numbers = Array.from({ length: 300 }, (_, i) => i + 1);
+    const md = markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], [...numbers.map((i) => pair(i, 1440)), ...numbers.map((i) => pair(i, 375))]));
+    const listed = flagLinesOf(md).flatMap((line) => line.slice(2, line.indexOf(' [')).split(', '));
+    const cut = /(\d+) more flagged items, (.*?), are not listed here/.exec(md);
+    const left = (cut?.[2] ?? '').split(', ').flatMap((run) => {
+      const [from, to = from] = run.split(' to ').map((id) => Number(id.slice(1))) as [number, number?];
+      return Array.from({ length: to - from + 1 }, (_, i) => `F${from + i}`);
+    });
+
+    expect(Number(cut?.[1])).toBe(left.length);
+    expect(listed.length).toBeGreaterThan(0);
+    expect([...listed, ...left].sort()).toEqual(numbers.flatMap((i) => [`F${i}`, `F${300 + i}`]).sort());
+  });
+
+  const longRoute = (i: number, characters: number): string => `/r${String(i).padStart(2, '0')}/`.padEnd(characters, 'x');
+  // a file name of a run is short whatever its route is
+  const onRoute = (route: string, name: string): PageStats => page({ route, key: `${name}@1440`, requestLog: `requests/${name}@1440.json` });
+
+  it('stays at most 40,000 characters when every route is longer than an answer can name, and says so', () => {
+    const md = markdown(statsOf(Array.from({ length: 25 }, (_, i) => onRoute(longRoute(i, 1800), `r${i}`))));
+    expect(md.length).toBeLessThanOrEqual(40_000);
+    expect(md).toContain('25 routes are longer than 500 characters, which an answer cannot hold: write no anomaly for them.');
+    expect(md).toContain("smokejumper analyze '/tmp/it'\\''s a run' --ingest");
+    expect(md).not.toContain('x'.repeat(200));
+    expect(md).toContain('(too long for an answer to name)');
+  });
+
+  it('gives a route an answer can name whole in the list under Answer, and cut everywhere else', () => {
+    const [fits, over] = [longRoute(1, 500), longRoute(2, 501)];
+    const md = markdown(statsOf([onRoute(fits, 'a'), onRoute(over, 'b')], [flag('F1', fits, { page: 'a@1440' })]));
+    const answer = md.split('\n').find((line) => line.startsWith('- `route` is a route of this run:'));
+    expect(answer).toContain(`\`${fits}\``);
+    expect(answer).not.toContain('/r02/');
+    expect(md.split(fits)).toHaveLength(2);
+    expect(md).not.toContain(over);
+    expect(md).toMatch(/\n### `\/r01\/x+…x+`\n/);
+    expect(md).toContain('A route with … in it is cut: copy the whole one from the list above.');
+    expect(md).toContain('1 route is longer than 500 characters, which an answer cannot hold: write no anomaly for it.');
+  });
+
+  it('cuts what no level of detail can fit, says so and keeps the command that attaches the answer', () => {
+    const stats = statsOf(routeNames(25).map((route) => page({ route })), [flag('F1', '/r00')]);
+    const md = renderAnalysisPackMarkdown(buildAnalysisPack(stats, `/tmp/${'d'.repeat(5500)}`, noPurposes), stats);
+    expect(md.length).toBeLessThanOrEqual(40_000);
+    expect(md).toContain("--ingest '/tmp/ddd");
+    expect(md).toMatch(/\nThe pack is cut here to stay under 40,000 characters: `[^`]*analysis\/stats\.json` has every route and flag\.\n$/);
+    expect(md.match(/^```/gm)?.length ?? 0).toSatisfy((fences: number) => fences % 2 === 0);
+  });
+
+  it('cuts a long note of the compare run, so it takes no room from the routes', () => {
+    const md = markdown(statsOf([page({ route: '/a' })], [flag('F1', '/a')], { compareNote: 'n'.repeat(60_000) }));
+    expect(md.length).toBeLessThan(10_000);
+    expect(md).toContain('### `/a`');
+  });
+
+  const manyFlags = (count: number): Flag[] => Array.from({ length: count }, (_, i) => flag(`F${i + 1}`, '/a', { kind: 'endpoint-new', endpoint: `GET /api/${i}`, message: `call ${i} ${'x'.repeat(230)}` }));
+  const FEWER_CALLS = 'Each route gives only its slowest call, its largest call and at most 3 repeated calls of each kind, to keep the pack small: read the rest in the request logs.';
+  const NO_CALLS = 'The calls of each route are left out to keep the pack small: read them in the request logs.';
+
+  it.each([
+    ['nothing is lost', 10, []],
+    ['calls are fewer', 140, [FEWER_CALLS, 'Long paths and messages are cut shorter than usual.']],
+    ['calls are gone', 190, [NO_CALLS, 'Long paths and messages are cut shorter still.']],
+  ])('has one line for each thing that is lost when %s, above the flags', (_name, count, lines) => {
+    const md = markdown(statsOf([page({ route: '/a' })], manyFlags(count)));
+    const above = md.slice(0, md.indexOf('## Flagged items')).split('\n');
+    expect(above.filter((line) => /cut shorter|to keep the pack small/.test(line))).toEqual(lines);
+    expect(md.length).toBeLessThanOrEqual(40_000);
+  });
+
+  it('lists the flag ids of a route as runs', () => {
+    const md = markdown(statsOf([page({ route: '/a' })], manyFlags(5000)));
+    expect(md).toContain('- Flags: F1 to F5000');
+    expect(md.length).toBeLessThanOrEqual(40_000);
   });
 
   it('writes one line per flag', () => {

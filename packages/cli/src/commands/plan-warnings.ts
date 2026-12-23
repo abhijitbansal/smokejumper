@@ -2,7 +2,9 @@
  * What `plan --ingest` can tell about a flow from the page text of its pack, before any run takes a step: a `Click` that
  * names no element or several, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
  * stays accepted, and the run decides. Steps and sentences are parsed by the rules the run uses (`@smokejumper/ai`), and
- * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled.
+ * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled, but
+ * that plain links to one address count as one (`flow-places.ts` in `@smokejumper/ai`). Page text shows no script handler
+ * and no target of a link, so of links with one address a warning says only that a run may stop there.
  */
 import { parseExpectRule, parseStepRule, urlAssertionHolds, type RuleCandidate } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
@@ -16,6 +18,8 @@ interface Node {
   role: string;
   name?: string;
   text?: string;
+  /** a link's address, as the page wrote it */
+  url?: string;
 }
 
 const NODE = /^\s*- (.*)$/;
@@ -35,17 +39,38 @@ function scalar(written: string): string {
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** The elements of a saved accessibility snapshot, line by line; a line in no known shape is passed over. */
+const URL_ITEM = '/url: ';
+
+/** The element one line of a snapshot is, or `null` for a line in no known shape. */
+function nodeOf(item: string): Node | null {
+  // a whole line is quoted when it holds a character YAML reads: `- 'link "a: b"':`
+  const key = item.startsWith("'") ? scalar(item.slice(0, item.lastIndexOf("'") + 1)) + item.slice(item.lastIndexOf("'") + 1) : item;
+  const [, role, name, text] = ROLE_AND_NAME.exec(key) ?? [];
+  if (role === undefined) return null;
+  return { role, ...(name === undefined ? {} : { name: squeezed(scalar(name)) }), ...(text === undefined ? {} : { text: squeezed(scalar(text)) }) };
+}
+
+/** The elements of a saved accessibility snapshot, line by line, a link with the address written under it. */
 function nodesOf(snapshot: string): Node[] {
-  return snapshot.split('\n').flatMap((line) => {
+  const nodes: Node[] = [];
+  /** the elements a line may be inside of, the nearest last */
+  const open: Array<{ indent: number; node: Node }> = [];
+  for (const line of snapshot.split('\n')) {
     const item = NODE.exec(line)?.[1];
-    if (item === undefined) return [];
-    // a whole line is quoted when it holds a character YAML reads: `- 'link "a: b"':`
-    const key = item.startsWith("'") ? scalar(item.slice(0, item.lastIndexOf("'") + 1)) + item.slice(item.lastIndexOf("'") + 1) : item;
-    const [, role, name, text] = ROLE_AND_NAME.exec(key) ?? [];
-    if (role === undefined) return [];
-    return [{ role, ...(name === undefined ? {} : { name: squeezed(scalar(name)) }), ...(text === undefined ? {} : { text: squeezed(scalar(text)) }) }];
-  });
+    if (item === undefined) continue;
+    const indent = line.length - line.trimStart().length;
+    while ((open.at(-1)?.indent ?? -1) >= indent) open.pop();
+    if (item.startsWith(URL_ITEM)) {
+      const link = open.at(-1)?.node;
+      if (link !== undefined) link.url = scalar(item.slice(URL_ITEM.length));
+      continue;
+    }
+    const node = nodeOf(item);
+    if (node === null) continue;
+    nodes.push(node);
+    open.push({ indent, node });
+  }
+  return nodes;
 }
 
 const holds = (whole: string, part: string): boolean => whole.toLowerCase().includes(part.toLowerCase());
@@ -55,16 +80,65 @@ const onPage = (nodes: readonly Node[], text: string): boolean => nodes.some((n)
 const controlRoles = (alternatives: readonly RuleCandidate[]): string[] =>
   alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined && 'role' in alt.target ? [alt.target.role] : []));
 
-type Answer = { found: true } | { found: false; several: number };
+/**
+ * `mayTake`: the several may be one choice for a run, which takes the first when they are plain links to one address.
+ * `one-address`: links that all have one address. `unshown`: menu items, for which page text shows no address.
+ */
+type MayTake = 'one-address' | 'unshown';
+type Answer = { found: true } | { found: false; several: number; mayTake?: MayTake };
+
+function mayTakeOf(role: string, found: readonly Node[], pageURL: string): MayTake | undefined {
+  if (role === 'menuitem') return 'unshown';
+  return role === 'link' && leadToOneAddress(found, pageURL) ? 'one-address' : undefined;
+}
+
+/** The roles that a run asks by a part of a name only when no text says the name exactly (D471). */
+const TOGGLE_ROLES: ReadonlySet<string> = new Set(['switch', 'checkbox', 'radio']);
+
+/** The address a link leads to; `null` for one that no click follows to a page: none, `#`, or not http(s). */
+function addressOf(node: Node, pageURL: string): string | null {
+  if (node.url === undefined || node.url === '' || node.url === '#') return null;
+  try {
+    const at = new URL(node.url, pageURL);
+    return /^https?:$/.test(at.protocol) ? at.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function leadToOneAddress(links: readonly Node[], pageURL: string): boolean {
+  const addresses = new Set(links.map((link) => addressOf(link, pageURL)));
+  return addresses.size === 1 && !addresses.has(null);
+}
+
+/**
+ * One pass of the run over the roles: the first role that one element answers for is taken, also after a role that several
+ * answered for. Links are one choice only when no earlier role was left open.
+ */
+function answering(nodes: readonly Node[], roles: readonly string[], matches: (node: Node) => boolean, pageURL: string): Answer {
+  let several = 0;
+  let choice: Answer | undefined;
+  for (const role of roles) {
+    const found = nodes.filter((n) => n.role === role && matches(n));
+    if (found.length === 1) return { found: true };
+    if (found.length === 0) continue;
+    const mayTake = several === 0 ? mayTakeOf(role, found, pageURL) : undefined;
+    if (mayTake === undefined) several = Math.max(several, found.length);
+    else choice ??= { found: false, several: found.length, mayTake };
+  }
+  return choice ?? { found: false, several };
+}
 
 /** Whether one control answers, by its whole name and then by a part of it; else how many shared a name. */
-function controlsNamed(nodes: readonly Node[], roles: readonly string[], name: string): Answer {
-  const matchers = [(n: Node) => n.name === name, (n: Node) => holds(n.name ?? '', name)];
-  for (const matches of matchers) {
-    const counts = roles.map((role) => nodes.filter((n) => n.role === role && matches(n)).length);
-    if (counts.includes(1)) return { found: true };
-    const several = Math.max(0, ...counts);
-    if (several > 1) return { found: false, several };
+function controlsNamed(nodes: readonly Node[], roles: readonly string[], name: string, pageURL: string): Answer {
+  const said = nodes.some((n) => n.name === name || n.text === name);
+  const passes = [
+    { roles, matches: (n: Node) => n.name === name },
+    { roles: said ? roles.filter((role) => !TOGGLE_ROLES.has(role)) : roles, matches: (n: Node) => holds(n.name ?? '', name) },
+  ];
+  for (const pass of passes) {
+    const answer = answering(nodes, pass.roles, pass.matches, pageURL);
+    if (answer.found || answer.several > 1) return answer;
   }
   return { found: false, several: 0 };
 }
@@ -91,13 +165,21 @@ function firstClick(steps: readonly string[]): { step: string; name: string; rol
   return null;
 }
 
-function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean): string | null {
+/** What is said of several controls of one name. It names no address: page text is untrusted and may hold a secret. */
+function severalWords(name: string, { several, mayTake }: { several: number; mayTake?: MayTake }): string {
+  const counted = `${several} controls of the page are named "${name}"`;
+  if (mayTake === 'one-address') return `${counted}, all links to one address: the page text does not show that they are plain links, so a run may stop here`;
+  if (mayTake === 'unshown') return `${counted}: the page text does not show whether they are links to one address, so a run may stop here`;
+  return `${counted}, so a run takes ${several === 2 ? 'neither' : 'none of them'}`;
+}
+
+function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean, pageURL: string): string | null {
   const click = firstClick(flow.steps);
   if (click === null) return null;
-  const answer = controlsNamed(nodes, click.roles, click.name);
+  const answer = controlsNamed(nodes, click.roles, click.name, pageURL);
   if (answer.found) return null;
   const said = `"${click.step}": `;
-  if (answer.several > 1) return `${said}${answer.several} controls of the page are named "${click.name}", so a run takes neither`;
+  if (answer.several > 1) return `${said}${severalWords(click.name, answer)}`;
   // no control: a run then looks in the page's text; a cut text, or fields set before, leave room for the name
   if (cut || click.afterFields || onPage(nodes, click.name)) return null;
   return `${said}nothing on the page as the pack has it is named "${click.name}"`;
@@ -130,7 +212,7 @@ export async function flowWarnings(planDir: string, route: PlanPackRoute, flows:
   if (snapshot === null) return [];
   const nodes = nodesOf(snapshot);
   return flows.flatMap((flow) =>
-    [clickWarning(flow, nodes, route.textCut === true), expectWarning(flow, nodes, route.url, baseURL)]
+    [clickWarning(flow, nodes, route.textCut === true, route.url), expectWarning(flow, nodes, route.url, baseURL)]
       .filter((warning) => warning !== null)
       .map((warning) => `warning: ${plainLine(redactText(route.route))}, flow ${plainLine(flow.id)}: ${plainLine(warning)}\n`),
   );
