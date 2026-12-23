@@ -1,4 +1,4 @@
-import type { Report } from '@smokejumper/core';
+import { storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
 import { readReport } from './run-files';
@@ -11,12 +11,15 @@ import { siteValue } from './review-paths';
 /** How many earlier run folders are read, the newest first. */
 const MAX_RUNS_READ = 20;
 const MAX_TITLES_PER_ROUTE = 20;
+/** What a `pack.json` may hold: more is not what a pack writes. */
+const MAX_KNOWN_ENTRIES = 2000;
+
+type Known = Pick<StoredReviewKnown, 'category' | 'severity' | 'title' | 'run'>;
 
 export interface KnownFindings {
-  /** the run whose review reported them, as `smokejumper report` takes it */
-  run: string;
-  findings: Array<{ category: string; title: string }>;
-  /** how many more that review reported on the page */
+  /** each with the run whose review wrote it, as `smokejumper report` takes it */
+  findings: Known[];
+  /** how many more were reported on the page */
   more?: number;
 }
 
@@ -32,15 +35,20 @@ function pageKey(address: string): string {
 
 const isSignedIn = ({ run }: Report): boolean => run.signedIn === true || run.httpAccess === true || run.crawlAuth !== undefined;
 
-/** The findings of a review on one page it was given; `undefined` when the page was not offered to it. */
-function reportedOn(review: NonNullable<Report['review']>, address: string): KnownFindings['findings'] | undefined {
+/**
+ * What the review of the run `ref` leaves standing on one page it was given: its own findings, and what it carried from an
+ * earlier run and did not say is gone, each under the run that wrote it. `undefined` when the page was not offered to it.
+ */
+function reportedOn(review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
   const key = pageKey(address);
   const offered = review.coverage?.offered.find((o) => o.urls.some((url) => pageKey(url) === key));
   if (offered === undefined) return undefined;
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
-  return review.findings
+  const own = review.findings
     .filter((f) => f.route === offered.route && (f.url === undefined ? offered.urls.length === 1 : pageKey(f.url) === key))
-    .map((f) => ({ category: f.category, title: f.title }));
+    .map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
+  const carried = (review.known ?? []).filter((k) => pageKey(k.url) === key).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  return [...own, ...carried];
 }
 
 /** The earlier runs of the runs directory, newest first; none for a run folder that is not one of them. */
@@ -68,22 +76,54 @@ export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ r
     const { review } = stored.report;
     if (review === undefined || review.kind === 'judge-only' || (isSignedIn(stored.report) && !isSignedIn(report))) continue;
     pending = pending.filter(({ route, url }) => {
-      const findings = reportedOn(review, url);
+      const findings = reportedOn(review, url, run.ref);
       if (findings === undefined) return true;
       const more = findings.length - MAX_TITLES_PER_ROUTE;
-      if (findings.length > 0) known.set(route, { run: run.ref, findings: findings.slice(0, MAX_TITLES_PER_ROUTE), ...(more > 0 ? { more } : {}) });
+      if (findings.length > 0) known.set(route, { findings: findings.slice(0, MAX_TITLES_PER_ROUTE), ...(more > 0 ? { more } : {}) });
       return false;
     });
   }
   return known;
 }
 
-/** The lines of `pack.md` and of a picture job for what is known of one page. */
+/** The lines of `pack.md` and of a picture job for what is known of one page, under the run that reported it. */
 export function knownLines(known: KnownFindings | undefined): string[] {
   if (known === undefined) return [];
+  const runs = [...new Set(known.findings.map((f) => f.run))];
   return [
-    `- Already reported by the review of an earlier run, ${siteValue(known.run)} (do not report these again; they are in that run's report):`,
-    ...known.findings.map((f) => `  - ${f.category}: ${siteValue(f.title)}`),
+    ...runs.flatMap((run) => [
+      `- Already reported by the review of an earlier run, ${siteValue(run)} (do not report these again; the report of this run lists them as not checked again):`,
+      ...known.findings.filter((f) => f.run === run).map((f) => `  - ${f.category}: ${siteValue(f.title)}`),
+    ]),
     ...(known.more === undefined ? [] : [`  - and ${known.more} more`]),
   ];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** An entry as a pack writes it: the stored shape, with the limits of the text it was taken from. */
+const packedKnownSchema = storedReviewKnownSchema.refine((k) => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000);
+
+/**
+ * What `routes` of a `pack.json` listed as known, as `review.known` stores it. The run folder is input: an entry that is not
+ * in the shape a pack writes is left out. `run` is only ever shown as text.
+ */
+export function knownOfPack(routes: unknown): StoredReviewKnown[] {
+  const entries = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
+    if (!isRecord(item) || !isRecord(item.known) || !Array.isArray(item.known.findings)) return [];
+    const { route, url } = item;
+    return item.known.findings.slice(0, MAX_TITLES_PER_ROUTE).flatMap((finding: unknown) => {
+      const read = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
+      return read.success ? [read.data] : [];
+    });
+  });
+  return entries.slice(0, MAX_KNOWN_ENTRIES);
+}
+
+const titleKey = (route: string, title: string): string => JSON.stringify([route, title.trim().toLowerCase().replace(/\s+/g, ' ')]);
+
+/** The known entries that the findings of an answer do not say again: one that is reported anew is not also "not checked". */
+export function notReportedAgain(known: readonly StoredReviewKnown[], findings: ReadonlyArray<{ route: string; title: string }>): StoredReviewKnown[] {
+  const said = new Set(findings.map((f) => titleKey(f.route, f.title)));
+  return known.filter((k) => !said.has(titleKey(k.route, k.title)));
 }

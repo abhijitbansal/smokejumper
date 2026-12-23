@@ -1,0 +1,137 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Report } from '@smokejumper/core';
+import { runCli } from '../src/program';
+import { fakeIo } from './fake-io';
+import { pg, project, report, review, TINY_PNG } from './review-shared';
+
+// The ingest of a spec run keeps in sight what an earlier review reported and this one did not check again: `review.known`.
+
+const FIRST = '20261201-080000-aaaa';
+const SECOND = '20261204-080000-bbbb';
+const THIRD = '20261206-090000-abcd';
+
+const runOf = (id: string, mode: 'crawl' | 'run' = 'run'): Report => {
+  const base = report([pg('/pricing', 1440)]);
+  return { ...base, run: { ...base.run, id, mode } };
+};
+
+const finding = (title: string, severity = 'low') => ({ route: '/pricing', category: 'wording', severity, confidence: 'high', title, detail: 'd', evidence: 'e' });
+
+interface Said {
+  findings?: ReturnType<typeof finding>[];
+  gone?: Array<{ route: string; title: string }>;
+  /** more keys for `answer.json` */
+  extra?: Record<string, unknown>;
+}
+
+async function folder(runsDir: string, rep: Report): Promise<string> {
+  const dir = join(runsDir, rep.run.id);
+  await mkdir(join(dir, 'screenshots'), { recursive: true });
+  await mkdir(join(dir, 'snapshots'), { recursive: true });
+  await writeFile(join(dir, 'report.json'), JSON.stringify(rep));
+  await writeFile(join(dir, 'report.html'), '<html></html>');
+  for (const page of rep.pages) await writeFile(join(dir, page.screenshot as string), TINY_PNG);
+  return dir;
+}
+
+const stored = async (dir: string): Promise<Report> => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) as Report;
+
+/** Packs a run and attaches an answer to it, with a picture answer beside it when `picture` is given. */
+async function attach(cwd: string, dir: string, said: Said, picture?: unknown) {
+  expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+  return ingest(cwd, dir, said, picture);
+}
+
+async function ingest(cwd: string, dir: string, { findings = [], gone, extra = {} }: Said, picture?: unknown) {
+  const answer = join(dir, 'review', 'answer.json');
+  await writeFile(answer, JSON.stringify({ reviewer: {}, findings, ...(gone === undefined ? {} : { gone }), ...extra }));
+  const args = [dir, '--ingest', answer];
+  if (picture !== undefined) {
+    const file = join(dir, 'review', 'visual-answer-1.json');
+    await writeFile(file, JSON.stringify(picture));
+    args.push('--ingest', file);
+  }
+  // not the shared helper: it takes the line of what was attached out of stderr, and these tests read it
+  const f = fakeIo(cwd);
+  const code = await runCli(['review', ...args], f.io);
+  return { code, stderr: f.stderr() };
+}
+
+/** A crawl whose review reported `titles`, and a spec run of the same page to review. */
+async function afterReview(titles: string[] = ['Pricing is misspelled']) {
+  const p = await project(runOf(THIRD), THIRD);
+  const first = await folder(p.runsDir, runOf(FIRST, 'crawl'));
+  expect(await attach(p.cwd, first, { findings: titles.map((t) => finding(t, 'medium')) })).toMatchObject({ code: 0 });
+  return p;
+}
+
+const entry = (title: string, more: object = {}) => ({ route: '/pricing', url: 'http://localhost:3100/pricing', category: 'wording', severity: 'medium', title, run: FIRST, ...more });
+
+describe('review --ingest keeps what the pack listed as known', () => {
+  it('in review.known, apart from the findings, and counts it', async () => {
+    const { cwd, dir } = await afterReview(['Pricing is misspelled', 'The total is cut off']);
+    const r = await attach(cwd, dir, { findings: [finding('A new fault')] });
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).toContain('attached 1 finding; 2 reported by an earlier review, not checked again\n');
+    const { review: saved } = await stored(dir);
+    expect(saved?.findings.map((f) => f.title)).toEqual(['A new fault']);
+    expect(saved?.known).toEqual([entry('Pricing is misspelled'), entry('The total is cut off')]);
+  });
+
+  it('has no key when the pack listed nothing', async () => {
+    const { cwd, dir } = await project(runOf(THIRD), THIRD);
+    const r = await attach(cwd, dir, {});
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).toContain('attached 0 findings\n');
+    expect((await stored(dir)).review).not.toHaveProperty('known');
+  });
+
+  it('refuses an answer that writes the list itself', async () => {
+    const { cwd, dir } = await afterReview();
+    const r = await attach(cwd, dir, { extra: { known: [entry('Made up')] } });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('known');
+    expect((await stored(dir)).review).toBeUndefined();
+  });
+
+  it('leaves out one that the answer reports again', async () => {
+    const { cwd, dir } = await afterReview(['Pricing is misspelled', 'The total is cut off']);
+    expect(await attach(cwd, dir, { findings: [finding('pricing is  misspelled')] })).toMatchObject({ code: 0 });
+    expect((await stored(dir)).review?.known).toEqual([entry('The total is cut off')]);
+  });
+
+  it('takes no entry of a pack.json that is not in the shape a pack writes', async () => {
+    const { cwd, dir } = await afterReview();
+    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+    const file = join(dir, 'review', 'pack.json');
+    const pack = JSON.parse(await readFile(file, 'utf8')) as { routes: Array<{ known: { findings: unknown[] } }> };
+    const good = pack.routes[0]?.known.findings[0] as object;
+    (pack.routes[0]?.known.findings as unknown[]).push({ ...good, title: 'x'.repeat(5000) }, { ...good, severity: 'fatal', title: 'bad level' }, 'a string', { ...good, title: 'Kept too' });
+    await writeFile(file, JSON.stringify(pack));
+    expect(await ingest(cwd, dir, {})).toMatchObject({ code: 0 });
+    expect((await stored(dir)).review?.known).toEqual([entry('Pricing is misspelled'), entry('Kept too')]);
+  });
+
+  it('keeps it when a judge-only answer is attached later', async () => {
+    const { cwd, dir } = await afterReview();
+    expect(await attach(cwd, dir, {})).toMatchObject({ code: 0 });
+    const file = join(dir, 'review', 'pack.json');
+    await writeFile(file, JSON.stringify({ ...(JSON.parse(await readFile(file, 'utf8')) as object), judgeOnly: true, routes: [] }));
+    expect(await ingest(cwd, dir, {})).toMatchObject({ code: 0 });
+    expect((await stored(dir)).review?.known).toEqual([entry('Pricing is misspelled')]);
+  });
+
+  it('lists it again in the pack of the next run, with the run that reported it', async () => {
+    const p = await project(runOf(THIRD), THIRD);
+    const first = await folder(p.runsDir, runOf(FIRST, 'crawl'));
+    expect(await attach(p.cwd, first, { findings: [finding('Stays', 'medium'), finding('Fixed since', 'medium')] })).toMatchObject({ code: 0 });
+    const second = await folder(p.runsDir, runOf(SECOND));
+    expect(await attach(p.cwd, second, {})).toMatchObject({ code: 0 });
+    expect(await attach(p.cwd, p.dir, {})).toMatchObject({ code: 0 });
+    expect((await stored(p.dir)).review?.known).toEqual([entry('Stays'), entry('Fixed since')]);
+    const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+    expect(md).toContain(`\`${FIRST}\``);
+  });
+});

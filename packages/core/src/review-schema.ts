@@ -103,6 +103,19 @@ export const storedReviewVisualAnswerSchema = z.object({ route: z.string(), view
  */
 export const storedReviewPageAnswerSchema = z.object({ route: z.string(), question: z.number(), found: z.boolean() });
 
+/**
+ * A finding of an earlier run's review that the pack listed as known, as the ingest copies it from the pack into
+ * `review.known`: it was not checked again, it counts in no total and gates nothing. `run` is the run whose review wrote it.
+ */
+export const storedReviewKnownSchema = z.object({
+  route: z.string(),
+  url: z.string(),
+  category: z.enum(REVIEW_CATEGORIES),
+  severity: z.enum(REVIEW_LEVELS),
+  title: z.string(),
+  run: z.string(),
+});
+
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
 export const MAX_COVERAGE_LEFT_OUT = 200;
 
@@ -152,6 +165,7 @@ export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
 export type StoredReviewPageAnswer = z.infer<typeof storedReviewPageAnswerSchema>;
+export type StoredReviewKnown = z.infer<typeof storedReviewKnownSchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 

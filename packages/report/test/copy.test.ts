@@ -270,6 +270,7 @@ const STRINGS: Record<string, string> = {
   'review.looks': 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
   'review.difference': 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
   'review.ranEmpty': 'An AI reviewed the pages and found nothing to suggest.',
+  'review.ranNothingNew': 'An AI reviewed the pages and found nothing new to suggest.',
   'review.notRunUnattended':
     'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
   'review.notRunDeclined': 'A person was asked and said no, or did not answer, so the review did not run.',
@@ -649,6 +650,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['performance.verdictOk', () => COPY.performance.verdictOk(undefined), 'No page or request went over the fail limit. Tips never fail the run.'],
   ['performance.slowTwice', () => COPY.performance.slowTwice('10.7 s, then 2.0 s', undefined), 'Page took 10.7 s, then 2.0 s on a second load'],
   ['review.smallThings', () => COPY.review.smallThings(3), 'Small things (3)'],
+  ['review.known', () => COPY.review.known(16), 'Reported by an earlier review, not checked again here (16)'],
+  ['review.knownRun', () => COPY.review.knownRun('20261201-080000-aaaa'), 'run 20261201-080000-aaaa'],
   ['performance.slowTwice', () => COPY.performance.slowTwice('2.0 s on a second load', '10 s'), 'Page took 2.0 s on a second load (over 10 s)'],
   [
     'performance.slowIntro',

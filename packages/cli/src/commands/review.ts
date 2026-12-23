@@ -22,7 +22,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { knownFromEarlier } from './review-known';
+import { knownFromEarlier, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -139,13 +139,15 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
 function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: ReviewAnswer): Record<string, unknown> {
   // a judge-only answer holds no findings and looked at no page: it keeps the findings, the coverage and the kind that an
   // earlier review stored, as they were read, and with none it is a judge-only review with no coverage (D314)
-  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown; pageAnswers?: unknown } | undefined;
+  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown; pageAnswers?: unknown; known?: unknown } | undefined;
   const judgeOnly = packed?.judgeOnly === true;
   const findings = judgeOnly ? (Array.isArray(earlier?.findings) ? earlier.findings : []) : answer.findings;
   // an answer of a width and one of a page are stored apart: a reader of `answers` needs a `viewport` in every entry
   const { answers, pageAnswers } = judgeOnly ? { answers: earlier?.answers, pageAnswers: earlier?.pageAnswers } : splitAnswers(answer.answers);
   const kind = judgeOnly ? (earlier === undefined ? 'judge-only' : earlier.kind) : 'pages';
   const coverage = judgeOnly ? earlier?.coverage : packed === undefined ? undefined : storedCoverage(packed, answer.reviewed);
+  // what an earlier run's review reported comes from the pack, never from the answer
+  const known = judgeOnly ? earlier?.known : packed === undefined || packed.known.length === 0 ? undefined : redactDeep(notReportedAgain(packed.known, answer.findings));
   return {
     reviewer: answer.reviewer,
     ingestedAt: new Date().toISOString(),
@@ -155,6 +157,7 @@ function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefi
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(answer.judgments ?? [], packed) } : {}),
     ...(answers === undefined ? {} : { answers }),
     ...(pageAnswers === undefined ? {} : { pageAnswers }),
+    ...(Array.isArray(known) && known.length > 0 ? { known } : {}),
   };
 }
 
@@ -264,7 +267,10 @@ function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge 
   const parts = judgeOnly ? [] : [counted(findings, 'finding')];
   if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
   const of = dropped === 0 ? '' : ` (${findings + dropped} in the files, ${dropped} dropped as ${dropped === 1 ? 'a repeat' : 'repeats'})`;
-  return `attached ${parts.join(', ')}${of}`;
+  // one line with what was attached: what an earlier review reported is in the report too, apart from the findings
+  const carried = ((review.known ?? []) as readonly unknown[]).length;
+  const kept = judgeOnly || carried === 0 ? '' : `; ${carried} reported by an earlier review, not checked again`;
+  return `attached ${parts.join(', ')}${of}${kept}`;
 }
 
 /**

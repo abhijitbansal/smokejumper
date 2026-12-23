@@ -534,6 +534,9 @@ export const COPY = {
     difference: 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
+    ranNothingNew: 'An AI reviewed the pages and found nothing new to suggest.',
+    known: (n: number) => `Reported by an earlier review, not checked again here (${n})`,
+    knownRun: (run: string) => `run ${run}`,
     /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
     judgeOnly: (reason?: 'unattended' | 'declined') => `The spec rules were judged by an AI, but the pages were not reviewed${reason === 'declined' ? ' (declined)' : ''}.`,
     notRunUnattended:

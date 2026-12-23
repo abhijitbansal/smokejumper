@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import { FULL_PAGE_MAX_HEIGHT, judgeNarrowPath, redactText, type JudgeInput, type Report } from '@smokejumper/core';
+import { FULL_PAGE_MAX_HEIGHT, judgeNarrowPath, redactText, type JudgeInput, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
+import { knownOfPack } from './review-known';
 import { checkNamedPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
 import { readRunFile } from './run-files';
 
@@ -309,6 +310,8 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
  */
 export interface PackedJudge {
   judgeOnly: boolean;
+  /** what the pack listed as reported by an earlier run's review, for `review.known` */
+  known: StoredReviewKnown[];
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
   offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
   /**
@@ -379,5 +382,5 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[] });
   }
-  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack) };
+  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known: knownOfPack(pack.routes) };
 }
