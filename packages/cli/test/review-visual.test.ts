@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
 import { VISUAL_PASS_TEXT } from '../src/commands/review-visual-text';
 import { gatingFinding,pg, project, report, review } from './review-shared';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 /** The slices a run at 0.5.0 lists for a page, as `pg` names its screenshot. */
 const parts = (slug: string, viewport: number, count: number): Partial<PageResult> => ({
@@ -105,6 +106,23 @@ describe('the visual pass of review', () => {
     const md = await read('visual.md');
     expect(md).not.toContain('evil.example');
     expect(md).toContain('pricing@375.png');
+  });
+
+  // D270: a run folder is input, and visual.md names files for a model to open
+  it('does not name a slice that is a link out of the run folder', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    await writeFile(join(outside, 'secret.png'), 'x');
+    const p = await project(report([pg('/pricing', 375, parts('pricing', 375, 3))]));
+    await mkdir(join(p.dir, 'screenshots'), { recursive: true });
+    await symlink(join(outside, 'secret.png'), join(p.dir, 'screenshots', 'pricing@375-part2.png'));
+
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+
+    const md = await readFile(join(p.dir, 'review', 'visual.md'), 'utf8');
+    expect(md).not.toContain('pricing@375-part2.png');
+    // positive control: the other slices of the page are named
+    expect(md).toContain('pricing@375-part1.png');
+    expect(md).toContain('pricing@375-part3.png');
   });
 
   it.each([['--ingest', 'answer.json'], ['--judge-only'], ['--not-run', 'declined']])('--no-visual cannot be combined with %s', async (...flags) => {
