@@ -170,7 +170,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
-| `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates |
+| `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates; the unused code of its scripts is reported |
 | `app.version` | string, 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, starting with a letter or a digit | not set | `run`, `crawl`, `baseline`: the version of the app under test, recorded as `run.app` (see [`app`](#app)); `SMOKEJUMPER_APP_VERSION` wins over it |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-5-5'` | resolves flow steps and expectations, and judges |

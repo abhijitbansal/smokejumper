@@ -211,14 +211,14 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
   it.each<[string, string, { fixed: number; notCompared: number }]>([
     ['another origin, which the list decides', 'https://cdn.host.test/app.js', { fixed: 0, notCompared: 1 }],
     ['the run\'s own origin, which it does not', 'http://localhost:3000/app.js', { fixed: 1, notCompared: 0 }],
-  ])('R1, through the digest of reports: a console finding of a script at %s', (_name, location, expected) => {
+  ])('R1, through the digest of reports: a console.error written at %s', (_name, location, expected) => {
     const found = overflow(1, { source: 'console', gating: true, details: { count: 1, phase: 'load', location } });
     const withList = (day: 1 | 2, list: string, findings: Array<typeof found>): RunRec => ({ ...recordOf(reportOn({ day, findings })), settings: new Map([['apiOrigins', list]]) });
     const comparison = compareRuns(withList(1, '["https://cdn.host.test"]', [found]), withList(2, '[]', []));
     expect({ fixed: comparison.fixed.length, notCompared: comparison.notCompared }).toEqual(expected);
   });
 
-  /** The files of the checks and of the core that read `apiOrigins`:each is in the table of `decidingSettings`, for the rules that it reads it for. */
+  /** The files of the checks and of the core that read `apiOrigins`: each is in the table of `decidingSettings`, for the rules that it reads it for. */
   it('R1: the readers of apiOrigins are the ones the table was made for, so that a new reader is looked at', () => {
     const readers = ['checks', 'core'].flatMap((pkg) => {
       const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', pkg, 'src');
