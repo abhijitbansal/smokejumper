@@ -5,7 +5,7 @@ import { draftFromPlannerOutput } from '@smokejumper/ai';
 import { DEFAULT_EXCLUDE_QUERY, loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { writeDrafts } from '../src/commands/plan-write';
-import { atPageAddress } from '../src/commands/spec-address';
+import { atPageAddress, holdsCredentialPath } from '../src/commands/spec-address';
 
 // A page planned as `/item?id=1` is read with its query, so a run has to load it with its query too. The spec is committed,
 // so `url` takes a parameter only when it is plain: everything else is left out. These are tests of what reaches the file.
@@ -87,7 +87,8 @@ describe('the bounds of a plain value', () => {
 describe('a parameter that may hold a credential or personal data is left out', () => {
   it.each([
     // the reviewer's encoded and nested forms (F1)
-    ['JSON', `state=%7B%22token%22%3A%22${SECRET}%22%7D`, 'unsure'],
+    ['JSON', `filter=%7B%22token%22%3A%22${SECRET}%22%7D`, 'unsure'],
+    ['JSON under a name that says personal data', `state=%7B%22token%22%3A%22${SECRET}%22%7D`, 'personal'],
     ['a pair inside a value', `data=token%3D${SECRET}`, 'unsure'],
     ['an encoded = after a credential name', `token%3D${SECRET}`, 'credential'],
     ['a name encoded twice', `%2574oken=${SECRET}`, 'credential'],
@@ -101,7 +102,7 @@ describe('a parameter that may hold a credential or personal data is left out', 
     ['RelayState', 'RelayState=plainwords', 'credential'],
     ['inviteCode', 'inviteCode=plainwords', 'credential'],
     ['an opaque value under an unknown name', `h=${SECRET}`, 'unsure'],
-    ['an email address', 'email=jane%40example.com', 'unsure'],
+    ['an email address', 'email=jane%40example.com', 'personal'],
     // the credentials `redactText` knows
     ['a credential name', `token=${SECRET}`, 'credential'],
     ['a session id', `sessionid=${SECRET}`, 'credential'],
@@ -217,4 +218,66 @@ describe('the url of a draft', () => {
     const { text } = await written('/item', 'http://h/item?id=1');
     expect(readMarks(text, 'yaml', 'item').url).toEqual({ source: 'plan' });
   });
+});
+
+describe('a name that says personal data or a capability is left out, whatever its value reads as', () => {
+  it.each([
+    'phone=4155551212',
+    'phone_number=4155551212',
+    'tel=4155551212',
+    'telephone=4155551212',
+    'mobile=4155551212',
+    'ssn=123456789',
+    'dob=1980-02-03',
+    'birth_date=1980-02-03',
+    'birthday=1980-02-03',
+    'email=jane',
+    'userEmail=jane',
+    'e-mail=jane',
+    'user=jane.doe',
+    'username=jane',
+    'userName=jane',
+    'user_id=5',
+    'state=abcdefghijklmnopqrstuvwx',
+    'verifier=correct-horse-battery',
+    'challenge=correct-horse',
+  ])('%s: personal data', async (parameter) => {
+    expect(await written('/item', `http://h/item?id=1&${parameter}&tab=a`)).toMatchObject({ url: '/item?id=1&tab=a', leftOut: ['personal'] });
+  });
+
+  it.each([
+    `share_id=${UUID}`,
+    `ref_id=${UUID}`,
+    `share=abc123`,
+    `ref=abc123`,
+    `public=a1b2c3d4`,
+    `guest=${UUID}`,
+    `view=${UUID}`,
+    'link=0123456789ab',
+    'publicLink=k3j9x2',
+  ])('%s: a capability', async (parameter) => {
+    expect(await written('/item', `http://h/item?id=1&${parameter}&tab=a`)).toMatchObject({ url: '/item?id=1&tab=a', leftOut: ['credential'] });
+  });
+
+  it.each(['view=grid', 'ref=homepage', 'ref=nav-2024', 'public=true', 'link=1', 'share=twitter', 'hotel=ritz', 'statement=2024', 'superuser=0', `product_id=${UUID}`])(
+    'keeps %s',
+    async (parameter) => {
+      expect(await written('/item', `http://h/item?${parameter}`)).toMatchObject({ url: `/item?${parameter}`, leftOut: [] });
+    },
+  );
+});
+
+describe('a path that holds a credential or an email address', () => {
+  it.each([
+    `/reset/${UUID}`,
+    '/invite/0123456789abcdef0123456789abcdef',
+    '/users/jane%40example.com',
+    '/a%3Bjsessionid=abc123',
+    `/#/reset/${UUID}`,
+    `/app#!/verify/${UUID}`,
+  ])('%s gets no spec', (address) => expect(holdsCredentialPath(address)).toBe(true));
+
+  it.each([`/product/${UUID}`, `/orders/${UUID}?token=abc`, '/item#access_token=abc', '/#/settings', '/reset-password'])('%s is drafted', (address) =>
+    expect(holdsCredentialPath(address)).toBe(false),
+  );
 });

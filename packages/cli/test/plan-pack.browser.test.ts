@@ -193,7 +193,7 @@ describe('plan --pack', () => {
     const r = await runCli(['plan', '/cart;jsessionid=secretvalue', '--pack'], { cwd });
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain('warning: skipped /cart;jsessionid=REDACTED: its path holds a credential, and a spec holds no credential and no mask\n');
+    expect(r.stderr).toContain('warning: skipped /cart;jsessionid=REDACTED: its path holds a credential or an email address, and a spec holds no such value and no mask\n');
     expect(r.stderr).toContain('plan --pack: no route to pack\n');
     expect(`${r.stdout}${r.stderr}`).not.toContain('secretvalue');
     expect(r.stdout).toBe('');

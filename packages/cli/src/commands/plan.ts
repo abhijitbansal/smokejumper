@@ -20,7 +20,7 @@ import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom, runUser } from './run-name';
 import { checkDraftParses, draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
-import { atPageAddress, credentialPathLine, holdsCredentialPath, queryLeftOutLines, type QueryLeftOut } from './spec-address';
+import { atPageAddress, credentialPathLine, holdsCredentialPath, queryKeptLine, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
 import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
@@ -232,7 +232,10 @@ async function writeAndReport(
     `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
   );
   for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
-  for (const d of planned) if (d.queryLeftOut.length > 0) io.err(queryLeftOutLines(d.route, d.queryLeftOut));
+  for (const d of planned) {
+    const said = `${queryLeftOutLines(d.route, d.queryLeftOut)}${queryKeptLine(d.route, d.draft.frontmatter.url)}`;
+    if (said !== '') io.err(said);
+  }
   if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
   if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
   return proposeFlows({

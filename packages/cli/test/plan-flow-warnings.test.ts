@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { flowWarnings } from '../src/commands/plan-warnings';
 import type { PlanPack, PlanPackRoute } from '../src/commands/plan-answer';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
@@ -139,5 +140,18 @@ describe('plan --ingest about its proposals', () => {
     const r = await ingest([flow(['Click Add'], 'shows "Checkout"')]);
 
     expect(r.stderr.split('\n').filter((line) => line.includes('proposal (flows)'))).toHaveLength(1);
+  });
+});
+
+// `plan --ingest` drafts no page whose path holds a credential, so only a caller of its own gets here
+describe('a warning about a route that holds a credential', () => {
+  it('prints the route masked', async () => {
+    const dir = await makeTempDir('sj-plan-warnings-route-');
+    await writeFile(join(dir, '1.yml'), SNAPSHOT);
+    const route = { route: '/pricing;jsessionid=abc123def', url: 'http://localhost:3100/pricing', title: 'Pricing', links: [], snapshot: 'plan/1.yml' };
+
+    const lines = await flowWarnings(dir, route, [{ id: 'a-flow', steps: ['Click Buy now'] }], 'http://localhost:3100');
+
+    expect(lines).toEqual(['warning: /pricing;jsessionid=REDACTED, flow a-flow: "Click Buy now": nothing on the page as the pack has it is named "Buy now"\n']);
   });
 });

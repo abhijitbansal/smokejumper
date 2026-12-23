@@ -70,12 +70,27 @@ describe('plan', () => {
       ['/about', undefined],
     ]);
     const warnings = r.stderr.split('\n').filter((line) => line.startsWith('warning: '));
-    expect(warnings).toEqual([`warning: skipped ${shown}: its path holds a credential, and a spec holds no credential and no mask`]);
+    expect(warnings).toEqual([`warning: skipped ${shown}: its path holds a credential or an email address, and a spec holds no such value and no mask`]);
     expect(`${r.stderr}${r.stdout}${await readFile(join(r.specsDir, 'specs.yaml'), 'utf8')}`).not.toContain(SECRET);
   });
 
-  // a known limit: `redactText` reads no path segment as a credential, so this is drafted
-  it('drafts a page whose path holds a token as a plain segment', async () => {
+  it.each([
+    ['a UUID after a word that says what it is', '/reset/123e4567-e89b-42d3-a456-426614174000', '/reset/REDACTED', '123e4567'],
+    ['an email address', '/users/jane@example.test', '/users/REDACTED', 'jane'],
+    ['an encoded session id', '/cart%3Bjsessionid=abc123def', '/REDACTED', 'abc123def'],
+  ])('drafts no spec for a page whose path holds %s', async (_name, address, shown, value) => {
+    site.set('/', [address]);
+    site.set(address, []);
+
+    const r = await planAll();
+
+    expect((await specsOf(r.cwd, r.specsDir)).map(([route]) => route)).toEqual(['/']);
+    expect(r.stderr).toContain(`warning: skipped ${shown}: its path holds a credential or an email address, and a spec holds no such value and no mask\n`);
+    expect(`${r.stderr}${r.stdout}${await readFile(join(r.specsDir, 'specs.yaml'), 'utf8')}`).not.toContain(value);
+  });
+
+  // a known limit: a word, or a short value, after `/reset/token/` does not read as a token, so this is drafted
+  it('drafts a page whose path holds a short plain segment after such a word', async () => {
     site.set('/', ['/reset/token/plainsegment']);
     site.set('/reset/token/plainsegment', []);
 
@@ -95,6 +110,7 @@ describe('plan', () => {
       ['/item', '/item?id=1'],
     ]);
     expect(r.stderr).toContain("warning: the url of the spec of /item leaves out a parameter of its page's query that is not a plain word or number, so it could be a credential or personal data\n");
+    expect(r.stderr).toContain('note: the url of the spec of /item keeps the query id=1\n');
     expect(`${r.stderr}${r.stdout}${await readFile(join(r.specsDir, 'specs.yaml'), 'utf8')}`).not.toContain(SECRET);
   });
 
@@ -157,6 +173,26 @@ describe('plan', () => {
     ]);
   });
 
+  it('says which query each url keeps, and nothing for a url with none', async () => {
+    site.set('/', ['/list?sort=price&page=2', '/about']);
+    site.set('/list?sort=price&page=2', []);
+    site.set('/about', []);
+
+    const r = await planAll();
+
+    expect(r.stderr.split('\n').filter((line) => line.startsWith('note: '))).toEqual(['note: the url of the spec of /list keeps the query sort=price&page=2']);
+  });
+
+  it('says of a parameter that could be personal data that its name does', async () => {
+    site.set('/', ['/item?id=1&phone=4155551212']);
+    site.set('/item?id=1&phone=4155551212', []);
+
+    const r = await planAll();
+
+    expect(r.stderr).toContain("warning: the url of the spec of /item leaves out a parameter of its page's query whose name says it holds personal data\n");
+    expect(`${r.stderr}${r.stdout}`).not.toContain('4155551212');
+  });
+
   it('keeps the query of a page that the crawl saw only with one (control)', async () => {
     site.set('/', ['/list?sort=price']);
     site.set('/list?sort=price', []);
@@ -190,7 +226,7 @@ describe('plan --pack', () => {
 
     expect(r.code).toBe(0);
     expect(r.routes).toEqual(['/about']);
-    expect(r.stderr).toBe('warning: skipped /i;jsessionid=REDACTED: its path holds a credential, and a spec holds no credential and no mask\nplan --pack: packed 1 route\n');
+    expect(r.stderr).toBe('warning: skipped /i;jsessionid=REDACTED: its path holds a credential or an email address, and a spec holds no such value and no mask\nplan --pack: packed 1 route\n');
     expect(r.files).not.toContain(SECRET);
   });
 

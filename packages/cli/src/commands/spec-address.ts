@@ -1,19 +1,28 @@
 // What of a page's address may go into a spec, which is committed to the user's repo, and into the warnings about it. It
-// fails closed: a parameter of a query is kept when it is plain (a simple name no rule calls a credential, an acting or a
-// tracking parameter, and a short value of words and numbers), and nothing here hunts for encodings.
+// fails closed: a parameter of a query is kept when it is plain (a simple name no rule calls a credential, personal data,
+// an acting or a tracking parameter, and a short value of words and numbers), and nothing here hunts for encodings.
 import type { DraftSpecResult } from '@smokejumper/ai';
 import { isSensitiveQueryName, REDACTED, redactText } from '@smokejumper/core';
 import { hasListedQuery } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
-/** Why a parameter is left out with a warning: a credential, a name `crawl.excludeQuery` lists, or a text that is not plain. */
-export type QueryLeftOut = 'credential' | 'acting' | 'unsure';
+/** Why a parameter is left out with a warning: a credential, a name `crawl.excludeQuery` lists, a name that says personal data, or a text that is not plain. */
+export type QueryLeftOut = 'credential' | 'acting' | 'personal' | 'unsure';
 type Judgment = QueryLeftOut | 'tracking' | null;
 
 /** Credential names a spec is kept free of beyond those `redactText` masks, each a whole word of a name (or the whole name). */
 const CREDENTIAL_WORDS: ReadonlySet<string> = new Set([
   'access', 'assertion', 'confirm', 'confirmation', 'hash', 'invitation', 'invite', 'magic', 'relaystate', 'reset', 'saml', 'samlrequest', 'samlresponse', 'verification', 'verify',
 ]);
+/** Names that say personal data or a secret of a sign-in, each a whole word of a name (or the whole name). */
+const PERSONAL_WORDS: ReadonlySet<string> = new Set([
+  'birth', 'birthdate', 'birthday', 'challenge', 'dob', 'email', 'emailaddress', 'mobile', 'phone', 'phonenumber', 'ssn', 'state', 'tel', 'telephone', 'user', 'username', 'verifier',
+]);
+/** Names under which a UUID or a token is what opens a page to whoever has it; `?view=grid` under one is a setting. */
+const CAPABILITY_WORDS: ReadonlySet<string> = new Set(['guest', 'link', 'public', 'ref', 'share', 'view']);
+// letters and digits mixed of 6 or more, or 12 or more hex: a value made by a machine rather than chosen as a word
+const TOKEN_CHUNK = /^(?:(?=.*\p{L})(?=.*\p{N})[\p{L}\p{N}]{6,}|[0-9a-f]{12,})$/iu;
+const CHUNK_BREAK = /[ +,._-]+/;
 /** Names that say where a visitor came from: they do not change the page, so they are left out without a word. */
 const TRACKING_NAME = /^(?:utm_.*|gclid|gclsrc|dclid|gbraid|wbraid|fbclid|msclkid|yclid|twclid|ttclid|igshid|mc_cid|mc_eid|_ga|_gl|_hsenc|_hsmi|mkt_tok|li_fat_id|srsltid)$/i;
 /** The last word of a name under which a UUID is the id of a thing, not a token. */
@@ -25,6 +34,9 @@ const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}(?:\[[A-Za-z0-9_-]{0,16}\])?$/
 // bracket, brace or quote, so nothing that reads as a pair, a URL, an email address, JSON or an encoded text
 const PLAIN_TEXT = /^[\p{L}\p{M}\p{N} ._,-]*$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_WITHIN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+// what follows the `#` of a route that a client-side router reads, as against an anchor or a fragment token
+const HASH_ROUTE = /#!?\//;
 const MAX_VALUE_CHARS = 64;
 // a longer run of each kind reads as a token or a card number rather than a word, an id or a size
 const MAX_LETTERS = 24;
@@ -35,17 +47,31 @@ const MAX_MIXED_WORDS = 2;
 /** Whether `text` holds what `redactText` masks, or was masked before. */
 export const holdsMasked = (text: string): boolean => redactText(text) !== text || text.includes(REDACTED);
 
-/** Whether the path of one of `addresses` holds a credential or a mask: such a page gets no spec. */
-export const holdsCredentialPath = (...addresses: string[]): boolean => addresses.some((address) => holdsMasked(address.split(/[?#]/, 1)[0] as string));
+/** The path of `address`, with the route behind its hash when it has one. */
+function pathOf(address: string): string {
+  const [beforeHash = '', ...afterHash] = address.split('#');
+  const path = HASH_ROUTE.test(address) ? [beforeHash, ...afterHash].join('#') : beforeHash;
+  return path.replace(/\?[^#]*/g, '');
+}
 
-export const CREDENTIAL_PATH = 'its path holds a credential, and a spec holds no credential and no mask';
+/** Whether the path of one of `addresses` holds a credential, an email address or a mask: such a page gets no spec. */
+export const holdsCredentialPath = (...addresses: string[]): boolean => addresses.some((address) => holdsMasked(pathOf(address)));
+
+export const CREDENTIAL_PATH = 'its path holds a credential or an email address, and a spec holds no such value and no mask';
 
 export const credentialPathLine = (path: string): string => `warning: skipped ${plainLine(redactText(path))}: ${CREDENTIAL_PATH}\n`;
 
 const wordsOf = (name: string): string[] => (name.match(NAME_WORD) ?? []).map((word) => word.toLowerCase());
 
-const isCredentialName = (name: string): boolean =>
-  isSensitiveQueryName(name) || wordsOf(name).some((word) => CREDENTIAL_WORDS.has(word)) || CREDENTIAL_WORDS.has(name.toLowerCase().replace(/[^a-z]/g, ''));
+/** Whether a word of `name`, or the whole name with its separators gone, is one of `words`. */
+const namesOneOf = (name: string, words: ReadonlySet<string>): boolean =>
+  wordsOf(name).some((word) => words.has(word)) || words.has(name.toLowerCase().replace(/[^a-z]/g, ''));
+
+const isCredentialName = (name: string): boolean => isSensitiveQueryName(name) || namesOneOf(name, CREDENTIAL_WORDS);
+
+/** Whether `value` under `name` opens a page to whoever has it: a UUID or a token under a name such as `share`. */
+const isCapability = (name: string, value: string): boolean =>
+  namesOneOf(name, CAPABILITY_WORDS) && (UUID_WITHIN.test(value) || value.split(CHUNK_BREAK).some((chunk) => TOKEN_CHUNK.test(chunk)));
 
 /** `text` decoded once as a form writes it, or null when an escape of it is broken. */
 function decodedOnce(text: string): string | null {
@@ -94,7 +120,8 @@ function judge(parameter: string, excludeQuery: readonly string[]): Judgment {
   if (pieces.some(([name, value]) => isActing(name, value, excludeQuery))) return 'acting';
   const [name, value] = pairOf(parameter).map(decodedOnce) as [string | null, string | null];
   if (name !== null && TRACKING_NAME.test(name)) return 'tracking';
-  if (holdsMasked(`?${parameter}`) || pieces.some(([piece]) => isCredentialName(piece))) return 'credential';
+  if (holdsMasked(`?${parameter}`) || pieces.some(([piece, text]) => isCredentialName(piece) || isCapability(piece, text))) return 'credential';
+  if (pieces.some(([piece]) => namesOneOf(piece, PERSONAL_WORDS))) return 'personal';
   return name !== null && value !== null && isPlainName(name) && isPlainValue(value, name) ? null : 'unsure';
 }
 
@@ -107,7 +134,7 @@ function plainQuery(search: string, excludeQuery: readonly string[]): { query: s
     .map((parameter) => ({ parameter, why: judge(parameter, excludeQuery) }));
   return {
     query: judged.filter((j) => j.why === null).map((j) => j.parameter).join('&'),
-    leftOut: (['credential', 'acting', 'unsure'] as const).filter((why) => judged.some((j) => j.why === why)),
+    leftOut: (['credential', 'acting', 'personal', 'unsure'] as const).filter((why) => judged.some((j) => j.why === why)),
   };
 }
 
@@ -139,7 +166,14 @@ export function queryLeftOutLines(route: string, leftOut: readonly QueryLeftOut[
   const which = {
     credential: 'that holds a credential',
     acting: 'that crawl.excludeQuery names',
+    personal: 'whose name says it holds personal data',
     unsure: 'that is not a plain word or number, so it could be a credential or personal data',
   };
   return leftOut.map((why) => `warning: the url of the spec of ${plainLine(redactText(route))} leaves out a parameter of its page's query ${which[why]}\n`).join('');
+}
+
+/** What a `url` keeps of a query, printed so that a person sees what will be committed; nothing for one with no query. */
+export function queryKeptLine(route: string, url: string | undefined): string {
+  const at = url?.indexOf('?') ?? -1;
+  return url === undefined || at < 0 ? '' : `note: the url of the spec of ${plainLine(redactText(route))} keeps the query ${plainLine(url.slice(at + 1))}\n`;
 }

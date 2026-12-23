@@ -1,4 +1,4 @@
-import { isLongRequest, isStream, redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
+import { isLongRequest, isStream, redactForIdentity,type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
 import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
 import { isOwnSite } from './own-site';
 
@@ -431,7 +431,7 @@ function uniqueByTarget(issues: readonly PerfIssue[]): PerfIssue[] {
 /** The log entry an image was loaded through: a 2xx answer for the redacted source; a `data:` or `blob:` source has none. */
 function imageEntry(src: string, log: readonly RequestLogEntry[]): RequestLogEntry | undefined {
   if (src.startsWith('data:') || src.startsWith('blob:')) return undefined;
-  const logged = redactText(src);
+  const logged = redactForIdentity(src);
   return log.find((e) => e.url === logged && succeeded(e));
 }
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { specFileName } from '@smokejumper/spec';
 import { maskPathKeepingWords } from './destructive-paths';
 import { isHashPage } from './hash-page';
+import { redactForIdentity, redactText } from './redact';
 
 export function routeSlug(route: string): string {
   return specFileName(route, new Set()).replace(/\.md$/, '');
@@ -19,7 +20,9 @@ const CUT_SLUG = 80;
  */
 function fileSlug(route: string, shown: string): string {
   const slug = routeSlug(shown);
-  return slug.length <= MAX_SLUG ? slug : `${slug.slice(0, CUT_SLUG)}-${shortHash(route)}`;
+  if (slug.length > MAX_SLUG) return `${slug.slice(0, CUT_SLUG)}-${shortHash(route)}`;
+  // a path rule masked a part: the hash keeps two routes that differ only there apart
+  return redactText(route) === redactForIdentity(route) ? slug : `${slug}-${shortHash(route)}`;
 }
 
 export function pageKey(route: string, url: string, width: number): string {

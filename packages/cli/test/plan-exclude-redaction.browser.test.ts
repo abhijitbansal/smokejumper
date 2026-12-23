@@ -162,7 +162,7 @@ describe('plan prints no credential from a path parameter either (D230)', () => 
     const cwd = await project(site.url);
     const r = await runCli(['plan', '/seen;jsessionid=SECRET123', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain('warning: skipped /seen;jsessionid=REDACTED: its path holds a credential, and a spec holds no credential and no mask\n');
+    expect(r.stderr).toContain('warning: skipped /seen;jsessionid=REDACTED: its path holds a credential or an email address, and a spec holds no such value and no mask\n');
     expect(r.stderr).not.toMatch(/secret123/i);
     expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual([]);
   });

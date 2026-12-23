@@ -5,7 +5,7 @@ import {
   type ParsedRequestPattern,
   type Suppression,
 } from '@smokejumper/spec';
-import { MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { maskPathKeepingWords, MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import { brokenImages } from './broken-images';
 import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
@@ -41,6 +41,8 @@ interface Seen {
   severity: Severity;
   gating: boolean;
   request: { method: string; url: string; status?: number; resourceType?: string; failure?: string };
+  /** The address as the finding gives it, when it is not the one asked for: `request.url` is what a spec is matched against. */
+  shownUrl?: string;
   phase: string;
   cors?: boolean;
 }
@@ -49,6 +51,16 @@ function pathOf(url: string): string {
   try {
     const u = new URL(url);
     return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+}
+
+/** An address of another site as a finding gives it: a part of its path that may be a token is masked. */
+function shownImage(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${maskPathKeepingWords(u.pathname)}${u.search}`;
   } catch {
     return url;
   }
@@ -125,12 +137,14 @@ class FailedRequestsSession implements CheckSession {
     const asked = askedFor(req);
     if (extra.failure === BLOCKED_HERE || this.images.has(asked)) return;
     const own = (this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin);
+    const shownUrl = shownImage(req.url());
     this.images.set(asked, {
       target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
-      message: `Cross-origin image ${req.url()} failed: ${outcome}${own ? '' : IMAGE_NOTE}`,
+      message: `Cross-origin image ${shownUrl} failed: ${outcome}${own ? '' : IMAGE_NOTE}`,
       severity: 'medium',
       gating: own,
       request: { method: req.method(), url: req.url(), resourceType: 'image', ...extra },
+      shownUrl,
       phase: this.ctx.phase(),
     });
   }
@@ -307,7 +321,7 @@ class FailedRequestsSession implements CheckSession {
       gating: s.gating && match === undefined,
       message: s.message,
       target: s.target,
-      request: s.request,
+      request: s.shownUrl === undefined ? s.request : { ...s.request, url: s.shownUrl },
       details: { phase: s.phase },
     };
     if (match) finding.suppressedBy = match.suppression;

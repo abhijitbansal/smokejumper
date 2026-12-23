@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
+import { pathSpans, type PairRules } from './path-secrets.ts';
 import {
   applySpans,
   boundedText,
@@ -212,10 +213,25 @@ function encodedSecretSpans(text: string): Span[] {
  * that still overruns the pattern engine is replaced whole.
  */
 export function redactText(text: string): string {
+  return masked(text, (head) => pathSpans(head, PATH_RULES));
+}
+
+/**
+ * `redactText` without the rules for a path (`path-secrets.ts`): what tells one finding, request or ignore entry from
+ * another. A finding's fingerprint is made from such a text, so a wider mask of the path would move it off its baseline
+ * entry and fold two addresses into one. Nothing made with this is written to a file or a screen as it is.
+ */
+export function redactForIdentity(text: string): string {
+  return masked(text, () => []);
+}
+
+const PATH_RULES: PairRules = { isCredentialName: isSensitiveQueryName, holdsCredential, decode: percentDecoded, maxDecodes: MAX_DECODES };
+
+function masked(text: string, more: (head: string) => Span[]): string {
   const { head, note } = boundedText(text);
   try {
     // every rule reads `head` as it was written, none reads what another rule wrote (D291)
-    const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head)];
+    const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head), ...more(head)];
     return `${applySpans(head, spans)}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
@@ -259,8 +275,8 @@ export function redactAndCut(text: string, shown: number): string {
  * shortens a name, a host, a path or a preview calls this, or redacts before it cuts (`redactAndCut`). A text
  * within `max` is redacted too, so a name that is a secret is masked whether it is cut or not.
  */
-export function capText(text: string, max: number): string {
-  const safe = redactText(text);
+export function capText(text: string, max: number, mask: (text: string) => string = redactText): string {
+  const safe = mask(text);
   if (safe.length <= max) return safe;
   const mark = createHash('sha256').update(safe).digest('hex').slice(0, 8);
   const noteFor = (cut: number): string => `…[+${safe.length - cut} characters #${mark}]`;
@@ -268,7 +284,7 @@ export function capText(text: string, max: number): string {
   // that a later `redactText` of it changes nothing (the mask adds 11 characters to a cut after a prefix, and nothing otherwise)
   let cut = outsideMask(safe, max);
   for (let retreat = 0; ; retreat += 1) {
-    const out = redactText(`${safe.slice(0, cut)}${noteFor(cut)}`);
+    const out = mask(`${safe.slice(0, cut)}${noteFor(cut)}`);
     if (out.endsWith(noteFor(cut)) || cut === 0) return out;
     // the note stands right after the value of a sensitive parameter (`?token=REDACTED…[+9`) and was read as part of it: cut
     // before that parameter. A few steps back, else before everything: the cost of a search is bounded

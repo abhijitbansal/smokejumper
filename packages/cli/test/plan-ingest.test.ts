@@ -336,6 +336,20 @@ describe('plan --ingest', () => {
       expect(await specFiles(p.specsDir)).toEqual(['pricing.md', 'specs.yaml']);
     });
 
+    it.each([
+      ['--config', () => ['--config', 'smokejumper.config.yaml'], () => " --config 'smokejumper.config.yaml'"],
+      ['--cwd', (cwd: string) => ['--cwd', cwd], (cwd: string) => ` --cwd '${cwd}'`],
+    ])('repeats %s in the command that updates a kept spec, so that it acts on the same project', async (_name, args, printed) => {
+      const p = await packed({}, ['/pricing']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'pricing.md'), SPEC('/pricing'));
+
+      const r = await ingest(p, answerOf([draft('/pricing')]), args(p.cwd));
+
+      expect(r.stdout.split('\n')[0]).toMatch(/To update it: smokejumper plan --refresh '\/pricing'/);
+      expect(r.stdout.split('\n')[0]?.endsWith(`plan --refresh '/pricing'${printed(p.cwd)}`)).toBe(true);
+    });
+
     describe('a later ingest of the same run corrects its own drafts (D440)', () => {
       const YAML = join('smokejumper', 'specs', 'specs.yaml');
       const first = async (args: string[] = []) => {
@@ -611,7 +625,7 @@ describe('plan --ingest', () => {
     it('drafts the spec with the query in url, so that a run loads the page that was read', async () => {
       const p = await packedAt('http://localhost:3100/item?id=1');
       const r = await ingest(p, answerOf([draft('/item')]));
-      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(r).toMatchObject({ code: 0, stderr: 'note: the url of the spec of /item keeps the query id=1\n' });
       expect(await specOf(p)).toMatchObject({ route: '/item', url: '/item?id=1' });
     });
 
@@ -620,7 +634,7 @@ describe('plan --ingest', () => {
       const p = await packedAt('http://localhost:3100/item?id=1&token=REDACTED');
       const r = await ingest(p, answerOf([draft('/item')]));
       expect(r.code).toBe(0);
-      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that holds a credential\n");
+      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that holds a credential\nnote: the url of the spec of /item keeps the query id=1\n");
       expect(await specOf(p)).toMatchObject({ url: '/item?id=1' });
     });
 
@@ -667,7 +681,7 @@ describe('plan --ingest', () => {
   });
 
   describe('a route with a credential path parameter', () => {
-    const REFUSED = 'its path holds a credential, and a spec holds no credential and no mask';
+    const REFUSED = 'its path holds a credential or an email address, and a spec holds no such value and no mask';
 
     it('is drafted as no spec, and the line of the route says why, once', async () => {
       const p = await packed({}, ['/cart;jsessionid=REDACTED', '/about']);
