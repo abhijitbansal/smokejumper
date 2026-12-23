@@ -358,7 +358,7 @@ describe('executeRun', () => {
       const thresholds = { ...DEFAULT_PERF, largeJsKb: 123, slowApiMs: 456 };
       const plan = basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] });
       await executeRun(plan, { checks: [check], log: silentLogger, browser });
-      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true, deadline: plan.deadline }]);
+      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true, deadline: plan.deadline, stopped: expect.any(Function) }]);
     });
 
     it('run mode: plan.perf.longRequests reaches the check context of every viewport, and a plan without it gives none (control)', async () => {
@@ -473,7 +473,7 @@ describe('executeRun', () => {
           ],
         });
         await executeRun(plan, { checks: [check], log: silentLogger, browser });
-        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true, deadline: plan.deadline });
+        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true, deadline: plan.deadline, stopped: expect.any(Function) });
         expect(seen.get('/b')?.budgets).toBeUndefined();
         expect(seen.get('/b')?.gateBudgets).toBe(true);
       });
