@@ -262,12 +262,12 @@ describe('renderHtml', () => {
     });
 
     it('renders one row per finding with route, one kind cell, title, detail and evidence', () => {
-      const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'low', confidence: 'low', title: 'Cards misaligned' };
+      const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'medium', confidence: 'low', title: 'Cards misaligned' };
       const html = reviewed([typo, second]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
       expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">/g)).toHaveLength(2);
       expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
-      expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · low · low conf · 375 px</td>');
+      expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · medium · low conf · 375 px</td>');
       expect(body).toContain('<thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
       expect(body).toContain('<td class="review-text">Typo in the heading</td>');
       expect(body).toContain('<td class="review-text">The h1 reads &quot;Pricng&quot;<p>Suggestion: Write &quot;Pricing&quot;</p></td><td class="review-text">heading &quot;Pricng that scales&quot;</td>');

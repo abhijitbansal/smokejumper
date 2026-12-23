@@ -534,6 +534,8 @@ export const COPY = {
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
     model: (model: string) => `Reviewer: ${model}`,
     loss: 'What the visitor loses:',
+    smallThings: (n: number) => `Small things (${n})`,
+    onlySmall: 'Every finding of this review is a small thing: they are under the line at the end of this tab.',
     coverageTitle: 'What the AI looked at',
     coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
     /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */

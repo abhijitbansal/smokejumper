@@ -298,6 +298,9 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .how,#anomalies .how,#review .cov{margin:8px 0 0;padding-left:1.3em}
 #review .how li,#anomalies .how li,#review .cov li{margin:4px 0;color:var(--muted)}
 #review .cov li{color:inherit}
+#review .small-things{margin-top:20px}
+#review .small-things>summary{cursor:pointer;font-weight:700}
+.small-print{display:none}
 /* Performance: the verdict, the slow rows and the measures. A limit that went over is its word and its shape (a box that is filled, or has a fail flag) as well as a colour; the colours are tokens. */
 #performance [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #performance .intro{margin:6px 0 0;color:var(--muted)}
@@ -478,9 +481,10 @@ h1{font-size:22px}
 }
 ${COMPARE_CSS}
 @media print{
-/* a closed fold does not print: the setup prints from its second copy, open */
-.rs-all{display:none}
+/* a closed fold does not print: the setup and the small things of the review print from a second copy, open */
+.rs-all,#review .small-things{display:none}
 .rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
+.small-print{display:block}
 .tab[hidden]{display:block!important}
 .tools{display:none}
 .tabs-next{display:none}
