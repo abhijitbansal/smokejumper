@@ -19,6 +19,8 @@ export interface PageBudget {
   answers: Map<string, Promise<PageAnswer | null>>;
   /** for each set of language variants, the one that was taken */
   languages: Map<string, string>;
+  /** the addresses without the parameter of the variants that were taken, as `placeOf` compares them */
+  plains: Set<string>;
   /** the language variants that were not visited, each once */
   variants: Set<string>;
   /** the addresses that were refused only because the limit was reached (`RunSession.refusedByLimit`) */
@@ -32,6 +34,7 @@ export const newPageBudget = (maxPages: number, overLimit: Set<string>): PageBud
   kept: new Set(),
   answers: new Map(),
   languages: new Map(),
+  plains: new Set(),
   variants: new Set(),
   overLimit,
 });
@@ -69,12 +72,23 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
 }
 
 /**
+ * Whether `address` is the address without the parameter of a language variant that was taken before it was found; it is
+ * then counted as left out. Asked of a landing only: an address that redirects to the taken variant is that variant.
+ */
+export function isPlainOfTaken(budget: PageBudget, address: string): boolean {
+  if (isVisited(budget, address) || !budget.plains.has(placeOf(address))) return false;
+  budget.variants.add(address);
+  return true;
+}
+
+/**
  * Whether `address` is a link of its own to count: not asked before, and no other spelling or language of a crawled page
  * or of one counted in `refusals`. It asks nothing, so it cannot say that the link leads to a page.
  */
 export function isFurtherPage(budget: PageBudget, refusals: Pick<Refusals, 'notLoaded' | 'notLoadedGroups'>, address: string): boolean {
   const same = [address, ...spellingsOf(address)].map(placeOf);
-  if (budget.asked.has(placeOf(address)) || same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
+  if (budget.asked.has(placeOf(address)) || budget.plains.has(placeOf(address))) return false;
+  if (same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
   const language = languageOf(address);
   if (language === undefined) return true;
   return !budget.languages.has(language.group) && !refusals.notLoadedGroups.has(language.group) && !isVisited(budget, language.plain);
@@ -82,7 +96,9 @@ export function isFurtherPage(budget: PageBudget, refusals: Pick<Refusals, 'notL
 
 function takeLanguage(budget: PageBudget, address: string): void {
   const language = languageOf(address);
-  if (language !== undefined && !budget.languages.has(language.group)) budget.languages.set(language.group, address);
+  if (language === undefined) return;
+  if (!budget.languages.has(language.group)) budget.languages.set(language.group, address);
+  budget.plains.add(placeOf(language.plain));
 }
 
 /**

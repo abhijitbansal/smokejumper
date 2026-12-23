@@ -1,5 +1,5 @@
 import { hasListedQuery, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
-import { admitPage, isFurtherPage, isLanguageVariant, newPageBudget, type PageBudget } from './crawl-budget';
+import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
@@ -402,8 +402,9 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${maskedRoute(url)} was redirected to the login page (${maskedRoute(landing.admitted)}); the crawl checked the login page, not the page behind it`);
   }
-  // a redirect can lead to another language of a page that is crawled; a page kept as requested is a problem to report
-  if (!isStart && !landing.keepRequested && isLanguageVariant(c.budget, landing.admitted)) return null;
+  // a redirect can lead to another language of a page that is crawled, and the address without the language parameter can
+  // be found after a variant of it was taken; a page kept as requested is a problem to report
+  if (!isStart && !landing.keepRequested && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
   return admitPage(c.budget, cache, landing.admitted, landing.keepRequested);
 }
 

@@ -441,6 +441,14 @@ describe('a crawl of addresses that are one page', () => {
     expect(outcome.warnings).toEqual(['2 links that differ only in their language parameter (hl, lang, locale or language) were not visited']);
   });
 
+  it('does not visit the address without the parameter when it is found after a variant of it was taken', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/q'] };
+    answers['/q'] = { links: ['/p'] };
+    const outcome = await crawl();
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/q']);
+    expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
+  });
+
   it('takes the next language variant when the first one is a broken link', async () => {
     await server.close();
     server = await startServer({ routes: { '/': html('Home'), '/p': (req, res) => (req.url === '/p?hl=aa' ? respond.status(404) : html('P'))(req, res) } });
