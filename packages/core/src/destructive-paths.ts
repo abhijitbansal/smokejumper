@@ -1,6 +1,6 @@
 import type { BrowserContext, Page, Request } from 'playwright';
 import { addressPaths, routeOfUrl } from './hash-page';
-import { readsAsWords } from './path-secrets';
+import { followsTokenWord, readsAsWords } from './path-secrets';
 import { redactText } from './redact';
 import type { LinkStatusCache } from './types';
 
@@ -111,10 +111,10 @@ function mayHoldToken(segment: string): boolean {
   return bare.length >= TOKEN_LENGTH && /^[A-Za-z0-9]+$/.test(bare) && (/\d/.test(bare) || (/[a-z]/.test(bare) && /[A-Z]/.test(bare)));
 }
 
-function maskSegmentsWhere(pathname: string, isHidden: (segment: string) => boolean): string {
+function maskSegmentsWhere(pathname: string, isHidden: (segment: string, at: number, segments: string[]) => boolean): string {
   const masked = redactText(pathname)
     .split('/')
-    .map((segment) => (isHidden(segment) ? 'REDACTED' : segment))
+    .map((segment, at, segments) => (isHidden(segment, at, segments) ? 'REDACTED' : segment))
     .join('/');
   return masked.slice(0, MAX_MASKED_PATH);
 }
@@ -133,7 +133,27 @@ export function maskPath(pathname: string): string {
  * than a word, is one of these and stays too.
  */
 export function maskPathKeepingWords(pathname: string): string {
-  return maskSegmentsWhere(pathname, (segment) => mayHoldToken(segment) && !readsAsWords(decodeSegment(segment)));
+  return maskSegmentsWhere(pathname, isToken);
+}
+
+const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsWords(decodeSegment(segment));
+
+const IMAGE_FILE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
+const PIXEL_DENSITY = /@\d+(?:\.\d+)?x(?=\.)/i;
+
+/** Whether the segment at `at` is the file name of an image in a folder that is no token and that no token word names. */
+function isFileOfAFolder(segment: string, at: number, segments: string[]): boolean {
+  if (at !== segments.length - 1 || !IMAGE_FILE.test(segment) || decodeSegment(segment).replace(PIXEL_DENSITY, '').includes('@')) return false;
+  const folder = segments[at - 1] ?? '';
+  return folder !== 'REDACTED' && !isToken(folder) && !followsTokenWord(folder, segments[at - 2] ?? '');
+}
+
+/**
+ * `maskPathKeepingWords` for the address of an image: the content hash in its file name names the file and opens nothing,
+ * so the name stays readable, under an ordinary folder.
+ */
+export function maskImagePath(pathname: string): string {
+  return maskSegmentsWhere(pathname, (segment, at, segments) => isToken(segment) && !isFileOfAFolder(segment, at, segments));
 }
 
 /** The pathnames a pass did not request because of the safety list: each masked when added, listed sorted and distinct. */
