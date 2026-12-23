@@ -45,9 +45,16 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
   return budgetLine ?? spec.lines.route;
 }
 
-/** `links` for one pass: once the site has stopped the run (D451), a pass that is still open asks for no further link. */
-const untilStopped = (s: RunSession, links: LinkStatusCache): LinkStatusCache => ({
-  check: (url) => (stoppedByRefusals(s.refusals) ? Promise.resolve({ status: null, method: 'HEAD', skipped: true }) : links.check(url)),
+/**
+ * `links` for one pass: once the site has stopped the run (D451), a pass that is still open asks for no further link, and
+ * `unasked` is told.
+ */
+const untilStopped = (s: RunSession, links: LinkStatusCache, unasked: () => void): LinkStatusCache => ({
+  check: (url) => {
+    if (!stoppedByRefusals(s.refusals)) return links.check(url);
+    unasked();
+    return Promise.resolve({ status: null, method: 'HEAD', skipped: true });
+  },
 });
 
 /** The options of the page pass of a job, for the given sign-in state. */
@@ -99,6 +106,24 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     key: job.key,
     ...(s.deps.scrubSaved ? { scrub: s.deps.scrubSaved } : {}),
   };
+}
+
+/** The check that probes the links of a page. */
+const LINK_CHECK = 'broken-links';
+
+/**
+ * One page pass of a job. A link that it could not ask about because the run had stopped leaves `broken-links` unfinished
+ * on its page: no report may call those links clean, and no comparison may call them fixed.
+ */
+async function pageAttempt(s: RunSession, job: Job, cache: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): Promise<PagePassResult> {
+  let unasked = false;
+  const links = untilStopped(s, cache, () => {
+    unasked = true;
+  });
+  const result = await runPagePass(pagePassInput(s, job, links, signInAgain, state));
+  const incomplete = result.page.incomplete ?? [];
+  if (!unasked || incomplete.includes(LINK_CHECK)) return result;
+  return { ...result, page: { ...result.page, incomplete: [...incomplete, LINK_CHECK] } };
 }
 
 /**
@@ -185,10 +210,10 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   startPass(s, id);
   const startedAt = Date.now();
   const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
-  const links = untilStopped(s, (await authFor(s, authName)).links);
+  const { links: cache } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
-  const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
+  const result = await passWithRefresh(s, authName, job.route, storageState, (state) => pageAttempt(s, job, cache, signInAgain, state));
   noteCheck(s.refusals, isRefused(result) ? result.page.status : undefined);
   recordPage(s, job, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
@@ -219,6 +244,7 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     links,
     ...(state !== undefined || sendsAccessTo(s, url) ? { guardDestructive: true } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key,

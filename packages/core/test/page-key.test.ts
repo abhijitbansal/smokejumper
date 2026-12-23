@@ -104,6 +104,16 @@ describe('the request log of a page pass that cannot be written', () => {
     expect([saved.traceSaved, found.evidence, warnings]).toEqual([false, {}, ['the trace could not be saved (ENOSPC)']]);
   });
 
+  it('does not take a fault in building its text for a file that cannot be written', async () => {
+    const warnings: string[] = [];
+    const scrub = (): string => {
+      throw new TypeError('scrub broke');
+    };
+    const broken = { ...state(warnings), input: { runDir, scrub }, recorder: { settle: async () => {}, entries: [{ url: 'http://app.test/' }] } };
+    await expect(saveRecording(broken as never, rels('log.json'), false, undefined, [])).rejects.toThrow('scrub broke');
+    expect(warnings).toEqual([]);
+  });
+
   it('does not take another failure of the browser for a file that cannot be written', async () => {
     const stop = saveRecording(failingTrace([], 'tracing.stop: Target closed') as never, rels('log.json'), true, undefined, []);
     await expect(stop).rejects.toThrow('Target closed');

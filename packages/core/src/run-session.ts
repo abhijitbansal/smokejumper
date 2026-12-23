@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import { isDestructivePath } from './destructive-paths';
+import { destructiveRoute } from './destructive-paths';
 import { addressPaths, hashQueryListed } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
@@ -157,10 +157,10 @@ export function leftOutByRobots(s: RunSession, url: URL): boolean {
   return true;
 }
 
-// A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
+// A probe that carries credentials stops before a logout or delete address and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
-  const named = addressPaths(url).some((path) => isDestructivePath(path) || isLeftOut(s, path) || (s.plan.mode === 'crawl' && isExcludedPath(s, path)));
-  return named || leftOutByQuery(s, url) || leftOutByRobots(s, url);
+  const named = addressPaths(url).some((path) => isLeftOut(s, path) || (s.plan.mode === 'crawl' && isExcludedPath(s, path)));
+  return destructiveRoute(url) !== undefined || named || leftOutByQuery(s, url) || leftOutByRobots(s, url);
 }
 
 // What the messages of a crawl call the lists that left a page out.

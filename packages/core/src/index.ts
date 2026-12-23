@@ -101,6 +101,7 @@ export {
   maskPath,
   SAFETY_STOP_MARK,
   watchStoppedNavigation,
+  destructiveRoute,
   type SkippedPaths,
   type StoppedNavigationWatch,
 } from './destructive-paths';

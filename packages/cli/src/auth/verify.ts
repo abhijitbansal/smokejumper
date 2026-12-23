@@ -64,12 +64,13 @@ async function probeBeforeLoad(
   http: HttpOptions | undefined,
   timeoutMs: number | undefined,
   refuse: typeof refuseBeforeLoad,
+  excludeQuery: readonly string[] | undefined,
 ): Promise<null | 'unsafe-redirect' | 'unseen' | { landed: string }> {
   try {
     const refusal = await refuse(baseURL, {
       ...(http ? { http } : {}),
       storageState: state,
-      skip: skipDestructiveHop(baseURL),
+      skip: skipDestructiveHop(baseURL, excludeQuery),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     });
     if (refusal === undefined) return null;
@@ -86,6 +87,8 @@ interface VisitInput {
   state: StorageState;
   loginPaths: readonly string[];
   http?: HttpOptions;
+  /** `crawl.excludeQuery`: a redirect to a hash whose query holds one of these is not loaded, as in a run (D438) */
+  excludeQuery?: readonly string[];
   /** whether the returned state carries IndexedDB, for a state that was read with it */
   indexedDB?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number };
@@ -98,7 +101,7 @@ async function outcomeBeforeLoad(input: VisitInput): Promise<VerifyOutcome | nul
   const { browser, baseURL, state, http, timeouts, refuse = refuseBeforeLoad } = input;
   // The person's session goes only to a page whose redirect chain was seen to its end: asked by hand first, it never leaves the
   // origin and never reaches a logout or delete path (F4, D352). The browser would not hand a redirect hop to the guard.
-  const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse);
+  const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse, input.excludeQuery);
   if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
   if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
   if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed), via: 'probe' };
@@ -164,6 +167,7 @@ export async function verifyBeforeSave(input: {
   state: StorageState;
   loginPaths: readonly string[];
   http?: HttpOptions;
+  excludeQuery?: readonly string[];
   indexedDB?: boolean;
   refuse?: typeof refuseBeforeLoad;
 }): Promise<VerifyOutcome> {

@@ -127,7 +127,7 @@ async function visitFrontier(
   const worker = async (): Promise<void> => {
     for (let i = next++; i < frontier.length; i = next++) {
       const url = frontier[i] as string;
-      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude);
+      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude, undefined, undefined, state.excludeQuery);
       const refused = 'title' in visited ? refusal(state.prefix, state.excludes, routeOf(visited)) : null;
       const r = refused === null ? visited : { status: null, error: refused };
       if ('title' in r) results[i] = r;
@@ -188,7 +188,7 @@ export async function crawlAll(
     failed: [],
     hashPages: new Set(),
   };
-  if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
+  if (state.carriesAccess && addressPaths(start).some(isDestructivePath)) throw new InfraError(destructiveMessage(routeOfUrl(start)));
   const startGlob = excludingGlob(excludes, start.pathname);
   if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob, excludeListOf(config, startGlob)));
   const pages: Crawled[] = [];
@@ -422,7 +422,7 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
     const list = excludeListOf(config, glob);
     return { error: excludedMessage(url.pathname, glob, list), why: `it matches the exclude glob ${glob} (${list}), so it is not visited` };
   }
-  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude);
+  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude, undefined, undefined, config.crawl.excludeQuery);
   const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
   if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
   if (!('title' in visited)) {

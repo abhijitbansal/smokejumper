@@ -89,11 +89,20 @@ describe('addressPaths', () => {
   it('keeps a part of the path behind a hash that cannot be decoded', () => {
     expect(addressPaths(at('/#/a%zz%2Flogout'))).toContain('/a%zz%2Flogout');
   });
+
+  // such an address has no origin to resolve the path behind its hash against
+  it.each(['about:blank#/a/../logout', 'data:text/html,x#/a/../logout', 'file:///x#/a/../logout'])('reads %s too', (address) => {
+    expect(addressPaths(new URL(address))).toContain('/logout');
+  });
 });
 
 describe('hashQueryUrl', () => {
   it('carries the query of the hash, for the rules that read a query', () => {
     expect(hashQueryUrl(at('/#/cart?action=delete'))?.search).toBe('?action=delete');
+  });
+
+  it('reads the query behind the hash of an address with no origin', () => {
+    expect(hashQueryUrl(new URL('about:blank#/cart?action=delete'))?.search).toBe('?action=delete');
   });
 
   it.each([['/#/cart'], ['/cart?action=delete'], ['/cart#top?action=delete']])('is undefined for %s', (path) => {

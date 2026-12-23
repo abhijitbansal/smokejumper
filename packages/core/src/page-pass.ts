@@ -360,9 +360,11 @@ async function addPictures(st: PagePassState, findings: RunOutcome['findings']):
 const UNWRITABLE = /\b(ENAMETOOLONG|ENOSPC|EDQUOT|EACCES|EPERM|EROFS|ENOENT|ENOTDIR|EISDIR|EMFILE|ENFILE)\b/;
 
 /** Writes the request log. A file that cannot be written is one page's loss, never the end of the run: a warning. */
-async function saveRequestLog(st: PagePassState, rel: string, entries: RequestLogEntry[], findings: RunOutcome['findings']): Promise<boolean> {
+async function saveRequestLog(st: Recording, rel: string, entries: readonly RequestLogEntry[], findings: RunOutcome['findings']): Promise<boolean> {
+  // outside the try: a fault in building the text is no file that cannot be written
+  const text = requestLogText(entries, st.input.scrub);
   try {
-    await writeFile(join(st.input.runDir, rel), requestLogText(entries, st.input.scrub));
+    await writeFile(join(st.input.runDir, rel), text);
     return true;
   } catch (e) {
     st.warnings.push(`the request log could not be saved (${(e as NodeJS.ErrnoException).code ?? 'write error'})`);
@@ -371,8 +373,11 @@ async function saveRequestLog(st: PagePassState, rel: string, entries: RequestLo
   }
 }
 
+/** What writing the recording of a pass takes: a page pass and a flow pass both hold it. */
+type Recording = Pick<PagePassState, 'recorder' | 'context' | 'warnings' | 'traceMs'> & { input: Pick<PagePassState['input'], 'runDir' | 'scrub'> };
+
 /** Stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it. */
-async function saveTrace(st: PagePassState, rel: string, hasReal: boolean, findings: RunOutcome['findings']): Promise<boolean> {
+async function saveTrace(st: Recording, rel: string, hasReal: boolean, findings: RunOutcome['findings']): Promise<boolean> {
   try {
     await bounded(st.context.tracing.stop(hasReal ? { path: join(st.input.runDir, rel) } : undefined), st.traceMs);
     return hasReal;
@@ -389,7 +394,7 @@ async function saveTrace(st: PagePassState, rel: string, hasReal: boolean, findi
 
 /** Writes the request log and the trace of a pass, and says which of them was saved. */
 export async function saveRecording(
-  st: PagePassState,
+  st: Recording,
   rels: { requestLog: string; trace: string },
   hasReal: boolean,
   frozenLog: RequestLogEntry[] | undefined,

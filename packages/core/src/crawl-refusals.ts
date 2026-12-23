@@ -1,5 +1,5 @@
 // What a crawl does with a redirect that a probe stopped before: the page is not visited, and the report says why.
-import { isDestructivePath, maskPath } from './destructive-paths';
+import { destructiveRoute, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
 import { addressPaths, routeOfUrl } from './hash-page';
 import { excludeListsOf, isExcludedPath, isLeftOut, recordLeftOutByRedirect, type RunSession } from './run-session';
@@ -19,8 +19,9 @@ export function warnOnce(s: RunSession, note: string): void {
  */
 export function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boolean): null {
   const paths = addressPaths(stopped);
-  const masked = maskPath(routeOfUrl(stopped));
-  if (paths.some(isDestructivePath)) {
+  const destructive = destructiveRoute(stopped);
+  const masked = maskPath(destructive ?? routeOfUrl(stopped));
+  if (destructive !== undefined) {
     if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which a signed-in run never requests (logout and delete paths are skipped)`);
     s.skippedByAdmission.add(masked);
     return null;

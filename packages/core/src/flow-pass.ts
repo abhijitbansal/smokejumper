@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
@@ -15,10 +15,11 @@ import {
   NAVIGATION_ATTEMPTS,
   READ_TIMEOUT_MS,
   duplicateCrossOriginFor,
+  saveRecording,
   suppressionsFor,
 } from './page-pass';
 import { bounded, isAnonymous } from './page-pass-state';
-import { recordRequests, requestLogText, type RequestRecorder } from './request-log';
+import { recordRequests, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
@@ -57,6 +58,8 @@ export interface FlowPassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** `crawl.excludeQuery`, as `PagePassInput.excludeQuery`: the probe by hand also stops before a hash whose query acts. */
+  excludeQuery?: string[];
   /** The globs of `exclude` and `--exclude`, as `PagePassInput.leftOut`: no flow runs on a page that moved to one of them. */
   leftOut?: string[];
   /** The pass carries credentials: see `PagePassInput.guardDestructive`. The flow pass collects no links, so the guard is the browser route and the checks' `isSkippedPath`. */
@@ -252,6 +255,7 @@ async function navigate(st: FlowPassState): Promise<void> {
         ...(input.http ? { http: input.http } : {}),
         ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
         ownUrl: url,
+        ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
       })
     : undefined;
   if (st.refused?.kind === 'unreachable') {
@@ -304,7 +308,8 @@ async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boole
     const where = landed.origin === new URL(url).origin ? landed.pathname : `${landed.origin}${landed.pathname}`;
     warnings.push(`${skipped} for ${spec.id}: after the flows the page was sent to ${where} (${after})`);
   } catch (e) {
-    // the browser still stands where the flows left it (a login or a confirmation page): judging that page is the F16 failure (D228)
+    // the tab is where the flows left it (a login or a confirmation page), or for a hash page on `about:blank`
+    // (`loadDocument`): neither is the spec's page, and judging it is the F16 failure (D228)
     warnings.push(`${skipped} for ${spec.id}: could not reload ${url} after the flows: ${(e as Error).message.split('\n')[0]}`);
   }
   return false;
@@ -526,9 +531,12 @@ async function captureNarrow(st: FlowPassState): Promise<void> {
   }
 }
 
-/** The page's screenshot, relative to the run folder; none when the page did not load or the shot failed. */
+/**
+ * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
+ * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
+ */
 async function takeScreenshot(st: FlowPassState): Promise<string | undefined> {
-  if (!st.navigated) return undefined;
+  if (!st.navigated || st.page.url() === 'about:blank') return undefined;
   const rel = `screenshots/${st.input.key}.png`;
   try {
     await st.page.screenshot({ path: join(st.input.runDir, rel), timeout: 10_000 });
@@ -568,12 +576,13 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
   const hasReal = raw.some((r) => r.suppressedBy === undefined);
-  await st.recorder.settle();
-  await writeFile(join(input.runDir, requestLogRel), requestLogText(st.recorder.entries, input.scrub));
-  if (hasReal) await st.context.tracing.stop({ path: join(input.runDir, traceRel) });
-  else await st.context.tracing.stop();
+  const attached = attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal);
+  // as in a page pass: a file that cannot be written is a warning, and no finding names it (D452)
+  const traceMs = Math.max(input.timeouts?.readMs ?? READ_TIMEOUT_MS, READ_TIMEOUT_MS);
+  const recording = { input, recorder: st.recorder, context: st.context, warnings: st.warnings, traceMs };
+  const { logSaved, traceSaved } = await saveRecording(recording, { requestLog: requestLogRel, trace: traceRel }, hasReal, undefined, attached);
 
-  const findings = await addPictures(st, attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal));
+  const findings = await addPictures(st, attached);
   await captureInput(st);
   await captureNarrow(st);
 
@@ -586,10 +595,10 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
     status: st.status,
     durationMs: Date.now() - st.started,
     metrics: {},
-    requestLog: requestLogRel,
   };
+  if (logSaved) result.requestLog = requestLogRel;
   if (screenshot) result.screenshot = screenshot;
-  if (hasReal) result.trace = traceRel;
+  if (traceSaved) result.trace = traceRel;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
   const skipped = st.skippedPaths.list();
   if (skipped) result.skippedPaths = skipped;

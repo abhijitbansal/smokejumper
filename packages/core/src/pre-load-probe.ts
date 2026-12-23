@@ -1,7 +1,7 @@
 import { request as pwRequest } from 'playwright';
 import type { HttpOptions } from '@smokejumper/spec';
-import { isDestructivePath, maskPath } from './destructive-paths';
-import { addressPaths, hashQueryListed, routeOfUrl } from './hash-page';
+import { destructiveRoute, maskPath } from './destructive-paths';
+import { hashQueryListed, routeOfUrl } from './hash-page';
 import { apiContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import type { StorageState } from './auth-state';
@@ -19,23 +19,23 @@ export type PreLoadRefusal =
   /** more than 5 same-origin redirects, a timeout or a network error: the end of the chain was not seen */
   | { kind: 'unseen' };
 
-/** Whether a logout or delete path is one of the paths of an address, the ones behind a hash included (D304, D452). */
-const isDestructiveAddress = (url: URL): boolean => addressPaths(url).some(isDestructivePath);
-
 /**
- * The hops a pass that carries credentials never asks: a logout or delete path (D304) and a hash whose query holds a
- * parameter of `excludeQuery`, except the page the pass itself was given when a spec's author chose it (`ownUrl`, as the
- * browser guard lets that navigation through).
+ * The hops a pass that carries credentials never asks: a logout or delete address (`destructiveRoute`) and a hash whose
+ * query holds a parameter of `excludeQuery`, except the page the pass itself was given when a spec's author chose it
+ * (`ownUrl`, as the browser guard lets that navigation through).
  */
 export function skipDestructiveHop(ownUrl?: string, excludeQuery: readonly string[] = []): (hop: URL) => boolean {
-  const own = ownUrl === undefined ? undefined : new URL(ownUrl).href;
-  return (hop) => hop.href !== own && (isDestructiveAddress(hop) || hashQueryListed(hop, excludeQuery));
+  const own = ownUrl === undefined ? undefined : new URL(ownUrl);
+  return (hop) => hop.href !== own?.href && (destructiveRoute(hop, own) !== undefined || hashQueryListed(hop, excludeQuery));
 }
 
 const NEVER_REQUESTED = 'which a run that carries a saved sign-in, http.headers or http.credentials never requests';
 
 /** What a page that was not loaded says, when the probe stopped before a logout or delete path (`at` is that hop's URL); masked. */
-export const refusedAtDestructive = (at: string): string => `it redirects to a logout or delete path (${maskPath(routeOfUrl(new URL(at)))}), ${NEVER_REQUESTED}`;
+export const refusedAtDestructive = (at: string): string => {
+  const to = new URL(at);
+  return `it redirects to a logout or delete path (${maskPath(destructiveRoute(to) ?? routeOfUrl(to))}), ${NEVER_REQUESTED}`;
+};
 
 /** What a page that was not loaded says, when the probe could not see the end of its chain. */
 export const REFUSED_CHAIN_UNSEEN =
@@ -91,6 +91,7 @@ export async function refuseGuardedLoad(
 
 /** A hop that only its query stopped is no logout or delete path: it goes on no path list (D438), and no value of it is named. */
 function stoppedRefusal(at: URL): GuardedLoadRefusal {
-  if (isDestructiveAddress(at)) return { kind: 'unreachable', message: refusedAtDestructive(at.href), stoppedPath: routeOfUrl(at) };
+  const route = destructiveRoute(at);
+  if (route !== undefined) return { kind: 'unreachable', message: refusedAtDestructive(at.href), stoppedPath: route };
   return { kind: 'unreachable', message: `it redirects to an address that acts by its query (${maskPath(routeOfUrl(at))}, crawl.excludeQuery), ${NEVER_REQUESTED}` };
 }

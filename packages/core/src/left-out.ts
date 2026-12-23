@@ -1,7 +1,7 @@
 // Routes a run was told to leave out (D412): the globs of the config's `exclude` and of `--exclude`.
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { StorageState } from './auth-state';
-import { isDestructivePath, maskPath } from './destructive-paths';
+import { destructiveRoute, maskPath } from './destructive-paths';
 import { addressPaths, routeOfUrl } from './hash-page';
 import { DEFAULT_EXCLUDES } from './page-pass-state';
 import { classifyLanding, isSameSiteMove } from './landing';
@@ -56,7 +56,7 @@ export async function redirectIntoLeftOut(
     ...(limitMs !== undefined ? { limitMs } : {}),
     stops: (hop) => {
       // the rule protects the session, which only the site's own hops carry
-      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && addressPaths(hop).some(isDestructivePath));
+      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && destructiveRoute(hop, own) !== undefined);
       if (!stop && carries && hop.origin !== own.origin && ofSite(hop)) askedSignedOut = true;
       return stop;
     },
