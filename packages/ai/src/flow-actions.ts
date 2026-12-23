@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { addressPaths, isDestructivePath, isHashPage, maskPath, redactAndCut, routeOfUrl, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
-import { DEFAULT_EXCLUDE_QUERY, hasListedQuery, resolveSpecUrl } from '@smokejumper/spec';
+import { addressPaths, isDestructivePath, maskPath, redactAndCut, routeOfUrl, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
+import { resolveSpecUrl } from '@smokejumper/spec';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -23,8 +23,6 @@ export interface ActionScope {
   timeouts: Timeouts;
   /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
   followTab?: () => Promise<void>;
-  /** `crawl.excludeQuery` (D438); the default list when the run names none. */
-  excludeQuery?: readonly string[] | undefined;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
 }
@@ -124,12 +122,10 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
 
 /**
  * Whether a signed-in flow may not go to `url`. The guard reads the path of each request; a hash is sent to no server, so
- * the paths and the query behind it are read here (D452).
+ * the paths behind it are read here (D452).
  */
-function isBarred(url: URL, excludeQuery: readonly string[]): boolean {
-  if (addressPaths(url).some(isDestructivePath)) return true;
-  const inside = isHashPage(url) ? url.hash.replace(/^#!?/, '') : '';
-  return inside.includes('?') && hasListedQuery(new URL(`${url.origin}${inside}`), excludeQuery);
+function isBarred(url: URL): boolean {
+  return addressPaths(url).some(isDestructivePath);
 }
 
 /** `guarded` is a pass that carries a sign-in or http access. */
@@ -148,7 +144,7 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
       const isStart = scope.startUrl !== undefined && url.href === new URL(scope.startUrl).href;
-      if (guarded && !isStart && isBarred(url, scope.excludeQuery ?? DEFAULT_EXCLUDE_QUERY)) throw new SafetyStopError(maskPath(routeOfUrl(url)));
+      if (guarded && !isStart && isBarred(url)) throw new SafetyStopError(maskPath(routeOfUrl(url)));
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       return undefined;

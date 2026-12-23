@@ -10,7 +10,7 @@ import { runActions, type ActionScope } from '../src/flow-actions';
 const APP = 'http://app.test';
 
 /** One `goto` step in a page of a context that has the signed-in guard, or has none; `loaded` is what the page was sent to. */
-async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; excludeQuery?: string[]; startUrl?: string } = {}) {
+async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; startUrl?: string } = {}) {
   const loaded: string[] = [];
   const context = { route: async () => undefined };
   const page = { context: () => context, goto: async (url: string) => void loaded.push(url) };
@@ -45,16 +45,16 @@ describe('a goto step of a flow that carries a sign-in', () => {
     expect(await goTo(path)).toEqual({ stopped: stopOf(named), loaded: [] });
   });
 
-  it.each(['/#/cart?action=delete', '/app#!/cart?id=1&action=Delete'])('is refused to %s, whose query inside the hash is listed', async (path) => {
-    expect(await goTo(path, { excludeQuery: ['action=delete'] })).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
-  });
-
-  it('reads the default list of queries when the run names none', async () => {
-    expect(await goTo('/#/menu?action=logout')).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
-  });
+  // `crawl.excludeQuery` is about links (D438): a step the author wrote is not held to it, plain or behind a hash
+  it.each(['/cart?action=delete', '/#/cart?action=delete', '/app#!/cart?id=1&action=Delete', '/#/menu?action=logout'])(
+    'loads %s, whose query the default list would leave out of a crawl',
+    async (path) => {
+      expect(await goTo(path)).toEqual({ stopped: null, loaded: [`${APP}${path}`] });
+    },
+  );
 
   it.each(['/account', '/#/account', '/#/cart?action=add', '/#/search?q=logout', '/docs#logout-help'])('loads %s', async (path) => {
-    expect(await goTo(path, { excludeQuery: ['action=delete'] })).toEqual({ stopped: null, loaded: [`${APP}${path}`] });
+    expect(await goTo(path)).toEqual({ stopped: null, loaded: [`${APP}${path}`] });
   });
 
   it('loads the page the flow started at, whatever it is called, as the guard does', async () => {

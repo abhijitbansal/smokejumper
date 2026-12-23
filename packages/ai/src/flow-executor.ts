@@ -17,8 +17,6 @@ export interface FlowExecutorOptions {
   log: Logger;
   /** the known secrets out of a text: an action that holds one is not kept in the action cache, which is committed (D427) */
   scrub?: (text: string) => string;
-  /** `crawl.excludeQuery` (D438): a signed-in flow does not go to an address whose hash holds a listed query */
-  excludeQuery?: readonly string[];
   /** milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to settle */
   timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number };
 }
@@ -62,7 +60,6 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
     return path === null ? null : new SafetyStopError(path);
   };
   const ctx: FlowRunCtx = { page: a.page, base: a.base, guard: a.guard, halted: lateStop, timeouts: env.timeouts, env, spec: a.spec, flow: a.flow, cache, counters: a.counters };
-  ctx.excludeQuery = env.excludeQuery;
   ctx.startUrl = a.startUrl;
   ctx.followTab = () => followTab(ctx, a.tabs);
   try {
@@ -275,7 +272,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     if (!warnings.includes(w)) warnings.push(w);
   };
   const cacheFor = createCacheFor(opts, warn);
-  const env: FlowEnv = { client, model, timeouts, warn, cacheFor, log, excludeQuery: opts.excludeQuery };
+  const env: FlowEnv = { client, model, timeouts, warn, cacheFor, log };
 
   return {
     warnings: () => [...warnings, ...(client?.warnings ?? [])],
