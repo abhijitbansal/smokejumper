@@ -263,8 +263,8 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
   if (problem === 'redirected-offsite' && !keepRequested) {
-    // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
-    c.s.warnings.push(`cross-origin redirect from ${a.url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
+    // the landing URL as origin and masked path only: an identity provider's carries state, nonce and client_id (D178)
+    c.s.warnings.push(`cross-origin redirect from ${new URL(a.url).origin}${maskedRoute(a.url)} to ${new URL(final).origin}${maskPath(new URL(final).pathname)}; not visited`);
     return null;
   }
   // a sign-in page that is crawled is crawled once, not once for each hash that was carried to it
@@ -398,7 +398,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
-    warnOnce(s, `${routeOfUrl(new URL(url))} was redirected to the login page (${routeOfUrl(new URL(landing.admitted))}); the crawl checked the login page, not the page behind it`);
+    warnOnce(s, `${maskedRoute(url)} was redirected to the login page (${maskedRoute(landing.admitted)}); the crawl checked the login page, not the page behind it`);
   }
   // a redirect can lead to another language of a page that is crawled; a page kept as requested is a problem to report
   if (!isStart && !landing.keepRequested && isLanguageVariant(c.budget, landing.admitted)) return null;

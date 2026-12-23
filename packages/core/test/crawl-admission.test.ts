@@ -208,6 +208,41 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
   });
 });
 
+describe('a warning of a crawl that names a route behind a hash', () => {
+  const token = '9f8e7d6c5b4a39281706';
+
+  it('masks it in the sign-in warning', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(`/login#/reset/${token}`), '/login': html('Sign in') } });
+    answers['/'] = { links: ['/go'] };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual(['/go was redirected to the login page (/login#/reset/REDACTED); the crawl checked the login page, not the page behind it']);
+  });
+
+  it('masks it, and names no hash of the other origin, in the warning of a link that leaves the origin', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(`http://id.localhost:1/authorize/${token}#/step/${token}`) } });
+    answers['/'] = { links: [`/go#/invite/${token}`] };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual([`cross-origin redirect from ${server.url}/go#/invite/REDACTED to http://id.localhost:1/authorize/REDACTED; not visited`]);
+  });
+});
+
+describe('the warning of a signed-in crawl whose links are all sent to another origin', () => {
+  it('names no hash of that origin', async () => {
+    await server.close();
+    const away = respond.redirect('http://id.localhost:1/authorize#/step/two');
+    server = await startServer({ routes: { '/': html('Home'), '/one': away, '/two': away } });
+    answers['/'] = { links: ['/one', '/two'] };
+    const state = join(root, 'state.json');
+    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
+    const outcome = await crawl({ crawl: { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [1440], auth: 'user' } }, {}, { storageStatePath: async () => state });
+    expect(outcome.warnings.at(-1)).toBe(
+      'signed-in crawl: all 2 links it followed were sent to another origin, such as http://id.localhost:1/authorize, so no linked page was checked and the crawl is incomplete; the sign-in may be lost',
+    );
+  });
+});
+
 describe('a crawl that the site refuses', () => {
   const refusedAll = (): void => {
     answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e'] };

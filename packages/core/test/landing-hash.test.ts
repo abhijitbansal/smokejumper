@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as propertyIt } from '@fast-check/vitest';
 import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
-import { classifyLanding, landingFinding } from '../src/landing';
+import { classifyLanding, landedNote, landingFinding } from '../src/landing';
 import { movedToExcluded } from '../src/left-out';
 
 const base = 'http://127.0.0.1:3000';
@@ -49,6 +49,35 @@ describe('classifyLanding between pages behind a hash', () => {
   it('names the hash pages in the finding of a redirect', () => {
     expect(landingFinding('redirected-to-login', `${base}/#/a`, `${base}/#/login?next=a`).message).toContain('Page was redirected to the login page (/#/login)');
     expect(landingFinding('redirected-elsewhere', `${base}/#/a`, `${base}/#/b`).message).toContain('Page was redirected to another path (/#/b) instead of /#/a');
+  });
+});
+
+describe('what a landing message names', () => {
+  const token = '9f8e7d6c5b4a39281706';
+
+  it('leaves a token in a route behind a hash out of every landing message', () => {
+    const messages = [
+      landingFinding('redirected-to-login', `${base}/#/invite/${token}`, `${base}/#/login/${token}`).message,
+      landingFinding('redirected-elsewhere', `${base}/#/invite/${token}`, `${base}/#/b/${token}`).message,
+      landingFinding('redirected-offsite', `${base}/#/invite/${token}`, `https://id.example/authorize/${token}`).message,
+      landedNote(`${base}/#/invite/${token}`, `${base}/#/b/${token}`) as string,
+    ];
+    expect(messages.filter((message) => message.includes(token))).toEqual([]);
+    expect(messages[3]).toBe('landed on /#/b/REDACTED instead of /#/invite/REDACTED; checked where it landed');
+  });
+
+  it('names no hash of another origin', () => {
+    const { message } = landingFinding('redirected-offsite', `${base}/#/a`, 'https://id.example/authorize#/step/two');
+    expect(message).toContain(`${base}/#/a landed on https://id.example/authorize`);
+    expect(message).not.toContain('step');
+  });
+
+  it.each([
+    ['/#/a', '/#/a/'],
+    ['/a/', '/a'],
+    ['/a', '/a#/x'],
+  ])('notes nothing when %s ends on %s', (from, to) => {
+    expect(landedNote(`${base}${from}`, `${base}${to}`)).toBeUndefined();
   });
 });
 

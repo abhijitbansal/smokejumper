@@ -43,7 +43,8 @@ export function noteSent(trail: LinkTrail, link: string, to: string, origin: str
   const url = new URL(to);
   const path = pathKey(url);
   const address = maskPath(routeOfUrl(url));
-  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${address}` });
+  // the hash of another origin is no page of the app, and is not named
+  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${maskPath(url.pathname)}` });
   else if (path !== pathKey(new URL(link))) trail.asked.set(link, { key: path, address, path });
 }
 

@@ -5,11 +5,10 @@ import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions,
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
-import { isHashPage, routeOfUrl } from './hash-page';
 import { REFUSED } from './pass-warnings';
 import { isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
-import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
@@ -209,16 +208,9 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
     // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
     st.landing = classify(st);
   }
-  if (st.navigated && st.landing === null) {
-    // not a finding: a canonical redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran
-    // on another page than the one asked for, and a report reader should be able to see that (D175)
-    const wanted = new URL(input.url);
-    // a hash page is compared with the hash it ends on, a document by its path alone: it may write any hash to itself
-    const place = (url: URL): string => (isHashPage(wanted) ? routeOfUrl(url) : url.pathname).replace(/\/+$/, '') || '/';
-    const asked = place(wanted);
-    const landed = place(new URL(st.page.url()));
-    if (asked !== landed) warnings.push(`landed on ${landed} instead of ${asked}; checked where it landed`);
-  }
+  // not a finding, but a reader should see it
+  const note = st.navigated && st.landing === null ? landedNote(input.url, st.page.url()) : undefined;
+  if (note !== undefined) warnings.push(note);
 }
 
 /**
