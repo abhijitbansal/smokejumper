@@ -58,6 +58,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     browser: s.browser,
     route: job.route,
     url: job.url,
+    baseURL: plan.baseURL,
     width: job.width,
     ...(plan.screens ? { screens: plan.screens } : {}),
     checks: deps.checks,

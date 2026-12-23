@@ -15,11 +15,12 @@ const REFUSAL = `Refused to display '${EMBED}/' in a frame because it set 'X-Fra
 const FRAMED = `(not gating: written by an embedded frame of ${EMBED}, another site, not by this page)`;
 
 interface Act {
-  /** A frame that is not the main one commits `url`. */
-  frame(url: string): void;
+  /** A frame that is not the main one commits `url`, a document that answered with `contentType`; null when none was seen. */
+  frame(url: string, contentType?: string | null): void;
   /** The main frame commits `url`. */
   mainFrame(url: string): void;
-  log(text: string, location?: string): void;
+  /** `column` is where in the file at `location` the call stands; 0 for a message that no script wrote. */
+  log(text: string, location?: string, column?: number): void;
   throws(message: string, stack: string): void;
   answer(url: string, status: number, type?: string): void;
 }
@@ -33,15 +34,20 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
   } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page);
+  const respond = (url: string, status: number, type: string, contentType: string) =>
+    listeners.get('response')?.({ url: () => url, status: () => status, headers: () => ({ 'content-type': contentType }), request: () => ({ resourceType: () => type }) });
   act({
-    frame: (url) => listeners.get('framenavigated')?.({ url: () => url }),
+    frame: (url, contentType = 'text/html; charset=utf-8') => {
+      if (contentType !== null) respond(url.split('#')[0]!, 200, 'document', contentType);
+      listeners.get('framenavigated')?.({ url: () => url });
+    },
     mainFrame: (url) => {
       main.url = () => url;
       listeners.get('framenavigated')?.(main);
     },
-    log: (text, location = '') => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location }) }),
+    log: (text, location = '', column = 0) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: 0, columnNumber: column }) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
-    answer: (url, status, type = 'document') => listeners.get('response')?.({ url: () => url, status: () => status, request: () => ({ resourceType: () => type }) }),
+    answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
   return check.evaluate();
 }
@@ -87,6 +93,28 @@ describe('a console.error written by an embedded frame', () => {
       p.log(ERROR, location);
     }, ctx);
     expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}` });
+  });
+
+  // a frame can open the address of a script: what that script logs on the page is still the page's
+  it.each<[string, string | null]>([
+    ['a script', 'text/javascript'],
+    ['JSON', 'application/json'],
+    ['a document that no answer was seen for', null],
+  ])('still gates when the frame at that address holds %s', async (_name, contentType) => {
+    const script = `${EMBED}/app.js`;
+    const findings = await evaluate((p) => {
+      p.frame(script, contentType);
+      p.log(ERROR, script);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each(['text/html', 'TEXT/HTML; charset=UTF-8', 'application/xhtml+xml'])('is advisory when the frame answered as %s', async (contentType) => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME, contentType);
+      p.log(ERROR, FRAME);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 
   it('still gates when it is on another origin that only the main frame went to', async () => {
@@ -218,44 +246,82 @@ describe('the browser\'s message that a frame was refused', () => {
     expect(gating(findings)).toEqual([[true]]);
   });
 
-  const refusalOf = (url: string) => `Refused to display '${url}' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`;
+  // Chromium names only the origin, so which frame a message is about cannot be told: every document of it must have refused
+  it.each([200, 204, 304, 404, 500])('still gates when another document of the origin answered %i, before or after the 403', async (other) => {
+    for (const order of [[403, other], [other, 403]]) {
+      const findings = await evaluate((p) => {
+        order.forEach((status, i) => p.answer(`${EMBED}/doc/${i}`, status));
+        p.log(REFUSAL, BLANK);
+      });
+      expect(gating(findings)).toEqual([[true]]);
+    }
+  });
 
-  it.each<[string, (p: Act) => void]>([
-    ['another document of the origin answered 403', (p) => p.answer(`${EMBED}/other`, 403)],
-    ['the document answered 200 and another one 403', (p) => {
-      p.answer(FRAME, 200);
-      p.answer(`${EMBED}/other`, 403);
-    }],
-  ])('still gates a message that names the whole address, when only %s', async (_name, answer) => {
+  it('still gates when the document that answered 200 comes after the message', async () => {
     const findings = await evaluate((p) => {
-      answer(p);
-      p.log(refusalOf(FRAME), BLANK);
+      p.answer(`${EMBED}/a`, 403);
+      p.log(REFUSAL, BLANK);
+      p.answer(`${EMBED}/b`, 200);
     });
     expect(gating(findings)).toEqual([[true]]);
   });
 
-  it('is advisory when the message names the whole address and that document answered 403', async () => {
+  it('is advisory when every document of the origin refused, and names the lowest status', async () => {
     const [finding] = await evaluate((p) => {
-      p.answer(FRAME, 403);
-      p.answer(`${EMBED}/other`, 429);
-      p.log(refusalOf(FRAME), BLANK);
+      p.answer(`${EMBED}/a`, 429);
+      p.answer(`${EMBED}/b`, 403);
+      p.log(REFUSAL, BLANK);
     });
     expect(finding).toMatchObject({ gating: false, message: expect.stringContaining(`${EMBED} answered 403 `) });
   });
 
-  it.each([
-    ['one has a 403 document', [`${EMBED}/a`, `${EMBED}/b`]],
-    ['one has a 403 document, in the other order', [`${EMBED}/b`, `${EMBED}/a`]],
-  ])('judges two refusals of one origin each by its own address when only %s', async (_name, addresses) => {
+  it.each<[string, (p: Act) => void]>([
+    ['a redirect to the refusal, which no frame shows', (p) => p.answer(`${EMBED}/go`, 302)],
+    ['a script of the origin that answered 200', (p) => p.answer(`${EMBED}/a.js`, 200, 'script')],
+    ['a document of another origin that answered 200', (p) => p.answer('https://other.example/', 200)],
+  ])('stays advisory beside %s', async (_name, answer) => {
     const findings = await evaluate((p) => {
-      p.answer(`${EMBED}/a`, 403);
-      for (const address of addresses) p.log(refusalOf(address), BLANK);
+      answer(p);
+      p.answer(`${EMBED}/blocked`, 403);
+      p.log(REFUSAL, BLANK);
     });
-    const all = findings.flatMap((f) => [f, ...(f.alsoSeen ?? [])]);
-    expect(all.map((f) => [f.message.includes(`${EMBED}/a'`), f.gating]).sort()).toEqual([
-      [false, true],
-      [true, false],
-    ]);
+    expect(gating(findings)).toEqual([[false]]);
+  });
+
+  // the browser never writes more than the origin, so words that do are not its sentence
+  it('still gates a message that names more than the origin, even when every document refused', async () => {
+    const findings = await evaluate((p) => {
+      p.answer(FRAME, 403);
+      p.log(`Refused to display '${FRAME}' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`, BLANK);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  // an app may log a text that it caught: those words are then the app's, whatever they say
+  it.each<[string, string, string, number, Partial<CheckContext>]>([
+    ['words follow the sentence', `${REFUSAL} checkout failed`, BLANK, 0, {}],
+    ['the sentence does not end', REFUSAL.slice(0, -1), BLANK, 0, {}],
+    ['another line follows', `${REFUSAL}\ncheckout failed`, BLANK, 0, {}],
+    ['a script of the page wrote it', REFUSAL, `${APP}/app.js`, 17, {}],
+    ['a script of an origin of apiOrigins wrote it', REFUSAL, 'https://cdn.app.example/app.js', 17, { apiOrigins: ['https://cdn.app.example'] }],
+  ])('still gates, even with a 403, when %s', async (_name, text, location, column, ctx) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/`, 403);
+      p.log(text, location, column);
+    }, ctx);
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each([
+    ['no address', ''],
+    ['the address of the page, with no line or column', `${APP}/`],
+    ['the address of the error page of the frame', BLANK],
+  ])('is advisory when the browser\'s message comes with %s', async (_name, location) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/`, 403);
+      p.log(REFUSAL, location);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 
   it('is told apart by its origin from another refusal that has no proof', async () => {
@@ -271,8 +337,8 @@ describe('the browser\'s message that a frame was refused', () => {
   });
 });
 
-// a page may navigate a frame without end, so only so many addresses are kept; past that, nothing is lowered by them
-describe('the addresses of frames and of refusing documents that are kept', () => {
+// a page may navigate a frame without end, so only so much is kept; past that, nothing is lowered by it
+describe('the addresses of frames and the origins of documents that are kept', () => {
   const KEPT = 200;
   const addresses = (n: number) => Array.from({ length: n }, (_, i) => `${EMBED}/widget/${i}`);
 
@@ -290,10 +356,11 @@ describe('the addresses of frames and of refusing documents that are kept', () =
   it.each([
     ['stays advisory', KEPT, false],
     ['gates', KEPT + 1, true],
-  ])('%s when %i documents refused', async (_name, count, gates) => {
+  ])('%s when documents of %i origins answered', async (_name, count, gates) => {
     const findings = await evaluate((p) => {
-      for (const address of addresses(count)) p.answer(address, 403);
-      p.log(`Refused to display '${EMBED}/widget/0' in a frame because it set 'X-Frame-Options' to 'deny'.`, 'chrome-error://chromewebdata/');
+      p.answer(`${EMBED}/a`, 403);
+      for (let i = 1; i < count; i++) p.answer(`https://site${i}.example/`, 403);
+      p.log(REFUSAL, 'chrome-error://chromewebdata/');
     });
     expect(gating(findings)).toEqual([[gates]]);
   });

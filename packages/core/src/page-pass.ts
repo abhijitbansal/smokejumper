@@ -46,6 +46,8 @@ export interface PagePassInput {
   browser: Browser;
   route: string;
   url: string;
+  /** The run's base address, which may hold a password that the address of a crawled page does not (`isAnonymous`). */
+  baseURL?: string;
   width: number;
   /** The run's screens: the pass opens its page at the height of the one with `width` (`viewportFor`). */
   screens?: readonly Screen[];

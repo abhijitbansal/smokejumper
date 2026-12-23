@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
-import { isDestructivePath, redactText, type CheckContext,type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { addressPaths, isDestructivePath, redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
 import { loadAgain, readLoad, type LoadRead } from './perf-load';
@@ -155,8 +155,8 @@ class PerfSession implements CheckSession {
     const deadline = this.ctx.perf?.deadline;
     if (this.load === null || this.load.loadMs <= slowFailMs || this.ctx.devServer) return;
     if (deadline !== undefined && Date.now() >= deadline) return;
-    // the asked address and the one it landed on
-    if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && isDestructivePath(new URL(address).pathname))) return;
+    // the asked address and the one it landed on, each with the path behind a hash (D452)
+    if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)))) return;
     this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs);
   }
 
