@@ -1,4 +1,4 @@
-import type { Finding, Severity } from '@smokejumper/core';
+import { boxShape, type Finding, type Severity } from '@smokejumper/core';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
@@ -66,20 +66,28 @@ function standsFor(m: Finding): number {
   return typeof more === 'number' && Number.isInteger(more) && more > 0 ? 1 + more : 1;
 }
 
-/** The elements that findings name, each selector once, with the most it stood for on a page. */
-function elementCount(members: readonly Finding[]): number {
-  const most = new Map<string, number>();
+const sum = (values: Iterable<number>): number => [...values].reduce((total, n) => total + n, 0);
+
+/**
+ * How many elements findings name, each counted by `of`. A box on several pages is one, at whatever place among its siblings
+ * each page has it (`boxShape`); selectors of one page that differ by their place only are boxes of their own.
+ */
+function countBoxes(members: readonly Finding[], of: (m: Finding) => number): number {
+  const boxes = new Map<string, Map<string, Map<string, number>>>();
   for (const m of members) {
     const element = m.selector ?? m.id;
-    most.set(element, Math.max(most.get(element) ?? 0, standsFor(m)));
+    const shape = boxShape(element);
+    const pages = boxes.get(shape) ?? new Map<string, Map<string, number>>();
+    const onPage = pages.get(m.route) ?? new Map<string, number>();
+    boxes.set(shape, pages.set(m.route, onPage.set(element, Math.max(onPage.get(element) ?? 0, of(m)))));
   }
-  return [...most.values()].reduce((sum, n) => sum + n, 0);
+  return sum([...boxes.values()].map((pages) => Math.max(...[...pages.values()].map((onPage) => sum(onPage.values())))));
 }
 
 /** How many elements the page of `route` holds beyond the one shown. Those a sideways scroll counted as alike count too. */
 export function moreElementsOn(members: readonly Finding[], route: string): number {
   const here = elementsOn(members, route);
-  return here[0]?.source === 'overflow' ? elementCount(here) - 1 : here.length - 1;
+  return here[0]?.source === 'overflow' ? countBoxes(here, standsFor) - 1 : here.length - 1;
 }
 
 /**
@@ -88,9 +96,9 @@ export function moreElementsOn(members: readonly Finding[], route: string): numb
  */
 export function moreAlike(members: readonly Finding[], route?: string): number {
   if (members[0]?.source !== 'overflow' || members[0].details?.['kind'] !== 'page-scroll') return 0;
-  const named = new Set(members.map((m) => m.selector ?? m.id)).size;
+  const named = countBoxes(members, () => 1);
   const shown = route === undefined ? 1 : elementsOn(members, route).length;
-  return named > shown ? elementCount(members) - 1 : 0;
+  return named > shown ? countBoxes(members, standsFor) - 1 : 0;
 }
 
 /** `seen on N routes` for a row that more than one route shows, else null. */
