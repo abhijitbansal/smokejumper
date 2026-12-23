@@ -119,7 +119,8 @@ const isOf = (word: string, words: ReadonlySet<string>): boolean => words.has(wo
 const lettersOf = (text: string): string[] => text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
 /** What may stand beside the name of a box that covers: any other word can name a part of it, or another box. */
-const BOX = new Set('a an the this that its their banner bar box bubble notice popup overlay layer panel widget sheet drawer toast window'.split(' '));
+const BOX_WORDS = 'a an the this that its their banner bar box bubble notice popup overlay layer panel widget sheet drawer toast window sticky fixed floating top bottom';
+const BOX = new Set(BOX_WORDS.split(' '));
 
 /**
  * The finding says what covers, and every cover it says is the element of the check itself: each word of the element's
@@ -133,7 +134,7 @@ function namesOnlyThisCover(f: ReviewFinding, selector: string): boolean {
   const name = new Set(element);
   return covers.every((phrase) => {
     const words = new Set(lettersOf(phrase));
-    return element.every((word) => isOf(word, words)) && [...words].every((word) => isOf(word, name) || isOf(word, BOX) || GENERIC.has(word));
+    return element.every((word) => isOf(word, words)) && [...words].every((word) => isOf(word, name) || isOf(word, BOX));
   });
 }
 
@@ -170,6 +171,7 @@ const PLAIN = 'a an the this that its it is are was be on in at of to by for tha
 const vocabulary = (words: string): ReadonlySet<string> => new Set(`${PLAIN} ${words}`.split(' '));
 const SIDEWAYS_WORDS = vocabulary('scroll scrolls scrolling scrolled sideways horizontally horizontal wide wider widest width part right left side edge past beyond outside extends extending reach reaches sticks out content must has have bar itself');
 const PICTURE_WORDS = vocabulary('missing broken blank empty frame box picture image photo logo thumbnail icon shows show shown where belongs belong load loads loading loaded appears there file');
+const COVER_WORDS = vocabulary(`${BOX_WORDS} cover covers covering covered hide hides hiding hidden overlap overlaps overlapping overlapped obscure obscures obscuring obscured lie lies sit sits over under behind beneath front drawn run runs across into by read pressed tapped clicked reached`);
 
 /** Every word of `text` is of `words` or one of the check's own `names`. */
 const saysNoMore = (text: string, words: ReadonlySet<string>, names: ReadonlySet<string>): boolean => lettersOf(text).every((word) => isOf(word, words) || isOf(word, names));
@@ -201,7 +203,8 @@ const BY_CHECK: Partial<Record<string, (f: ReviewFinding, kind: Kind, check: Cod
     if (kind !== 'covered' || at < 0) return false;
     const covered = new Set(quotesIn(message.slice(at)));
     const named = quotesOf(f);
-    return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, message.slice(0, at));
+    const element = message.slice(0, at);
+    return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, element) && saysNoMore(withoutQuotes(f.detail), COVER_WORDS, new Set(elementWords(element)));
   },
   overflow: (f, kind, { message }) => {
     if (kind !== 'sideways' || !PAGE_SCROLLS.test(normal(f.title)) || !message.startsWith('Page scrolls sideways')) return false;
