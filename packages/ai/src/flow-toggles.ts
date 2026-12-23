@@ -1,7 +1,7 @@
 // Switches, checkboxes and radio buttons: when a part of a name is not enough to turn one on, and how a click reaches one
 // that cannot be hit where it is (D471).
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { ElementHandle, Locator as PwLocator, Page } from 'playwright';
+import type { Dialog, ElementHandle, Locator as PwLocator, Page } from 'playwright';
 import type { Locator } from './schemas';
 
 /** What a click turns on or off. */
@@ -20,11 +20,24 @@ function namedWhole(page: Page, t: Locator): PwLocator | null {
   return 'text' in t ? page.getByText(allOf(t.text)) : null;
 }
 
-/** Whether a visible element of the page says exactly the name that one of `targets` looks for as a text. */
-export async function saysExactly(page: Page, targets: Locator[]): Promise<boolean> {
+/** Whether one of `texts` stands outside `box` and its labels: a click on a text inside them is a click on the box. */
+function anyOutside(texts: Node[], box: Node | null): boolean {
+  const own = box === null ? [] : [box, ...((box as HTMLInputElement).labels ?? [])];
+  return texts.some((text) => !own.some((part) => part.contains(text)));
+}
+
+/**
+ * Whether a visible element of the page says exactly the name that one of `targets` looks for as a text. With `boxes`
+ * matching one element, its own label says nothing against it.
+ */
+export async function saysExactly(page: Page, targets: Locator[], boxes?: PwLocator): Promise<boolean> {
+  const shown = boxes?.filter({ visible: true });
+  const box = shown !== undefined && (await shown.count()) === 1 ? await shown.elementHandle() : null;
   for (const t of targets) {
     const whole = 'text' in t ? namedWhole(page, t) : null;
-    if (whole !== null && (await visibleCount(whole)) > 0) return true;
+    if (whole === null) continue;
+    const said = whole.filter({ visible: true });
+    if (box === null ? (await said.count()) > 0 : await said.evaluateAll(anyOutside, box)) return true;
   }
   return false;
 }
@@ -68,10 +81,13 @@ export async function labelToClick(el: PwLocator, ms: number): Promise<ElementHa
   return label.asElement() as ElementHandle | null;
 }
 
-/** Inside a label, what does its own thing on a click instead of the label's. */
-const ACTS = 'a[href], area[href], button, input, select, textarea, summary, [onclick], [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="tab"]';
+/** Inside a label, what does, or may do, its own thing on a click instead of the label's. */
+const ACTS = [
+  'a, area[href], button, input, select, textarea, summary, details, label, audio, video, iframe, object, embed, [onclick], [tabindex], [contenteditable]',
+  ...['button', 'link', 'switch', 'checkbox', 'radio', 'tab', 'option', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'combobox', 'slider', 'spinbutton', 'textbox'].map((role) => `[role="${role}"]`),
+].join(', ');
 const POLL_MS = 100;
-/** milliseconds a box may take to change after the click on its label: a framework can set it a moment later */
+/** milliseconds a box is watched for a change after the click on its label: a framework can set it a moment later */
 const CHECKED_MS = 2000;
 
 /**
@@ -102,10 +118,11 @@ function freePoint(label: Node, { input, acts }: { input: Node | null; acts: str
 }
 
 /**
- * Clicks the label of a box at a point that follows no link, and reads whether the box changed. A radio button that was
- * chosen already stays as it was, and a page that left or drew the box anew says nothing about it.
+ * Clicks the label of a box at a point that follows no link, and says whether that is seen to have done something: the
+ * box changed or became indeterminate, or a dialog opened. A radio button that was chosen already stays as it was, and a
+ * page that left or drew the box anew says nothing about it. `beforeClick` runs right before the one click.
  */
-export async function clickByLabel(el: PwLocator, label: ElementHandle, ms: number, beforeClick: () => void): Promise<void> {
+export async function clickByLabel(page: Page, el: PwLocator, label: ElementHandle, ms: number, beforeClick: () => void): Promise<boolean> {
   const input = (await el.elementHandle({ timeout: ms })) as ElementHandle<HTMLInputElement>;
   const find = (): Promise<{ x: number; y: number } | null> => label.evaluate(freePoint, { input, acts: ACTS });
   // a cover can still be on its way out
@@ -116,16 +133,30 @@ export async function clickByLabel(el: PwLocator, label: ElementHandle, ms: numb
     await sleep(POLL_MS);
     position = await find();
   }
-  const { checked, type } = await input.evaluate((node) => ({ checked: node.checked, type: node.type }));
-  beforeClick();
-  await label.click({ position, timeout: ms });
-  if (type === 'radio' && checked) return;
-  const until = Date.now() + CHECKED_MS;
-  for (;;) {
-    const now = await input.evaluate((node) => (node.isConnected ? node.checked : null)).catch(() => null);
-    if (now === null || now !== checked) return;
-    if (Date.now() >= until) throw new Error('the click on the label of the box did not change it');
-    await sleep(POLL_MS);
+  const before = await input.evaluate((node) => ({ checked: node.checked, indeterminate: node.indeterminate, type: node.type }));
+  // a trial first: what fails in it has clicked nothing
+  await label.click({ position, timeout: ms, trial: true });
+  let asked = false;
+  const answer = (dialog: Dialog): void => {
+    asked = true;
+    // with a listener on the page the answer is ours to give: the one Playwright gives without it
+    void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => undefined);
+  };
+  page.on('dialog', answer);
+  try {
+    beforeClick();
+    await label.click({ position, timeout: ms });
+    if (before.type === 'radio' && before.checked) return true;
+    const until = Date.now() + CHECKED_MS;
+    for (;;) {
+      if (asked) return true;
+      const now = await input.evaluate((node) => (node.isConnected ? { checked: node.checked, indeterminate: node.indeterminate } : null)).catch(() => null);
+      if (now === null || now.checked !== before.checked || now.indeterminate || before.indeterminate) return true;
+      if (Date.now() >= until) return false;
+      await sleep(POLL_MS);
+    }
+  } finally {
+    page.off('dialog', answer);
   }
 }
 

@@ -23,9 +23,12 @@ export const PLACES_NOTE: Readonly<Record<Places, string>> = {
 
 /** Attributes by which a script or a library handles a click: by their beginning, and by their whole name. */
 const HANDLED = {
-  prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-'],
-  names: ['ng-click', 'data-ng-click', 'jsaction', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'data-turbo-confirm'],
+  prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-', 'up-'],
+  names: ['ng-click', 'data-ng-click', 'jsaction', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-dismiss', 'data-bs-dismiss', 'data-turbo-method', 'data-turbo-confirm'],
 };
+
+/** Besides `data-*`, what a person or a script can tell two links to one address apart by. */
+const TOLD_APART = ['id', 'title', 'aria-label'];
 
 /**
  * `data-*` attributes that say nothing about what a click does, so a header and a footer link may differ in them: test
@@ -37,25 +40,33 @@ const UNTELLING = {
 };
 
 /**
- * Whether the words a step names something with sign out or delete: a word of the list of the signed-in guard begins one
- * of them, or two of them written together (`Sign out`, `log-out`).
+ * More words that take something away, for the choice among links only: the list of the signed-in guard, which decides
+ * what may be opened at all, stays as it is. Each is matched where a word begins.
+ */
+const MORE_DEEDS = ['remove', 'log me out', 'cancel subscription', 'close account', 'erase', 'trash', 'revoke', 'discard', 'clear all', 'löschen', 'supprimer'];
+
+/**
+ * Whether the words a step names something with sign out, delete or take something away: a word of the list of the
+ * signed-in guard begins one of them, or two of them written together (`Sign out`, `log-out`), or they hold one of
+ * `MORE_DEEDS`.
  */
 export function namesADeed(words: string): boolean {
-  const parts = words.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const parts = words.normalize('NFC').toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
   const read = [...parts, ...parts.slice(1).map((part, i) => `${parts[i]}${part}`)];
-  return read.some((word) => DESTRUCTIVE_WORDS.some((destructive) => word.startsWith(destructive)));
+  const said = ` ${parts.join(' ')}`;
+  return read.some((word) => DESTRUCTIVE_WORDS.some((destructive) => word.startsWith(destructive))) || MORE_DEEDS.some((deed) => said.includes(` ${deed}`));
 }
 
 /**
- * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, and its
- * address is not this page again (apart from a fragment that names an element of it). Two such links are one place when
- * their address as the browser resolves it (query and fragment too), their target, their `download` and their `data-*`
- * attributes are the same, those of `UNTELLING` aside. A listener added by script is not seen. `control` selects what a person can act on, as
+ * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, its
+ * address as written is no fragment, and it does not lead to the path the flow is on. Two such links are one place when
+ * their address as the browser resolves it (query and fragment too), their target, their `download`, their `id`, `title`,
+ * `aria-label` and `data-*` attributes are the same, the `data-*` of `UNTELLING` aside. A listener added by script is not seen. `control` selects what a person can act on, as
  * `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
  */
 export async function placesOf(matches: PwLocator, control: string, listed: readonly string[]): Promise<Places> {
   const found = await matches.evaluateAll(
-    (nodes, { selector, handled, untelling }) =>
+    (nodes, { selector, handled, untelling, apart }) =>
       nodes.map((node) => {
         const at = node.closest(selector);
         // nothing of an element that is no link is read: a page can act on a read, and the reason reads its name after this
@@ -64,17 +75,19 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const role = at.getAttribute('role');
         const attributes = [at, ...at.querySelectorAll('*')].flatMap((e) => [...e.attributes]);
         const scripted = attributes.some(({ name }) => handled.names.includes(name) || handled.prefixes.some((prefix) => name.startsWith(prefix)));
-        /** The address without its fragment. */
-        const page = (address: string): string => address.split('#')[0] as string;
-        const fragment = new URL(at.href, location.href).hash.slice(1);
-        const named = fragment !== '' && [fragment, fragment.replace(/%20/g, ' ')].some((id) => document.getElementById(id) !== null);
-        const plain = href !== '' && href !== '#' && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && (page(at.href) !== page(location.href) || named);
+        /** The path of an address, the same with and without a slash at its end. */
+        const path = (address: string): string => {
+          const url = new URL(address);
+          return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+        };
+        // a fragment as written is a placeholder whatever a `base` makes of it
+        const plain = href !== '' && !href.startsWith('#') && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && path(at.href) !== path(location.href);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
-        const tells = (name: string): boolean => name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix));
+        const tells = (name: string): boolean => apart.includes(name) || (name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix)));
         const data = JSON.stringify(attributes.filter(({ name }) => tells(name)).map(({ name, value }) => `${name}=${value}`).sort());
         return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data };
       }),
-    { selector: control, handled: HANDLED, untelling: UNTELLING },
+    { selector: control, handled: HANDLED, untelling: UNTELLING, apart: TOLD_APART },
   );
   if (!found.some((match) => match.isLink)) return 'none';
   const places = found.flatMap((match) => match.place ?? []);

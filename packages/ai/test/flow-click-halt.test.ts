@@ -6,7 +6,7 @@ import type { Page } from 'playwright';
 import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
 
 /** A page with one element; `onRead` runs while the element is read, as a navigation of the page could. */
-function fakePage(onRead: () => void): { page: Page; clicks: string[] } {
+function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { page: Page; clicks: string[] } {
   const clicks: string[] = [];
   const element = {
     filter: () => element,
@@ -16,7 +16,8 @@ function fakePage(onRead: () => void): { page: Page; clicks: string[] } {
       return ['button||Save||', false];
     },
     evaluateHandle: async () => ({ asElement: () => null }),
-    click: async () => void clicks.push('click'),
+    // a trial sends nothing
+    click: async (o?: { trial?: boolean }) => void (o?.trial ? onTrial() : clicks.push('click')),
   };
   return { page: { context: () => ({}), locator: () => element } as unknown as Page, clicks };
 }
@@ -34,6 +35,18 @@ describe('a stop that comes while the element is read', () => {
     const { page, clicks } = fakePage(() => {
       stop = new SafetyStopError('/logout');
     });
+    await expect(runActions(scopeOf(page, () => stop), CLICK)).rejects.toBeInstanceOf(SafetyStopError);
+    expect(clicks).toEqual([]);
+  });
+
+  it('ends the flow without a click when the stop comes while the click waits for the element', async () => {
+    let stop: SafetyStopError | null = null;
+    const { page, clicks } = fakePage(
+      () => undefined,
+      () => {
+        stop = new SafetyStopError('/logout');
+      },
+    );
     await expect(runActions(scopeOf(page, () => stop), CLICK)).rejects.toBeInstanceOf(SafetyStopError);
     expect(clicks).toEqual([]);
   });
