@@ -113,6 +113,16 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(md.includes('Price is wrong')).toBe(listed);
   });
 
+  // two products can become one address once a part of it is masked: what one had must not count for the other
+  it('lists nothing for a page whose address holds a mask', async () => {
+    const masked = (id: string, mode: 'crawl' | 'run'): Report => {
+      const base = runOf(id, mode, ['/shared']);
+      return { ...base, pages: base.pages.map((page) => ({ ...page, url: 'http://localhost:3100/shared/REDACTED' })) };
+    };
+    const { md } = await packedAfter(masked(NOW, 'run'), [[masked(EARLIER, 'crawl'), [{ route: '/shared', title: 'Price is wrong' }]]]);
+    expect(md).not.toContain('Price is wrong');
+  });
+
   const signedIn = (rep: Report): Report => ({ ...rep, run: { ...rep.run, signedIn: true } });
 
   // what a signed-in page said must not go to a model with the pack of a run that did not sign in

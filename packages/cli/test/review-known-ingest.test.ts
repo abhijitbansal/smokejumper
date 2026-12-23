@@ -120,6 +120,38 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect((await stored(dir)).review?.known).toEqual([entry('The total is cut off')]);
   });
 
+  it('leaves one of another category, though the title is the same', async () => {
+    const { cwd, dir } = await afterReview();
+    expect(await attach(cwd, dir, { findings: [{ ...finding('Pricing is misspelled', 'medium'), category: 'content' }] })).toMatchObject({ code: 0 });
+    expect((await stored(dir)).review?.known).toEqual([entry('Pricing is misspelled')]);
+  });
+
+  it('keeps the higher severity on the one reported again, and says so', async () => {
+    const { cwd, dir } = await afterReview();
+    const r = await attach(cwd, dir, { findings: [finding('Pricing is misspelled', 'low')] });
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).toContain(`raised "Pricing is misspelled" (/pricing) to severity medium: the review of \`${FIRST}\` reported it so\n`);
+    const { review: saved } = await stored(dir);
+    expect(saved?.findings.map((f) => f.severity)).toEqual(['medium']);
+    expect(saved).not.toHaveProperty('known');
+  });
+
+  it('warns how many known findings are too long to keep', async () => {
+    const { cwd, dir } = await afterReview();
+    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+    const file = join(dir, 'review', 'pack.json');
+    const pack = JSON.parse(await readFile(file, 'utf8')) as { routes: Array<{ route: string; known: { findings: object[] } }> };
+    const first = pack.routes[0]!;
+    pack.routes.push({ ...first, route: `/${'r'.repeat(600)}` });
+    first.known.findings.push({ ...first.known.findings[0], title: 'x'.repeat(121) });
+    await writeFile(file, JSON.stringify(pack));
+    const r = await ingest(cwd, dir, {});
+    expect(r).toMatchObject({ code: 0 });
+    // the pushed route shares the findings of the first: the long title of each, and the good one of the long route
+    expect(r.stderr).toContain('warning: 3 known findings of the pack are too long to keep and are not in this report (a title over 120 characters, a run over 200, a route over 500 or an address over 2000)\n');
+    expect((await stored(dir)).review?.known?.map((k) => k.title)).toEqual(['Pricing is misspelled']);
+  });
+
   it('takes no entry of a pack.json that is not in the shape a pack writes', async () => {
     const { cwd, dir } = await afterReview();
     expect(await review(cwd, [dir])).toMatchObject({ code: 0 });

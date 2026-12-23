@@ -1,4 +1,4 @@
-import { storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
+import { REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
 import { readReport } from './run-files';
@@ -45,13 +45,15 @@ const isSignedIn = ({ run }: Report): boolean => run.signedIn === true || run.ht
  */
 function reportedOn(review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
   const key = pageKey(address);
-  const offered = review.coverage?.offered.find((o) => o.urls.some((url) => pageKey(url) === key));
+  // two pages can become one address once a part of it is masked: what one had must not count for the other
+  const samePage = (url: string): boolean => !address.includes(REDACTED) && !url.includes(REDACTED) && pageKey(url) === key;
+  const offered = review.coverage?.offered.find((o) => o.urls.some(samePage));
   if (offered === undefined) return undefined;
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
   const own = review.findings
-    .filter((f) => f.route === offered.route && (f.url === undefined ? offered.urls.length === 1 : pageKey(f.url) === key))
+    .filter((f) => f.route === offered.route && (f.url === undefined ? offered.urls.length === 1 : samePage(f.url)))
     .map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
-  const carried = (review.known ?? []).filter((k) => k.gone !== true && pageKey(k.url) === key).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  const carried = (review.known ?? []).filter((k) => k.gone !== true && samePage(k.url)).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   return [...own, ...carried];
 }
 
@@ -113,23 +115,28 @@ export function knownLines(known: KnownFindings | undefined): string[] {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** An entry as a pack writes it: the stored shape, with the limits of the text it was taken from. */
-const packedKnownSchema = storedReviewKnownSchema.omit({ gone: true }).refine((k) => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000);
+/** An entry as a pack writes it: the stored shape, without what only an answer may say. */
+const packedKnownSchema = storedReviewKnownSchema.omit({ gone: true });
+
+/** The limits of the text an entry was taken from. */
+const fits = (k: StoredReviewKnown): boolean => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000;
 
 /**
  * What `routes` of a `pack.json` listed as known, as `review.known` stores it. The run folder is input: an entry that is not
- * in the shape a pack writes is left out. `run` is only ever shown as text.
+ * in the shape a pack writes is left out. `run` is only ever shown as text. `tooLong` counts those of the right shape that
+ * are left out for their length: `pack.md` said the report would list them, so the ingest warns.
  */
-export function knownOfPack(routes: unknown): StoredReviewKnown[] {
-  const entries = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
+export function knownOfPack(routes: unknown): { known: StoredReviewKnown[]; tooLong: number } {
+  const read = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
     if (!isRecord(item) || !isRecord(item.known) || !Array.isArray(item.known.findings)) return [];
     const { route, url } = item;
     return item.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
-      const read = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
-      return read.success ? [read.data] : [];
+      const entry = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
+      return entry.success ? [entry.data] : [];
     });
   });
-  return entries.slice(0, MAX_KNOWN_ENTRIES);
+  const fitting = read.filter(fits);
+  return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: read.length - fitting.length };
 }
 
 const titleKey = (route: string, title: string): string => JSON.stringify([route, title.trim().toLowerCase().replace(/\s+/g, ' ')]);
@@ -154,8 +161,36 @@ export function markGone(known: readonly StoredReviewKnown[], gone: Gone | undef
   return known.map((k) => ((gone ?? []).some((entry) => isGoneEntry(k, entry)) ? { ...k, gone: true } : k));
 }
 
+type Said = Pick<StoredReviewKnown, 'route' | 'title' | 'category'>;
+
+/** One problem said twice: the same route, title and category. */
+const problemKey = (of: Said): string => `${of.category} ${titleKey(of.route, of.title)}`;
+
 /** The known entries that the findings of an answer do not say again: one that is reported anew is not also "not checked". */
-export function notReportedAgain(known: readonly StoredReviewKnown[], findings: ReadonlyArray<{ route: string; title: string }>): StoredReviewKnown[] {
-  const said = new Set(findings.map((f) => titleKey(f.route, f.title)));
-  return known.filter((k) => !said.has(titleKey(k.route, k.title)));
+export function notReportedAgain(known: readonly StoredReviewKnown[], findings: readonly Said[]): StoredReviewKnown[] {
+  const said = new Set(findings.map(problemKey));
+  return known.filter((k) => !said.has(problemKey(k)));
+}
+
+const SEVERITY_RANK = { low: 0, medium: 1, high: 2 } as const;
+
+/**
+ * The findings of an answer, each with the higher severity of itself and of the known entries it says again: those leave
+ * the known list, and what they were rated must not leave with them. `raised` names each that changed.
+ */
+export function keptSeverity<T extends Said & Pick<StoredReviewKnown, 'severity'>>(findings: readonly T[], known: readonly StoredReviewKnown[]): { findings: T[]; raised: Array<{ finding: T; run: string }> } {
+  const worst = new Map<string, StoredReviewKnown>();
+  for (const k of known) {
+    const has = worst.get(problemKey(k));
+    if (has === undefined || SEVERITY_RANK[k.severity] > SEVERITY_RANK[has.severity]) worst.set(problemKey(k), k);
+  }
+  const raised: Array<{ finding: T; run: string }> = [];
+  const next = findings.map((f) => {
+    const k = worst.get(problemKey(f));
+    if (k === undefined || SEVERITY_RANK[k.severity] <= SEVERITY_RANK[f.severity]) return f;
+    const finding = { ...f, severity: k.severity };
+    raised.push({ finding, run: k.run });
+    return finding;
+  });
+  return { findings: next, raised };
 }

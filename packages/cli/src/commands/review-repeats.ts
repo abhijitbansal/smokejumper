@@ -78,18 +78,17 @@ function repeats(earlier: ReviewFinding, later: ReviewFinding): string | undefin
   if (namedApart(earlier, later)) return undefined;
   const oneWidth = earlier.viewport === undefined || later.viewport === undefined || earlier.viewport === later.viewport;
   const [a, b] = [quotesOf(earlier), quotesOf(later)];
-  const shared = [...a].filter((q) => b.has(q));
-  const oneHoldsTheOther = a.size > 0 && b.size > 0 && (within(a, b) || within(b, a));
+  // a text the later one quotes and the earlier one does not is another element, or one more
+  if (!within(b, a)) return undefined;
   if (normal(earlier.title) === normal(later.title) && earlier.category === later.category) {
     // one title for two elements is common: with no text quoted on both sides, only the same words are the same fault
-    const sameTexts = a.size > 0 && b.size > 0 ? oneHoldsTheOther : normal(earlier.detail) === normal(later.detail);
-    return sameTexts && (oneWidth || shared.length > 0) ? 'same route, title and category' : undefined;
+    const sameTexts = b.size > 0 || normal(earlier.detail) === normal(later.detail);
+    return sameTexts && (oneWidth || b.size > 0) ? 'same route, title and category' : undefined;
   }
   const kind = kindOf(earlier.title);
-  if (kind === undefined || kind !== kindOf(later.title) || !oneWidth) return undefined;
-  if (!oneHoldsTheOther) return undefined;
+  if (kind === undefined || kind !== kindOf(later.title) || !oneWidth || b.size === 0) return undefined;
   const [short, long] = [wordsOf(earlier.title), wordsOf(later.title)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
-  return short.size >= 2 && within(short, long) ? `same route, quoted text "${shared[0]}" and kind of fault` : undefined;
+  return short.size >= 2 && within(short, long) ? `same route, quoted text "${[...b][0]}" and kind of fault` : undefined;
 }
 
 /** What a finding says covers: the words before such a verb, or after "covered by" and "behind", in one clause. */
@@ -114,17 +113,28 @@ function elementWords(selector: string): string[] {
   return words.map((w) => w.toLowerCase()).filter((w) => w.length >= 3 && !GENERIC.has(w));
 }
 
+/** `word` is in the set, in the singular or the plural. */
+const isOf = (word: string, words: ReadonlySet<string>): boolean => words.has(word) || words.has(word.replace(/s$/, '')) || words.has(`${word}s`);
+
+const lettersOf = (text: string): string[] => text.toLowerCase().match(/\p{L}+/gu) ?? [];
+
+/** What may stand beside the name of a box that covers: any other word can name a part of it, or another box. */
+const BOX_WORDS = 'a an the this that its their banner bar box bubble notice popup overlay layer panel widget sheet drawer toast window sticky fixed floating top bottom';
+const BOX = new Set(BOX_WORDS.split(' '));
+
 /**
- * The finding says what covers, and every cover it says is the element of the check, by every word of the element's name:
- * a "chat banner" is not the "cookie-banner".
+ * The finding says what covers, and every cover it says is the element of the check itself: each word of the element's
+ * name, and beside them only words that say what a box is. A "chat banner" is not the "cookie-banner", and "the close
+ * button of the chat" is not the chat.
  */
 function namesOnlyThisCover(f: ReviewFinding, selector: string): boolean {
   const element = elementWords(selector);
   const covers = namedCovers(f);
   if (element.length === 0 || covers.length === 0) return false;
+  const name = new Set(element);
   return covers.every((phrase) => {
-    const words = (phrase.match(/\p{L}+/gu) ?? []).flatMap((word) => [word, word.replace(/s$/, '')]);
-    return element.every((name) => words.includes(name));
+    const words = new Set(lettersOf(phrase));
+    return element.every((word) => isOf(word, words)) && [...words].every((word) => isOf(word, name) || isOf(word, BOX));
   });
 }
 
@@ -132,9 +142,9 @@ function namesOnlyThisCover(f: ReviewFinding, selector: string): boolean {
 const SCREENSHOT = /screenshots\/[^\s"'`“”<>()]+|[^\s"'`“”<>()/]*@\d+(?:-part\d+)?\.png/gi;
 const PICTURE = /\.(?:png|jpe?g|svg|webp|gif|avif|ico|bmp)$/;
 
-/** The words of a finding that could name a file: no query, no hash, no full stop behind them. */
-const fileWords = (f: ReviewFinding): string[] =>
-  textOf(f)
+/** The words of a text that could name a file: no query, no hash, no full stop behind them. */
+const fileWords = (text: string): string[] =>
+  text
     .replace(SCREENSHOT, ' ')
     .toLowerCase()
     .split(/[\s"'`“”<>()[\]{},;]+/)
@@ -153,7 +163,22 @@ function namesFile(word: string, at: URL): boolean {
   }
 }
 
-/** The finding names the file that failed, by its whole name, and no other picture. */
+/**
+ * What a finding may say of a fault that a check has: the words every one may use, and those of the one fault. A word
+ * outside them can name another part of the page, another folder or another cause, and the finding is then kept.
+ */
+const PLAIN = 'a an the this that its it is are was be on in at of to by for than too off not no can cannot does do seen whole entire page screen viewport phone mobile narrow small px visitor';
+const vocabulary = (words: string): ReadonlySet<string> => new Set(`${PLAIN} ${words}`.split(' '));
+const SIDEWAYS_WORDS = vocabulary('scroll scrolls scrolling scrolled sideways horizontally horizontal wide wider widest width part right left side edge past beyond outside extends extending reach reaches sticks out content must has have bar itself');
+const PICTURE_WORDS = vocabulary('missing broken blank empty frame box picture image photo logo thumbnail icon shows show shown where belongs belong load loads loading loaded appears there file');
+const COVER_WORDS = vocabulary(`${BOX_WORDS} cover covers covering covered hide hides hiding hidden overlap overlaps overlapping overlapped obscure obscures obscuring obscured lie lies sit sits over under behind beneath front drawn run runs across into by read pressed tapped clicked reached`);
+
+/** Every word of `text` is of `words` or one of the check's own `names`. */
+const saysNoMore = (text: string, words: ReadonlySet<string>, names: ReadonlySet<string>): boolean => lettersOf(text).every((word) => isOf(word, words) || isOf(word, names));
+
+const withoutQuotes = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, ' ');
+
+/** The finding names the file that failed, by its whole name, no other picture, and nothing but that it is missing. */
 function namesOnlyThisPicture(f: ReviewFinding, address: string, page: string): boolean {
   let at: URL;
   try {
@@ -162,8 +187,10 @@ function namesOnlyThisPicture(f: ReviewFinding, address: string, page: string): 
     return false;
   }
   if ((at.pathname.split('/').pop() ?? '').length < 5) return false;
-  const words = fileWords(f);
-  return words.some((w) => namesFile(w, at)) && words.every((w) => !PICTURE.test(w) || namesFile(w, at));
+  const words = fileWords(textOf(f));
+  if (!words.some((w) => namesFile(w, at)) || !words.every((w) => !PICTURE.test(w) || namesFile(w, at))) return false;
+  const said = fileWords(withoutQuotes(`${f.title}\n${f.detail}`)).filter((w) => !namesFile(w, at));
+  return saysNoMore(said.join(' '), PICTURE_WORDS, new Set(lettersOf(at.pathname)));
 }
 
 /** The title says that the page itself scrolls sideways, and nothing more: a box of the page that does is another fault. */
@@ -176,55 +203,111 @@ const BY_CHECK: Partial<Record<string, (f: ReviewFinding, kind: Kind, check: Cod
     if (kind !== 'covered' || at < 0) return false;
     const covered = new Set(quotesIn(message.slice(at)));
     const named = quotesOf(f);
-    return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, message.slice(0, at));
+    const element = message.slice(0, at);
+    return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, element) && saysNoMore(withoutQuotes(f.detail), COVER_WORDS, new Set(elementWords(element)));
   },
-  overflow: (f, kind, { message }) => kind === 'sideways' && PAGE_SCROLLS.test(normal(f.title)) && message.startsWith('Page scrolls sideways'),
+  overflow: (f, kind, { message }) => {
+    if (kind !== 'sideways' || !PAGE_SCROLLS.test(normal(f.title)) || !message.startsWith('Page scrolls sideways')) return false;
+    const element = /: (.*?) extends past/.exec(message)?.[1] ?? '';
+    return saysNoMore(withoutQuotes(f.detail), SIDEWAYS_WORDS, new Set(lettersOf(element)));
+  },
   'failed-requests': (f, kind, { message, url }) => {
     const address = /^GET (\S+) .*\(image\)$/.exec(message)?.[1] ?? /^Cross-origin image (\S+) failed/.exec(message)?.[1];
     return kind === 'missing-picture' && address !== undefined && namesOnlyThisPicture(f, address, url);
   },
 };
 
-/** The code check that already reports `f`, at every width the finding speaks of. */
+/** A word or a sign that joins a second thing to a sentence: a fault, a cause or an element. */
+const JOINED = /[,;()]|\s[-–—]\s|\b(?:and|but|also|because|while|which|so|plus|as|due|since|with)\b/;
+
+/** One sentence of detail that joins nothing and names no fault but that of its title. */
+function saysOneThing(f: ReviewFinding, kind: Kind): boolean {
+  const detail = withoutQuotes(f.detail).toLowerCase();
+  if (detail.split(/[.!?](?=\s|$)|\n/).filter((sentence) => sentence.trim() !== '').length !== 1) return false;
+  if (JOINED.test(`${withoutQuotes(f.title).toLowerCase()}\n${detail}`)) return false;
+  return KINDS.every(([other, words]) => other === kind || detail.match(words) === null);
+}
+
+const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;
+
+/**
+ * The code check that already reports `f`, at every width the finding speaks of: only when the finding says nothing more
+ * than the check does. A check of the baseline is an accepted one, and drops nothing.
+ */
 function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: readonly number[]): CodeFinding | undefined {
   const kind = kindOf(f.title);
-  if (kind === undefined) return undefined;
+  if (kind === undefined || !saysOneThing(f, kind)) return undefined;
   const seenAt = f.viewport === undefined ? widths : [f.viewport];
   return code.find(
     (c) =>
-      c.status !== 'suppressed' &&
+      c.status === 'new' &&
       c.route === f.route &&
       (f.url === undefined || f.url === c.url || (c.urls ?? []).includes(f.url)) &&
       seenAt.every((w) => c.viewports.includes(w)) &&
+      SEVERITY_RANK[f.severity] <= SEVERITY_RANK[c.severity] &&
+      within(quotesOf(f), new Set(quotesIn(c.message))) &&
       BY_CHECK[c.source]?.(f, kind, c) === true,
   );
 }
 
-const SEVERITY_RANK = { low: 0, medium: 1, high: 2 } as const;
+const listed = (words: ReadonlyArray<string | number>): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-/**
- * `kept` with what a dropped repeat of it says more of, and the words for it: the higher severity, every width when the two
- * were not of one, and its `loss` when the kept one has none.
- */
-function takenFrom(kept: ReviewFinding, dropped: ReviewFinding): { finding: ReviewFinding; taken: string[] } {
-  const finding = { ...kept };
-  const taken: string[] = [];
-  if (SEVERITY_RANK[dropped.severity] > SEVERITY_RANK[kept.severity]) {
-    finding.severity = dropped.severity;
-    taken.push(`severity ${dropped.severity}`);
-  }
-  if (kept.viewport !== undefined && dropped.viewport !== kept.viewport) {
-    delete finding.viewport;
-    taken.push('all widths');
-  }
-  if (kept.loss === undefined && dropped.loss !== undefined) {
-    finding.loss = dropped.loss;
-    taken.push('its loss');
-  }
-  return { finding, taken };
+/** The longest detail a finding may hold (`reviewAnswerSchema`). */
+const MAX_DETAIL = 1000;
+
+const sentence = (text: string): string => (/[.!?]["”')]?$/.test(text) ? text : `${text}.`);
+
+/** What the repeats of a finding said of its fault that it did not: their details, and their titles when those say more. */
+function alsoReported(kept: ReviewFinding, repeats: readonly ReviewFinding[]): string[] {
+  const said = new Set([normal(kept.detail)]);
+  const title = wordsOf(kept.title);
+  return repeats.flatMap((repeat) => {
+    const more = within(wordsOf(repeat.title), title) ? '' : `${sentence(repeat.title)} `;
+    const detail = said.has(normal(repeat.detail)) ? '' : repeat.detail;
+    said.add(normal(repeat.detail));
+    return more === '' && detail === '' ? [] : [`Also reported: ${`${more}${detail}`.trim()}`];
+  });
 }
 
-const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+/**
+ * The finding that stands for `kept` and its dropped repeats, so that nothing they said of the fault is lost: the highest
+ * severity, the `loss` and `suggestion` of the first that has one, and their words behind the detail. It is of every width
+ * only when the widths they were seen at are all of the run; else its own `viewport` stays and the detail names them.
+ */
+function withRepeats(kept: ReviewFinding, repeats: readonly ReviewFinding[], widths: readonly number[]): { finding: ReviewFinding; added: number; seen: string } {
+  const all = [kept, ...repeats];
+  const finding = { ...kept };
+  finding.severity = all.reduce((top, f) => (SEVERITY_RANK[f.severity] > SEVERITY_RANK[top] ? f.severity : top), kept.severity);
+  const loss = all.find((f) => f.loss !== undefined)?.loss;
+  const suggestion = all.find((f) => f.suggestion !== undefined)?.suggestion;
+  if (loss !== undefined) finding.loss = loss;
+  if (suggestion !== undefined) finding.suggestion = suggestion;
+
+  let seen = '';
+  if (kept.viewport !== undefined && repeats.some((f) => f.viewport !== kept.viewport)) {
+    const at = new Set(all.flatMap((f) => (f.viewport === undefined ? widths : [f.viewport])));
+    if (widths.every((w) => at.has(w))) delete finding.viewport;
+    else seen = `${listed([...at].sort((x, y) => x - y))} px`;
+  }
+
+  const added = alsoReported(kept, repeats);
+  const more = [...added, ...(seen === '' ? [] : [`Seen at ${seen}.`])];
+  if (more.length > 0) finding.detail = [kept.detail, ...more].map((part, i, parts) => (i === parts.length - 1 ? part : sentence(part))).join(' ');
+  return { finding, added: added.length, seen };
+}
+
+/** What `after` holds that `before` did not, as the line of a drop says it. */
+function takenWords(before: ReturnType<typeof withRepeats>, after: ReturnType<typeof withRepeats>): string[] {
+  const [was, is] = [before.finding, after.finding];
+  return [
+    ...(is.severity === was.severity ? [] : [`severity ${is.severity}`]),
+    ...(was.viewport !== undefined && is.viewport === undefined ? ['all widths'] : []),
+    ...(after.seen === before.seen || after.seen === '' ? [] : [`the widths ${after.seen}, named in its detail`]),
+    ...(is.loss === was.loss ? [] : ['its loss']),
+    ...(is.suggestion === was.suggestion ? [] : ['its suggestion']),
+    ...(after.added === before.added ? [] : ['its detail']),
+  ];
+}
 
 /**
  * The findings of each file without what is already reported, and what was dropped. A finding is compared with the code
@@ -238,8 +321,9 @@ export function dropRepeats(
 ): { kept: ReviewFinding[][]; dropped: Dropped[] } {
   const earlier: Placed[] = [];
   const dropped: Dropped[] = [];
-  // what is kept of a finding that took something from a repeat; a later file is still compared with it as it was written
-  const enriched = new Map<Placed, ReviewFinding>();
+  // the repeats dropped for a kept finding; a later file is still compared with that finding as it was written
+  const repeated = new Map<Placed, ReviewFinding[]>();
+  const whole = (of: Placed): ReturnType<typeof withRepeats> => withRepeats(of.finding, repeated.get(of) ?? [], widths);
   const taken = files.map(({ name: file, findings }) => {
     const own: Placed[] = [];
     findings.forEach((finding, index) => {
@@ -248,9 +332,13 @@ export function dropRepeats(
       for (const of of earlier) {
         const why = repeats(of.finding, finding);
         if (why === undefined) continue;
-        const merged = takenFrom(enriched.get(of) ?? of.finding, finding);
-        enriched.set(of, merged.finding);
-        const more = merged.taken.length === 0 ? '' : `; the kept one takes ${listed(merged.taken)}`;
+        const heard = [...(repeated.get(of) ?? []), finding];
+        const after = withRepeats(of.finding, heard, widths);
+        // what does not fit in the kept one would be lost with the drop: both stay
+        if (after.finding.detail.length > MAX_DETAIL) continue;
+        const taken = takenWords(whole(of), after);
+        repeated.set(of, heard);
+        const more = taken.length === 0 ? '' : `; the kept one takes ${listed(taken)}`;
         return void dropped.push({ file, index, finding, of, reason: `repeats ${of.file} findings[${of.index}] ${JSON.stringify(of.finding.title)} (${why})${more}` });
       }
       own.push({ file, index, finding });
@@ -258,5 +346,5 @@ export function dropRepeats(
     earlier.push(...own);
     return own;
   });
-  return { kept: taken.map((own) => own.map((placed) => enriched.get(placed) ?? placed.finding)), dropped };
+  return { kept: taken.map((own) => own.map((placed) => whole(placed).finding)), dropped };
 }
