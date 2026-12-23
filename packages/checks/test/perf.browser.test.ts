@@ -396,8 +396,8 @@ describe('perf check', () => {
     let vendor: string;
     beforeAll(async () => {
       other = await startServer({ routes: { '/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)) } });
-      // by its name the other server is another site than the page's address
-      vendor = `http://localhost:${other.port}`;
+      // under this name the other server is another site than the page's address
+      vendor = `http://vendor.localhost:${other.port}`;
       site = await createEnv({
         routes: {
           '/perf/vendor-unused-js.html': respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1></main><script src="${vendor}/unused.js"></script></body></html>`),
@@ -409,7 +409,7 @@ describe('perf check', () => {
       await other.close();
     });
     const audited = (apiOrigins: string[]) =>
-      site.run({ path: '/perf/vendor-unused-js.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: true }, apiOrigins });
+      site.run({ path: '/perf/vendor-unused-js.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: true }, apiOrigins, otherSite: 'vendor.localhost' });
 
     it('is not reported, and the log shows the script was loaded', async () => {
       const r = await audited([]);
@@ -420,7 +420,7 @@ describe('perf check', () => {
 
     it('is reported when apiOrigins lists the origin it comes from', async () => {
       const r = await audited([vendor]);
-      expect(ofRule(r, 'unused-js').map((f) => f.target)).toEqual([`unused-js localhost:${other.port}/unused.js`]);
+      expect(ofRule(r, 'unused-js').map((f) => f.target)).toEqual([`unused-js vendor.localhost:${other.port}/unused.js`]);
     });
   });
 

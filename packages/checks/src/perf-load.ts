@@ -3,7 +3,8 @@
  * slow moment of a server is neither a slow page nor a slow request.
  */
 import type { Page } from 'playwright';
-import { isDestructivePath, recordRequests, type RequestLogEntry } from '@smokejumper/core';
+import { hasListedQuery } from '@smokejumper/spec';
+import { hashQueryListed, isDestructivePath, isStaticFile, recordRequests, type RequestLogEntry } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import type { SecondLoad } from './perf-audits';
 
@@ -56,15 +57,21 @@ async function bounded<T>(work: Promise<T>): Promise<T> {
 /** The origin and the path of an address: its query may differ on every load (a session, a time stamp). */
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).origin + new URL(address).pathname : address);
 
-/** Files that do nothing but load, whatever their name says: a lazy component is often called `DeleteDialog.js`. */
-const INERT_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font']);
+/** Whether an address has a parameter of `crawl.excludeQuery`, behind its hash too. */
+export const actsByQuery = (address: string, excludeQuery: readonly string[]): boolean =>
+  URL.canParse(address) && (hasListedQuery(new URL(address), excludeQuery) || hashQueryListed(new URL(address), excludeQuery));
 
 /**
- * Whether the second load may send a request: it sends only what reads, so no other method and no sign-out or delete
- * address (an image at such an address may be a sign-out pixel).
+ * Whether the second load may send a request: it sends only what reads, so no other method, nothing that acts by its query
+ * and no sign-out or delete address. A static file is one by what it is, as in a signed-in pass: a lazy component is often
+ * called `DeleteDialog.js`.
  */
-export const maySend = (method: string, address: string, resourceType: string): boolean =>
-  ['GET', 'HEAD'].includes(method) && (INERT_TYPES.has(resourceType) || !(URL.canParse(address) && isDestructivePath(new URL(address).pathname)));
+export function maySend(method: string, address: string, resourceType: string, excludeQuery: readonly string[]): boolean {
+  if (!['GET', 'HEAD'].includes(method) || actsByQuery(address, excludeQuery)) return false;
+  if (!URL.canParse(address)) return true;
+  const { pathname } = new URL(address);
+  return !isDestructivePath(pathname) || isStaticFile(resourceType, pathname);
+}
 
 /** The entries of the second load that ask what `suspect` asked: the same address, or else the same path with another query. */
 function askedAgain({ entry }: Suspect, seen: readonly RequestLogEntry[]): RequestLogEntry[] {
@@ -94,22 +101,26 @@ async function waitForSuspects(
 
 /**
  * What the second load saw of one suspect: how long the slowest such request took, or had been open. Undefined when the
- * load says nothing about it: it did not ask, the request failed, or the answer had another status.
+ * load says nothing about it: it did not ask, the request failed, the answer had another status, or a request that is still
+ * open has not been waited for that long, which says nothing about its being quicker.
  */
 function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: (one: RequestLogEntry) => number): number | undefined {
-  const times = askedAgain(suspect, seen)
-    .filter((one) => one.failure === undefined && (one.status === undefined || suspect.entry.status === undefined || one.status === suspect.entry.status))
-    .map((one) => one.ms ?? openFor(one));
-  return times.length > 0 ? Math.max(...times) : undefined;
+  const matched = askedAgain(suspect, seen).filter(
+    (one) => one.failure === undefined && (one.status === undefined || suspect.entry.status === undefined || one.status === suspect.entry.status),
+  );
+  if (matched.length === 0) return undefined;
+  const slowest = Math.max(...matched.map((one) => one.ms ?? openFor(one)));
+  const unsettled = matched.some((one) => one.ms === undefined && openFor(one) <= suspect.untilMs);
+  return unsettled && slowest <= suspect.untilMs ? undefined : slowest;
 }
 
 /**
  * Loads `url` once more, in a page of its own in the same context: the same sign-in, guards and headers. The request log
- * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends nothing but GET and
- * HEAD, none to a sign-out or delete address, and opens no window: what the page writes when it loads was written once
- * already. An error page or another document is no second measure of this one, however quick it is.
+ * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends only what `maySend`
+ * allows, connects no WebSocket and opens no window: what the page writes when it loads was written once already. An error
+ * page or another document is no second measure of this one, however quick it is.
  */
-export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, suspects: readonly Suspect[] = []): Promise<SecondLoad> {
+export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, excludeQuery: readonly string[], suspects: readonly Suspect[] = []): Promise<SecondLoad> {
   const mostMs = slowFailMs + SECOND_LOAD_MARGIN_MS;
   let second: Page | undefined;
   try {
@@ -126,9 +137,11 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
     await bounded(
       second.route('**/*', (route) => {
         const request = route.request();
-        return maySend(request.method(), request.url(), request.resourceType()) ? route.fallback() : route.abort();
+        return maySend(request.method(), request.url(), request.resourceType(), excludeQuery) ? route.fallback() : route.abort();
       }),
     );
+    // a socket is no request that a route sees: handled and never connected, so it sends nothing
+    await bounded(second.routeWebSocket(() => true, () => undefined));
     await bounded(second.addInitScript(() => void (window.open = () => null)));
     const started = Date.now();
     await second.goto(url, { waitUntil: 'load', timeout: mostMs });

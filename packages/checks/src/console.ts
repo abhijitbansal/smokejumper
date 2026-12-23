@@ -8,6 +8,8 @@ import { isOwnSite } from './own-site';
 const MAX_MESSAGE_CHARS = 500;
 /** A document that does not say its address within this long is not waited for: what it wrote is kept. */
 const DOCUMENT_READ_MS = 2_000;
+/** How many messages of one page are asked about. A script can write without end; past this, a message is kept. */
+const MAX_DOCUMENT_READS = 200;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
@@ -145,6 +147,7 @@ class ConsoleSession implements CheckSession {
   // there were more than are kept: which of them came first must not decide, so none of them lowers a finding
   private tooManyFramed = false;
   private tooManyOrigins = false;
+  private documentReads = 0;
   /** The `console.error` messages so far, recorded in the order they were written: some wait for a document to answer. */
   private messages: Promise<void> = Promise.resolve();
   constructor(private readonly ctx: CheckContext) {}
@@ -165,7 +168,7 @@ class ConsoleSession implements CheckSession {
    */
   private consoleError(message: ConsoleMessage, text: string, location: ReturnType<ConsoleMessage['location']>): void {
     const at = webAddress(location.url);
-    const asked = at && !this.isSameSite(at.origin) ? writtenIn(message) : undefined;
+    const asked = at && !this.isSameSite(at.origin) && this.documentReads++ < MAX_DOCUMENT_READS ? writtenIn(message) : undefined;
     const proof = this.proofOf(text, location);
     const phase = this.ctx.phase();
     this.messages = this.messages.then(async () => {

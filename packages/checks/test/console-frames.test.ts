@@ -25,7 +25,8 @@ interface Act {
   answer(url: string, status: number, type?: string): void;
 }
 
-async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {}): Promise<RawFinding[]> {
+/** `writtenIn` is what the document of a message's first argument answers when asked for its address. */
+async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {}, writtenIn?: () => Promise<string>): Promise<RawFinding[]> {
   const listeners = new Map<string, (event: unknown) => void>();
   const main = { url: () => `${APP}/` };
   const page = {
@@ -45,7 +46,8 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
       main.url = () => url;
       listeners.get('framenavigated')?.(main);
     },
-    log: (text, location = '', column = 0, line = 0) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: line, columnNumber: column }) }),
+    log: (text, location = '', column = 0, line = 0) =>
+      listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: line, columnNumber: column }), args: () => (writtenIn ? [{ evaluate: writtenIn }] : []) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
     answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
@@ -386,6 +388,27 @@ describe('the addresses of frames and the origins of documents that are kept', (
       p.log(ERROR, FRAME);
     });
     expect(gating(findings)).toEqual([[false]]);
+  });
+});
+
+// a script of another site may write without end, and each question of where is a read of the page
+describe('the documents asked where a message was written', () => {
+  const ASKED = 200;
+
+  it('asks for the first 200 messages and keeps each one after those, unasked', async () => {
+    let reads = 0;
+    // every document asked says it is a frame of the other site, so only an unasked message is left to report
+    const findings = await evaluate(
+      (p) => {
+        for (let i = 0; i < ASKED + 3; i++) p.log(ERROR, `${EMBED}/widget.js`, 1, 1);
+      },
+      {},
+      async () => {
+        reads++;
+        return FRAME;
+      },
+    );
+    expect([reads, findings.map((f) => [f.gating, f.details?.['count']])]).toEqual([ASKED, [[true, 3]]]);
   });
 });
 

@@ -105,6 +105,7 @@ function redirectsOf(s: RunSession): Redirects {
 async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Promise<void> {
   if (await redirects.leaves(job.target)) {
     s.scheduled--;
+    s.pageFacts.push({ facts: [] });
     return;
   }
   if (job.first) {
@@ -158,7 +159,7 @@ async function runSpecs(s: RunSession): Promise<void> {
 }
 
 /** What the run did, from what it collected: sorted, with the warnings merged in their fixed order (D203). */
-function buildOutcome(s: RunSession, started: number, startedAt: string): RunOutcome {
+function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOff: boolean): RunOutcome {
   const { plan, deps, pages, flowResults, judgments, judgeInputs, warnings } = s;
   warnings.push(...mergePassWarnings(s.passWarnings));
   for (const w of [...s.refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
@@ -176,7 +177,8 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   const byRedirect = excludedPaths.filter((p) => s.leftOutByRedirect.has(p));
   // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
   const looked = lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) });
-  const judged = applyRunRules(deps.checks, s.runFacts, s.findings, looked);
+  // a run that broke off has pages it never recorded, so none of its rules can be cleared
+  const judged = applyRunRules(deps.checks, brokeOff ? [] : s.pageFacts, s.findings, looked);
   warnings.push(...judged.warnings);
   // the route, not the address: the report names no address for it that its pages do not hold already
   const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
@@ -220,7 +222,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
-  const outcome = buildOutcome(s, started, startedAt);
+  const outcome = buildOutcome(s, started, startedAt, crash !== undefined);
   if (crash) throw new RunInterruptedError(crash.reason, outcome);
   return outcome;
 }

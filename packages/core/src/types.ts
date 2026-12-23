@@ -72,6 +72,8 @@ export interface CheckContext {
   readonly duplicateCrossOrigin?: boolean;
   /** The pass has no sign-in and no `http` access, so a 401 may be the right answer to it (D455). Absent: it may have one. */
   readonly anonymous?: boolean;
+  /** Config `crawl.excludeQuery`: an address with one of these parameters may act (D438). Absent: the default list. */
+  readonly excludeQuery?: readonly string[];
   /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
   readonly requests?: () => readonly RequestLogEntry[];
   /** Thresholds and the viewport role of this pass, for the `perf` check. */
@@ -117,12 +119,13 @@ export interface CheckSession {
   runFacts?(): string[];
 }
 /**
- * A rule that means something only when some page of the run showed `needs` (`CheckSession.runFacts`). When none did, its
- * findings are left out, `run.looked.rulesOff` names it, so that a comparison never calls one fixed, and the run warns `why`.
+ * A rule that means nothing when every page of the run says `clear` of it (`CheckSession.runFacts`). A page that was not
+ * read says nothing, which keeps the findings. When they are left out, `run.looked.rulesOff` names the rule, so that a
+ * comparison never calls one fixed, and the run warns `why`.
  */
 export interface RunRule {
   readonly rule: string;
-  readonly needs: string;
+  readonly clear: string;
   readonly why: string;
 }
 /** What a check is told about the run when it is asked which of its rules the run leaves out (`CheckPlugin.rulesOff`). */

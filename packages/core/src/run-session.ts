@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
+import type { PageShowed } from './coverage';
 import { destructiveRoute } from './destructive-paths';
 import { addressPaths, hashQueryListed, hashQueryUrl } from './hash-page';
 import { pageKey } from './page-key';
@@ -29,8 +30,8 @@ export interface RunSession {
   caches: Map<string, Promise<ProbeCache>>;
   pages: PageResult[];
   findings: RunOutcome['findings'];
-  /** What some page pass showed about the run (`CheckPlugin.runRules`). */
-  runFacts: Set<string>;
+  /** What each page of the run said for `CheckPlugin.runRules`; a page that was not read is here with nothing said. */
+  pageFacts: PageShowed[];
   // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
   // passes are collected apart and merged into a fixed order at the end (D203).
   warnings: string[];
@@ -93,7 +94,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     caches: new Map(),
     pages: [],
     findings: [],
-    runFacts: new Set(),
+    pageFacts: [],
     warnings: [],
     passWarnings: [],
     flowResults: [],

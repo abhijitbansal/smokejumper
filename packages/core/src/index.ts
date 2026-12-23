@@ -102,6 +102,7 @@ export {
   DESTRUCTIVE_WORDS,
   guardDestructiveRequests,
   isDestructivePath,
+  isStaticFile,
   maskPath,
   maskImagePath,
   maskPathKeepingWords,

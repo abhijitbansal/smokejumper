@@ -26,6 +26,10 @@ describe('failed-requests check', () => {
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="x" width="1" height="1"><script>fetch('${other.url}/beacon', { mode: 'no-cors' }).catch(function () {});</script></main></body></html>`)(req, res),
         '/failed-requests/trigger-cross-origin-image.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="A product" width="200" height="150"><img src="${other.url}/pixel.gif" alt="" style="display: none"></main></body></html>`)(req, res),
+        // images a visitor misses (one with no size at all; one whose words Chromium draws in spite of the size 0, as it does
+        // for an inline image with alt text) and images that are sized or parked out of sight
+        '/failed-requests/trigger-parked-images.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><style>.none{width:0;height:0}</style></head><body><main><h1>Page</h1><img src="${other.url}/missing.png?bare"><img src="${other.url}/missing.png?shown" alt="A product" width="200" height="150"><img src="${other.url}/missing.png?words" alt="A product" style="width:0;height:0"><img src="${other.url}/missing.png?left" alt="" width="200" height="150" style="position:absolute;left:-9999px"><img src="${other.url}/missing.png?above" alt="" width="200" height="150" style="position:absolute;top:-9999px"><img src="${other.url}/missing.png?flat" style="width:0;height:0"><img src="${other.url}/missing.png?sheet" alt="" class="none"><img src="${other.url}/missing.png?block" alt="x" class="none" style="display:block"><img src="${other.url}/missing.png?capped" alt="x" style="max-width:0"></main></body></html>`)(req, res),
         '/failed-requests/trigger-cors.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>fetch('${other.url}/data').catch(function () {});</script></main></body></html>`,
         ),
@@ -91,6 +95,12 @@ describe('failed-requests check', () => {
       [`GET ${new URL(other.url).host}/missing.js 404`, 'medium', true],
     ]);
     expect(r.findings.map((f) => f.request?.url).sort()).toEqual([`${other.url}/missing.css`, `${other.url}/missing.js`]);
+  });
+
+  it('leaves out a failed image that CSS sizes to 0 or that lies outside the document, not one the screen still shows a gap for', async () => {
+    const r = await run('trigger-parked-images.html');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => new URL(f.request!.url).search).sort()).toEqual(['?bare', '?shown', '?words']);
   });
 
   it('reports a cross-origin image that the page shows a gap for, not one that is hidden, and does not gate', async () => {

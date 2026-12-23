@@ -275,7 +275,10 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
 const slowRequest: Audit = (located, _all, opts) =>
   located.flatMap((one) => slowRequestIssue(one, opts) ?? []);
 
-/** The time `slow-api` reads: that of an answered API call of the app's own that was over its limit, the second time too. */
+/**
+ * The time `slow-api` reads: that of an answered API call of the app's own that was over its limit, the second time too
+ * when a second load timed it.
+ */
 function slowApiTime({ entry, own }: Located, { thresholds, again }: AuditOptions): number | null {
   if (!own || (entry.resourceType !== 'fetch' && entry.resourceType !== 'xhr')) return null;
   if (entry.failure !== undefined || entry.status === undefined) return null;
@@ -285,17 +288,16 @@ function slowApiTime({ entry, own }: Located, { thresholds, again }: AuditOption
 }
 
 /**
- * The requests of the first load that `slow-request` or `slow-api` would report, each with the limit a second load has to
- * wait past to say whether it is slow again.
+ * The requests of the first load that `slow-request` would report, each with the limit a second load has to wait past to
+ * say whether it is slow again. A slow API call under those limits is judged by the first load: it is no reason to load a
+ * page again.
  */
 export function slowSuspects(log: readonly RequestLogEntry[], opts: AuditOptions): Array<{ entry: RequestLogEntry; untilMs: number }> {
-  const { slowWarnMs, slowFailMs, slowApiMs } = opts.thresholds;
+  const { slowWarnMs, slowFailMs } = opts.thresholds;
   return log.flatMap((entry) => {
     const one = locate(entry, opts);
-    if (one === null) return [];
-    const issue = slowRequestIssue(one, opts);
-    if (issue !== null) return [{ entry, untilMs: issue.actual > slowFailMs ? slowFailMs : slowWarnMs }];
-    return slowApiTime(one, opts) === null ? [] : [{ entry, untilMs: slowApiMs }];
+    const issue = one === null ? null : slowRequestIssue(one, opts);
+    return issue === null ? [] : [{ entry, untilMs: issue.actual > slowFailMs ? slowFailMs : slowWarnMs }];
   });
 }
 

@@ -16,6 +16,10 @@ describe('isOwnSite', () => {
     ['another port of an address', 'http://127.0.0.1:4000', ['http://127.0.0.1:3000']],
     ['another port of a name of one label', 'http://localhost:5173', ['http://localhost:3000']],
     ['another port of an IPv6 address', 'http://[::1]:4000', ['http://[::1]:3000']],
+    // the names of this machine are one site: an app on `localhost` often calls its API at `127.0.0.1`
+    ['the name of the address', 'http://localhost:3000', ['http://127.0.0.1:3000']],
+    ['the address of the name', 'http://127.0.0.1:4000', ['http://localhost:3000']],
+    ['the IPv6 address of this machine', 'http://[::1]:4000', ['http://localhost:3000']],
   ])('takes %s for the site', (_name, origin, own) => {
     expect(isOwnSite(origin, own)).toBe(true);
   });
@@ -24,7 +28,8 @@ describe('isOwnSite', () => {
     ['another domain', 'https://cdn.vendor.test', 'https://shop.test'],
     ['a domain that only ends alike', 'https://notshop.test', 'https://shop.test'],
     ['another owner under a country code', 'https://vendor.co.uk', 'https://shop.co.uk'],
-    ['the name of the address', 'http://localhost:3000', 'http://127.0.0.1:3000'],
+    ['a name under localhost', 'http://vendor.localhost:3000', 'http://localhost:3000'],
+    ['an address of the local network', 'http://192.168.0.2:3000', 'http://localhost:3000'],
     ['another address that ends alike','http://10.1.0.1', 'http://10.2.0.1'],
     ['another name of one label', 'http://vendor:3000', 'http://localhost:3000'],
     ['another IPv6 address', 'http://[::2]', 'http://[::1]'],

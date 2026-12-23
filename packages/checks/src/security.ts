@@ -39,7 +39,7 @@ import { isDomRead, MAX_DOM_URL_CHARS, MAX_DOM_URLS, readSecurityDom, SECURITY_D
 import { shortenOpaque } from './url-credentials';
 
 /** A page of the run takes something from its visitor that is worth protecting: without one, no header is judged. */
-const SOMETHING_TO_PROTECT = 'something-to-protect';
+const CLEAR_OF_SECRETS = 'nothing-to-protect';
 const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie';
 
 export const HEADER_SETTLE_MS = 5000;
@@ -126,7 +126,7 @@ class SecuritySession implements CheckSession {
   /** The URL the page ended on; empty until `collect` ran. */
   private pageUrl = '';
   private dom: SecurityDomRead | null = null;
-  private signedIn = false;
+  private mayHoldCookie = false;
   private readonly requestUrls = new Set<string>();
   /** The request URLs that are not a navigation of the page itself: what `mixed-content` may name. */
   private readonly loadedUrls = new Set<string>();
@@ -209,14 +209,17 @@ class SecuritySession implements CheckSession {
     } catch (e) {
       this.unreadPage(capText(firstLine(e), MAX_NOTE_CHARS));
     }
-    this.signedIn = await this.holdsSignInCookie(page);
+    this.mayHoldCookie = await this.holdsSignInCookie(page);
     if (this.dom?.truncated) {
       this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
       this.partial = true;
     }
   }
 
-  /** A signed-in pass holds its session cookie before it loads anything. Only an HttpOnly one: no script can set that. */
+  /**
+   * Whether the browser holds a session cookie for the page, or cannot be asked. Only an HttpOnly one counts: no script can
+   * set that.
+   */
   private async holdsSignInCookie(page: Page): Promise<boolean> {
     try {
       const held = await page.context().cookies(this.pageUrl);
@@ -225,7 +228,7 @@ class SecuritySession implements CheckSession {
         return facts !== null && isSignInSet(facts);
       });
     } catch {
-      return false; // the context is gone, and the answers of this pass still speak
+      return true; // the context is gone: it cannot tell
     }
   }
 
@@ -325,10 +328,13 @@ class SecuritySession implements CheckSession {
     ];
   }
 
-  /** A field or a form of the page, or a sign-in cookie of its own origin: see `runRules`. */
+  /**
+   * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no field or form
+   * that takes something, and no sign-in cookie of its origin. What could not be read says nothing: see `runRules`.
+   */
   runFacts(): string[] {
-    const protects = this.dom?.protects === true || this.signedIn || this.responses.some((response) => response.cookies.some(isSignInSet));
-    return protects ? [SOMETHING_TO_PROTECT] : [];
+    const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(isSignInSet));
+    return clear ? [CLEAR_OF_SECRETS] : [];
   }
 
   /**
@@ -357,6 +363,6 @@ export const security: CheckPlugin = {
     const parts = run.devServer && !switchedOff.includes('missing-headers') ? DEV_SERVER_HEADER_RULES.map((subject) => `missing-headers:${subject}`) : [];
     return [...switchedOff, ...parts];
   },
-  runRules: [{ rule: 'missing-headers', needs: SOMETHING_TO_PROTECT, why: NOTHING_TO_PROTECT }],
+  runRules: [{ rule: 'missing-headers', clear: CLEAR_OF_SECRETS, why: NOTHING_TO_PROTECT }],
   create: (ctx) => new SecuritySession(ctx),
 };

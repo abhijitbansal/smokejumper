@@ -1,6 +1,7 @@
 /**
- * The header findings are a run's: they stay when some page of it has something to protect. A made-up page stands for
- * Playwright's here, with the facts of a sign-in page and of the answer that signs in; the browser tests have real pages.
+ * The header findings are a run's: they go only when every page of it was read and has nothing to protect. A page says so
+ * with `nothing-to-protect`, and says nothing otherwise. A made-up page stands for Playwright's here, with the facts of a
+ * sign-in page and of the answer that signs in; the browser tests have real pages.
  */
 import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
@@ -11,23 +12,37 @@ const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false,
 const mainFrame = {};
 
 interface Facts {
-  protects?: boolean;
+  /** What the read of the page says; null when that part of it failed. */
+  protects?: boolean | null;
   cookie?: string;
   from?: string;
   /** A cookie the browser already holds for the page, as after a sign-in. */
   held?: { name: string; value: string; httpOnly: boolean };
+  /** The pass has a saved sign-in or `http` access. */
+  signedIn?: boolean;
+  /** The read of the page, or of the browser's cookies, throws. */
+  fails?: 'dom' | 'cookies';
 }
 
-async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held }: Facts): Promise<string[]> {
+async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held, signedIn = false, fails }: Facts): Promise<string[]> {
   const handlers: Record<string, (event: unknown) => void> = {};
   const page = {
     on: (event: string, handler: (event: unknown) => void) => void (handlers[event] = handler),
     url: () => 'http://app.test/login',
     mainFrame: () => mainFrame,
-    evaluate: async () => ({ ...EMPTY_DOM, protects }),
-    context: () => ({ cookies: async (url: string) => (held && url === 'http://app.test/login' ? [held] : []) }),
+    evaluate: async () => {
+      if (fails === 'dom') throw new Error('Execution context was destroyed');
+      return { ...EMPTY_DOM, protects };
+    },
+    context: () => ({
+      cookies: async (url: string) => {
+        if (fails === 'cookies') throw new Error('Target closed');
+        return held && url === 'http://app.test/login' ? [held] : [];
+      },
+    }),
   } as unknown as Page;
-  const check = security.create({ origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, suppressions: [] } as unknown as CheckContext);
+  const ctx = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, suppressions: [], ...(signedIn ? {} : { anonymous: true }) };
+  const check = security.create(ctx as unknown as CheckContext);
   await check.setup(page);
   if (cookie !== undefined) {
     handlers['response']?.({
@@ -43,25 +58,35 @@ async function factsOf({ protects = false, cookie, from = 'http://app.test/api/l
 }
 
 describe('what a page shows the run', () => {
-  it.each<[string, Parameters<typeof factsOf>[0]]>([
-    ['a sign-in form', { protects: true }],
-    ['the session cookie of an answer of its own origin', { cookie: 'sid=1; Path=/; HttpOnly' }],
-    ['a cookie whose value is a token', { cookie: `v=${'0f'.repeat(20)}; Path=/` }],
-    ['the session cookie a signed-in page was loaded with', { held: { name: 'sid', value: '1', httpOnly: true } }],
-  ])('something to protect, with %s', async (_name, page) => {
-    expect(await factsOf(page)).toEqual(['something-to-protect']);
-  });
-
-  it.each<[string, Parameters<typeof factsOf>[0]]>([
-    ['neither', {}],
+  it.each<[string, Facts]>([
+    ['no field, no form and no cookie', {}],
     ['a preference cookie', { cookie: 'theme=dark' }],
     ['a CSRF cookie', { cookie: 'XSRF-TOKEN=abc' }],
     ['a session cookie that is deleted', { cookie: 'sid=; Max-Age=0' }],
     ['a load balancer\'s cookie', { cookie: `AWSALB=${'aB3'.repeat(14)}` }],
     ['the session cookie of an API on another origin', { cookie: 'sid=1', from: 'http://api.test/login' }],
-    ['a held cookie a script could have set', { held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],
+    ['a held cookie a script could have set, with no sign-in of the pass', { held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],
     ['a held preference cookie', { held: { name: 'theme', value: 'dark', httpOnly: true } }],
-  ])('nothing to protect, with %s', async (_name, page) => {
+  ])('has nothing to protect, with %s', async (_name, page) => {
+    expect(await factsOf(page)).toEqual(['nothing-to-protect']);
+  });
+
+  it.each<[string, Facts]>([
+    ['a sign-in form', { protects: true }],
+    ['the session cookie of an answer of its own origin', { cookie: 'sid=1; Path=/; HttpOnly' }],
+    ['a cookie whose value is a token', { cookie: `v=${'0f'.repeat(20)}; Path=/` }],
+    ['the session cookie a signed-in page was loaded with', { held: { name: 'sid', value: '1', httpOnly: true } }],
+    ['a sign-in of the pass, whose session no cookie shows', { signedIn: true }],
+    ['a sign-in of the pass, whose session a script can read', { signedIn: true, held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],
+  ])('is not clear, with %s', async (_name, page) => {
+    expect(await factsOf(page)).toEqual([]);
+  });
+
+  it.each<[string, Facts]>([
+    ['the page could not be read', { fails: 'dom' }],
+    ['what it takes from a visitor could not be read', { protects: null }],
+    ['the cookies of the browser could not be read', { fails: 'cookies' }],
+  ])('cannot tell when %s', async (_name, page) => {
     expect(await factsOf(page)).toEqual([]);
   });
 });
@@ -71,15 +96,20 @@ describe('the run\'s rule for the header findings', () => {
   const looked = { checks: ['security'], rulesOff: [] };
 
   it('keeps them for a run that holds the sign-in page', async () => {
-    const facts = new Set(await factsOf({ protects: true }));
-    expect(applyRunRules([security], facts, [headerFinding], looked)).toEqual({ findings: [headerFinding], looked, warnings: [] });
+    const pages = [{ facts: await factsOf({}) }, { facts: await factsOf({ protects: true }) }];
+    expect(applyRunRules([security], pages, [headerFinding], looked)).toEqual({ findings: [headerFinding], looked, warnings: [] });
   });
 
-  it('leaves them out of a run with nothing to protect, and says why', () => {
-    expect(applyRunRules([security], new Set(), [headerFinding], looked)).toEqual({
+  it('leaves them out of a run whose every page is clear, and says why', async () => {
+    const pages = [{ facts: await factsOf({}) }, { facts: await factsOf({}) }];
+    expect(applyRunRules([security], pages, [headerFinding], looked)).toEqual({
       findings: [],
       looked: { checks: ['security'], rulesOff: ['missing-headers'] },
       warnings: ['security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie'],
     });
+  });
+
+  it('keeps them for a run of which no page was read', () => {
+    expect(applyRunRules([security], [], [headerFinding], looked)).toEqual({ findings: [headerFinding], looked, warnings: [] });
   });
 });

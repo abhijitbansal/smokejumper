@@ -74,10 +74,9 @@ function namesMoreThanTheWord(pathname: string): boolean {
  * `DeleteDialog-B3xK9a.js`. An image request to `/logout`, with no extension, can end the session and is not one. An
  * image or a media address is also the one a sign-out pixel is written as, so its name must hold more than the word.
  */
-function loadsStaticFile(request: Request, pathname: string): boolean {
-  const type = request.resourceType();
-  if (!FILE_TYPES.has(type) || !FILE_EXTENSION.test(pathname)) return false;
-  return (type !== 'image' && type !== 'media') || namesMoreThanTheWord(pathname);
+export function isStaticFile(resourceType: string, pathname: string): boolean {
+  if (!FILE_TYPES.has(resourceType) || !FILE_EXTENSION.test(pathname)) return false;
+  return (resourceType !== 'image' && resourceType !== 'media') || namesMoreThanTheWord(pathname);
 }
 
 /** The most stopped paths a warning or a flow error names. */
@@ -305,7 +304,7 @@ function corsHeaders(request: Request): Record<string, string> {
 /**
  * Ends every request of `context` whose path is destructive (a framework prefetch of a sign-out link, a script
  * navigation) and that goes to `origin` or to any other origin that the context's cookies reach, unless it loads a static
- * file (`loadsStaticFile`), and passes every other request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
+ * file (`isStaticFile`), and passes every other request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
  * the header route of `sendAccessTo` and a test context's blocker.
  * A stopped request is answered with an empty 204 and never reaches the server. An abort would show up in the run as
  * `net::ERR_BLOCKED_BY_CLIENT` and a rejected `fetch`, a defect the tool itself caused. A 204 to a navigation leaves
@@ -331,7 +330,7 @@ export async function guardDestructiveRequests(
     } catch {
       return route.fallback();
     }
-    if (!isDestructivePath(url.pathname) || loadsStaticFile(request, url.pathname)) return route.fallback();
+    if (!isDestructivePath(url.pathname) || isStaticFile(request.resourceType(), url.pathname)) return route.fallback();
     if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
     if (own !== undefined && request.isNavigationRequest() && pageAddress(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
