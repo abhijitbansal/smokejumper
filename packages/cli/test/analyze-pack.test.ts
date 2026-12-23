@@ -310,6 +310,23 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(md).toContain('## Routes (1; 0 left out)');
   });
 
+  it('names the ids of the flag lines it cuts, and no id that it lists', () => {
+    // F1 to F300 at 1440 px and F301 to F600 at 375 px, in pairs about one call: a cut line leaves out two ids far apart
+    const pair = (i: number, viewport: number): Flag => flag(`F${viewport === 1440 ? i : 300 + i}`, '/a', { kind: 'endpoint-new', endpoint: `GET /api/${i}`, viewport, page: `a@${viewport}`, message: `call ${i} ${'x'.repeat(200)}` });
+    const numbers = Array.from({ length: 300 }, (_, i) => i + 1);
+    const md = markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], [...numbers.map((i) => pair(i, 1440)), ...numbers.map((i) => pair(i, 375))]));
+    const listed = flagLinesOf(md).flatMap((line) => line.slice(2, line.indexOf(' [')).split(', '));
+    const cut = /(\d+) more flagged items, (.*?), are not listed here/.exec(md);
+    const left = (cut?.[2] ?? '').split(', ').flatMap((run) => {
+      const [from, to = from] = run.split(' to ').map((id) => Number(id.slice(1))) as [number, number?];
+      return Array.from({ length: to - from + 1 }, (_, i) => `F${from + i}`);
+    });
+
+    expect(Number(cut?.[1])).toBe(left.length);
+    expect(listed.length).toBeGreaterThan(0);
+    expect([...listed, ...left].sort()).toEqual(numbers.flatMap((i) => [`F${i}`, `F${300 + i}`]).sort());
+  });
+
   it('writes one line per flag', () => {
     const md = markdown(statsOf([page({ route: '/pricing' })], [flag('F1', '/pricing')]));
     expect(md.split('\n')).toContain('- F1 [outlier-transfer] `/pricing` at 1440 px: `transfers 2000.0 KB; the median of 6 pages at 1440 px is 425.0 KB`');

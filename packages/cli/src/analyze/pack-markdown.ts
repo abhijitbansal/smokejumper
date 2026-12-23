@@ -307,7 +307,19 @@ function flagLine(group: readonly PackFlag[], stats: AnalysisStats, detail: Deta
   return `- ${ids} [${plainLine(shown.kind)}] ${siteValue(shown.route)}${page} at ${widths} px: ${words}${ttfbWords(shown)}`;
 }
 
-/** The flagged items, at most `max` lines of them; the ids past that are named as a range. */
+/** Flag ids as runs, `F13 to F40, F52`: exact, and short where the ids follow each other. */
+function idRuns(ids: readonly string[]): string {
+  const numbers = ids.map((id) => Number(id.slice(1))).sort((a, b) => a - b);
+  const runs: number[][] = [];
+  for (const n of numbers) {
+    const run = runs[runs.length - 1];
+    if (run !== undefined && run[run.length - 1] === n - 1) run.push(n);
+    else runs.push([n]);
+  }
+  return runs.map((run) => (run.length > 2 ? `F${run[0]} to F${run[run.length - 1]}` : run.map((n) => `F${n}`).join(', '))).join(', ');
+}
+
+/** The flagged items, at most `max` lines of them; the ids past that are listed. */
 function flagLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail, max: number): string[] {
   const out = [`## Flagged items (${pack.flags.length})`, ''];
   if (pack.flags.length === 0) return [...out, 'None.', ''];
@@ -315,8 +327,7 @@ function flagLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail, max
   out.push(...groups.slice(0, max).map((group) => flagLine(group, stats, detail)));
   const rest = groups.slice(max).flat();
   if (rest.length > 0) {
-    const numbers = rest.map((f) => Number(f.id.slice(1))).sort((a, b) => a - b);
-    out.push(`- ${rest.length} more flagged items, F${numbers[0]} to F${numbers[numbers.length - 1]}, are not listed here: cite them by their id from \`${plainLine(pack.statsPath)}\`.`);
+    out.push(`- ${rest.length} more flagged items, ${idRuns(rest.map((f) => f.id))}, are not listed here: cite them by their id from \`${plainLine(pack.statsPath)}\`.`);
   }
   return [...out, ''];
 }
