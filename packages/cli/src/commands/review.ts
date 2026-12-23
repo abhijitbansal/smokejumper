@@ -22,6 +22,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
+import { knownFromEarlier } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -636,7 +637,7 @@ function askedWidths(flags: PackFlags, report: Report): number[] | undefined | {
 }
 
 /** `review` without `--ingest` and `--not-run`: the pack of a read report. */
-async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: string, flags: PackFlags): Promise<number> {
+async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: string, place: RunPlace, flags: PackFlags): Promise<number> {
   const widths = askedWidths(flags, report);
   if (widths !== undefined && 'problem' in widths) return usageError(io, `--widths: ${plainLine(widths.problem)}`);
   const inRun = runWidths(report);
@@ -651,12 +652,14 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  return writePack(pack, note, plan, io);
+  const known = await knownFromEarlier(report, pack.routes, place);
+  const routes = pack.routes.map((r) => (known.has(r.route) ? { ...r, known: known.get(r.route) } : r));
+  return writePack({ ...pack, routes }, note, plan, io);
 }
 
 /**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
- * `report.json` and prints the path of `pack.md`. It reads files only (the run's and the project's config and spec files, which it
+ * `report.json` and prints the path of `pack.md`. It reads files only (the run's, for a run of specs the reports of earlier runs, and the project's config and spec files, which it
  * reads whenever it finds a config, for the invariants to judge and the specs of its routes to offer for refresh;
  * with `--no-spec-refresh` and no `judgeInputs` it reads no spec): no browser, no network, no model (D233, D236, D332).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
@@ -688,7 +691,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const place = placeOf(run);
     if (options.notRun !== undefined) return recordNotRun(dir, place, report, stored.raw, options.notRun as NotRunReason, io, options);
     if (options.ingest !== undefined) return ingestAnswer(dir, place, report, stored.raw, options.ingest, io, options);
-    return reviewPack(io, options, report, dir, read.flags);
+    return reviewPack(io, options, report, dir, place, read.flags);
   }, flags === undefined ? {} : { given: flags });
 }
 

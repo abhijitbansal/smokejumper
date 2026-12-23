@@ -6,6 +6,7 @@ import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
 import { codeFindingLines, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
 import type { VisualPage } from './review-visual';
+import { knownLines, type KnownFindings } from './review-known';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
@@ -20,6 +21,8 @@ export interface ReviewRoute {
   snapshot?: string;
   /** what the code checks reported on the route, one line per check and rule (D441) */
   codeFindings: CodeFindingLine[];
+  /** what the review of an earlier run reported on the page, in the pack of a spec run; absent when there is nothing */
+  known?: KnownFindings;
   /** the other URLs of the route that `--variants` offers, after `url`; absent when the route has one */
   variants?: ReviewVariant[];
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
@@ -555,6 +558,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
   }
   if (ownLines.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...ownLines.map(renderCodeFinding));
   else lines.push(`- Already reported by the code checks: ${route.codeFindings.length > 0 ? 'only the lines for every route above' : 'none'}.`);
+  lines.push(...knownLines(route.known));
   return lines.join('\n');
 }
 

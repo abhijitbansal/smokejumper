@@ -4,6 +4,7 @@ import { FULL_PAGE_MAX_HEIGHT, pngHeight, type Report } from '@smokejumper/core'
 import type { CodeFindingLine } from './review-findings';
 import { renderCodeFinding, splitShared } from './review-findings';
 import { notShown } from './review-judge';
+import { knownLines, type KnownFindings } from './review-known';
 import type { ReviewPack } from './review-pack';
 import { checkNamedPath, resolvesOutsideRun, siteValue } from './review-paths';
 import { visualPassText } from './review-visual-text';
@@ -34,6 +35,7 @@ export interface VisualPage {
   route: string;
   widths: VisualWidth[];
   codeFindings: CodeFindingLine[];
+  known?: KnownFindings;
 }
 
 export interface VisualJob {
@@ -86,7 +88,7 @@ export async function pagePictures(report: Report, pack: ReviewPack): Promise<Vi
   for (const route of pack.routes) {
     const at: VisualWidth[] = [];
     for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width)));
-    if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings });
+    if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings, ...(route.known === undefined ? {} : { known: route.known }) });
   }
   return pages;
 }
@@ -124,7 +126,7 @@ function pageLines(page: VisualPage, own: readonly CodeFindingLine[], hasShared:
   }
   if (own.length > 0) lines.push('- Already reported by the code checks (leave these out):', ...own.map(renderCodeFinding));
   else lines.push(`- Already reported by the code checks: ${hasShared ? 'only the lines for every page above' : 'none'}.`);
-  return [...lines, ''];
+  return [...lines, ...knownLines(page.known), ''];
 }
 
 /**
