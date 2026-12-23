@@ -77,7 +77,8 @@ describe('the counts of a card in a browser', () => {
       await fix.locator('summary', { hasText: 'stands for 2 problems' }).click();
       await fix.locator('a', { hasText: 'Problem 2 on /d' }).click();
       await page.locator('#findings article[data-finding="stand2"]').waitFor({ state: 'visible' });
-      expect(await page.locator('#findings').isVisible()).toBe(true);
+      // every card is on the tab, so what says the link is right is the address it went to: the second card's own
+      expect(new URL(page.url()).hash).toBe('#finding-stand2');
       expect(errors).toEqual([]);
     } finally {
       await close();

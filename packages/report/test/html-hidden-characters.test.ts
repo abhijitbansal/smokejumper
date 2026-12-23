@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding, Report } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
-import { busyRun, compareOf, pageReport, problem } from './compare-fixture';
+import type { ComparedRun } from '../src/html/extras';
+import { busyRun, calmRun, compareOf, pageReport, problem } from './compare-fixture';
+import { coverageOf } from './coverage-fixture';
 import { pageScripts, report, textOf } from './helpers';
 import { manyMembers } from './members-shared';
 import { mustFix } from './html-overview-shared';
@@ -53,11 +55,32 @@ describe('a direction control from a page', () => {
   });
 });
 
+describe('the other words of a run', () => {
+  it.each<[string, Partial<Report>]>([
+    ['a warning', { warnings: ['one\u202Eword'] }],
+    ['the error of a journey step', { flows: [{ specId: 'cart', route: '/a', flowId: 'buy', viewport: 375, status: 'failed', attempts: 1, steps: [{ text: 'press Buy', status: 'failed', error: 'one\u202Eword' }] }] as Report['flows'] }],
+    ['the reason of a judgment', { judgments: [{ specId: 'cart', route: '/a', invariant: 'Totals add up', verdict: 'fail', reason: 'one\u202Eword', evidence: {} }] }],
+    ['the evidence of an anomaly', { analysis: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', compare: null, anomalies: [{ route: '/a', kind: 'waterfall', severity: 'high', confidence: 'high', title: 'T', evidence: 'one\u202Eword', suggestion: 'S', cites: ['requests/a.json'] }] } }],
+  ])('have their direction controls coded: %s', (_label, over) => {
+    const page = shown(report([], over));
+    expect(page).toContain('one\\u{202E}word');
+    expect(page).not.toMatch(BIDI);
+  });
+});
+
 describe('a message of an earlier run on the Compare tab', () => {
-  it('has its direction controls coded too', () => {
-    const run = busyRun(1, { fresh: { total: 1, rows: [problem(1, { message: 'old\u202Ewords' })] } });
-    const page = textOf(pageScripts(renderHtml(pageReport(), { compare: compareOf([run]) })).rest);
+  const pageOf = (run: ComparedRun): string => textOf(pageScripts(renderHtml(pageReport(), { compare: compareOf([run]) })).rest);
+
+  it('has its direction controls coded in the lists of problems', () => {
+    const page = pageOf(busyRun(1, { fresh: { total: 1, rows: [problem(1, { message: 'old\u202Ewords' })] } }));
     expect(page).toContain('old\\u{202E}words');
+    expect(page).not.toMatch(BIDI);
+  });
+
+  it('has them coded in the list of problems that no longer fail the run', () => {
+    const coverage = coverageOf([], { softened: { rows: [{ ...problem(1, { message: 'soft\u202Ewords' }), because: 'draft' }], total: 1 } });
+    const page = pageOf(calmRun(2, { coverage }));
+    expect(page).toContain('soft\\u{202E}words');
     expect(page).not.toMatch(BIDI);
   });
 });
