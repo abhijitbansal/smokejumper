@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import type { DraftSpecResult } from '@smokejumper/ai';
-import { redactText } from '@smokejumper/core';
+import { REDACTED, redactText } from '@smokejumper/core';
 import {
   appendSpecEntries,
   cleanMarkDetail,
   ConfigError,
+  hasListedQuery,
   listSpecIds,
   readSpecFileBytes,
   serializeSpec,
@@ -19,6 +20,7 @@ import {
   type SpecFrontmatter,
   type SpecMarks,
 } from '@smokejumper/spec';
+import { plainLine } from '../text';
 import { draftSpecUrl } from './drafts';
 
 export type DraftFormat = 'md' | 'yaml';
@@ -130,6 +132,56 @@ export async function commitSpecsYaml(snapshot: SpecsYamlSnapshot, next: string)
 /** A draft with flows is a `.md` file (a flow is long, and reads better as a file); one without is an entry of specs.yaml. */
 export function draftFormat(draft: DraftSpecResult, format?: DraftFormat): DraftFormat {
   return format ?? (draft.frontmatter.flows.length > 0 ? 'md' : 'yaml');
+}
+
+/** Why a parameter of a page's query is not in the `url` of its draft: it holds a credential, or `crawl.excludeQuery` names it. */
+export type QueryLeftOut = 'credential' | 'acting';
+
+/** Whether `redactText` changes `text`, or it was masked before. */
+const holdsMasked = (text: string): boolean => redactText(text) !== text || text.includes(REDACTED);
+
+/**
+ * Why one `name=value` of a query must not go into a spec, or null. A spec is committed to the user's repo, so a credential
+ * is left out, and so is a value that was masked before: the mask in `url` would load another page. A run loads the `url`
+ * of a spec whatever its query (D438), so a parameter that acts is left out too.
+ */
+function parameterLeftOut(parameter: string, page: URL, excludeQuery: readonly string[]): QueryLeftOut | null {
+  if (hasListedQuery(new URL(`?${parameter}`, page), excludeQuery)) return 'acting';
+  return holdsMasked(`?${parameter}`) ? 'credential' : null;
+}
+
+/**
+ * The path and query of `page` as a spec may hold them, the parameters as the address writes them; null when no `url` can
+ * hold them, because the path itself holds a credential. `leftOut` says why parameters are not in it.
+ */
+function specAddress(page: URL, excludeQuery: readonly string[]): { url: string | null; leftOut: QueryLeftOut[] } {
+  const parameters = page.search.slice(1).split('&').filter((p) => p !== '');
+  const judged = parameters.map((parameter) => ({ parameter, why: parameterLeftOut(parameter, page, excludeQuery) }));
+  const kept = judged.filter((j) => j.why === null).map((j) => j.parameter);
+  const leftOut = (['credential', 'acting'] as const).filter((why) => judged.some((j) => j.why === why));
+  const url = kept.length === 0 ? page.pathname : `${page.pathname}?${kept.join('&')}`;
+  return holdsMasked(url) ? { url: null, leftOut: ['credential'] } : { url, leftOut };
+}
+
+/**
+ * `draft` with the address its page was read at, so that a run loads that page and not the one without its query: `url` is
+ * the path of `pageAddress` and the parameters of its query that a spec may hold. A static route with none of them has no
+ * `url`; a dynamic route, which needs one, has the path alone. `pageAddress` has the known secrets of the config masked
+ * already.
+ */
+export function atPageAddress(draft: DraftSpecResult, pageAddress: string, excludeQuery: readonly string[]): { draft: DraftSpecResult; queryLeftOut: QueryLeftOut[] } {
+  const page = new URL(pageAddress);
+  if (page.search === '') return { draft, queryLeftOut: [] };
+  const { url, leftOut } = specAddress(page, excludeQuery);
+  const needsUrl = draft.frontmatter.url !== undefined;
+  if (!needsUrl && (url === null || url === page.pathname)) return { draft, queryLeftOut: leftOut };
+  return { draft: { ...draft, frontmatter: { ...draft.frontmatter, url: url ?? redactText(page.pathname) } }, queryLeftOut: leftOut };
+}
+
+/** The warnings of a draft whose `url` lost a parameter of its page's query. They name the route and never the query. */
+export function queryLeftOutLines(route: string, leftOut: readonly QueryLeftOut[]): string {
+  const which = { credential: 'that holds a credential', acting: 'that crawl.excludeQuery names' };
+  return leftOut.map((why) => `warning: the url of the spec of ${plainLine(redactText(route))} leaves out a parameter of its page's query ${which[why]}\n`).join('');
 }
 
 /**

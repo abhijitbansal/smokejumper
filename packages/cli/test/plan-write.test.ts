@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { draftFromPlannerOutput } from '@smokejumper/ai';
 import type { DraftSpecResult } from '@smokejumper/ai';
-import { LEGEND_BEGIN, legendText, loadSpecs, parseSpec, readMarks, serializeSpec } from '@smokejumper/spec';
+import { DEFAULT_EXCLUDE_QUERY, LEGEND_BEGIN, legendText, loadSpecs, parseSpec, readMarks, serializeSpec } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { commitSpecsYaml, draftFormat, draftLabel, draftMarks, draftText, readSpecsYaml, SpecsFileChangedError, writeDrafts } from '../src/commands/plan-write';
+import { atPageAddress, commitSpecsYaml, draftFormat, draftLabel, draftMarks, draftText, readSpecsYaml, SpecsFileChangedError, writeDrafts } from '../src/commands/plan-write';
 
 // `writeDrafts` is shared by `plan` (model drafts) and `plan --ingest` (an agent's drafts): its contract is tested here
 // with a temp folder, not through a browser (D38, D228, D230, D247).
@@ -22,6 +22,88 @@ async function folder() {
 
 const SPECS_FILE = join('smokejumper', 'specs', 'specs.yaml');
 const MINE_MD = '---\nroute: /other\npurpose: Written by a person.\nstatus: approved\n---\n\nKeep me.\n';
+
+// A page planned as `/item?id=1` is read with its query, so a run has to load it with its query too. The query is kept in
+// `url` but for a parameter that holds a credential (it would be committed with the spec) or that acts (a run would act on every load).
+describe('the address a draft keeps (atPageAddress)', () => {
+  const written = async (route: string, pageAddress: string, baseURL = 'http://h', excludeQuery: readonly string[] = DEFAULT_EXCLUDE_QUERY) => {
+    const { root, specsDir } = await folder();
+    const at = atPageAddress(draft(route, pageAddress).draft, pageAddress, excludeQuery);
+    await writeDrafts({ specsDir, root, baseURL, drafts: [{ route, draft: at.draft }] });
+    const loaded = await loadSpecs(specsDir, root);
+    expect(loaded.errors).toEqual([]);
+    const spec = loaded.specs[0];
+    return { route: spec?.frontmatter.route, url: spec?.frontmatter.url, leftOut: at.queryLeftOut, text: await readFile(join(specsDir, 'specs.yaml'), 'utf8') };
+  };
+
+  it.each([
+    ['one parameter', '/item', 'http://h/item?id=1', '/item?id=1'],
+    ['several, in their order and encoding', '/search', 'http://h/search?q=red%20shoe&page=2', '/search?q=red%20shoe&page=2'],
+    ['a value of action that only reads', '/item', 'http://h/item?action=view', '/item?action=view'],
+    ['a fragment beside it, which is left out', '/item', 'http://h/item?id=1#reviews', '/item?id=1'],
+  ])('keeps a query with %s in url, beside the route', async (_name, route, address, url) => {
+    expect(await written(route, address)).toMatchObject({ route, url, leftOut: [] });
+  });
+
+  it.each([['http://h/item'], ['http://h/item?'], ['http://h/item#top']])('writes no url for %s', async (address) => {
+    expect(await written('/item', address)).toMatchObject({ route: '/item', url: undefined, leftOut: [] });
+  });
+
+  // only the parameter with the credential goes: the page still needs the others to show what was read
+  it.each([
+    ['a credential name', 'token=s3cretvalue', 's3cretvalue'],
+    ['a session id', 'sessionid=s3cretvalue', 's3cretvalue'],
+    ['a credential inside a harmless parameter', 'next=%2Fa%3Ftoken%3Ds3cretvalue', 's3cretvalue'],
+    ['a secret known by its shape', `ref=${'gh' + 'p_' + 'a1B2'.repeat(9)}`, 'a1B2a1B2'],
+    ['a value that was masked before', 'token=REDACTED', 'REDACTED'],
+    ['a known secret that was masked before', 'ref=REDACTED', 'REDACTED'],
+  ])('keeps the other parameters and writes nothing of one with %s into the file', async (_name, parameter, secret) => {
+    const result = await written('/item', `http://h/item?id=1&${parameter}&tab=a%20b`);
+    expect(result).toMatchObject({ route: '/item', url: '/item?id=1&tab=a%20b', leftOut: ['credential'] });
+    expect(result.text).not.toContain(secret);
+  });
+
+  it('writes no url when a credential is all the query holds', async () => {
+    expect(await written('/item', 'http://h/item?token=s3cretvalue')).toMatchObject({ url: undefined, leftOut: ['credential'] });
+  });
+
+  it.each([
+    ['a listed name with value', 'http://h/cart?action=delete', undefined],
+    ['a listed name beside another parameter', 'http://h/cart?id=1&add-to-cart=5', '/cart?id=1'],
+    ['a listed name with [] after it', 'http://h/cart?action%5B%5D=delete&id=1', '/cart?id=1'],
+  ])('never writes a parameter that crawl.excludeQuery lists: %s', async (_name, address, url) => {
+    expect(await written('/cart', address)).toMatchObject({ route: '/cart', url, leftOut: ['acting'] });
+  });
+
+  it('names both reasons when a query holds a credential and a parameter that acts', async () => {
+    expect(await written('/cart', 'http://h/cart?token=s3cretvalue&id=1&action=empty')).toMatchObject({ url: '/cart?id=1', leftOut: ['credential', 'acting'] });
+  });
+
+  it('follows the list of the config: a name it lists is left out, and [] keeps every query', async () => {
+    expect(await written('/cart', 'http://h/cart?do=empty', 'http://h', ['do'])).toMatchObject({ url: undefined, leftOut: ['acting'] });
+    expect(await written('/cart', 'http://h/cart?action=delete', 'http://h', [])).toMatchObject({ url: '/cart?action=delete', leftOut: [] });
+  });
+
+  it('writes no url at all when the path itself holds a credential', async () => {
+    const result = await written('/cart;jsessionid=REDACTED', 'http://h/cart;jsessionid=s3cretvalue?id=1');
+    expect(result).toMatchObject({ url: undefined, leftOut: ['credential'] });
+    expect(result.text).not.toContain('s3cretvalue');
+  });
+
+  it('takes the base path off the url and leaves it on the route', async () => {
+    expect(await written('/app/item', 'http://h/app/item?id=1', 'http://h/app')).toMatchObject({ route: '/app/item', url: '/item?id=1' });
+  });
+
+  it('gives a dynamic route the path alone when its query is left out, since it needs a url', async () => {
+    expect(await written('/products/[id]', 'http://h/products/7?token=s3cretvalue')).toMatchObject({ url: '/products/7', leftOut: ['credential'] });
+    expect(await written('/products/[id]', 'http://h/products/7?ref=a')).toMatchObject({ url: '/products/7?ref=a', leftOut: [] });
+  });
+
+  it('says in the marks that plan wrote the url', async () => {
+    const { text } = await written('/item', 'http://h/item?id=1');
+    expect(readMarks(text, 'yaml', 'item').url).toEqual({ source: 'plan' });
+  });
+});
 
 describe('writeDrafts', () => {
   it('appends a draft without flows to specs.yaml, with status draft and the note as notes', async () => {

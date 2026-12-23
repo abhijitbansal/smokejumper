@@ -325,7 +325,12 @@ describe('plan --ingest', () => {
 
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(
-        ['skipped: a spec now covers /pricing (not replaced: its status is not draft)', `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`, 'not drafted: /contact', ''].join('\n'),
+        [
+          `skipped: a spec now covers /pricing (not replaced: its status is not draft). Kept: ${join('smokejumper', 'specs', 'pricing.md')}. To update it: smokejumper plan --refresh '/pricing'`,
+          `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`,
+          'not drafted: /contact',
+          '',
+        ].join('\n'),
       );
       expect(await readFile(join(p.specsDir, 'pricing.md'), 'utf8')).toBe(SPEC('/pricing'));
       expect(await specFiles(p.specsDir)).toEqual(['pricing.md', 'specs.yaml']);
@@ -341,7 +346,7 @@ describe('plan --ingest', () => {
       const corrected = answerOf([draft('/about', { purpose: 'The corrected purpose.' })]);
       const purposes = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.purpose]);
       const yamlOf = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
-      const notReplaced = (why: string) => `skipped: a spec now covers /about (not replaced: ${why})`;
+      const notReplaced = (why: string, kept = `about in ${YAML}`) => `skipped: a spec now covers /about (not replaced: ${why}). Kept: ${kept}. To update it: smokejumper plan --refresh '/about'`;
 
       it('rewrites the entry of specs.yaml it wrote and leaves the rest of the file as it was, as often as asked', async () => {
         const p = await first();
@@ -384,8 +389,34 @@ describe('plan --ingest', () => {
         const r = await ingest(p, corrected);
 
         expect(r.code).toBe(0);
-        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced(why)}\n`);
+        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced(why, join('smokejumper', 'specs', 'about.md'))}\n`);
         expect(await readFile(file, 'utf8')).toBe(edited);
+      });
+
+      // the way a person gets there: the first ingest proposes the flows, `spec accept` writes them, the answer is corrected
+      it('names the kept spec and the command that updates it when a flow of the draft was accepted with spec accept', async () => {
+        const p = await packed({}, ['/about']);
+        expect((await ingest(p, answerOf([draft('/about', { flows: [FLOW] })]))).code).toBe(0);
+        const listed = fakeIo(p.cwd);
+        expect(await runCli(['spec', 'proposals', runDirOf(p), '--json'], listed.io)).toBe(0);
+        const digest = (JSON.parse(listed.stdout()) as { proposals: Array<{ digest: string }> }).proposals[0]?.digest as string;
+        expect(await runCli(['spec', 'accept', runDirOf(p), 'about', '--proposal', digest], fakeIo(p.cwd).io)).toBe(0);
+
+        const r = await ingest(p, corrected);
+
+        expect(r).toMatchObject({ code: 0, stdout: `${notReplaced('a flow of it was accepted')}\n` });
+      });
+
+      it('names every spec that covers the route, and each command once', async () => {
+        const p = await packed({}, ['/about']);
+        await mkdir(p.specsDir, { recursive: true });
+        await writeFile(join(p.specsDir, 'about.md'), SPEC('/about'));
+        await writeFile(join(p.specsDir, 'team.md'), SPEC('/about').replace('route: /about', 'route: /about\nurl: /about?tab=team'));
+
+        const r = await ingest(p, corrected);
+
+        const kept = `${join('smokejumper', 'specs', 'about.md')}, ${join('smokejumper', 'specs', 'team.md')}`;
+        expect(r).toEqual({ code: 0, stdout: `${notReplaced('its status is not draft', kept)}\n`, stderr: '' });
       });
 
       it('files the flows of a corrected draft as a proposal, and writes none into the draft', async () => {
@@ -565,6 +596,51 @@ describe('plan --ingest', () => {
       const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
       expect(code).toBe(2);
       expect(f.stderr()).toContain('no smokejumper.config');
+    });
+  });
+
+  describe('a page that was read with a query', () => {
+    const entry = (route: string, url: string) => ({ route, url, title: 'Page', links: [], snapshot: 'plan/1.yml' });
+    const packedAt = async (url: string, config = '') => {
+      const p = await packed({ routes: [entry('/item', url)] });
+      if (config !== '') await writeFile(join(p.cwd, 'smokejumper.config.yaml'), `${CONFIG}${config}`);
+      return p;
+    };
+    const specOf = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+
+    it('drafts the spec with the query in url, so that a run loads the page that was read', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1');
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(await specOf(p)).toMatchObject({ route: '/item', url: '/item?id=1' });
+    });
+
+    // the pack holds a credential masked: a spec with the mask in its url would load a page that does not exist
+    it('leaves a masked parameter out of url, keeps the others, and says so without the query', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1&token=REDACTED');
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that holds a credential\n");
+      expect(await specOf(p)).toMatchObject({ url: '/item?id=1' });
+    });
+
+    it.each([
+      ['the built-in list', 'http://localhost:3100/item?action=delete', ''],
+      ['the list of the config', 'http://localhost:3100/item?do=empty', 'crawl:\n  excludeQuery: [do]\n'],
+    ])('writes no parameter that crawl.excludeQuery names, by %s, and says so', async (_name, url, config) => {
+      const p = await packedAt(url, config);
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that crawl.excludeQuery names\n");
+      expect(await specOf(p)).not.toHaveProperty('url');
+    });
+
+    it('keeps the query when a later ingest of the run rewrites the draft', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1');
+      expect((await ingest(p, answerOf([draft('/item')]))).code).toBe(0);
+      const r = await ingest(p, answerOf([draft('/item', { purpose: 'The corrected purpose.' })]));
+      expect(r.stdout).toContain('redrafted item in ');
+      expect(await specOf(p)).toMatchObject({ url: '/item?id=1', purpose: 'The corrected purpose.' });
     });
   });
 
