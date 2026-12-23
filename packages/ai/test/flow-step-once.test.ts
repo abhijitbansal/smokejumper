@@ -15,6 +15,7 @@ import type { Action } from '../src/schemas';
 
 const APP = 'http://app.test';
 const NOTHING_ELSE = (sent: string): string => `the step had ${sent}, so nothing else was tried`;
+const UNCHANGED = 'Clicking the checkbox did not change its state';
 
 class FakeSelect {}
 beforeAll(() => {
@@ -199,5 +200,26 @@ describe('a cached step that surely sent nothing', () => {
     const { result, sent } = await runStep('Pick the amount', [select('#qty', '9')], fakePage({ '#qty': { options: ['3'] } }));
     expect(sent).toEqual([]);
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+});
+
+describe('a check that leaves its box as it was', () => {
+  it.each([
+    ['check', 'Check "Gift wrap"'],
+    ['uncheck', 'Uncheck "Gift wrap"'],
+  ])('passes the step with a warning, and %ss once', async (kind, step) => {
+    const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: `locator.${kind}: ${UNCHANGED}` } });
+    const { result, sent, warnings } = await runStep(step, null, fake);
+    expect(sent).toEqual([kind]);
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(warnings).toEqual([`account flow f step 0 ("${step}"): the click on the box did not change it`]);
+  });
+
+  it('fails the step on any other fault after the click, and checks once', async () => {
+    const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: 'locator.check: Timeout 100ms exceeded.' } });
+    const { result, sent, warnings } = await runStep('Check "Gift wrap"', null, fake);
+    expect(sent).toEqual(['check']);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ error: expect.stringContaining(NOTHING_ELSE('clicked')) }] });
+    expect(warnings).toEqual([]);
   });
 });

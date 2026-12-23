@@ -283,8 +283,8 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       if (label !== null) {
         if (!(await clickByLabel(page, el, label, actionMs, sending))) scope.warnStep?.('the click on the label of the box did not change it');
       } else if (action.kind === 'click') await triedFirst((o) => el.click(o), actionMs, sending);
-      else if (action.kind === 'check') await triedFirst((o) => el.check(o), actionMs, sending);
-      else if (action.kind === 'uncheck') await triedFirst((o) => el.uncheck(o), actionMs, sending);
+      else if (action.kind === 'check') await unchangedIsLeft(scope, triedFirst((o) => el.check(o), actionMs, sending));
+      else if (action.kind === 'uncheck') await unchangedIsLeft(scope, triedFirst((o) => el.uncheck(o), actionMs, sending));
       else if (action.kind === 'press') {
         sending();
         await el.press(action.key, { timeout: actionMs });
@@ -301,6 +301,19 @@ async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Pr
   await input({ timeout, trial: true });
   sending();
   await input({ timeout });
+}
+
+/** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */
+const UNCHANGED_BOX = 'Clicking the checkbox did not change its state';
+
+/** A check or uncheck that clicked and saw no change warns, as a click does, and the expectation decides (D471). */
+async function unchangedIsLeft(scope: ActionScope, checked: Promise<void>): Promise<void> {
+  try {
+    await checked;
+  } catch (e) {
+    if (!msg(e).includes(UNCHANGED_BOX)) throw e;
+    scope.warnStep?.('the click on the box did not change it');
+  }
 }
 
 /**

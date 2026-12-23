@@ -124,6 +124,9 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/menu-both': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button><button onclick="fetch('/edited')">Edit</button>`)),
         '/menu-one': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button>`)),
         '/check-refuses': respond.html(page(`<label><input type="checkbox" onclick="fetch('/check-clicked'); event.preventDefault()">Terms</label>`)),
+        // the same, for a box that asks first and one that is set a moment later
+        '/check-asks': respond.html(page(`<label><input type="checkbox" onclick="fetch('/check-clicked'); if (!confirm('Sure?')) event.preventDefault()">Terms</label>`)),
+        '/check-late': respond.html(page(`<label><input type="checkbox" onclick="fetch('/check-clicked'); event.preventDefault(); setTimeout(() => { this.checked = true; this.closest('main').insertAdjacentText('beforeend', 'Changed'); }, 1000)">Terms</label>`)),
         // lists of amounts, and a field where one of them was
         '/pick-nine': respond.html(page('<label>Quantity<select><option>1</option><option>9</option></select></label>')),
         '/pick-three': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\')"><option>1</option><option>3</option></select></label>')),
@@ -599,10 +602,25 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(result).toMatchObject({ status: 'healed', attempts: 1, steps: [{ status: 'healed', resolvedBy: 'model' }] });
   });
 
-  it('checks a box once when the check of a rule fails after its click', async () => {
+  it.each([
+    ['refuses the click', '/check-refuses'],
+    ['asks first', '/check-asks'],
+    ['is set a moment later', '/check-late'],
+  ])('checks a box once, and warns, when the box %s', async (_what, url) => {
     const before = links.requests.length;
-    const { result } = await runLinks('/check-refuses', 'Check "Terms"');
-    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'rules', error: expect.stringContaining(NOTHING_ELSE) }] });
+    const { result, warnings } = await runLinks(url, 'Check "Terms"');
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(warnings).toEqual(['shop flow f step 0 ("Check "Terms""): the click on the box did not change it']);
+    expect(asks('/check-clicked', before)).toBe(1);
+  });
+
+  it.each([
+    ['met by a box that is set late', '/check-late', 'passed'],
+    ['not met by a box that stays as it was', '/check-refuses', 'failed'],
+  ])('lets the expectation decide after such a check: %s', async (_what, url, status) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(url, 'Check "Terms"', 'shows "Changed"');
+    expect(result).toMatchObject({ status, attempts: 1, steps: [{ status: 'passed' }] });
     expect(asks('/check-clicked', before)).toBe(1);
   });
 
