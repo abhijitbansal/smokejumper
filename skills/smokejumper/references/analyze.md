@@ -78,7 +78,7 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `outlier-latency`: one call of an endpoint took far longer than the same endpoint on other pages. Check which page and which query the slow call had.
 - `regression-transfer`: the page moves more data than in the compare run. Check which calls are new or larger than before.
 - `regression-lcp`: the page's LCP is above the compare run's. Check the slowest calls of both runs, and whether the run was noisy.
-- `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it.
+- `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it. One flag about "other sites" covers all of theirs: it is often an advertisement or a challenge, and worth an anomaly only when a new host is one the project does not know.
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
 - `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's (a request that the browser cancelled does not count). Check the failed calls of the page first.
 

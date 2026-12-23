@@ -256,7 +256,8 @@ function ttfbWords(flag: PackFlag): string {
 function flagGroups(flags: readonly PackFlag[]): PackFlag[][] {
   const groups = new Map<string, PackFlag[]>();
   for (const f of flags) {
-    const key = [f.kind, f.route, f.endpoint ?? ''].join('\n');
+    // what other sites were asked for is one line, new and gone together
+    const key = f.thirdParty === true ? 'other sites' : [f.kind, f.route, f.endpoint ?? ''].join('\n');
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
   return [...groups.values()];
@@ -266,6 +267,10 @@ function flagLine(group: readonly PackFlag[], detail: Detail): string {
   const shown = group.reduce((widest, f) => (f.viewport > widest.viewport ? f : widest));
   const ids = group.map((f) => plainLine(f.id)).join(', ');
   const widths = [...new Set(group.map((f) => f.viewport))].sort((a, b) => a - b).join(', ');
+  if (shown.thirdParty === true) {
+    const kinds = group.map((f) => plainLine(f.kind)).join(', ');
+    return `- ${ids} [${kinds}] ${group.map((f) => siteValue(clip(f.message, detail.messageChars))).join('; ')}`;
+  }
   return `- ${ids} [${plainLine(shown.kind)}] ${siteValue(shown.route)} at ${widths} px: ${siteValue(clip(shown.message, detail.messageChars))}${ttfbWords(shown)}`;
 }
 

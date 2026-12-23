@@ -184,7 +184,8 @@ function endpoints(calls: readonly Call[]): PageStats['endpoints'] {
     const id = `${c.entry.method} ${c.pathNoQuery}`;
     const g = groups.get(id) ?? { calls: 0, maxMs: null };
     g.calls++;
-    const ms = c.entry.ms;
+    // a cancelled request, such as a prefetch the browser dropped, took no time that anyone waited for
+    const ms = requestOutcome(c.entry) === 'cancelled' ? undefined : c.entry.ms;
     if (ms !== undefined && (g.maxMs === null || ms > g.maxMs)) g.maxMs = ms;
     groups.set(id, g);
   }

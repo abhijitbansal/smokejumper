@@ -135,8 +135,12 @@ export interface PageDelta {
   requests: NumberDelta;
   transferBytes: NumberDelta | null;
   lcpMs: NumberDelta | null;
+  /** endpoints of the site itself that only one of the two runs called, told apart by `comparableEndpoint` */
   endpointsNew: string[];
   endpointsGone: string[];
+  /** the same for other sites: one flag says them all, over the whole run */
+  otherSiteNew: string[];
+  otherSiteGone: string[];
   statusMix: { current: StatusMix; previous: StatusMix };
   /** the rules that fired, in the order of CompareFlag */
   flags: CompareFlag[];
@@ -164,6 +168,8 @@ export interface Flag {
   /** PageStats.key */
   page: string;
   endpoint?: string;
+  /** an `endpoint-new` or `endpoint-gone` flag about requests to other sites: one for the whole run, on its first such page */
+  thirdParty?: true;
   message: string;
 }
 

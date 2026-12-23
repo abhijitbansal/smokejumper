@@ -1,6 +1,7 @@
 import type { Report } from '@smokejumper/core';
 import { plainLine } from '../text';
 import { comparePages } from './compare';
+import { comparableEndpoint, endpointHost } from './endpoint-join';
 import { endpointSpread, findOutliers } from './outliers';
 import {
   ANALYZE,
@@ -48,7 +49,24 @@ export interface FlagWords {
   endpointNew: (endpoint: string) => string;
   endpointGone: (endpoint: string) => string;
   statusMix: (delta: PageDelta) => string;
+  otherSitesNew: (change: OtherSites) => string;
+  otherSitesGone: (change: OtherSites) => string;
 }
+
+/** The requests to other sites that only one of two runs made, over the whole run. */
+export interface OtherSites {
+  addresses: number;
+  pages: number;
+  /** sorted */
+  hosts: string[];
+}
+
+const HOSTS_NAMED = 5;
+const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+export const otherSitesWords = ({ addresses, pages, hosts }: OtherSites): string => {
+  const more = hosts.length - HOSTS_NAMED;
+  return `${counted(addresses, 'address', 'addresses')} on ${counted(pages, 'page', 'pages')}, at ${hosts.slice(0, HOSTS_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+};
 
 const ANALYST_WORDS: FlagWords = {
   outlier: outlierMessage,
@@ -57,6 +75,8 @@ const ANALYST_WORDS: FlagWords = {
   endpointNew: (endpoint) => `${endpoint} is new (the compare run did not call it)`,
   endpointGone: (endpoint) => `${endpoint} is gone (the compare run called it)`,
   statusMix: statusMixMessage,
+  otherSitesNew: (change) => `requests to other sites that the compare run did not make: ${otherSitesWords(change)}`,
+  otherSitesGone: (change) => `requests to other sites that only the compare run made: ${otherSitesWords(change)}`,
 };
 
 type Draft = Omit<Flag, 'id'>;
@@ -81,7 +101,31 @@ function deltaDrafts(delta: PageDelta, rule: CompareFlag, words: FlagWords): Dra
   }
 }
 
-/** The outliers in their order, then each delta's rules in the order of `CompareFlag`, under the ids `F1`, `F2`, ... */
+const OTHER_SITE_RULES = [
+  { kind: 'endpoint-new', of: (delta: PageDelta): string[] => delta.otherSiteNew, words: 'otherSitesNew' },
+  { kind: 'endpoint-gone', of: (delta: PageDelta): string[] => delta.otherSiteGone, words: 'otherSitesGone' },
+] as const;
+
+/**
+ * What other sites are asked for differs between two runs for reasons that are seldom the app's (an advertisement, a
+ * challenge), so it is one flag for all that is new and one for all that is gone, on the first page that has one.
+ */
+function otherSiteDrafts(deltas: readonly PageDelta[], words: FlagWords): Draft[] {
+  return OTHER_SITE_RULES.flatMap(({ kind, of, words: say }) => {
+    const changed = deltas.filter((delta) => of(delta).length > 0);
+    const [first] = changed;
+    if (first === undefined) return [];
+    const endpoints = changed.flatMap(of);
+    const change: OtherSites = {
+      addresses: new Set(endpoints.map(comparableEndpoint)).size,
+      pages: new Set(changed.map((delta) => delta.path)).size,
+      hosts: [...new Set(endpoints.map((endpoint) => endpointHost(endpoint) as string))].sort(),
+    };
+    return [{ kind, route: first.route, viewport: first.viewport, page: first.page, thirdParty: true as const, message: words[say](change) }];
+  });
+}
+
+/** The outliers in their order, then each delta's rules in the order of `CompareFlag`, then the other sites, under the ids `F1`, `F2`, ... */
 export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDelta[], words: FlagWords = ANALYST_WORDS): Flag[] {
   const drafts: Draft[] = outliers.map((outlier) => ({
     kind: `outlier-${outlier.metric}`,
@@ -92,6 +136,7 @@ export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDe
     message: words.outlier(outlier),
   }));
   for (const delta of deltas) for (const rule of delta.flags) drafts.push(...deltaDrafts(delta, rule, words));
+  drafts.push(...otherSiteDrafts(deltas, words));
   return drafts.map((draft, index) => ({ id: `F${index + 1}`, ...draft }));
 }
 

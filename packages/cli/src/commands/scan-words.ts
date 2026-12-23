@@ -5,7 +5,7 @@
  * `analyze --print` keep the words of `flags.ts`.
  */
 import { capText, type AnalysisItem } from '@smokejumper/core';
-import { buildFlags, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
+import { buildFlags, otherSitesWords, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
 import type { AnalysisStats, Flag, Outlier, PageDelta } from '../analyze/types';
 
 const ENDPOINT_MAX = 300;
@@ -52,6 +52,8 @@ const PLAIN_WORDS: FlagWords = {
   endpointNew: (endpoint) => `${endpoint} is requested now. The earlier run did not request it.`,
   endpointGone: (endpoint) => `${endpoint} is not requested now. The earlier run requested it.`,
   statusMix: statusSentence,
+  otherSitesNew: (change) => `Other sites are asked for something the earlier run did not ask them for: ${otherSitesWords(change)}.`,
+  otherSitesGone: (change) => `Other sites are no longer asked for something the earlier run asked them for: ${otherSitesWords(change)}.`,
 };
 
 /** The addresses of the routes that have more than one, by page key: a sentence of such a route says which address it means. */

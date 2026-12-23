@@ -73,6 +73,11 @@ describe('the analysis pack of a large run (12 routes at 4 widths)', () => {
     expect(run.md.length).toBeLessThanOrEqual(BUDGET);
   });
 
+  it('still lists the calls of a flagged route, once its addresses made anew are joined', () => {
+    expect(run.md).toContain('- Slowest calls at 1440 px:');
+    expect(run.stats.flags.filter((flag) => flag.kind === 'endpoint-new' || flag.kind === 'endpoint-gone')).toEqual([]);
+  });
+
   it('names every flag id', () => {
     const named = new Set(run.md.match(/\bF\d+\b/g));
     expect(run.stats.flags.map((flag) => flag.id).filter((id) => !named.has(id))).toEqual([]);
