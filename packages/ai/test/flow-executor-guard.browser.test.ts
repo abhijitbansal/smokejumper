@@ -282,6 +282,17 @@ describe('flow executor', () => {
         await close();
       });
 
+      // the two controls that click Leave post Confirm from the tab, so this one keeps the first page's own form proven
+      it('the Confirm form that shows late on the first page is found and posts (control for the signed-in rows)', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), false, signOutSpec('/shop-confirm', [CONFIRM]));
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed']]);
+        expect(confirms()).toBe(1);
+        expect(hits()).toBe(0);
+        await close();
+      });
+
       it('B2: a step whose click started the stopped logout is not remembered when the stop lands during the next step', async () => {
         const dir = await makeTempDir('sj-flow-');
         site.requests.length = 0;
