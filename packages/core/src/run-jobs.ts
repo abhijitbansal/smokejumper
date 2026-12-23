@@ -170,6 +170,7 @@ export function markDroppedStartLinks(s: RunSession): void {
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   if (result.movedTo !== undefined) {
+    s.pageFacts.push({ facts: [] });
     recordLeftOut(s, job.url, { route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
     if (job.startsCrawl === true) s.droppedStartLinks = { route: job.route, url: job.url, width: job.width };
     return;
@@ -177,7 +178,7 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
   s.pages.push(withStartLinks(s, job, result, page));
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
-  for (const fact of result.runFacts ?? []) s.runFacts.add(fact);
+  s.pageFacts.push({ facts: result.runFacts ?? [], ...(result.page.capped ? { capped: result.page.capped } : {}) });
   for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence };
@@ -205,6 +206,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   if (Date.now() >= plan.deadline) {
     s.budgetExhausted = true;
     s.pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
+    s.pageFacts.push({ facts: [] });
     reportProgress(s, id, 'skipped');
     return { links: [], guarded: false };
   }

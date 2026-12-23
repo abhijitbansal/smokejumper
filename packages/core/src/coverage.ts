@@ -18,13 +18,20 @@ export function lookedOf(checks: readonly CheckPlugin[], scope: RunScope): RunLo
   return { checks: sortedDistinct(checks.map((c) => c.id)), rulesOff: sortedDistinct(checks.flatMap((c) => c.rulesOff?.(scope) ?? [])) };
 }
 
+/** What one page of the run said for `CheckPlugin.runRules`, and its `pages[].capped`. */
+export interface PageShowed {
+  readonly facts: readonly string[];
+  readonly capped?: readonly string[];
+}
+
 /**
- * The findings and `run.looked` of a run once its last page is done: a rule of `CheckPlugin.runRules` whose fact no page
- * showed loses its findings. A rule with nothing to lose did look: what it found nothing on is fixed, not unknown.
+ * The findings and `run.looked` of a run once its last page is done: a rule of `CheckPlugin.runRules` loses its findings
+ * when every page of the run said it is `clear` of it, whole. A page that was not read says nothing, so it keeps them, as
+ * does a page cut off for the check. A rule with nothing to lose did look: what it found nothing on is fixed, not unknown.
  */
 export function applyRunRules<F extends Pick<RawFinding, 'checkId' | 'details'>>(
   checks: readonly CheckPlugin[],
-  facts: ReadonlySet<string>,
+  pages: readonly PageShowed[],
   findings: readonly F[],
   looked: RunLooked,
 ): { findings: F[]; looked: RunLooked; warnings: string[] } {
@@ -32,8 +39,8 @@ export function applyRunRules<F extends Pick<RawFinding, 'checkId' | 'details'>>
   const off = [...looked.rulesOff];
   const warnings: string[] = [];
   for (const check of checks) {
-    for (const { rule, needs, why } of check.runRules ?? []) {
-      if (facts.has(needs)) continue;
+    for (const { rule, clear, why } of check.runRules ?? []) {
+      if (pages.length === 0 || !pages.every((page) => page.facts.includes(clear) && page.capped?.includes(check.id) !== true)) continue;
       const left = kept.filter((f) => f.checkId !== check.id || f.details?.['ruleId'] !== rule);
       if (left.length === kept.length) continue;
       kept = left;

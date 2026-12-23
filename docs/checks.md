@@ -318,8 +318,9 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 | `strict-transport-security` | No `Strict-Transport-Security`. | On `http`, or with `--dev-server`. |
 | `referrer-policy` | No `Referrer-Policy` header and no `referrer` `meta`. | |
 
-The header findings are judged once the run is over, not page by page. They are reported, for every page, only when some page of the run has something worth protecting:
+The header findings are judged once the run is over, not page by page. They are left out only when every page of the run was read and none has anything worth protecting. Any of these is something to protect, and keeps the header findings of every page:
 
+- a pass with a saved sign-in (`auth`) or `http` access, whatever the pages hold;
 - a password field;
 - a text, email, telephone, file or multi-line field that is no search, in a form or not;
 - a form that posts and is no search;
@@ -327,7 +328,11 @@ The header findings are judged once the run is over, not page by page. They are 
 
 A search is a field or a form inside `<search>` or `role="search"`, one whose type, role, name, id, placeholder, `aria-label` or `action` says "search", a field named `q`, `s` or `query`, a field of such a form, or a form with a `type="search"` field. The fields of an open shadow root count too.
 
-When no page of the run has any of these, no header finding is reported: `run.looked.rulesOff` holds `missing-headers`, so `compare` says nothing was compared rather than that a header was fixed, and the run warns `security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie`. A run of part of a site (a named spec, `--changed`, a low page limit) is judged by the pages it read. The progress line of a page still counts its header findings.
+When the run cannot tell, the findings stay. That is so when a page did not load, was refused, landed somewhere else (a redirect to a sign-in page too), moved or redirected to an excluded path, was not reached in time, stalled, or was cut off for `security` (`pages[].capped`), and when the run broke off.
+
+When every page was read and none has anything to protect, no header finding is reported: `run.looked.rulesOff` holds `missing-headers`, so `compare` says nothing was compared rather than that a header was fixed, and the run warns `security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie`. A run of part of a site (a named spec, `--changed`, a low page limit) is judged by its own pages. The progress line of a page still counts its header findings.
+
+Limits: a page is read as it loaded. A field inside a frame or a closed shadow root, and one that only a journey opens, is not seen, and a page that the run never visits says nothing either way.
 
 The header rules check that a header is there, not how strong it is: `Strict-Transport-Security: max-age=0`, `Referrer-Policy: unsafe-url`, `X-Frame-Options: ALLOWALL` and `frame-ancestors *` count as set. A browser refuses `*` together with credentials, so `open-cors` points at a setting that does not do what it says rather than at an open door.
 
