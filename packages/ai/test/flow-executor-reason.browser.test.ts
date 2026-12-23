@@ -59,7 +59,11 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   beforeAll(async () => {
     browser = await connectBrowser();
-    const target = (name: string) => respond.html(page(`<h1>${name}</h1>`));
+    // the address of a server that has stopped: its port refuses
+    const stopped = await startServer({ routes: {} });
+    const refused = `${stopped.url}/gone`;
+    await stopped.close();
+    const target =(name: string) => respond.html(page(`<h1>${name}</h1>`));
     links = await startServer({
       routes: {
         // a button whose name only holds the word comes first in the order the rules try
@@ -135,6 +139,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/pick-field': respond.html(page('<label>Quantity<input></label>')),
         // the choice is made, and the handler holds the page for longer than the action is given
         '/pick-slow': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\'); const until = Date.now() + 4000; while (Date.now() < until) {}"><option>1</option><option>3</option></select></label>')),
+        // the server answers, then sends the browser to a port that refuses
+        '/moved': (_req, res) => void res.writeHead(302, { location: refused }).end(),
         // one checkbox, whose label says the name of the step as a text of its own
         '/news-plain': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}">Newsletter weekly</label>`)),
         '/news-bold': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}"><b>Newsletter</b> weekly</label>`)),
@@ -610,6 +616,13 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(first.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'model' }]); // positive control: it is cached
     const { result } = await runLinks(url, 'Pick the amount', undefined, { model: picks(healed), cacheDir: first.dir });
     expect(result).toMatchObject({ status: 'healed', attempts: 1, steps: [{ status: 'healed', resolvedBy: 'model' }] });
+  });
+
+  it('asks for an address once when it answers with a redirect to a port that refuses', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/one', 'Go to /moved');
+    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+    expect(asks('/moved', before)).toBe(1);
   });
 
   it.each([

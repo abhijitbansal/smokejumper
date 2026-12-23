@@ -99,7 +99,7 @@ function flowOn(at: string, snapshot: string, reply: unknown) {
   const cached: unknown[] = [];
   const fake = fakeModel([{ when: 'URL:', reply }]);
   const context = {};
-  const page = { url: () => at, context: () => context, locator: () => ({ ariaSnapshot: async () => snapshot }), goto: async (url: string) => void sent.push(url) };
+  const page = { url: () => at, context: () => context, locator: () => ({ ariaSnapshot: async () => snapshot }), goto: async (url: string) => void sent.push(url), on: () => undefined, off: () => undefined };
   const ctx = {
     page,
     base: new URL(APP),

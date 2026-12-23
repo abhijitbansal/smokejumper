@@ -1,6 +1,7 @@
 /**
- * One step never sends an action twice (D505): after a select, a goto or a click, or a fill that the list went on from, no
- * other way is tried and the flow is not retried. An action that surely sent nothing still lets the next way be tried.
+ * One step never sends an action twice (D505): after a select, a goto or a click, no other way is tried and the flow is
+ * not retried. An action that surely sent nothing still lets the next way be tried, and so does a filled field, which
+ * the same value typed again does no harm to.
  */
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,8 @@ import type { Spec } from '@smokejumper/spec';
 import { ActionCache, cacheKey } from '../src/cache';
 import { createFlowExecutor } from '../src/index';
 import type { Action } from '../src/schemas';
+import { client } from './flow-executor-harness';
+import { fakeModel } from './helpers/fake-model';
 
 const APP = 'http://app.test';
 const NOTHING_ELSE = (sent: string): string => `the step had ${sent}, so nothing else was tried`;
@@ -36,9 +39,20 @@ interface Element {
   isLabel?: boolean;
 }
 
+/** How the load of an address fails. */
+interface Load {
+  error: string;
+  /** how often it fails before it works; every time when absent */
+  times?: number;
+  /** the server answered with a redirect before the failure */
+  redirected?: boolean;
+}
+
 /** A page whose elements are named by the locator that finds them; `sent` is what reached the page, in order. */
-function fakePage(elements: Record<string, Element>, failingLoads: string[] = []) {
+function fakePage(elements: Record<string, Element>, loads: Record<string, Load> = {}) {
   const sent: string[] = [];
+  const onResponse = new Set<(response: unknown) => void>();
+  const failed: Record<string, number> = {};
   let at = 'about:blank';
   const locatorOf = (key: string): unknown => {
     const element = elements[key];
@@ -59,6 +73,7 @@ function fakePage(elements: Record<string, Element>, failingLoads: string[] = []
       filter: () => locator,
       and: () => locator,
       count: async () => (element === undefined ? 0 : 1),
+      ariaSnapshot: async () => '- heading "Account"',
       evaluate: async () => ['element', false],
       evaluateHandle: async (read: (n: unknown) => unknown) => {
         const value = read(node);
@@ -88,12 +103,18 @@ function fakePage(elements: Record<string, Element>, failingLoads: string[] = []
   const page = {
     context: () => context,
     url: () => at,
+    on: (_event: string, listener: (response: unknown) => void) => void onResponse.add(listener),
+    off: (_event: string, listener: (response: unknown) => void) => void onResponse.delete(listener),
     goto: async (url: string) => {
       at = url;
       const path = new URL(url).pathname;
       if (path !== '/account') sent.push(`goto ${path}`);
-      if (failingLoads.includes(path)) throw new Error('Timeout 30000ms exceeded.');
-      return null;
+      const load = loads[path];
+      if (load === undefined) return null;
+      failed[path] = (failed[path] ?? 0) + 1;
+      if (failed[path] > (load.times ?? Number.POSITIVE_INFINITY)) return null;
+      if (load.redirected) for (const heard of onResponse) heard({ request: () => ({ isNavigationRequest: () => true }) });
+      throw new Error(load.error);
     },
     isClosed: () => false,
     viewportSize: () => ({ width: 1280, height: 720 }),
@@ -113,15 +134,16 @@ function fakePage(elements: Record<string, Element>, failingLoads: string[] = []
   return { page: page as unknown as Page, sent };
 }
 
-/** A flow of one step on the fake page, with `cached` as the step's entry in the action cache. */
-async function runStep(step: string, cached: Action[] | null, fake: ReturnType<typeof fakePage>) {
+/** A flow of one step on the fake page, with `cached` as the step's entry in the action cache and a model that answers `answer`. */
+async function runStep(step: string, cached: Action[] | null, fake: ReturnType<typeof fakePage>, answer?: Action[]) {
   const cacheDir = mkdtempSync(join(tmpdir(), 'sj-once-'));
   if (cached !== null) {
     const cache = await ActionCache.load(cacheDir, 'account', '/account');
     cache.set({ key: cacheKey('/account', 'f', 0, step), flowId: 'f', stepIndex: 0, stepText: step, kind: 'step', actions: cached, resolvedBy: 'rules', updatedAt: '2026-01-01T00:00:00.000Z' });
     await cache.save();
   }
-  const executor = createFlowExecutor({ cacheDir, client: null, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { resolveMs: 0, actionMs: 100, idleMs: 0, settleMs: 0 } });
+  const model = answer === undefined ? null : client(fakeModel([{ when: 'URL:', reply: { actions: answer } }]));
+  const executor = createFlowExecutor({ cacheDir, client: model,model: 'claude-haiku-4-5', log: silentLogger, timeouts: { resolveMs: 0, actionMs: 100, idleMs: 0, settleMs: 0 } });
   const flow = { id: 'f', steps: [step] };
   const spec = { id: 'account', frontmatter: { route: '/account', flows: [flow] } } as unknown as Spec;
   const result = await executor.run(fake.page, { spec, flow, baseURL: APP, setPhase: () => undefined, runDir: tmpdir() });
@@ -138,10 +160,9 @@ describe('a step that has sent an action and then fails', () => {
   it.each<[string, string, Action[], string, string[]]>([
     ['chose an option and finds nothing to click', 'Select 3 in Quantity', [select('#qty', '3'), GONE], 'selected', ['select 3']],
     ['went to an address and finds nothing to click', 'Go to /cart/add', [goto('/cart/add'), GONE], 'gone to an address', ['goto /cart/add']],
-    ['filled a field and finds nothing to click', 'Fill Name with Ann', [fill('#name', 'Ann'), GONE], 'filled a field', ['fill Ann']],
-    ['filled a field and finds no second field', 'Fill Name with Ann', [fill('#name', 'Ann'), fill('#gone', 'Lee')], 'filled a field', ['fill Ann']],
+    ['filled a field and made a click that then times out', 'Fill Name with Ann', [fill('#name', 'Ann'), { kind: 'click', target: css('#slow') }], 'clicked', ['fill Ann', 'click']],
   ])('sends it once when it %s', async (_what, step, cached, did, expected) => {
-    const fake = fakePage({ '#qty': { options: ['3'] }, 'label:Quantity': { options: ['3'] }, '#name': {}, 'label:Name': {} });
+    const fake = fakePage({ '#qty': { options: ['3'] }, 'label:Quantity': { options: ['3'] }, '#name': {}, 'label:Name': {}, '#slow': { fails: 'Timeout 100ms exceeded.' } });
     const { result, sent } = await runStep(step, cached, fake);
     expect(sent).toEqual(expected);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'cache', error: expect.stringContaining(NOTHING_ELSE(did)) }] });
@@ -162,7 +183,7 @@ describe('a step that has sent an action and then fails', () => {
     ['of a cached action', [goto('/cart/add')]],
     ['of a rule', null],
   ])('loads the address once when the goto %s times out', async (_what, cached) => {
-    const { result, sent } = await runStep('Go to /cart/add', cached, fakePage({}, ['/cart/add']));
+    const { result, sent } = await runStep('Go to /cart/add', cached, fakePage({}, { '/cart/add': { error: 'page.goto: Timeout 30000ms exceeded.' } }));
     expect(sent).toEqual(['goto /cart/add']);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ error: expect.stringContaining(NOTHING_ELSE('gone to an address')) }] });
   });
@@ -196,10 +217,64 @@ describe('a cached step that surely sent nothing', () => {
     expect(result).toMatchObject({ status: 'healed', steps: [{ resolvedBy: 'rules' }] });
   });
 
+  it('is healed by the model when the second field of a form was renamed, although the first was filled', async () => {
+    const fake = fakePage({ '#name': {}, '#family': {} });
+    const { result, sent } = await runStep('Fill the form', [fill('#name', 'Ann'), fill('#gone', 'Lee')], fake, [fill('#name', 'Ann'), fill('#family', 'Lee')]);
+    expect(sent).toEqual(['fill Ann', 'fill Ann', 'fill Lee']);
+    expect(result).toMatchObject({ status: 'healed', attempts: 1, steps: [{ status: 'healed', resolvedBy: 'model' }] });
+  });
+
+  it('is healed by the rule when what it clicks after a fill is gone', async () => {
+    const fake = fakePage({ '#name': {}, 'label:Name': {} });
+    const { result, sent } = await runStep('Fill Name with Ann', [fill('#name', 'Ann'), GONE], fake);
+    expect(sent).toEqual(['fill Ann', 'fill Ann']);
+    expect(result).toMatchObject({ status: 'healed', attempts: 1, steps: [{ status: 'healed', resolvedBy: 'rules' }] });
+  });
+
   it('is retried with the flow when its option is gone and no rule or model can heal it', async () => {
     const { result, sent } = await runStep('Pick the amount', [select('#qty', '9')], fakePage({ '#qty': { options: ['3'] } }));
     expect(sent).toEqual([]);
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+});
+
+/** The failure of a `goto`, as Playwright words it. */
+const netError = (code: string): string => `page.goto: net::${code} at ${APP}/cart/add`;
+
+describe('a goto that fails', () => {
+  it.each(['ERR_CONNECTION_REFUSED', 'ERR_NAME_NOT_RESOLVED', 'ERR_INTERNET_DISCONNECTED', 'ERR_ADDRESS_UNREACHABLE', 'ERR_CONNECTION_TIMED_OUT'])(
+    'lets the rule and a second attempt try it when it never connected: %s',
+    async (code) => {
+      const { result, sent } = await runStep('Go to /cart/add', [goto('/cart/add')], fakePage({}, { '/cart/add': { error: netError(code) } }));
+      // the cache and the rule, on each of two attempts
+      expect(sent).toEqual(['goto /cart/add', 'goto /cart/add', 'goto /cart/add', 'goto /cart/add']);
+      expect(result).toMatchObject({ status: 'failed', attempts: 2, steps: [{ error: `the cached actions no longer work (${netError(code)}) and no model is configured to heal the step` }] });
+    },
+  );
+
+  it('is healed by the rule when the first try never connected', async () => {
+    const fake = fakePage({}, { '/cart/add': { error: netError('ERR_CONNECTION_REFUSED'), times: 1 } });
+    const { result, sent } = await runStep('Go to /cart/add', [goto('/cart/add')], fake);
+    expect(sent).toEqual(['goto /cart/add', 'goto /cart/add']);
+    expect(result).toMatchObject({ status: 'healed', attempts: 1 });
+  });
+
+  it.each<[string, Load]>([
+    ['the connection is reset', { error: netError('ERR_CONNECTION_RESET') }],
+    ['the server answers nothing', { error: netError('ERR_EMPTY_RESPONSE') }],
+    ['the load is aborted', { error: netError('ERR_ABORTED') }],
+    ['a redirect leads to a refused connection', { error: netError('ERR_CONNECTION_REFUSED'), redirected: true }],
+  ])('asks for the address once when %s', async (_what, load) => {
+    const { result, sent } = await runStep('Go to /cart/add', [goto('/cart/add')], fakePage({}, { '/cart/add': load }));
+    expect(sent).toEqual(['goto /cart/add']);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ error: expect.stringContaining(NOTHING_ELSE('gone to an address')) }] });
+  });
+
+  it('still ends the step when a click was made before it, though it never connected', async () => {
+    const fake = fakePage({ '#save': {} }, { '/cart/add': { error: netError('ERR_CONNECTION_REFUSED') } });
+    const { result, sent } = await runStep('Save and go on', [{ kind: 'click', target: css('#save') }, goto('/cart/add')], fake);
+    expect(sent).toEqual(['click', 'goto /cart/add']);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ error: expect.stringContaining(NOTHING_ELSE('clicked')) }] });
   });
 });
 

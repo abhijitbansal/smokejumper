@@ -18,7 +18,7 @@ const APP = 'http://app.test';
 async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; startUrl?: string; noteSkipped?: (route: string) => void } = {}) {
   const loaded: string[] = [];
   const context = { route: async () => undefined };
-  const page = { context: () => context, goto: async (url: string) => void loaded.push(url) };
+  const page = { context: () => context, goto: async (url: string) => void loaded.push(url), on: () => undefined, off: () => undefined };
   if (guarded) await guardDestructiveRequests(context as unknown as BrowserContext, APP, createSkippedPaths());
   const stopped = await runActions(
     {
@@ -116,6 +116,8 @@ async function runStep(step: string, noteSkipped: (route: string) => void) {
   const page = {
     context: () => context,
     url: () => at,
+    on: () => undefined,
+    off: () => undefined,
     goto: async (url: string) => {
       at = url;
       return null;

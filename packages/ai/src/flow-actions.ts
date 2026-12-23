@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Locator as PwLocator, Page } from 'playwright';
+import type { Locator as PwLocator, Page, Response as PwResponse } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
@@ -16,8 +16,8 @@ export interface Timeouts {
   settleMs: number;
 }
 
-/** What a step sent, in the words of its error. A fill counts only when its list went on to another action and failed. */
-export type Sent = 'clicked' | 'selected' | 'gone to an address' | 'filled a field';
+/** What a step sent, in the words of its error. A fill is not one: the same value typed again does no harm. */
+export type Sent = 'clicked' | 'selected' | 'gone to an address';
 
 /** What one action, one wait or one check needs of the flow it runs in. */
 export interface ActionScope {
@@ -232,6 +232,30 @@ function barredRoute(url: URL, startUrl: string | undefined): string | undefined
   return `${url.pathname}${url.hash.split('?')[0]}`;
 }
 
+/** The network errors of a `goto` that never connected, so no request of it reached a server. */
+const NEVER_CONNECTED = /^page\.goto: net::ERR_(?:CONNECTION_REFUSED|NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|ADDRESS_UNREACHABLE|CONNECTION_TIMED_OUT)\b/;
+
+/**
+ * A `goto`, on record as sent unless it surely reached no server: a connection that was never made, with no answer before
+ * it (a redirect is an answer, and the address that gave it may have acted).
+ */
+async function load(scope: ActionScope, page: Page, url: string): Promise<void> {
+  let answered = false;
+  const hear = (response: PwResponse): void => {
+    answered ||= response.request().isNavigationRequest();
+  };
+  page.on('response', hear);
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    scope.sent = 'gone to an address';
+  } catch (e) {
+    if (answered || !NEVER_CONNECTED.test(msg(e))) scope.sent = 'gone to an address';
+    throw e;
+  } finally {
+    page.off('response', hear);
+  }
+}
+
 /** `el` is the element the action names, when it names one; `guarded` is a pass that carries a sign-in or http access. */
 async function perform(scope: ActionScope, action: Action, el: PwLocator | undefined, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
@@ -252,10 +276,8 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         scope.noteSkipped?.(barred);
         throw new SafetyStopError(maskPath(barred));
       }
-      // from here the address is asked for, whatever comes of it
-      scope.sent = 'gone to an address';
       // a redirect hop is not routable, so where the goto ended is checked by runAction
-      await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
+      await load(scope, page, url.href);
       scope.acted?.('none');
       return undefined;
     }
@@ -351,23 +373,15 @@ function tabEffect(action: Action, opensTab: boolean): TabEffect {
 
 export async function runActions(scope: ActionScope, actions: Action[]): Promise<string | undefined> {
   let first: string | undefined;
-  let filled = false;
-  try {
-    for (const [index, a] of actions.entries()) {
-      // the next action of one step is for the tab the last one opened, and any action for one a click opened late
-      if (index > 0) await scope.followTab?.();
-      await scope.lateTab?.();
-      // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
-      const stop = scope.halted();
-      if (stop !== null) throw stop;
-      const fp = await runAction(scope, a);
-      first ??= fp;
-      filled ||= a.kind === 'fill';
-    }
-  } catch (e) {
-    // one fill made twice is harmless; a list that went on from it may have acted on what was typed
-    if (filled) scope.sent ??= 'filled a field';
-    throw e;
+  for (const [index, a] of actions.entries()) {
+    // the next action of one step is for the tab the last one opened, and any action for one a click opened late
+    if (index > 0) await scope.followTab?.();
+    await scope.lateTab?.();
+    // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
+    const stop = scope.halted();
+    if (stop !== null) throw stop;
+    const fp = await runAction(scope, a);
+    first ??= fp;
   }
   return first;
 }
