@@ -33,6 +33,14 @@ export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boole
   return config?.['duplicate-requests']?.crossOrigin === true;
 }
 
+/**
+ * Nothing in the pass could sign the visitor in: no saved sign-in, no spec that signs in, no header or password of `http`
+ * (`ignoreHTTPSErrors` alone is no access). A check is told so, and only then may it take a 401 for expected (D455).
+ */
+export function isAnonymous({ storageState, signedInBySpec, http }: Pick<PagePassInput, 'storageState' | 'signedInBySpec' | 'http'>): boolean {
+  return storageState === undefined && signedInBySpec !== true && Object.keys(http?.headers ?? {}).length === 0 && http?.credentials === undefined;
+}
+
 export class ReadTimeout extends Error {}
 /** A wait that ended without a stall: the page was closed, or a check is still running after `phaseMs` on a page that answers. */
 export class GaveUp extends Error {}
@@ -198,6 +206,7 @@ export async function startAttempt(env: PagePassEnv): Promise<{ page: Page; reco
       isSkippedPath: env.isSkippedPath,
       ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
       ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+      ...(isAnonymous(input) ? { anonymous: true } : {}),
       requests: () => attemptRecorder.entries,
       ...(input.perf ? { perf: input.perf } : {}),
       ...(input.security ? { security: input.security } : {}),

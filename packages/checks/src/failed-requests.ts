@@ -9,6 +9,11 @@ import { MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type
 import { asOneFinding } from './folded';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+// how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
+const REFUSED_FAILURE = /^net::ERR_(?:HTTP2_PROTOCOL_ERROR|CONNECTION_RESET|EMPTY_RESPONSE)$/;
+const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers; open the page yourself to check)';
+const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
@@ -81,15 +86,21 @@ class FailedRequestsSession implements CheckSession {
     else target.texts.set(entry.message, entry);
   }
 
-  /** Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored (R2). */
+  /**
+   * Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored
+   * (R2). One that another site refused us is advisory; an origin of `apiOrigins` is the app's own, and there it gates.
+   */
   private addCrossOrigin(req: { method(): string; url(): string; resourceType(): string }, outcome: string, extra: { status?: number; failure?: string }): void {
     const type = req.resourceType();
     if (type !== 'script' && type !== 'stylesheet') return;
+    const refused =
+      !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin) &&
+      (REFUSED_STATUSES.has(extra.status ?? 0) || REFUSED_FAILURE.test(extra.failure ?? ''));
     this.add({
       target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
-      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}`,
+      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}${refused ? REFUSED_NOTE : ''}`,
       severity: 'medium',
-      gating: true,
+      gating: !refused,
       request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
       phase: this.ctx.phase(),
     });
@@ -128,11 +139,13 @@ class FailedRequestsSession implements CheckSession {
     const path = pathOf(req.url());
     const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
     const type = req.resourceType();
+    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455)
+    const unsigned = status === 401 && this.ctx.anonymous === true && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
     this.add({
       target: `${req.method()} ${path} ${status}`,
-      message: `${req.method()} ${path} returned ${status} (${type})`,
-      severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
-      gating: !isFavicon,
+      message: `${req.method()} ${path} returned ${status} (${type})${unsigned ? ANONYMOUS_NOTE : ''}`,
+      severity: isFavicon ? 'low' : HIGH_TYPES.has(type) && !unsigned ? 'high' : 'medium',
+      gating: !isFavicon && !unsigned,
       request: { method: req.method(), url: req.url(), status, resourceType: type },
       phase: this.ctx.phase(),
     });

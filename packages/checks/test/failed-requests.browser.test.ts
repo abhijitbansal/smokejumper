@@ -1,6 +1,9 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fingerprint } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { failedRequests } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
@@ -95,8 +98,15 @@ describe('failed-requests check', () => {
     expect((await run('trigger-image-404.html')).findings).toHaveLength(1);
   });
 
-  it('keeps an allowed 401 as a suppressed, non-gating finding; without the allow it gates', async () => {    const plain = await run('trigger-orders-401.html');
-    expect(plain.findings[0]).toMatchObject({ gating: true, target: 'GET /api/orders 401' });
+  it('keeps an allowed 401 as a suppressed finding; without the allow an anonymous one is advisory and says why (D455)', async () => {
+    const plain = await run('trigger-orders-401.html');
+    expect(plain.warnings).toEqual([]);
+    expect(plain.findings).toHaveLength(1);
+    expect(plain.findings[0]).toMatchObject({ gating: false, target: 'GET /api/orders 401' });
+    expect(plain.findings[0]!.message).toBe(
+      'GET /api/orders returned 401 (fetch) (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)',
+    );
+    expect(plain.findings[0]!.suppressedBy).toBeUndefined();
     const allowed = await run('trigger-orders-401.html', {
       checksConfig: { 'failed-requests': { allow: [{ pattern: 'GET /api/orders 401', reason: 'guests' }] } },
     });
@@ -106,6 +116,20 @@ describe('failed-requests check', () => {
       checksConfig: { 'failed-requests': { allow: [{ pattern: 'GET /api/boom 401' }] } },
     });
     expect(wrongStatus.findings[0]).toMatchObject({ gating: true });
+  });
+
+  it('gates the same 401 when the pass has a saved sign-in (D455)', async () => {
+    const storageState = join(await makeTempDir('sj-state-'), 'state.json');
+    await writeFile(storageState, JSON.stringify({ cookies: [], origins: [] }));
+    const r = await run('trigger-orders-401.html', { storageState });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.target, f.severity, f.gating])).toEqual([['GET /api/orders 401', 'high', true]]);
+  });
+
+  it('gates the same 401 when the pass sends a header of http access (D455)', async () => {
+    const r = await run('trigger-orders-401.html', { http: { headers: { 'x-bypass': 't' } } });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.target, f.severity, f.gating])).toEqual([['GET /api/orders 401', 'high', true]]);
   });
 
   describe('when the first document request is dropped and the navigation retry loads the page (D139)', () => {
@@ -160,6 +184,59 @@ describe('failed-requests check', () => {
         await flaky.close();
       }
     });
+  });
+});
+
+describe('failed-requests check on a script that another site refuses (D454)', () => {
+  let env: Env;
+  let other: TestServer;
+  beforeAll(async () => {
+    other = await startServer({
+      routes: {
+        '/refused.js': respond.status(403),
+        '/slow-down.css': respond.status(429),
+        '/dropped.js': (req) => {
+          req.socket.destroy();
+        },
+      },
+    });
+    const page = (head: string) => respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title>${head}</head><body><main><h1>Page</h1></main></body></html>`);
+    env = await createEnv({
+      routes: {
+        '/refused/trigger-403-429.html': page(`<script src="${other.url}/refused.js"></script><link rel="stylesheet" href="${other.url}/slow-down.css">`),
+        '/refused/trigger-dropped.html': page(`<script src="${other.url}/dropped.js"></script>`),
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.close();
+    await other.close();
+  });
+
+  const run = (name: string, apiOrigins?: string[]) =>
+    env.run({ path: `/refused/${name}.html`, checks: [failedRequests], ...(apiOrigins ? { apiOrigins } : {}) });
+
+  it('reports a script that answers 403 and a stylesheet that answers 429 as advisory, saying why', async () => {
+    const r = await run('trigger-403-429');
+    expect(r.warnings).toEqual([]);
+    const host = new URL(other.url).host;
+    expect(r.findings.map((f) => [f.target, f.gating]).sort()).toEqual([
+      [`GET ${host}/refused.js 403`, false],
+      [`GET ${host}/slow-down.css 429`, false],
+    ]);
+    for (const f of r.findings) expect(f.message).toContain('(not gating: the other site may refuse automated browsers');
+  });
+
+  it('reports a script whose server closes without an answer as advisory', async () => {
+    const r = await run('trigger-dropped');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.target, f.gating])).toEqual([[`GET ${new URL(other.url).host}/dropped.js net::ERR_EMPTY_RESPONSE`, false]]);
+  });
+
+  it('gates the same answers from an origin of apiOrigins', async () => {
+    const r = await run('trigger-403-429', [other.url]);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.gating)).toEqual([true, true]);
   });
 });
 

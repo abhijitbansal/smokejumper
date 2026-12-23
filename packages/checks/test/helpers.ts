@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
-import type { ChecksConfig } from '@smokejumper/spec';
+import type { ChecksConfig, HttpOptions } from '@smokejumper/spec';
 import { createLinkStatusCache, isDestructivePath, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { frontHttps } from '../../../test/helpers/https-front';
@@ -18,6 +18,9 @@ export interface RunOptions {
   devServer?: boolean;
   excludes?: string[];
   apiOrigins?: string[];
+  /** A saved sign-in and `http` access of the pass, as `run.ts` hands them over. */
+  storageState?: string;
+  http?: HttpOptions;
   /** Thresholds and viewport role handed to the `perf` check; absent means the check gets none. */
   perf?: PerfContext;
   /** Rule switches handed to the `security` check; absent means every rule is on. */
@@ -65,6 +68,8 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         ...(opts.guardDestructive === true ? { guardDestructive: true } : {}),
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
+        ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
+        ...(opts.http ? { http: opts.http } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),
         ...(opts.security ? { security: opts.security } : {}),
         ...(opts.a11y ? { a11y: opts.a11y } : {}),
