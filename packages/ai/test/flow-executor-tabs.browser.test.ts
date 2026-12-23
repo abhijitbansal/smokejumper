@@ -45,6 +45,10 @@ beforeAll(async () => {
       '/link-late': respond.html(page('<h1>Shop</h1><button>Ask</button><a href="/help" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Help</a>')),
       // the same from a button, which says nothing about a tab
       '/window-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 1000)">Help</button>')),
+      // on either side of the 5 seconds in which a tab counts as the click's
+      '/window-in-time': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 3500)">Help</button>')),
+      '/window-too-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 7000)">Help</button>')),
+      '/partner-too-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 7000)">Partner</button>`)),
       // a tab whose page answers after the flow has given up waiting for it
       '/link-slow': respond.html(page('<h1>Shop</h1><a href="/help-slow" target="_blank">Help</a>')),
       '/help-slow': respond.delay(3000, respond.html(page('<h1>Help centre</h1><button onclick="this.after(\'Sent\')">Ask</button>'))),
@@ -185,6 +189,28 @@ describe('a tab that opens a moment after the click', () => {
     const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']), client(fake));
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(other.requests).toEqual([]);
+  });
+
+  // the expectation is looked for longer than the tab takes, so the tab is there while it still waits
+  const WAITING = { resolveMs: 9000 };
+  const waiting = (spec: Spec) => run(spec, null, QUICK.settleMs, false, WAITING);
+
+  it('is followed when it opens within 5 seconds of the click', async () => {
+    const { result } = await waiting(tabSpec('/window-in-time', ['Click Help'], 'goes to /help'));
+    expect(result).toMatchObject({ status: 'passed', expect: { status: 'passed' } });
+  });
+
+  it('is not followed when it opens later than that, and the expectation that fails says so', async () => {
+    const { result } = await waiting(tabSpec('/window-too-late', ['Click Help'], 'shows "Help centre"'));
+    expect(result).toMatchObject({ status: 'failed', expect: { status: 'failed', error: 'no visible element matches {"text":"Help centre"} (a tab opened later and was not followed)' } });
+    expect(site.requests.map((r) => r.url)).toContain('/help'); // the tab did open
+  });
+
+  it('fails nothing on its account when a later one is for another origin, which still gets no request', async () => {
+    const { result } = await waiting(tabSpec('/partner-too-late', ['Click Partner'], 'goes to /x'));
+    expect(result.expect).toMatchObject({ status: 'failed', error: expect.stringMatching(/does not match "\/x" \(a tab opened later and was not followed\)$/) });
+    expect(result.steps).toMatchObject([{ status: 'passed' }]);
     expect(other.requests).toEqual([]);
   });
 

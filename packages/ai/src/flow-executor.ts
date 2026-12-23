@@ -69,6 +69,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   ctx.lateTab = async () => {
     if (a.tabs.late()) await followTab(ctx, a.tabs);
   };
+  ctx.acting = () => a.tabs.acting();
   ctx.acted = (effect) => a.tabs.acted(effect);
   try {
     return await runSteps(ctx, a, held);
@@ -100,7 +101,8 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
   const { expectResult, skipped } = await runExpectation(ctx, a, steps.length, stepsEnd.skipped);
   if (expectResult?.status === 'failed') {
     // what was expected may be on a tab that no step opened, or on one the flow could not go on in
-    const note = a.tabs.hasUnfollowed() ? ' (a new tab was opened and not followed)' : '';
+    const unfollowed = a.tabs.hasUnfollowed() ? ' (a new tab was opened and not followed)' : '';
+    const note = a.tabs.openedLater() ? ' (a tab opened later and was not followed)' : unfollowed;
     const error = `${expectResult.error ?? ''}${note}`;
     return { status: 'failed', steps, expect: { ...expectResult, error }, error: `expectation (${ctx.flow.expect}) not met: ${error}` };
   }

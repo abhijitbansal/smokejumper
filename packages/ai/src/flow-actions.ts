@@ -30,6 +30,8 @@ export interface ActionScope {
    * element or an expectation is looked for, so `page` can change under a wait.
    */
   lateTab?: () => Promise<void>;
+  /** Told before an action is made, so that a tab heard while it runs is its own. */
+  acting?: () => void;
   /** Told of each action that was made, for the tabs it can open. */
   acted?: (effect: TabEffect) => void;
   /** `crawl.excludeQuery`; the default list when it is not given. */
@@ -173,6 +175,8 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
       page = scope.page;
       watch = watchStoppedNavigation(page);
     }
+    // a wait does nothing to the page, so it gives no tab a later time to open in
+    if (action.kind !== 'wait') scope.acting?.();
     fp = await unlessStopped(perform(scope, action, el, watch !== undefined));
   } catch (e) {
     if (e instanceof SafetyStopError) throw e;

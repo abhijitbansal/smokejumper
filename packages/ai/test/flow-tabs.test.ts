@@ -29,17 +29,26 @@ function quietContext(stopped: string | null = null) {
     blocked = stopped;
   };
   const emit = (event: string, value: unknown) => listeners.get(event)?.(value);
-  return { tabs: watchTabs(first, guard, 5000), first, waited, emit, stop };
+  /** A clock that moves only when a test moves it. */
+  let time = 0;
+  const pass = (ms: number) => {
+    time += ms;
+  };
+  return { tabs: watchTabs(first, guard, 5000, () => time), first, waited, emit, stop, pass };
 }
 
 /** The first request of a new tab: a navigation with no frame yet. */
-const tabRequest = {
+const request = (url: string) => ({
   isNavigationRequest: () => true,
+  url: () => url,
   frame: () => {
     throw new Error('no frame yet');
   },
-};
-const openedTab = { isClosed: () => false, url: () => 'http://127.0.0.1/help' };
+});
+const tabRequest = request('http://127.0.0.1/help');
+const openedTab = { isClosed: () => false, url: () => 'http://127.0.0.1/help', waitForLoadState: async () => undefined };
+/** The page of a tab whose request the guard stopped. */
+const stoppedTab = { ...openedTab, url: () => 'chrome-error://chromewebdata/', waitForURL: async () => undefined };
 
 describe('the wait for a tab', () => {
   it.each(['none', 'can-open'] as const)('is none when nothing was heard of a tab and the last action was "%s"', async (effect) => {
@@ -89,9 +98,9 @@ describe('a tab that is heard of after a step', () => {
     const { tabs, first, emit, stop } = quietContext('http://other.test');
     tabs.mark();
     tabs.acted('can-open');
-    emit('request', tabRequest);
+    emit('request', request('http://other.test/x'));
     stop();
-    emit('page', { ...openedTab, url: () => 'chrome-error://chromewebdata/', waitForURL: async () => undefined, waitForLoadState: async () => undefined });
+    emit('page', stoppedTab);
     expect(tabs.late()).toBe(true);
     await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test');
   });
@@ -103,5 +112,76 @@ describe('a tab that is heard of after a step', () => {
     tabs.acted('none');
     emit('page', openedTab);
     expect(tabs.late()).toBe(false);
+  });
+});
+
+describe('how long after an action a tab counts as its own', () => {
+  /** A context after one click, `ms` ago. */
+  function clickedAgo(ms: number, stopped: string | null = null) {
+    const quiet = quietContext(stopped);
+    quiet.tabs.mark();
+    quiet.tabs.acting();
+    quiet.tabs.acted('can-open');
+    quiet.pass(ms);
+    return quiet;
+  }
+
+  it('is followed when heard 5 seconds after the action ended', async () => {
+    const { tabs, first, emit } = clickedAgo(5000);
+    emit('request', tabRequest);
+    emit('page', openedTab);
+    expect(await tabs.follow(first)).toBe(openedTab);
+    expect(tabs.openedLater()).toBe(false);
+  });
+
+  it.each([
+    ['its request and its page', ['request', 'page']],
+    ['its page only, as a blank one', ['page']],
+  ])('is not followed when %s are heard later than that, and is told of as such', async (_what, events) => {
+    const { tabs, first, emit } = clickedAgo(5001);
+    for (const event of events) emit(event, event === 'request' ? tabRequest : openedTab);
+    expect(tabs.late()).toBe(false);
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.openedLater()).toBe(true);
+  });
+
+  it('counts a tab whose request was heard in time, although its page comes later', async () => {
+    const { tabs, first, emit, pass } = clickedAgo(1000);
+    emit('request', tabRequest);
+    await tabs.follow(first); // the wait for its page runs out
+    pass(20_000);
+    emit('page', openedTab);
+    expect(await tabs.follow(first)).toBe(openedTab);
+    expect(tabs.openedLater()).toBe(false);
+  });
+
+  it('counts from the end of the action, not from its start', async () => {
+    const { tabs, first, emit, pass } = quietContext();
+    tabs.mark();
+    tabs.acting();
+    pass(4900);
+    tabs.acted('can-open');
+    pass(4900);
+    emit('page', openedTab);
+    expect(await tabs.follow(first)).toBe(openedTab);
+  });
+
+  it('counts a tab heard while the next action runs', async () => {
+    const { tabs, first, emit, pass } = clickedAgo(30_000);
+    tabs.mark();
+    tabs.acting();
+    pass(40);
+    emit('page', openedTab);
+    tabs.acted('can-open');
+    expect(await tabs.follow(first)).toBe(openedTab);
+  });
+
+  it('fails no step for a later tab on another origin, which the guard stopped all the same', async () => {
+    const { tabs, first, emit, stop } = clickedAgo(5001, 'http://other.test');
+    emit('request', request('http://other.test/x'));
+    stop();
+    emit('page', stoppedTab);
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.openedLater()).toBe(true);
   });
 });
