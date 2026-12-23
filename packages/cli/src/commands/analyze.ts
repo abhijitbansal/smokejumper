@@ -6,7 +6,7 @@ import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejump
 import { loadSpecs } from '@smokejumper/spec';
 import { buildStats, renderFlagTable } from '../analyze/flags';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
-import { readRunPages } from '../analyze/read-run';
+import { readJourneyLogs, readRunPages } from '../analyze/read-run';
 import { scanFor } from '../compare/extras';
 import type { AnalysisStats } from '../analyze/types';
 import { givenFlags, type GivenFlag } from '../given-flags';
@@ -269,7 +269,9 @@ async function writeAnalysis(
   const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, (text) => io.err(`warning: ${plainLine(text)}\n`));
   const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
   if (!print) {
-    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined);
+    const journeys = await readJourneyLogs(run.dir, report);
+    for (const text of journeys.warnings) io.err(`warning: ${plainLine(text)}\n`);
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs);
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],

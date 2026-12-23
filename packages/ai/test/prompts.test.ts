@@ -35,8 +35,8 @@ const planner = {
 };
 
 describe('PROMPT_VERSION', () => {
-  it('is 1', () => {
-    expect(PROMPT_VERSION).toBe(1);
+  it('is 2: the words about how an address is compared changed (D459)', () => {
+    expect(PROMPT_VERSION).toBe(2);
   });
 });
 
@@ -50,6 +50,8 @@ describe('buildPlannerPrompt', () => {
     expect(system).toContain('1 to 12');
     expect(system).toContain('at most 8');
     expect(system).toContain('Fill <field label> with <value>');
+    // the same rule as the checker's (D459)
+    expect(system).toContain('In "URL contains /<path>", /x also matches /x.html and /x/index.html, and a "#" part of the address counts only when the path you write has one.');
 
     const text = onlyText(user);
     expect(text).toContain('Route: /checkout');
@@ -136,6 +138,8 @@ describe('buildResolverPrompt', () => {
     expect(system).not.toContain('<part of the URL path>');
     expect(system).toContain('whole path segments');
     expect(system).toContain('"/order" does not match /orders/12');
+    expect(system).toContain('A page served as /x.html or /x/index.html also counts as /x');
+    expect(system).toContain('The part after "#" is compared only when pathIncludes has a "#"');
     expect(system).toContain('The only actions that exist are click, fill, select, check, uncheck, press, goto (a path on the same origin) and wait');
     expect(onlyText(user)).toContain('Expectation: Order confirmation page shows an order number');
   });

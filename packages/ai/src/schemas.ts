@@ -48,7 +48,7 @@ export const ASSERTION_KINDS = ['visible', 'text', 'url'] as const;
 export type Assertion =
   | { kind: 'visible'; target: Locator }
   | { kind: 'text'; target: Locator; contains: string }
-  /** `anchored`: the pattern must start at the beginning of the path ("goes to /cart"); absent means it may start anywhere in it ("URL contains /cart"). */
+  /** `anchored`: the pattern must start at the beginning of the path ("goes to /cart"); absent means it may start anywhere in it ("URL contains /cart"). The hash is compared only for a pattern with a "#" (`urlAssertionHolds`). */
   | { kind: 'url'; pathIncludes: string; anchored?: true };
 
 const LOCATOR_KEYS = ['role', 'label', 'placeholder', 'testId', 'text', 'css'] as const;

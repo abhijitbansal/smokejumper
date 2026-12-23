@@ -6,6 +6,7 @@ import { shellQuote } from '../commands/review-pack';
 import { siteValue } from '../commands/review-paths';
 import { readRunFile } from '../commands/run-files';
 import { plainLine } from '../text';
+import type { JourneyLog } from './read-run';
 import type { AnalysisStats, CallRef, CompareHow, Flag, PageStats } from './types';
 
 /** The most routes the pack holds; the rest are counted and left to `stats.json`, which has every route (D269 part 5). */
@@ -35,6 +36,8 @@ export interface AnalysisPackRoute {
     /** absolute: the request log of the same page in the compare run, to read beside this one; never a cite */
     compareRequestLog?: string;
   }>;
+  /** the request logs of the route's journeys (its flow passes): not part of the numbers, and citable */
+  journeys?: Array<{ viewport: number; requestLog: string }>;
 }
 
 /** The compare run's folder and pages (`ScanCompare`), for what the pack says of the same page then (D441). */
@@ -61,7 +64,7 @@ export interface AnalysisPack {
   /** what an answer's `route` and `viewport` may name */
   runRoutes: string[];
   runWidths: number[];
-  /** what an answer's `cites` may hold: every flag id, `analysis/stats.json`, and the request log and screenshots of every analyzed page */
+  /** what an answer's `cites` may hold: every flag id, `analysis/stats.json`, the request log and screenshots of every analyzed page, and the request log of every journey */
   citable: string[];
   /** absolute */
   answerPath: string;
@@ -95,6 +98,12 @@ function packFlag(flag: Flag, stats: AnalysisStats, earlier: ReadonlyMap<string,
   return { ...flag, documentTtfbMs: { now, before } };
 }
 
+/** The journeys' logs of one route, narrowest width first; absent when it has none. */
+function journeysOf(route: string, journeys: readonly JourneyLog[]): Pick<AnalysisPackRoute, 'journeys'> {
+  const own = journeys.filter((j) => j.route === route).sort((a, b) => byNumber(a.viewport, b.viewport) || byText(a.requestLog, b.requestLog));
+  return own.length === 0 ? {} : { journeys: own.map(({ viewport, requestLog }) => ({ viewport, requestLog })) };
+}
+
 function packRoute(route: string, pages: readonly PageStats[], flags: readonly Flag[], purposes: ReadonlyMap<string, string>, compared: ComparedRun | undefined): AnalysisPackRoute {
   const earlier = earlierPages(compared);
   const compareLog = (page: PageStats): { compareRequestLog?: string } => {
@@ -125,9 +134,9 @@ function packRoute(route: string, pages: readonly PageStats[], flags: readonly F
 }
 
 /** The files an answer may cite, in the order of the pack: the flag ids, the stats file, then each page's files in stats order; no file twice. */
-function citableOf(stats: AnalysisStats): string[] {
+function citableOf(stats: AnalysisStats, journeys: readonly JourneyLog[]): string[] {
   const files = stats.pages.flatMap((p) => [...(p.requestLog === '' ? [] : [p.requestLog]), ...(p.screenshot === undefined ? [] : [p.screenshot]), ...(p.screenshotFull === undefined ? [] : [p.screenshotFull])]);
-  return [...new Set([...stats.flags.map((f) => f.id), 'analysis/stats.json', ...files])];
+  return [...new Set([...stats.flags.map((f) => f.id), 'analysis/stats.json', ...files, ...journeys.map((j) => j.requestLog)])];
 }
 
 /**
@@ -136,7 +145,7 @@ function citableOf(stats: AnalysisStats): string[] {
  * lists to it. Pure: the purposes of the routes come from the caller, which read them from the specs, and `compared` is the
  * compare run as the caller read it.
  */
-export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun): AnalysisPack {
+export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun, journeys: readonly JourneyLog[] = []): AnalysisPack {
   const byRoute = new Map<string, PageStats[]>();
   for (const page of stats.pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
   const flagCount = (route: string): number => stats.flags.filter((f) => f.route === route).length;
@@ -149,11 +158,11 @@ export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes
     compare: stats.compare === null ? null : (stats.compare.run.ref ?? stats.compare.run.id),
     statsPath: join(runDir, 'analysis', 'stats.json'),
     flags: stats.flags.map((flag) => packFlag(flag, stats, earlierPages(compared))),
-    routes: ordered.slice(0, MAX_PACK_ROUTES).map((route) => packRoute(route, byRoute.get(route) as PageStats[], stats.flags, purposes, compared)),
+    routes: ordered.slice(0, MAX_PACK_ROUTES).map((route) => ({ ...packRoute(route, byRoute.get(route) as PageStats[], stats.flags, purposes, compared), ...journeysOf(route, journeys) })),
     omittedRoutes: Math.max(0, ordered.length - MAX_PACK_ROUTES),
     runRoutes: [...byRoute.keys()].sort(byText),
     runWidths: [...new Set(stats.pages.map((p) => p.viewport))].sort(byNumber),
-    citable: citableOf(stats),
+    citable: citableOf(stats, journeys),
     answerPath,
     ingestCommand: `smokejumper analyze ${shellQuote(runDir)} --ingest ${shellQuote(answerPath)}`,
   };
@@ -358,6 +367,7 @@ function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: Analysi
   const at = `${widest?.viewport ?? 0} px`;
   const out = [`### ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, `- Purpose: ${route.purpose === undefined ? 'not given' : siteValue(route.purpose)}`];
   for (const p of route.pages) out.push(...pageLines(pack, p));
+  for (const j of route.journeys ?? []) out.push(`- Request log of a journey at ${j.viewport} px (its requests are not in the numbers here): ${plainLine(join(pack.runDir, j.requestLog))}`);
   if (detail !== undefined) {
     out.push(
       ...listLines(`Slowest calls at ${at}`, detail.slowest.slice(0, CALLS_SHOWN).map(callLine)),

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ContentPart } from '../provider';
 
 /** Bump when a prompt changes in a way that could change answers (recorded alongside model output). */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 export const DEFAULT_SNAPSHOT_CHARS = 12_000;
 export const TRUNCATION_MARKER = '[truncated]';
