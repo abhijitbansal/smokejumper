@@ -19,6 +19,7 @@ beforeAll(async () => {
   site = await startServer({
     routes: {
       '/': respond.html('<!doctype html><title>Home</title>'),
+      '/a': respond.html('<!doctype html><title>A</title>'),
       '/go': respond.redirect('/account/delete'),
       '/account/delete': respond.html('<!doctype html><title>Gone</title>'),
     },
@@ -33,7 +34,8 @@ beforeEach(() => {
   vi.mocked(runPagePass).mockImplementation(async (input) => {
     inputs.push(input);
     const page = { route: input.route, url: input.url, viewport: input.width, kind: 'page' as const, status: 200, durationMs: 0, metrics: {} };
-    const links = new URL(input.url).pathname === '/' ? [`${site.url}/go`] : [];
+    // the links of a page hold no password, so of the pages of a crawl only its start has one in its own address
+    const links = new URL(input.url).pathname === '/' ? [`${site.url}/a`, `${site.url}/go`] : [];
     return { page, findings: [], links, warnings: [] };
   });
 });
@@ -54,24 +56,30 @@ async function specRun(baseURL: string) {
 }
 
 describe('a crawl whose start URL holds a password', () => {
-  it('takes a 403 on any of its pages as a fault, not as a refusal', async () => {
+  const passes = () => inputs.map((input) => [new URL(input.url).pathname, isRefusal(input, 403), isAnonymous(input), input.guardDestructive]);
+
+  it('takes a 403 on any of its pages as a fault, and keeps the sign-out guard on each', async () => {
     await crawlFrom(withPassword(`${site.url}/`));
-    expect(inputs.length).toBeGreaterThan(0);
-    expect(inputs.map((input) => [isRefusal(input, 403), isAnonymous(input)])).toEqual(inputs.map(() => [false, false]));
+    expect(passes()).toEqual([
+      ['/', false, false, true],
+      ['/a', false, false, true],
+    ]);
   });
 
-  it('never follows a redirect into a delete path, and keeps the sign-out guard on every pass', async () => {
+  it('never follows a redirect of a link into a delete path', async () => {
     const outcome = await crawlFrom(withPassword(`${site.url}/`));
-    expect([site.requests.filter((r) => r.url === '/account/delete'), outcome.skippedPaths, inputs.map((input) => input.guardDestructive)]).toEqual([
-      [],
-      ['/account/delete'],
-      [true],
-    ]);
+    expect([site.requests.filter((r) => r.url === '/account/delete'), outcome.skippedPaths]).toEqual([[], ['/account/delete']]);
+  });
+
+  // no page has been loaded yet, so only the run's own word says that this crawl carries a credential
+  it('never follows one from the start URL itself', async () => {
+    await expect(crawlFrom(withPassword(`${site.url}/go`))).rejects.toThrow('cannot crawl');
+    expect(site.requests.filter((r) => r.url === '/account/delete')).toEqual([]);
   });
 
   it('is what an open crawl is not: there the 403 is a refusal and the redirect is followed', async () => {
     await crawlFrom(`${site.url}/`);
-    expect(inputs.map((input) => [isRefusal(input, 403), input.guardDestructive])).toEqual([[true, undefined], [true, undefined]]);
+    expect(passes().map((pass) => [pass[1], pass[3]])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
     expect(site.requests.some((r) => r.url === '/account/delete')).toBe(true);
   });
 });
