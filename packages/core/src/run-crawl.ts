@@ -25,6 +25,8 @@ interface Crawler {
   /** The crawl origin; it moves when the start URL leads to another origin of the same site. */
   origin: string;
   visited: Set<string>;
+  /** The visited pages that were kept as requested although they were sent elsewhere. */
+  kept: Set<string>;
   /** Where the links led; judged at the end of a signed-in crawl. */
   trail: LinkTrail;
 }
@@ -392,14 +394,27 @@ async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: s
   return to !== undefined && refuseStoppedHop(c.s, new URL(to, admitted), a.url, a.isStart) === null;
 }
 
-/** The page URL to visit, or null when it was visited already or the page limit is reached. */
-function admitVisit(c: Crawler, admitted: string): string | null {
-  if (c.visited.has(admitted)) return null;
+/** The other spelling of a URL: `/x/` for `/x` and the reverse, with the same query. The root has none. */
+function slashTwin(url: string): string {
+  const u = new URL(url);
+  if (u.pathname !== '/') u.pathname = u.pathname.endsWith('/') ? u.pathname.slice(0, -1) : `${u.pathname}/`;
+  return u.href;
+}
+
+/**
+ * The page URL to visit, or null when it was visited already or the page limit is reached. `/x` and `/x/` are one page
+ * when both answered with one (D439); `kept` marks a page kept for where it was sent, which answers differently.
+ */
+function admitVisit(c: Crawler, admitted: string, kept: boolean): string | null {
+  const twin = slashTwin(admitted);
+  const onePage = !kept && !c.kept.has(twin);
+  if (c.visited.has(admitted) || (onePage && c.visited.has(twin))) return null;
   if (c.visited.size >= c.crawl.maxPages) {
-    c.s.refusedByLimit.add(admitted);
+    if (!(onePage && c.s.refusedByLimit.has(twin))) c.s.refusedByLimit.add(admitted);
     return null;
   }
   c.visited.add(admitted);
+  if (kept) c.kept.add(admitted);
   return admitted;
 }
 
@@ -432,7 +447,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);
   }
-  return admitVisit(c, landing.admitted);
+  return admitVisit(c, landing.admitted, landing.keepRequested);
 }
 
 /** The jobs of one round: each admitted page at each crawl viewport. */
@@ -517,7 +532,7 @@ export async function runCrawl(s: RunSession): Promise<void> {
   const crawl = s.plan.crawl;
   if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
   const startURL = normalizeUrl(crawl.startURL);
-  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), trail: newLinkTrail() };
+  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), kept: new Set(), trail: newLinkTrail() };
   s.trustedOrigins.add(c.origin);
   const widest = Math.max(...crawl.viewports);
 
