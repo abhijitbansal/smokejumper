@@ -290,6 +290,7 @@ export const COPY = {
     open: 'Ignore',
     page: 'On this page only',
     everywhere: 'Everywhere',
+    everywhereOf: (entries: number) => `Everywhere (${entries} entries)`,
     remove: 'Remove from the list',
     listedPage: 'In the list: this page',
     listedEverywhere: 'In the list: everywhere',

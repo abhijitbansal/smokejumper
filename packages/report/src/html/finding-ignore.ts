@@ -31,13 +31,10 @@ function canEverywhere(g: FindingGroup): boolean {
 const button = (what: string, label: string, attrs = ''): string => `<button type="button" data-ig="${what}"${attrs}>${e(label)}</button>`;
 
 /**
- * A card that joins several `groupKey`s (D472) names one finding of each, as an `everywhere` entry covers one key: a list
- * of them for the script, and nothing for a card of one key, which takes the finding on screen.
+ * A card that joins several `groupKey`s (D472) names one finding of each, as an `everywhere` entry covers one key. A card of
+ * one key takes the finding on screen.
  */
-function everyIds(g: FindingGroup): string {
-  const byKey = new Map(g.members.filter(canIgnore).map((m) => [m.groupKey, m.id]));
-  return byKey.size < 2 ? '' : ` data-every="${e([...byKey.values()].join(' '))}"`;
-}
+const everyIds = (g: FindingGroup): string[] => [...new Map(g.members.filter(canIgnore).map((m) => [m.groupKey, m.id])).values()];
 
 /**
  * A crawl of another site and a crawl with no config read no ignore file, so their report offers none (D413). There was no
@@ -55,8 +52,11 @@ export function ignoreControl(ctx: PageCtx, g: FindingGroup): string {
   if (!readsIgnores(ctx)) return '';
   if (g.first.source === 'page') return `<p class="muted" data-field="ignore-note">${e(words.pageNote)}</p>`;
   if (!g.members.some(canIgnore)) return '';
-  const everywhere = canEverywhere(g) ? ` ${button('all', words.everywhere)}` : '';
-  return `<div class="ig" data-ignore${everyIds(g)} hidden>${button('open', words.open, ' aria-expanded="false"')}`
+  const every = everyIds(g);
+  const several = every.length > 1;
+  // a card of several keys says how many entries its one choice writes
+  const everywhere = canEverywhere(g) ? ` ${button('all', several ? words.everywhereOf(every.length) : words.everywhere)}` : '';
+  return `<div class="ig" data-ignore${several ? ` data-every="${e(every.join(' '))}"` : ''} hidden>${button('open', words.open, ' aria-expanded="false"')}`
     + ` <span data-ig="choices" hidden>${button('page', words.page)}${everywhere} ${button('remove', words.remove, ' hidden')}</span></div>`;
 }
 
