@@ -223,7 +223,7 @@ export const COPY = {
       `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This ${gates ? 'fails' : 'does not fail'} the run.`,
     secretTitle: 'A secret is exposed',
     secretLead:
-      'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',
+      'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',
     secretLink: 'See where',
     secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
     limitsTitle: 'What limited this run',

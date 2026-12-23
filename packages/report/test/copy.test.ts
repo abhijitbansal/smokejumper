@@ -84,7 +84,7 @@ const STRINGS: Record<string, string> = {
   'run.label.changed': 'Settings changed',
   'overview.secretTitle': 'A secret is exposed',
   'overview.secretLead':
-    'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',
+    'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',
   'overview.secretLink': 'See where',
   'overview.secretWhat.secret-in-page': 'a key in the page HTML',
   'overview.secretWhat.secret-in-url': 'a key in a web address',

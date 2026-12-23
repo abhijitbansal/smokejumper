@@ -565,13 +565,17 @@ describe('the first screen when the verdict is explained', () => {
     for (const server of servers.values()) await server.close();
   });
 
-  async function onFirstScreen(name: Name, width: number, height: number, wide: boolean, below: string): Promise<void> {
-    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', bypassCSP: wide });
+  // `plain`: every text but code in Arial, which has the letter widths of Liberation Sans, the face a Linux computer shows here: wider than Gill Sans
+  // on a Mac and narrower than Verdana. `wide`: Verdana. `own`: the page's own list of faces.
+  type Face = 'own' | 'plain' | 'wide';
+  async function onFirstScreen(name: Name, width: number, height: number, face: Face, below: string): Promise<void> {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', bypassCSP: face !== 'own' });
     try {
       await blockNonLoopback(context);
       const page = await context.newPage();
       await page.goto(`${servers.get(name)!.url}/report.html`);
-      if (wide) await useWideFace(page);
+      if (face === 'wide') await useWideFace(page);
+      if (face === 'plain') await page.addStyleTag({ content: '*{font-family:Arial,"Liberation Sans",sans-serif!important}code{font-family:monospace!important}' });
       expect(await page.locator('#overview [data-field="judgments"]').isVisible()).toBe(true); // control: the line is on the page measured
       expect(await page.locator('#overview [data-field="drafts"]').count()).toBe(name === 'buggy-shop-pass' ? 1 : 0); // control
       const box = await page.locator(below).first().boundingBox();
@@ -581,12 +585,12 @@ describe('the first screen when the verdict is explained', () => {
     }
   }
 
-  it.each([['1280', 1280, 800, false], ['390', 390, 844, false], ['390 in a wide fallback face', 390, 844, true]] as const)('at %s a failing run keeps its first fix', async (_label, width, height, wide) => {
-    for (const name of ['buggy-shop', 'catch-all'] as const) await onFirstScreen(name, width, height, wide, '[data-fix]');
+  it.each([['1280', 1280, 800, 'own'], ['390', 390, 844, 'own'], ['390 in the face of a Linux computer', 390, 844, 'plain'], ['390 in a wide fallback face', 390, 844, 'wide']] as const)('at %s a failing run keeps its first fix', async (_label, width, height, face) => {
+    for (const name of ['buggy-shop', 'catch-all'] as const) await onFirstScreen(name, width, height, face, '[data-fix]');
   });
 
-  it.each([['1280', 1280, 800, false], ['390', 390, 844, false]] as const)('at %s a green run of drafts keeps the secret callout', async (_label, width, height, wide) => {
-    await onFirstScreen('buggy-shop-pass', width, height, wide, '[data-part="secret-callout"]');
+  it.each([['1280', 1280, 800, 'own'], ['390', 390, 844, 'own'], ['390 in the face of a Linux computer', 390, 844, 'plain']] as const)('at %s a green run of drafts keeps the secret callout', async (_label, width, height, face) => {
+    await onFirstScreen('buggy-shop-pass', width, height, face, '[data-part="secret-callout"]');
   });
 });
 

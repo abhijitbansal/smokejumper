@@ -496,7 +496,9 @@ h1{font-size:22px}
 #overview [data-part="verdict"]{gap:0 10px}
 #overview [data-part="verdict"] svg{width:32px;height:32px}
 #overview [data-part="verdict"] span{font-size:20px}
-#overview [data-part="secret-callout"]{margin-top:12px;padding:10px 12px}
+#overview [data-part="secret-callout"]{margin-top:10px;padding:8px 12px}
+#overview [data-part="secret-callout"] h2{margin-bottom:2px}
+#overview [data-part="secret-callout"] p,#overview [data-part="secret-callout"] ul{margin-top:2px;margin-bottom:2px}
 .tabs a{padding:6px 9px}
 #overview .fixes li{padding:8px 0}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
