@@ -79,39 +79,102 @@ function repeats(earlier: ReviewFinding, later: ReviewFinding): string | undefin
   const oneWidth = earlier.viewport === undefined || later.viewport === undefined || earlier.viewport === later.viewport;
   const [a, b] = [quotesOf(earlier), quotesOf(later)];
   const shared = [...a].filter((q) => b.has(q));
-  const otherTexts = a.size > 0 && b.size > 0 && shared.length === 0;
+  const oneHoldsTheOther = a.size > 0 && b.size > 0 && (within(a, b) || within(b, a));
   if (normal(earlier.title) === normal(later.title) && earlier.category === later.category) {
-    return !otherTexts && (oneWidth || shared.length > 0) ? 'same route, title and category' : undefined;
+    // one title for two elements is common: with no text quoted on both sides, only the same words are the same fault
+    const sameTexts = a.size > 0 && b.size > 0 ? oneHoldsTheOther : normal(earlier.detail) === normal(later.detail);
+    return sameTexts && (oneWidth || shared.length > 0) ? 'same route, title and category' : undefined;
   }
   const kind = kindOf(earlier.title);
   if (kind === undefined || kind !== kindOf(later.title) || !oneWidth) return undefined;
-  if (a.size === 0 || b.size === 0 || !(within(a, b) || within(b, a))) return undefined;
+  if (!oneHoldsTheOther) return undefined;
   const [short, long] = [wordsOf(earlier.title), wordsOf(later.title)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
   return short.size >= 2 && within(short, long) ? `same route, quoted text "${shared[0]}" and kind of fault` : undefined;
 }
 
-/** A quoted text the finding says is the one that covers, not the one under it. */
-function isCoverer(text: string, quote: string): boolean {
-  const q = `["“]${quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["”]`;
-  const before = `${q}(?:\\s+[\\p{L}-]+){0,2}\\s+(?:covers|hides|overlaps|obscures|lies over|sits over|sits on|runs across|is over|is on top)`;
-  const after = `(?:covered|hidden|overlapped|obscured)\\s+by\\s+(?:the\\s+|a\\s+)?${q}`;
-  return new RegExp(`${before}|${after}`, 'iu').test(text);
+/** What a finding says covers: the words before such a verb, or after "covered by" and "behind", in one clause. */
+const COVERS = /^(.*?)\b(?:covers|covering|hides|hiding|overlaps|overlapping|obscures|obscuring|lies (?:over|on)|sits (?:over|on|in front of)|runs (?:across|into)|is (?:over|on top of|in front of|drawn over))\b/;
+const COVERED_BY = /\b(?:(?:covered|hidden|overlapped|obscured) (?:by|behind|under|beneath)|behind)\b(.*)$/;
+const CLAUSES = /[.!?](?=\s|$)|[,;:\n]|\b(?:and|but|because|while|which|so|where)\b/;
+/** Words of a selector that say how a box is built or placed, not which box it is. */
+const GENERIC = new Set(
+  'div span section article main fixed sticky absolute relative top bottom left right box wrapper wrap container inner outer content item nth type child data testid aria label role class the flex grid full root app page active open show visible hidden'.split(' '),
+);
+
+/** The covers a finding names. A quoted text is taken out first: it is text of the page and says nothing by its own words. */
+function namedCovers(f: ReviewFinding): string[] {
+  const clauses = textOf(f).toLowerCase().replace(/"[^"]*"|“[^”]*”/g, '""').split(CLAUSES);
+  return clauses.flatMap((clause) => [COVERS.exec(clause)?.[1], COVERED_BY.exec(clause)?.[1]]).filter((phrase): phrase is string => phrase !== undefined);
 }
 
+/** The words that name the element of a selector: those of its last part, without tags and classes any box could have. */
+function elementWords(selector: string): string[] {
+  const last = selector.trim().split(/\s*>\s*|\s+/).pop() ?? '';
+  const words = last.replace(/:[\w-]+\([^)]*\)/g, '').split(/[^a-zA-Z]+|(?<=[a-z])(?=[A-Z])/);
+  return words.map((w) => w.toLowerCase()).filter((w) => w.length >= 3 && !GENERIC.has(w));
+}
+
+/** The finding says what covers, and every cover it says is the element of the check. */
+function namesOnlyThisCover(f: ReviewFinding, selector: string): boolean {
+  const element = elementWords(selector);
+  const covers = namedCovers(f);
+  return covers.length > 0 && covers.every((phrase) => (phrase.match(/\p{L}+/gu) ?? []).some((word) => element.includes(word) || element.includes(word.replace(/s$/, ''))));
+}
+
+/** The names of the pictures of a run, which a finding cites as evidence: never a picture of the site. */
+const SCREENSHOT = /screenshots\/[^\s"'`“”<>()]+|[^\s"'`“”<>()/]*@\d+(?:-part\d+)?\.png/gi;
+const PICTURE = /\.(?:png|jpe?g|svg|webp|gif|avif|ico|bmp)$/;
+
+/** The words of a finding that could name a file: no query, no hash, no full stop behind them. */
+const fileWords = (f: ReviewFinding): string[] =>
+  textOf(f)
+    .replace(SCREENSHOT, ' ')
+    .toLowerCase()
+    .split(/[\s"'`“”<>()[\]{},;]+/)
+    .map((word) => word.replace(/[.:!?]+$/, '').split(/[?#]/)[0] ?? '')
+    .filter((word) => word !== '');
+
+/** `word` is the whole name, path or address of the file at `at`. */
+function namesFile(word: string, at: URL): boolean {
+  const path = at.pathname.toLowerCase();
+  if (!word.includes('//')) return word === path || path.endsWith(`/${word}`);
+  try {
+    const written = new URL(word);
+    return written.host === at.host && written.pathname === path;
+  } catch {
+    return false;
+  }
+}
+
+/** The finding names the file that failed, by its whole name, and no other picture. */
+function namesOnlyThisPicture(f: ReviewFinding, address: string, page: string): boolean {
+  let at: URL;
+  try {
+    at = new URL(address, page);
+  } catch {
+    return false;
+  }
+  if ((at.pathname.split('/').pop() ?? '').length < 5) return false;
+  const words = fileWords(f);
+  return words.some((w) => namesFile(w, at)) && words.every((w) => !PICTURE.test(w) || namesFile(w, at));
+}
+
+/** The title says that the page itself scrolls sideways, and nothing more: a box of the page that does is another fault. */
+const PAGE_SCROLLS = /^(?:(?:the|this) )?(?:whole |entire )?(?:[\w-]+ )?page (?:itself )?scrolls? (?:sideways|horizontally)(?: (?:at|on) (?:\d+ ?px|(?:the |a )?(?:phone|mobile|(?:narrow|small) screen)))*$/;
+
 /** What each check can be matched by: only what names the same text, page fault or file as the finding. */
-const BY_CHECK: Partial<Record<string, (f: ReviewFinding, kind: Kind, message: string) => boolean>> = {
-  layout: (f, kind, message) => {
+const BY_CHECK: Partial<Record<string, (f: ReviewFinding, kind: Kind, check: CodeFinding) => boolean>> = {
+  layout: (f, kind, { message }) => {
     const at = message.lastIndexOf(' covers ');
     if (kind !== 'covered' || at < 0) return false;
     const covered = new Set(quotesIn(message.slice(at)));
     const named = quotesOf(f);
-    return named.size > 0 && within(named, covered) && ![...named].some((q) => isCoverer(textOf(f), q));
+    return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, message.slice(0, at));
   },
-  overflow: (f, kind, message) => kind === 'sideways' && /\bpage\b/i.test(f.title) && message.startsWith('Page scrolls sideways'),
-  'failed-requests': (f, kind, message) => {
+  overflow: (f, kind, { message }) => kind === 'sideways' && PAGE_SCROLLS.test(normal(f.title)) && message.startsWith('Page scrolls sideways'),
+  'failed-requests': (f, kind, { message, url }) => {
     const address = /^GET (\S+) .*\(image\)$/.exec(message)?.[1] ?? /^Cross-origin image (\S+) failed/.exec(message)?.[1];
-    const file = address?.split(/[?#]/)[0]?.split('/').pop()?.toLowerCase() ?? '';
-    return kind === 'missing-picture' && file.length >= 5 && textOf(f).toLowerCase().includes(file);
+    return kind === 'missing-picture' && address !== undefined && namesOnlyThisPicture(f, address, url);
   },
 };
 
@@ -126,7 +189,7 @@ function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: re
       c.route === f.route &&
       (f.url === undefined || f.url === c.url || (c.urls ?? []).includes(f.url)) &&
       seenAt.every((w) => c.viewports.includes(w)) &&
-      BY_CHECK[c.source]?.(f, kind, c.message) === true,
+      BY_CHECK[c.source]?.(f, kind, c) === true,
   );
 }
 

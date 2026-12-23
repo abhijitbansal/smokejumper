@@ -176,6 +176,87 @@ describe('review --ingest drops a repeat and says which', () => {
   });
 });
 
+// A drop needs proof that it is the same fault. Each input of a wrong drop must keep the finding; beside it, the report that
+// does hold that proof is still dropped.
+describe('a finding is dropped only with proof that it is the same fault', () => {
+  const overChecked = (message: string, source: string, over: Partial<ReviewFinding>) => dropRepeats([{ name: 'a.json', findings: [finding(over)] }], [code(source, message)], [375, 1440]).dropped.length;
+
+  const gone = (title: string, detail: string, evidence = 'screenshots/pricing@375.png'): Partial<ReviewFinding> => ({ title, detail, evidence });
+
+  it.each<[string, string, Partial<ReviewFinding>]>([
+    ['the file name is inside the name of a slice', '/img/1.png', gone('The logo is missing', 'The header shows an empty box.', 'screenshots/p@375-part1.png')],
+    ['the slice is named without its folder', '/img/1.png', gone('The logo is missing', 'An empty box, see p@375-part1.png.', 'the picture')],
+    ['the file name ends the name of another file', '/img/photo.jpg', gone('The hero picture is missing', 'team-photo.jpg shows an empty frame.')],
+    ['the file name starts the name of another file', '/img/photo.jpg', gone('The hero picture is missing', 'photo.jpg.webp shows an empty frame.')],
+    ['the path is of another folder', '/img/team-photo.jpg', gone('The team picture is missing', 'An empty frame where /old/team-photo.jpg belongs.')],
+    ['a second picture is named too', '/img/team-photo.jpg', gone('The team picture is missing', 'team-photo.jpg and office.jpg show empty frames.')],
+  ])('keeps a missing picture when %s', (_what, address, over) => {
+    expect(overChecked(`GET ${address} returned 404 (image)`, 'failed-requests', over)).toBe(0);
+  });
+
+  it.each<[string, string]>([
+    ['its name', 'An empty frame where team-photo.jpg belongs.'],
+    ['its path', 'An empty frame: /img/team-photo.jpg does not load.'],
+    ['its address', 'http://localhost:3100/img/team-photo.jpg?v=2 does not load.'],
+  ])('drops a missing picture that names the failed file by %s', (_what, detail) => {
+    expect(overChecked('GET /img/team-photo.jpg returned 404 (image)', 'failed-requests', gone('The team picture is missing', detail))).toBe(1);
+  });
+
+  const overlay = (title: string, detail: string): Partial<ReviewFinding> => ({ title, detail });
+
+  it.each<[string, string, Partial<ReviewFinding>]>([
+    ['another box is said to cover the text', 'div.chat covers "Buy" at 375px', overlay('The cookie notice covers the button', 'The cookie notice covers "Buy".')],
+    ['one sentence names a second cover', 'div.notice covers "Buy" at 375px', overlay('The notice covers the button', 'The notice covers "Buy" and the chat bubble covers it too.')],
+    ['no cover is named', 'div.chat covers "Buy" at 375px', overlay('The button is covered', '"Buy" is hidden.')],
+    ['another box is said to be in front', 'div.chat covers "Buy" at 375px', overlay('The button is hidden behind the cookie notice', '"Buy" cannot be pressed.')],
+    ['the selector names no element', 'div:nth-of-type(2) covers "Buy" at 375px', overlay('The notice covers the button', 'The notice covers "Buy".')],
+  ])('keeps a covered text when %s', (_what, message, over) => {
+    expect(overChecked(message, 'layout', over)).toBe(0);
+  });
+
+  it.each<[string, string, Partial<ReviewFinding>]>([
+    ['as the one that covers', 'div.chat covers "Buy" at 375px', overlay('The chat bubble covers the button', 'The chat bubble covers "Buy".')],
+    ['after "by"', 'main > div.cookie-banner covers "Buy" at 375px', overlay('The button is covered by the cookie banner', '"Buy" cannot be pressed.')],
+  ])('drops a covered text that names the element of the check %s', (_what, message, over) => {
+    expect(overChecked(message, 'layout', over)).toBe(1);
+  });
+
+  const scrolls = 'Page scrolls sideways at 375px: footer.links extends past the right edge (to 400px)';
+
+  it.each<[string]>([
+    ['The price table on this page scrolls sideways'],
+    ['The table on the page scrolls sideways'],
+    ['The page scrolls sideways because of the price table'],
+    ['A panel of the page scrolls sideways'],
+  ])('keeps "%s"', (title) => {
+    expect(overChecked(scrolls, 'overflow', { title, detail: 'The last column has no hint.' })).toBe(0);
+  });
+
+  it.each<[string]>([['The page scrolls sideways'], ['Page scrolls sideways at 375 px'], ['The whole page scrolls sideways on the phone'], ['The pricing page scrolls horizontally.']])('drops "%s"', (title) => {
+    expect(overChecked(scrolls, 'overflow', { title, detail: 'Its right part is off the screen.' })).toBe(1);
+  });
+
+  const pair = (first: Partial<ReviewFinding>, second: Partial<ReviewFinding>): number =>
+    dropRepeats([{ name: 'a.json', findings: [finding(first)] }, { name: 'b.json', findings: [finding(second)] }], [], [375, 1440]).dropped.length;
+
+  it.each<[string, string, string]>([
+    ['two elements and no quoted text', 'The Save button sits 20 px low.', 'The Cancel button of the billing card is off its row.'],
+    ['one quoted text of two in common', 'In "Pro" the text "Billed yearly" is cut.', 'In "Pro" the text "Cancel plan" is cut.'],
+    ['a quoted text on one side only', 'The text "Billed yearly" is cut.', 'The second line is cut.'],
+  ])('keeps two of one title: %s', (_what, first, second) => {
+    const title = 'Label is cut off';
+    expect(pair({ title, detail: first, evidence: 'screen' }, { title, detail: second, evidence: 'screen' })).toBe(0);
+  });
+
+  it.each<[string, string, string]>([
+    ['the same detail and no quoted text', 'The second line is cut.', 'The second line is cut!'],
+    ['the quoted texts of one hold those of the other', 'The text "Billed yearly" is cut.', 'In "Pro" the text "Billed yearly" is cut.'],
+  ])('drops the second of one title with %s', (_what, first, second) => {
+    const title = 'Label is cut off';
+    expect(pair({ title, detail: first, evidence: 'screen' }, { title, detail: second, evidence: 'screen' })).toBe(1);
+  });
+});
+
 describe('dropRepeats', () => {
   const text = fc.constantFrom('The notice covers the price', 'Cookie notice hides the price', 'The price is cut off', 'Missing label', 'The page scrolls sideways');
   const any = fc.record({
