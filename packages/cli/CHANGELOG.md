@@ -75,7 +75,7 @@
 - Journeys and statements on real sites:
 
   - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page, and it prints each query it keeps. A parameter that acts (`?action=delete`), that holds a credential, or whose name says personal data (`phone`, `email`, `user`, `state` and their like) is left out of the spec with a warning. A short word or number under a name that says nothing is still written, so read `url` before you commit a spec. A page with a recognised credential or an email address in its path gets no spec.
-  - More of a path is masked in reports: an email address, a `name=value` pair with a credential name (also percent-encoded), a long token after a word such as `reset`, `invite` or `share` (also in Django, Laravel and django-allauth links), the secret of a Slack, Teams, Discord or Telegram webhook, and a query value that holds an encoded credential. A product or help page keeps its name. A token after another word, such as `/product/<id>`, is left as it is, so read a report before you send it. Baselines and ignore entries keep matching.
+  - More of a path is masked in reports: an email address, a `name=value` pair with a credential name (also percent-encoded), a long token or a code such as `AB3D-9FGH-K2LM` after a word such as `reset`, `invite` or `share` (also `resetpassword`, `/verify/email/<token>`, and in Django, Laravel and django-allauth links), the secret of a Slack, Teams, Discord or Telegram webhook, and a query value that holds an encoded credential. A product or help page keeps its name. A token after another word, such as `/product/<id>`, is left as it is, so read a report before you send it. Baselines and ignore entries keep matching.
   - The plan pack lists each link once, and two addresses of one page make one spec. When `plan --ingest` keeps a spec you accepted, it names the file and how to update it.
   - A site that limits requests (429) now gets advice on what to do.
   - A `Click` step finds a switch, a checkbox or a radio button, and when it cannot choose it says which of the matches can be clicked.
@@ -86,20 +86,20 @@
 
 - Fewer findings that are true but that nobody acts on:
 
-  - A slow page or request is reported only when it is slow a second time too. A page that looked slow once gets one more load, never one whose address may change something.
+  - A slow page or request is reported only when it is slow a second time too. A page that looked slow once gets one more load, never one whose address may change something. When that load had to leave out a request that the first one waited for, or that may have asked for the slow one, the first load decides.
   - A picture is called too large only when a right-sized one would save at least 100 KB.
   - A missing `Secure` flag is reported only for cookies that look like a sign-in.
-  - Missing security headers are reported only for a site that has something to protect, such as a sign-in (also a page that only links to other sign-ins) or a form that takes input. They are left out only when every page of the run was read and none has any, and the run says so.
+  - Missing security headers are reported only for a site that has something to protect, such as a sign-in (also a page that only links to other sign-ins) or a form that takes input. They are left out only when every page of the run was read and none has any, and the run says so. A crawl also keeps them when it did not read a link to a sign-in page, such as one past the page limit or left out by `exclude`.
   - The invisible focus guards of menus and dialogs are no longer accessibility findings, and a background behind a round button is no longer said to cover it.
-  - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
+  - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. An error of such a script that cannot be tied to your page (from a blank frame, or a frame that is gone) is reported and does not fail the run. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
 
 - Journeys do more of what a visitor would do:
 
   - A tab that a click opens late, up to 5 seconds after it, is followed.
   - When several links of one name lead to the same address and nothing tells them apart, the first is clicked. They used to stop the step. Links that a script handles, links to the page itself, and links to delete, remove, cancel or sign out still stop it.
   - `Click "Archive"` no longer turns on a switch or ticks a box named "Archive and delete all" when "Archive" itself is on the page.
-  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name. A box that does not change is a warning, and the expectation of the flow decides; one that asks first or turns partly ticked counts as changed.
-  - A step that has clicked, ticked or pressed a key and then fails is not tried a second way, and the flow is not run again for it, so nothing is sent twice.
+  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name. A box that does not change is a warning, for `Check` and `Uncheck` too, and the expectation of the flow decides; one that asks first or turns partly ticked counts as changed.
+  - A step that has clicked, ticked or pressed a key, chosen an option or gone to an address and then fails is not tried a second way, and the flow is not run again for it, so nothing is sent twice. A filled field may be typed again, and an address that could not be connected to may be tried again.
   - A flow that downloads a file into a new tab no longer ends with `Invalid URL`.
   - When a journey clicks a text and a checkbox or switch holds the same words, it warns and names the box.
 
