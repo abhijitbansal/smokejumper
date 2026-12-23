@@ -19,18 +19,45 @@ interface Sent {
   failure?: string;
 }
 
+/** A fake page: what a listener was added for can be emitted on it. */
+function fakePage() {
+  const listeners = new Map<string, (event: unknown) => void>();
+  return {
+    on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener),
+    emit: (event: string, value: unknown) => listeners.get(event)?.(value),
+  };
+}
+
+interface Session {
+  page: ReturnType<typeof fakePage>;
+  /** The request leaves `from`; the returned function answers it with its status, or fails it with its error. */
+  send(sent: Sent, from?: ReturnType<typeof fakePage>): () => void;
+  findings(): Promise<RawFinding[]>;
+}
+
+async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
+  const page = fakePage();
+  const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
+  await check.setup(page as unknown as Page);
+  return {
+    page,
+    send({ url, type, method = 'GET', status, failure }, from = page) {
+      const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => ({}), failure: () => (failure === undefined ? null : { errorText: failure }) };
+      from.emit('request', request);
+      return () => {
+        if (status !== undefined) from.emit('response', { status: () => status, request: () => request });
+        else if (failure !== undefined) from.emit('requestfailed', request);
+      };
+    },
+    findings: () => check.evaluate(),
+  };
+}
+
 /** The findings of one session that saw each request answered with its status, or fail with its error. */
 async function evaluate(sent: Sent[], ctx: Partial<CheckContext> = {}): Promise<RawFinding[]> {
-  const listeners = new Map<string, (event: unknown) => void>();
-  const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener) } as unknown as Page;
-  const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
-  await check.setup(page);
-  for (const { url, type, method = 'GET', status, failure } of sent) {
-    const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => ({}), failure: () => (failure === undefined ? null : { errorText: failure }) };
-    if (status === undefined) listeners.get('requestfailed')?.(request);
-    else listeners.get('response')?.({ status: () => status, request: () => request });
-  }
-  return check.evaluate();
+  const s = await session(ctx);
+  for (const one of sent) s.send(one)();
+  return s.findings();
 }
 
 const gatesOf = (findings: RawFinding[]) => findings.map((f) => [f.target, f.gating]);
@@ -94,9 +121,6 @@ describe('a 401', () => {
   it.each([
     ['the pass has a sign-in or http access', {}, { url: `${APP}/api/me`, type: 'fetch' }],
     ['the pass is said not to be anonymous', { anonymous: false }, { url: `${APP}/api/me`, type: 'fetch' }],
-    // a step of a flow may have signed the visitor in through the page's own form
-    ['it comes during a step of a flow', { anonymous: true, phase: () => 'flow:buy:0' }, { url: `${APP}/api/me`, type: 'fetch' }],
-    ['it comes during the reload for the judge, after the flows', { anonymous: true, phase: () => 'judge' }, { url: `${APP}/api/me`, type: 'fetch' }],
     ['the request is a POST', { anonymous: true }, { url: `${APP}/api/me`, type: 'fetch', method: 'POST' }],
     ['the request is a document', { anonymous: true }, { url: `${APP}/me`, type: 'document' }],
     ['the request is a script', { anonymous: true }, { url: `${APP}/me.js`, type: 'script' }],
@@ -109,7 +133,83 @@ describe('a 401', () => {
     expect(findings[0]?.message).not.toContain('not gating');
   });
 
-  const META: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: APP, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+  // the phase of a flow's first page load is already `flow:<id>:0`, and until a form was sent nobody can be signed in
+  describe('after the page load of an anonymous pass', () => {
+    const me: Sent = { url: `${APP}/api/me`, type: 'fetch', status: 401 };
+    const login: Sent = { url: `${APP}/api/login`, type: 'fetch', method: 'POST', status: 200 };
+    const later = (phase: string, ctx: Partial<CheckContext> = {}) => ({ anonymous: true, phase: () => phase, ...ctx });
+    const gatesOfMe = async (s: Session) => (await s.findings()).filter((f) => f.target === 'GET /api/me 401').map((f) => f.gating);
+
+    it.each(['flow:buy:0', 'flow:buy:3', 'judge'])('is advisory in %s when nothing was sent that could sign the visitor in', async (phase) => {
+      const [finding] = await evaluate([me], later(phase));
+      expect(finding).toMatchObject({ severity: 'medium', gating: false, message: `GET /api/me returned 401 (fetch) ${ANONYMOUS}` });
+    });
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('gates after a %s to the page\'s own origin', async (method) => {
+      const s = await session(later('flow:buy:1'));
+      s.send({ ...login, method })();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates after a POST to an origin of apiOrigins', async () => {
+      const s = await session(later('flow:buy:1', { apiOrigins: ['http://api.test'] }));
+      s.send({ ...login, url: 'http://api.test/login' })();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it.each([
+      ['a POST to another site', { ...login, url: 'http://stats.test/collect' }],
+      ['a HEAD', { ...login, method: 'HEAD' }],
+      ['an OPTIONS', { ...login, method: 'OPTIONS' }],
+    ])('stays advisory after %s', async (_name, sent) => {
+      const s = await session(later('flow:buy:1'));
+      s.send(sent)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it('is judged by what was sent before the request left, not by when its answer came', async () => {
+      const s = await session(later('flow:buy:0'));
+      const answer = s.send(me);
+      s.send(login)();
+      answer();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it('gates a request that left after the POST, even while the POST has no answer', async () => {
+      const s = await session(later('flow:buy:1'));
+      s.send(login);
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates after a sign-in form that was sent from a tab the page opened', async () => {
+      const s = await session(later('flow:buy:1'));
+      const tab = fakePage();
+      s.page.emit('popup', tab);
+      s.send(login, tab);
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates a request that was not seen leaving', async () => {
+      const s = await session(later('flow:buy:0'));
+      const request = { url: () => me.url, method: () => 'GET', resourceType: () => 'fetch', headers: () => ({}) };
+      s.page.emit('response', { status: () => 401, request: () => request });
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('is still advisory while a page loads, whatever was sent before', async () => {
+      const s = await session({ anonymous: true });
+      s.send(login)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+  });
+
+  const META: ReportMeta ={ toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: APP, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
   const reportOf = (raws: RawFinding[]) => {
     const findings = raws.map((raw): RunOutcome['findings'][number] => ({ ...raw, route: '/a', url: `${APP}/a`, viewport: 375, evidence: {} }));
     const outcome: RunOutcome = { pages: [], findings, flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-23T12:00:00.000Z', durationMs: 1, budgetExhausted: false };

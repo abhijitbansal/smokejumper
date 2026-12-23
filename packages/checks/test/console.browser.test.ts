@@ -165,6 +165,7 @@ describe('console check on what comes from frames (D454)', () => {
         '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
         '/frames/trigger-refused-403.html': page(iframe(`${other.url}/refused-403`)),
         '/frames/trigger-refused-200.html': page(iframe(`${other.url}/refused-200`)),
+        '/frames/trigger-refused-both.html': page(iframe(`${other.url}/refused-403`) + iframe(`${other.url}/refused-200`)),
       },
     });
   });
@@ -210,5 +211,12 @@ describe('console check on what comes from frames (D454)', () => {
     expect(r.findings[0]).toMatchObject({ gating: true });
     expect(r.findings[0]!.message).toContain("Refused to display");
     expect(r.findings[0]!.message).not.toContain('not gating');
+  });
+
+  // only true if the message names the whole address: with the origin alone, the two refusals cannot be told apart
+  it('still gates a frame that answered 200 next to one of the same site that answered 403', async () => {
+    const r = await run('trigger-refused-both');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.flatMap((f) => [f, ...(f.alsoSeen ?? [])]).map((f) => f.gating)).toContain(true);
   });
 });

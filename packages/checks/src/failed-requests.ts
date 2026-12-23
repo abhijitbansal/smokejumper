@@ -14,7 +14,9 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
 const REFUSED_FAILURE = /^net::ERR_(?:HTTP2_PROTOCOL_ERROR|CONNECTION_RESET|EMPTY_RESPONSE)$/;
 const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers; open the page yourself to check)';
 const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
-const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
+// a request with one of these changes nothing on the server, so it cannot have signed anyone in
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+const CORS_URL =/Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
   target: string;
@@ -67,6 +69,10 @@ interface Target {
 class FailedRequestsSession implements CheckSession {
   private readonly seen = new Map<string, Target>();
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
+  /** The requests that left while nothing could have signed the visitor in. */
+  private readonly beforeSignIn = new WeakSet<Request>();
+  /** The pass has sent the app a request that may have signed the visitor in. */
+  private wrote = false;
 
   constructor(private readonly ctx: CheckContext) {
     for (const suppression of ctx.suppressions) {
@@ -126,6 +132,17 @@ class FailedRequestsSession implements CheckSession {
     return true;
   }
 
+  /**
+   * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
+   * its own; after it, a step of a flow can sign in through one, and a sign-in form is sent with a method that writes.
+   */
+  private onSent(req: Request): void {
+    if (this.ctx.phase() === 'load' || !this.wrote) this.beforeSignIn.add(req);
+    if (SAFE_METHODS.has(req.method())) return;
+    const { origin } = new URL(req.url());
+    if (origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin)) this.wrote = true;
+  }
+
   /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
   private onResponse(res: Response): void {
     const status = res.status();
@@ -139,9 +156,8 @@ class FailedRequestsSession implements CheckSession {
     const path = pathOf(req.url());
     const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
     const type = req.resourceType();
-    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455).
-    // Only while the page loads: a later step of a flow may have signed the visitor in through the page's own form
-    const unsigned = status === 401 && this.ctx.anonymous === true && this.ctx.phase() === 'load' && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
+    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455)
+    const unsigned = status === 401 && this.ctx.anonymous === true && this.beforeSignIn.has(req) && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
     this.add({
       target: `${req.method()} ${path} ${status}`,
       message: `${req.method()} ${path} returned ${status} (${type})${unsigned ? ANONYMOUS_NOTE : ''}`,
@@ -193,6 +209,9 @@ class FailedRequestsSession implements CheckSession {
   }
 
   async setup(page: Page): Promise<void> {
+    page.on('request', (req) => this.onSent(req));
+    // a sign-in form may be sent from a tab that a flow opened
+    page.on('popup', (tab) => tab.on('request', (req) => this.onSent(req)));
     page.on('response', (res) => this.onResponse(res));
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
