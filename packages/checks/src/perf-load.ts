@@ -4,7 +4,7 @@
  */
 import type { Page } from 'playwright';
 import { hasListedQuery } from '@smokejumper/spec';
-import { hashQueryListed, isDestructivePath, isStaticFile, recordRequests, type RequestLogEntry } from '@smokejumper/core';
+import { hashQueryListed, isDestructivePath, isStaticFile, namesMoreThanTheWord, recordRequests, type RequestLogEntry } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import type { SecondLoad } from './perf-audits';
 
@@ -61,16 +61,19 @@ const placeOf = (address: string): string => (URL.canParse(address) ? new URL(ad
 export const actsByQuery = (address: string, excludeQuery: readonly string[]): boolean =>
   URL.canParse(address) && (hasListedQuery(new URL(address), excludeQuery) || hashQueryListed(new URL(address), excludeQuery));
 
+/** The files that a page does not load for what the address does: a server can answer an image address by acting. */
+const INERT_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font']);
+
 /**
  * Whether the second load may send a request: it sends only what reads, so no other method, nothing that acts by its query
- * and no sign-out or delete address. A static file is one by what it is, as in a signed-in pass: a lazy component is often
- * called `DeleteDialog.js`.
+ * and no sign-out or delete address. One script, style sheet or font at such an address is asked for again: a file whose
+ * name holds more than the word, in no folder that is one, as a lazy component called `DeleteDialog.js`.
  */
 export function maySend(method: string, address: string, resourceType: string, excludeQuery: readonly string[]): boolean {
   if (!['GET', 'HEAD'].includes(method) || actsByQuery(address, excludeQuery)) return false;
   if (!URL.canParse(address)) return true;
   const { pathname } = new URL(address);
-  return !isDestructivePath(pathname) || isStaticFile(resourceType, pathname);
+  return !isDestructivePath(pathname) || (INERT_TYPES.has(resourceType) && isStaticFile(resourceType, pathname) && namesMoreThanTheWord(pathname));
 }
 
 /** The entries of the second load that ask what `suspect` asked: the same address, or else the same path with another query. */
@@ -117,7 +120,8 @@ function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: 
 /**
  * Loads `url` once more, in a page of its own in the same context: the same sign-in, guards and headers. The request log
  * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends only what `maySend`
- * allows, connects no WebSocket and opens no window: what the page writes when it loads was written once already. An error
+ * allows, connects no WebSocket of the page or its frames and stubs `window.open`: what the page writes when it loads was
+ * written once already. A worker keeps a real WebSocket, and a new tab opened by a form or a link has no guard. An error
  * page or another document is no second measure of this one, however quick it is.
  */
 export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, excludeQuery: readonly string[], suspects: readonly Suspect[] = []): Promise<SecondLoad> {

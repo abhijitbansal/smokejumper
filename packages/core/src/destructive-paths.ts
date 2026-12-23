@@ -63,7 +63,7 @@ const FILE_EXTENSION = /\.(?:[cm]?js|jsx|tsx?|vue|svelte|css|s[ac]ss|less|woff2?
  * Whether the destructive word of a path is only part of its file name: `delete-icon.png`, not `sign_out.png`,
  * `logout.gif`, or a file below a folder that carries such a word (`/logout/pixel.gif`).
  */
-function namesMoreThanTheWord(pathname: string): boolean {
+export function namesMoreThanTheWord(pathname: string): boolean {
   const folders = pathname.split('/').map(decodeSegment).join('/').split('/');
   const name = (folders.pop() ?? '').replace(FILE_EXTENSION, '').toLowerCase().replace(/[-_]/g, '');
   return !isDestructivePath(folders.join('/')) && !(DESTRUCTIVE_WORDS as readonly string[]).includes(name);

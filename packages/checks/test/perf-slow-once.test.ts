@@ -6,7 +6,9 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckContext, RawFinding, RequestLogEntry } from '@smokejumper/core';
+import { DEFAULT_EXCLUDE_QUERY } from '@smokejumper/spec';
 import { perf } from '../src/perf';
+import { maySend } from '../src/perf-load';
 
 const APP = 'http://app.test';
 const PAGE = `${APP}/report`;
@@ -200,6 +202,31 @@ describe('perf: a slow request is reported only when a second load is slow too',
       second: [answers('/api/x', 100), answers('/api/item?action=delete&id=1', 100), script('/logout?callback=done'), script('/assets/DeleteDialog.js')],
     });
     expect(result.aborted).toEqual([`${APP}/api/item?action=delete&id=1`, `${APP}/logout?callback=done`]);
+  });
+});
+
+// a server answers a script too (JSONP, a sign-out pixel): a file name is no proof when it is the word itself
+describe('maySend: a file at an address with a sign-out or delete word', () => {
+  it.each<[string, string]>([
+    ['script', '/session/logout.js?callback=x'],
+    ['script', '/items/1/delete.js'],
+    ['script', '/delete/1.js'],
+    ['stylesheet', '/logout.css'],
+    ['image', '/logout.gif'],
+    ['image', '/logout-pixel.gif'],
+    ['image', '/unsubscribe_1x1.gif'],
+    ['image', '/logout/pixel.gif'],
+  ])('is not asked for again: %s %s', (type, path) => {
+    expect(maySend('GET', APP + path, type, DEFAULT_EXCLUDE_QUERY)).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    ['script', '/assets/DeleteDialog.js'],
+    ['script', '/assets/delete-B3xK9a.js'],
+    ['stylesheet', '/assets/logout-button.css'],
+    ['image', '/images/lamp.png'],
+  ])('is asked for again when its name holds more than the word, or none: %s %s', (type, path) => {
+    expect(maySend('GET', APP + path, type, DEFAULT_EXCLUDE_QUERY)).toBe(true);
   });
 });
 

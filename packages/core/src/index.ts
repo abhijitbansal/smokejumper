@@ -103,6 +103,7 @@ export {
   guardDestructiveRequests,
   isDestructivePath,
   isStaticFile,
+  namesMoreThanTheWord,
   maskPath,
   maskImagePath,
   maskPathKeepingWords,
