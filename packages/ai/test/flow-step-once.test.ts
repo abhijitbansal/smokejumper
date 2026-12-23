@@ -290,6 +290,33 @@ describe('a check that leaves its box as it was', () => {
     expect(warnings).toEqual([`account flow f step 0 ("${step}"): the click on the box did not change it`]);
   });
 
+  it.each<[Action['kind'] & ('check' | 'uncheck'), Action]>([
+    ['check', { kind: 'click', target: css('#order') }],
+    ['uncheck', fill('#name', 'Ann')],
+    ['check', { kind: 'wait', ms: 0 }],
+  ])('fails the step after a %s when another action follows, and does not make it', async (kind, next) => {
+    const fake = fakePage({ '#terms': { fails: `locator.${kind}: ${UNCHANGED}` }, '#order': {}, '#name': {} });
+    const { result, sent, warnings } = await runStep('Accept the terms and order', [{ kind, target: css('#terms') }, next], fake);
+    expect(sent).toEqual([kind]);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'cache', error: `the box did not change; ${NOTHING_ELSE('clicked')}` }] });
+    expect(warnings).toEqual([]);
+  });
+
+  it('makes the action that follows when the box changes', async () => {
+    const fake = fakePage({ '#terms': {}, '#order': {} });
+    const { result, sent } = await runStep('Accept the terms and order', [{ kind: 'check', target: css('#terms') }, { kind: 'click', target: css('#order') }], fake);
+    expect(sent).toEqual(['check', 'click']);
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  it('passes with a warning when the check is the last action of the step', async () => {
+    const fake = fakePage({ '#order': {}, '#terms': { fails: `locator.check: ${UNCHANGED}` } });
+    const { result, sent, warnings } = await runStep('Order and accept the terms', [{ kind: 'click', target: css('#order') }, { kind: 'check', target: css('#terms') }], fake);
+    expect(sent).toEqual(['click', 'check']);
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+    expect(warnings).toEqual(['account flow f step 0 ("Order and accept the terms"): the click on the box did not change it']);
+  });
+
   it('fails the step on any other fault after the click, and checks once', async () => {
     const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: 'locator.check: Timeout 100ms exceeded.' } });
     const { result, sent, warnings } = await runStep('Check "Gift wrap"', null, fake);
