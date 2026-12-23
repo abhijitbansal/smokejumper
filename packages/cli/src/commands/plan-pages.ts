@@ -93,6 +93,8 @@ function skippedPage(url: string, r: { status: number | null; error?: string | u
 /** The route of a drafted page: the path it was served at, with its trailing slash (D229). */
 export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
+const hasQuery = (page: Crawled): boolean => new URL(page.url).search !== '';
+
 const trimSlash = (pathname: string): string => (pathname.length > 1 ? withoutTrailingSlashes(pathname) : pathname);
 
 /** What a crawl keeps while it walks: where it may go, what it has seen and what it did not request or could not read. */
@@ -197,8 +199,14 @@ export async function crawlAll(
     const results = await visitFrontier(browser, frontier, state, config, withScreenshot, pages.length > 0);
     const found: string[] = [];
     for (const page of results) {
-      if (!page || pages.length >= config.crawl.maxPages) continue;
-      if (pages.some((p) => p.pathname === page.pathname)) continue;
+      if (!page) continue;
+      const seenAt = pages.findIndex((p) => p.pathname === page.pathname);
+      if (seenAt >= 0) {
+        // reached without a query too: that address is the page, and the query was one way of linking to it
+        if (hasQuery(pages[seenAt] as Crawled) && !hasQuery(page)) pages[seenAt] = page;
+        continue;
+      }
+      if (pages.length >= config.crawl.maxPages) continue;
       pages.push(page);
       followLinks(page, state, found);
     }

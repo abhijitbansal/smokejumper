@@ -19,7 +19,8 @@ import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom, runUser } from './run-name';
-import { atPageAddress, draftLabel, queryLeftOutLines,todayUtc, writeDrafts, type DraftFormat, type QueryLeftOut } from './plan-write';
+import { checkDraftParses, draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { atPageAddress, credentialPathLine, holdsCredentialPath, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
 import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
@@ -203,11 +204,18 @@ async function writeAndReport(
   const { config, baseURL, specsDir } = setup;
   // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
   // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
-  const planned = drafts.map(({ route, draft }) => ({
-    route,
-    draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
-    flows: draft.frontmatter.flows,
-  }));
+  // the check `plan --ingest` makes of an answer: a file the next run could not read is not written
+  const planned = drafts
+    .map((d) => ({ ...d, draft: { ...d.draft, frontmatter: { ...d.draft.frontmatter, flows: [] } }, flows: d.draft.frontmatter.flows }))
+    .filter(({ route, draft }) => {
+      try {
+        checkDraftParses({ specsDir, root: config.root, baseURL }, route, draft, options.format, { who: { model: config.model.planner }, day: todayUtc() });
+        return true;
+      } catch (e) {
+        io.err(`warning: skipped ${plainLine(redactText(route))}: the spec file would not parse: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
+        return false;
+      }
+    });
   const written = await writeDrafts({
     specsDir,
     root: config.root,
@@ -218,13 +226,13 @@ async function writeAndReport(
     ...(options.format !== undefined ? { format: options.format } : {}),
   });
   setOutcome(io, 'plan', { drafted: written.length });
-  const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
-  const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
+  const byModel = planned.filter((d) => d.draft.drafted === 'model').length;
+  const kinds = byModel === 0 ? 'skeletons' : byModel === planned.length ? `${byModel} by the model` : `${byModel} by the model, ${planned.length - byModel} skeletons`;
   io.err(
     `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
   );
   for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
-  for (const d of drafts) if (d.queryLeftOut.length > 0) io.err(queryLeftOutLines(d.route, d.queryLeftOut));
+  for (const d of planned) if (d.queryLeftOut.length > 0) io.err(queryLeftOutLines(d.route, d.queryLeftOut));
   if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
   if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
   return proposeFlows({
@@ -260,7 +268,15 @@ async function draftSpecs(io: Io, setup: PlanSetup, requests: readonly RouteRequ
   }
 
   const fresh = crawled.filter((p) => !routeCovered(specs, baseURL, p.pathname));
-  const drafts = await draftPages(fresh, client, config, savedTextScrubberOf(config, io.env));
+  const scrub = savedTextScrubberOf(config, io.env);
+  // refused before the model is asked: a page whose path holds a credential gets no spec
+  const open = fresh.filter((p) => {
+    const path = scrub(routeOf(p));
+    if (!holdsCredentialPath(path)) return true;
+    io.err(credentialPathLine(path));
+    return false;
+  });
+  const drafts = await draftPages(open, client, config, scrub);
   return writeAndReport(io, setup, options, drafts, crawled.length - fresh.length, client, llmLogDir);
 }
 
