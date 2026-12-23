@@ -32,7 +32,10 @@ const HANDLED = {
   ],
 };
 
-/** Besides `data-*`, what a person or a script can tell two links to one address apart by; `alt` is a picture's inside. */
+/**
+ * Besides `data-*`, what a person or a script can tell two links to one address apart by; `alt` is a picture's inside. An
+ * empty `alt`, or one that only says the link's own name, tells nothing.
+ */
 const TOLD_APART = ['id', 'title', 'aria-label', 'aria-describedby', 'aria-labelledby', 'alt'];
 
 /**
@@ -76,7 +79,7 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
       nodes.map((node) => {
         const at = node.closest(selector);
         // nothing of an element that is no link is read: a page can act on a read, and the reason reads its name after this
-        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null, data: '' };
+        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null, data: '', own: '', saidByPicture: false };
         const href = at.getAttribute('href')?.trim() ?? '';
         const role = at.getAttribute('role');
         const attributes = [at, ...at.querySelectorAll('*')].flatMap((e) => [...e.attributes]);
@@ -91,8 +94,15 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const plain = href !== '' && !placeholder && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && path(at.href) !== path(location.href);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
         const tells = (name: string): boolean => apart.includes(name) || (name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix)));
-        const data = JSON.stringify(attributes.filter(({ name }) => tells(name)).map(({ name, value }) => `${name}=${value}`).sort());
-        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data };
+        /** Words compared whatever their case and the space in them. */
+        const words = (text: string | null): string => (text ?? '').replace(/\s+/g, '').toLowerCase();
+        const alts = attributes.filter(({ name }) => name === 'alt').map(({ value }) => words(value));
+        // the link's own name: its label, else the words written in it, else what its pictures say
+        const own = words(at.getAttribute('aria-label')) || words(at.textContent) || alts.join('');
+        const idle = (name: string, value: string): boolean => name === 'alt' && (words(value) === '' || words(value) === own);
+        const data = JSON.stringify(attributes.filter(({ name, value }) => tells(name) && !idle(name, value)).map(({ name, value }) => `${name}=${value}`).sort());
+        const saidByPicture = own !== '' && alts.includes(own);
+        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data, own, saidByPicture };
       }),
     { selector: control, handled: HANDLED, untelling: UNTELLING, apart: TOLD_APART },
   );
@@ -102,6 +112,8 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
   if (first === undefined || places.length < found.length) return 'unclear';
   if (new Set(places.map((place) => JSON.stringify(place))).size > 1) return 'different';
   if (new Set(found.map((match) => match.data)).size > 1) return 'unclear';
+  // an `alt` set aside as a link's name is nothing to set aside when the links are not under one name
+  if (found.some((match) => match.saidByPicture) && new Set(found.map((match) => match.own)).size > 1) return 'unclear';
   const url = new URL(first.url);
   return destructiveRoute(url) !== undefined || hasListedQuery(url, listed) || hashQueryListed(url, listed) ? 'acting' : 'one';
 }

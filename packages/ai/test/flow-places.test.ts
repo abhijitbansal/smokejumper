@@ -14,6 +14,8 @@ class FakeLink {
     private readonly written: Attributes,
     private readonly inside: Attributes | undefined,
     private readonly base: string,
+    /** the text written in the link, which the alt of a picture is no part of */
+    readonly textContent = '',
   ) {}
   closest(): this {
     return this;
@@ -38,9 +40,17 @@ class FakeLink {
   }
 }
 
+interface Page {
+  /** one element in each link */
+  inside?: [Attributes | undefined, Attributes | undefined];
+  /** the text written in each link */
+  text?: [string, string];
+  base?: string;
+}
+
 /** What two links of one name on the page at `PAGE` are; `base` is where the page resolves addresses from. */
-function placesOfTwo(first: Attributes, second: Attributes, { inside, base = PAGE }: { inside?: [Attributes, Attributes]; base?: string } = {}) {
-  const nodes = [new FakeLink(first, inside?.[0], base), new FakeLink(second, inside?.[1], base)];
+function placesOfTwo(first: Attributes, second: Attributes, { inside, text, base = PAGE }: Page = {}) {
+  const nodes = [new FakeLink(first, inside?.[0], base, text?.[0]), new FakeLink(second, inside?.[1], base, text?.[1])];
   const matches = { evaluateAll: async (read: (n: unknown[], arg: unknown) => unknown, arg: unknown) => read(nodes, arg) };
   return placesOf(matches as unknown as PwLocator, 'a', []);
 }
@@ -64,7 +74,27 @@ describe('two links of one name', () => {
     expect(await placesOfTwo(link, link, { inside: [{ alt: 'Ann' }, { alt: 'Bob' }] })).toBe('unclear');
   });
 
-  it.each(['_', 'data-on-click', 'data-on-click__debounce.500ms', 'data-on:click', 'data-on:click__once', 'data-turbo-stream', 'data-modal-toggle', 'data-ajax', 'popovertarget'])(
+  // a logo link and a text link: the picture's words say nothing that the link's name does not
+  it.each(['', '  ', 'Acme', '  ACME ', 'Ac me'])('are one choice when one is a picture with the alt "%s" and the other says its name', async (alt) => {
+    expect(await placesOfTwo(link, link, { inside: [{ alt }, undefined], text: ['', 'Acme'] })).toBe('one');
+  });
+
+  it('are one choice when the empty alt of a picture stands beside the text of one', async () => {
+    expect(await placesOfTwo(link, link, { inside: [{ alt: '' }, undefined], text: ['Acme', ' Acme '] })).toBe('one');
+  });
+
+  it('are one choice when a picture repeats the words written beside it', async () => {
+    expect(await placesOfTwo(link, link, { inside: [{ alt: 'Acme' }, undefined], text: ['Acme', 'Acme'] })).toBe('one');
+  });
+
+  it.each<[string, string, string]>([
+    ['says other than the other link', 'Acme logo', ''],
+    ['says other than the text beside it', 'Partner', 'Acme'],
+  ])('are not one choice when the alt of one %s', async (_what, alt, beside) => {
+    expect(await placesOfTwo(link, link, { inside: [{ alt }, undefined], text: [beside, 'Acme'] })).toBe('unclear');
+  });
+
+  it.each(['_', 'data-on-click','data-on-click__debounce.500ms', 'data-on:click', 'data-on:click__once', 'data-turbo-stream', 'data-modal-toggle', 'data-ajax', 'popovertarget'])(
     'are not one choice when both are handled by %s',
     async (name) => {
       expect(await placesOfTwo({ ...link, [name]: 'x' }, { ...link, [name]: 'x' })).toBe('unclear');
