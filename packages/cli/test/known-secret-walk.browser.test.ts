@@ -182,7 +182,7 @@ describe('a known secret in the route a crawl found', () => {
   });
   afterAll(() => crawled.close());
 
-  it('stays in the route and in the names of the files made from it, and nowhere else', { timeout: 60_000 }, async () => {
+  it('stays in the route, and is in no file name and nowhere else in the report', { timeout: 60_000 }, async () => {
     const dir = await tempProject({ 'smokejumper.config.yaml': config({ baseURL: crawled.url }) });
     const r = await runCli(['crawl', crawled.url, '--max-pages', '3'], { cwd: dir });
     const { report } = await latestRun(dir);
@@ -191,19 +191,8 @@ describe('a known secret in the route a crawl found', () => {
     expect(r.stderr).toContain('/data/REDACTED/list@1440');
     expect(r.stderr.includes(HEAD)).toBe(false);
     expect(report.findings.map((f: { message: string }) => f.message)).toContain('console.error: token REDACTED rejected');
-    expect([...holders(report)].sort()).toEqual([
-      'findings[].evidence.requestLog',
-      'findings[].evidence.screenshot',
-      'findings[].evidence.trace',
-      'findings[].route',
-      'pages[].requestLog',
-      'pages[].route',
-      'pages[].screenshot',
-      'pages[].screenshotFull',
-      // the slices of the full page are named from the route too (D442)
-      'pages[].screenshotParts[]',
-      'pages[].snapshot',
-      'pages[].trace',
-    ]);
+    // the files of the pass are named from the masked route (D452)
+    expect([...holders(report)].sort()).toEqual(['findings[].route', 'pages[].route']);
+    expect(report.pages.some((p: { screenshot?: string }) => p.screenshot?.includes('redacted'))).toBe(true);
   });
 });

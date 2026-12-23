@@ -209,7 +209,7 @@ describe('a 401', () => {
     });
   });
 
-  const META: ReportMeta ={ toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: APP, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+  const META: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: APP, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
   const reportOf = (raws: RawFinding[]) => {
     const findings = raws.map((raw): RunOutcome['findings'][number] => ({ ...raw, route: '/a', url: `${APP}/a`, viewport: 375, evidence: {} }));
     const outcome: RunOutcome = { pages: [], findings, flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-23T12:00:00.000Z', durationMs: 1, budgetExhausted: false };

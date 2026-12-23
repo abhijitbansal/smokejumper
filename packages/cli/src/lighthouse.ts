@@ -22,7 +22,7 @@ export const SKIP_NO_PORT = `lighthouse: skipped: the browser was connected thro
 export const SKIP_REFUSED = 'lighthouse: skipped: the site refused pages of this run, and a Lighthouse run would load its pages again';
 export const SKIP_HTTP = "lighthouse: skipped: http.headers and http.credentials cannot be limited to the app's origin in a Lighthouse run";
 
-const CATEGORIES =['performance', 'accessibility', 'best-practices', 'seo'];
+const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 const MAX_OPPORTUNITIES = 5;
 const NOT_INSTALLED = `--lighthouse needs the lighthouse package, which is not installed. Install it with: npm i -D lighthouse@${LIGHTHOUSE_VERSION}`;
 

@@ -39,7 +39,7 @@ interface Sides {
   toLoaded: ReadonlyMap<string, readonly PageRec[]>;
   skipped: ReadonlySet<string>;
   refused: ReadonlySet<string>;
-  named:(pathname: string) => boolean | undefined;
+  named: (pathname: string) => boolean | undefined;
 }
 
 function sidesOf(from: RunRec, to: RunRec): Sides {
@@ -53,7 +53,7 @@ function sidesOf(from: RunRec, to: RunRec): Sides {
     toLoaded: routesOf(to),
     skipped: new Set(to.pages.filter((p) => p.skipped).map((p) => p.route)),
     refused: new Set(to.pages.filter((p) => p.refused).map((p) => p.route)),
-    named:storedGlobsMatcher(to.excluded?.globs ?? []),
+    named: storedGlobsMatcher(to.excluded?.globs ?? []),
   };
 }
 

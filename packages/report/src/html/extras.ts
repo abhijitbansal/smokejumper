@@ -207,7 +207,7 @@ export type CoverageKind =
  * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions;
  * `unread-links`: the crawl could not read the links of its start page.
  */
-export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'refused' | 'unread-links' |'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'refused' | 'unread-links' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
 
 /**
  * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is
