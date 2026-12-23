@@ -3,7 +3,7 @@ import { cacheKey } from './cache';
 import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError, whyUnresolved } from './flow-actions';
 import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type StepTrace } from './flow-types';
-import { refusingMask } from './mask-address';
+import { refusingMask } from './mask-answer';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseStepRule } from './rules';
 import { ResolverStepOutputSchema, type Action, type CacheEntry } from './schemas';
