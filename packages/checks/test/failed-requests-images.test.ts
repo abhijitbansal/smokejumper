@@ -18,6 +18,10 @@ interface Image {
   complete?: boolean;
   hidden?: boolean;
   box?: [number, number];
+  /** where the box starts, from the top left of the screen */
+  at?: [number, number];
+  /** the computed values that are not `auto` */
+  css?: Record<string, string>;
   attributes?: Record<string, string>;
 }
 
@@ -30,13 +34,17 @@ interface Answer {
   from?: string;
 }
 
-const element = ({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], attributes = {} }: Image) => ({
+/** How far the made-up page is scrolled down. */
+const SCROLLED = 1000;
+
+const element = ({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], at = [0, 0], css = {}, attributes = {} }: Image) => ({
   src,
   currentSrc: src,
   naturalWidth,
   complete,
   checkVisibility: () => !hidden,
-  getBoundingClientRect: () => ({ width: box[0], height: box[1] }),
+  computedStyleMap: () => ({ get: (property: string) => css[property] ?? 'auto' }),
+  getBoundingClientRect: () => ({ width: box[0], height: box[1], left: at[0], top: at[1], right: at[0] + box[0], bottom: at[1] + box[1] }),
   getAttribute: (name: string) => attributes[name] ?? null,
 });
 
@@ -50,7 +58,7 @@ async function findings(answers: Answer[], images: Image[], ctx: Partial<CheckCo
   const page = {
     ...emitter(),
     context: () => context,
-    evaluate: async (expression: string) => new Function('document', `return (${expression});`)({ images: images.map(element) }) as unknown,
+    evaluate: async (expression: string) => new Function('document', 'window', `return (${expression});`)({ images: images.map(element) }, { scrollX: 0, scrollY: SCROLLED }) as unknown,
   };
   const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page as unknown as Page);
@@ -101,6 +109,14 @@ describe('an image of another origin that the page shows a gap for', () => {
   it('is reported when it has no size of its own, which leaves no box at all', async () => {
     expect(await findings([{ url: `${CDN}/a.png`, status: 404 }], [{ src: `${CDN}/a.png`, box: [0, 0] }])).toHaveLength(1);
   });
+
+  it.each<[string, Partial<Image>]>([
+    ['reaches into the document from its left edge', { at: [-50, 0] }],
+    ['is above the screen and below the top of a scrolled page', { at: [0, -500] }],
+    ['is right of the screen, as the next slide of a carousel is', { at: [5000, 0] }],
+  ])('is reported when it %s', async (_name, image) => {
+    expect(await findings([{ url: `${CDN}/a.png`, status: 404 }], [{ src: `${CDN}/a.png`, ...image }])).toHaveLength(1);
+  });
 });
 
 describe('an image of another origin that leaves no gap', () => {
@@ -111,6 +127,11 @@ describe('an image of another origin that leaves no gap', () => {
     ['is a pixel by its attributes', [{ src: `${CDN}/p.gif`, box: [0, 0], attributes: { width: '1', height: '1' } }]],
     ['is a pixel by its box', [{ src: `${CDN}/p.gif`, box: [1, 1] }]],
     ['is hidden', [{ src: `${CDN}/p.gif`, hidden: true }]],
+    ['lies wholly left of the document', [{ src: `${CDN}/p.gif`, at: [-9999, 0] }]],
+    ['lies wholly above the document', [{ src: `${CDN}/p.gif`, at: [0, -9999] }]],
+    ['has a width of 0 from CSS', [{ src: `${CDN}/p.gif`, css: { width: '0px' } }]],
+    ['has a height of 0 from CSS', [{ src: `${CDN}/p.gif`, css: { height: '0px' } }]],
+    ['is capped at a width of 0', [{ src: `${CDN}/p.gif`, css: { 'max-width': '0px' } }]],
     ['loaded after all, on a second try', [{ src: `${CDN}/p.gif`, naturalWidth: 300 }]],
     ['is still loading', [{ src: `${CDN}/p.gif`, complete: false }]],
   ])('is not reported when it %s', async (_name, images) => {
