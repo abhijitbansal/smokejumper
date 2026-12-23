@@ -29,6 +29,10 @@ export interface Crawled {
   ariaSnapshot: string;
   links: string[];
   screenshot?: Buffer;
+  /** those of `links` that open a new tab; read with `narrowWidth` */
+  newTabLinks?: string[];
+  /** those of `links` that the wide page shows and the page at `narrowWidth` does not */
+  narrowHiddenLinks?: string[];
 }
 
 /** The start of the `error` of a page that was refused because it ended on, or was sent to, another origin. */
@@ -113,6 +117,30 @@ export interface NotCrawled {
 /** One read of the page, given at most this long: the page may keep its own thread busy without end. */
 type Read = <T>(work: Promise<T>) => Promise<T>;
 
+/** The addresses of the links that are drawn, at the size the page has now. */
+const shownLinks = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('a[href]'))
+      .filter((a) => a.getClientRects().length > 0 && getComputedStyle(a).visibility !== 'hidden')
+      .map((a) => (a as HTMLAnchorElement).href),
+  );
+
+/**
+ * What a pack says of the links of a page beyond their addresses. It narrows the page, so it is read last, after the text
+ * and the picture. A page that will not say costs the marks, never the page.
+ */
+async function linkMarks(page: Page, narrowWidth: number, read: Read): Promise<Pick<Crawled, 'newTabLinks' | 'narrowHiddenLinks'>> {
+  try {
+    const newTabLinks = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href][target="_blank"]')).map((a) => (a as HTMLAnchorElement).href)));
+    const wide = await read(shownLinks(page));
+    await read(page.setViewportSize({ width: narrowWidth, height: 900 }));
+    const narrow = new Set(await read(shownLinks(page)));
+    return { newTabLinks, narrowHiddenLinks: wide.filter((link) => !narrow.has(link)) };
+  } catch {
+    return {};
+  }
+}
+
 /** What the planner reads of a loaded page: its URL, title, the whole accessibility snapshot, its links and, when asked, a screenshot. */
 async function readCrawled(page: Page, final: URL, links: string[], withScreenshot: boolean, read: Read): Promise<Crawled> {
   return {
@@ -181,6 +209,8 @@ export async function visit(
   readMs: number = READ_TIMEOUT_MS,
   /** `crawl.excludeQuery`: a visit with http access follows no redirect to a hash whose query holds one of these */
   excludeQuery: readonly string[] = [],
+  /** the narrowest width of the config, for a plan pack: the links are then marked (`linkMarks`) */
+  narrowWidth?: number,
 ): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
@@ -235,8 +265,9 @@ export async function visit(
         const hidden = excluded();
         if (hidden !== undefined) return hidden;
         const crawled = await readCrawled(page, final, links, withScreenshot, read);
+        const marks = narrowWidth === undefined ? {} : await linkMarks(page, narrowWidth, read);
         // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
-        return excluded() ?? crawled;
+        return excluded() ?? { ...crawled, ...marks };
       } catch (e) {
         // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
         return { status: null, error: notRead(e) };

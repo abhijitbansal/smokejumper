@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { clipLine } from '@smokejumper/ai';
+import { clipLine, parseStepRule } from '@smokejumper/ai';
 import { createRunDir, redactText, savedPageText } from '@smokejumper/core';
-import { MAX_SUMMARY_CHARS, MAX_TAGS } from '@smokejumper/spec';
+import { MAX_SUMMARY_CHARS, MAX_TAGS, screensOf } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { Scrub } from '../provenance/known-secrets';
 import { savedTextScrubberOf } from '../provenance/run-setup';
@@ -67,6 +67,20 @@ export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 export const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
+const CUT_MARK = '\n[truncated]';
+/** The longest half line that is dropped whole; a longer one is cut after its last whole word. */
+const MAX_DROPPED_LINE = 300;
+
+/** `savedPageText` cut at the end of a line, so that no name is left half written; `cut` says that there was more. */
+function pageTextOf(snapshot: string): { text: string; cut: boolean } {
+  const saved = savedPageText(snapshot, MAX_PAGE_TEXT_CHARS);
+  if (!saved.endsWith(CUT_MARK)) return { text: saved, cut: false };
+  const kept = saved.slice(0, -CUT_MARK.length);
+  const lineEnd = kept.lastIndexOf('\n');
+  const end = lineEnd >= 0 && kept.length - lineEnd <= MAX_DROPPED_LINE ? lineEnd : kept.search(/\s\S*$/);
+  return { text: `${end < 0 ? kept : kept.slice(0, end)}${CUT_MARK}`, cut: true };
+}
+
 /**
  * Writes the screenshot (`plan/<n>.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
  * entry of `pack.json`. The page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its
@@ -76,8 +90,15 @@ export async function writePackRoute(runDir: string, n: number, page: Crawled, r
   const screenshot = join('plan', `${n}.png`);
   const snapshot = join('plan', `${n}.yml`);
   if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
-  await writeFile(join(runDir, snapshot), `${savedPageText(page.ariaSnapshot, MAX_PAGE_TEXT_CHARS)}\n`);
+  const { text, cut } = pageTextOf(page.ariaSnapshot);
+  await writeFile(join(runDir, snapshot), `${text}\n`);
   const { links, leftOut } = packLinks(page.links, baseURL, shared);
+  // the marked links are listed ones, under the text they are listed by
+  const marked = (all: readonly string[] | undefined): string[] => {
+    const wanted = new Set(listedLinks(all ?? [], baseURL));
+    return links.filter((link) => wanted.has(link));
+  };
+  const [newTabLinks, narrowHiddenLinks] = [marked(page.newTabLinks), marked(page.narrowHiddenLinks)];
   return {
     route: redactText(route),
     url: redactText(page.url),
@@ -86,6 +107,9 @@ export async function writePackRoute(runDir: string, n: number, page: Crawled, r
     ...(leftOut > 0 ? { linksLeftOut: leftOut } : {}),
     ...(page.screenshot ? { screenshot } : {}),
     snapshot,
+    ...(cut ? { textCut: true as const } : {}),
+    ...(newTabLinks.length > 0 ? { newTabLinks } : {}),
+    ...(narrowHiddenLinks.length > 0 ? { narrowHiddenLinks } : {}),
   };
 }
 
@@ -175,6 +199,28 @@ const RULES = [
   '- A route you cannot say anything useful about may be left out of the answer: it is reported as `not drafted`. Do not invent a purpose to have something to write.',
 ];
 
+/** A list as a sentence says it: `a, b and c`. */
+const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** The controls a `Click` is looked for as, in the order of the run: read from the rule the run parses the step with. */
+function clickRoles(): string {
+  const roles = (parseStepRule('Click name') ?? []).flatMap((alt) => ('target' in alt && alt.target !== undefined && 'role' in alt.target ? [alt.target.role] : []));
+  return listed(roles.map((role) => (role === 'menuitem' ? 'menu item' : role)));
+}
+
+/** How a run reads what the agent writes: how a name is matched, and at which width a flow is played. */
+function runLines(widths: readonly number[] | undefined): string[] {
+  const lines = [
+    `- How a run finds the name of a \`Click\`: one visible control of that accessible name, asked as ${clickRoles()}; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken: write a name that only one has.`,
+    '- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.',
+  ];
+  if (widths !== undefined && widths.length > 0) {
+    const ascending = [...widths].sort((a, b) => a - b);
+    lines.push(`- A run plays each flow once, at the widest width of the config (${ascending.at(-1)} px). The page checks run at ${listed(ascending.map(String))} px.`);
+  }
+  return lines;
+}
+
 /** The attach block, as `review` writes it: the exact command, and how to run it the way `plan --pack` was run. */
 function attachLines(pack: PlanPack): string[] {
   return [
@@ -191,7 +237,42 @@ function attachLines(pack: PlanPack): string[] {
   ];
 }
 
-export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh' = 'draft'): string {
+/** The links that every route of the pack lists (a header, a footer); none with a single route. */
+function onEveryRoute(routes: readonly PlanPackRoute[]): string[] {
+  const [first, ...others] = routes;
+  if (first === undefined || others.length === 0) return [];
+  const sets = others.map((route) => new Set(route.links));
+  return first.links.filter((link) => sets.every((set) => set.has(link)));
+}
+
+/** One line of a link, with what is different about it: it opens a new tab, or the narrow page does not show it. */
+function linkLine(link: string, routes: readonly PlanPackRoute[], narrowest: number | undefined): string {
+  const marks = [
+    ...(routes.some((r) => r.newTabLinks?.includes(link)) ? ['opens a new tab'] : []),
+    ...(routes.some((r) => r.narrowHiddenLinks?.includes(link)) ? [narrowest === undefined ? 'hidden on a narrow screen' : `hidden at ${narrowest} px`] : []),
+  ];
+  return `${siteValue(link)}${marks.length === 0 ? '' : ` (${marks.join('; ')})`}`;
+}
+
+const narrowestOf = (pack: PlanPack): number | undefined => (pack.widths === undefined || pack.widths.length === 0 ? undefined : Math.min(...pack.widths));
+
+function linkLines(pack: PlanPack, route: PlanPackRoute, shared: readonly string[]): string[] {
+  const own = route.links.filter((link) => !shared.includes(link));
+  const more = route.linksLeftOut === undefined ? '' : `; ${route.linksLeftOut} more left out`;
+  const lines = own.map((link) => `  - ${linkLine(link, [route], narrowestOf(pack))}`);
+  if (shared.length === 0) {
+    return route.links.length === 0 ? ['- Links: none.'] : [`- Links (${route.links.length}, same-origin only${more}):`, ...lines];
+  }
+  if (own.length === 0) return [`- Links: the ${shared.length} on every route, and none of its own${more}.`];
+  return [`- Links (${own.length} of its own, same-origin only, beside the ${shared.length} on every route${more}):`, ...lines];
+}
+
+function sharedSection(pack: PlanPack, shared: readonly string[]): string[] {
+  if (shared.length === 0) return [];
+  return [`# Links on every route (${shared.length}, same-origin only)`, '', ...shared.map((link) => `- ${linkLine(link, pack.routes, narrowestOf(pack))}`), ''];
+}
+
+export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh' = 'draft', shared: readonly string[] = []): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [
     `## ${siteValue(route.route)}`,
@@ -199,15 +280,9 @@ export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft'
     `- URL: ${siteValue(route.url)}`,
     `- Title: ${route.title === '' ? '(none)' : siteValue([...route.title].slice(0, MAX_TITLE_SHOWN).join(''))}`,
     route.screenshot === undefined ? `- Screenshot: none was saved for this route; ${verb} from the page text only.` : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
-    `- Page text: ${abs(route.snapshot)}`,
+    `- Page text: ${abs(route.snapshot)}${route.textCut ? ' (cut: the page holds more than this file, so a name that is not in it may still be on the page)' : ''}`,
+    ...linkLines(pack, route, shared),
   ];
-  if (route.links.length === 0) {
-    lines.push('- Links: none.');
-  } else {
-    const more = route.linksLeftOut === undefined ? '' : `; ${route.linksLeftOut} more left out`;
-    lines.push(`- Links (${route.links.length}, same-origin only${more}):`);
-    for (const link of route.links) lines.push(`  - ${siteValue(link)}`);
-  }
   return lines.join('\n');
 }
 
@@ -218,6 +293,7 @@ export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft'
 export function renderPlanPackMarkdown(pack: PlanPack): string {
   const schema = join(pack.runDir, 'plan', 'drafts.schema.json');
   const n = pack.routes.length;
+  const shared = onEveryRoute(pack.routes);
   const out = [
     `# Plan pack: ${n} ${plural(n, 'route', 'routes')} of ${siteValue(pack.baseURL)}`,
     '',
@@ -232,6 +308,7 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
     '## Rules',
     '',
     ...RULES,
+    ...runLines(pack.widths),
     '',
     '## Answer',
     '',
@@ -242,10 +319,11 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
     '```',
     '',
     ...attachLines(pack),
+    ...sharedSection(pack, shared),
     `# Routes (${n})`,
     '',
   ];
-  for (const route of pack.routes) out.push(routeSection(pack, route), '');
+  for (const route of pack.routes) out.push(routeSection(pack, route, 'draft', shared), '');
   return `${out.join('\n').trimEnd()}\n`;
 }
 
@@ -303,6 +381,7 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
     specsDir,
     // only its path is used later (the url of a draft under a base path), so a credential in it is redacted
     baseURL: redactText(baseURL),
+    widths: screensOf(config.viewports).map((screen) => screen.width),
     routes,
     answerPath,
     ingestCommand: `smokejumper plan --ingest ${shellQuote(answerPath)}`,
