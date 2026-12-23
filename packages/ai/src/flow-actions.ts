@@ -21,6 +21,8 @@ export interface ActionScope {
   /** The stop on record for the whole flow (a navigation the guard stopped in any tab), or null. */
   halted: Halted;
   timeouts: Timeouts;
+  /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
+  followTab?: () => Promise<void>;
 }
 
 const POLL_MS = 100;
@@ -165,7 +167,9 @@ async function perform(scope: ActionScope, action: Action): Promise<string | und
 
 export async function runActions(scope: ActionScope, actions: Action[]): Promise<string | undefined> {
   let first: string | undefined;
-  for (const a of actions) {
+  for (const [index, a] of actions.entries()) {
+    // the next action of one step is for the tab the last one opened
+    if (index > 0) await scope.followTab?.();
     // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
     const stop = scope.halted();
     if (stop !== null) throw stop;

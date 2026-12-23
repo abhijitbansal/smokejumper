@@ -14,6 +14,8 @@ For each step the executor tries, in order:
 
 Every locator must resolve to exactly one visible element within 5 seconds. After each step it waits for network idle (at most 2 seconds) plus 300 ms.
 
+- **A click that opens a new tab (D436).** When a step opens a tab on the app's origin, the flow goes on in that tab: later steps and `expect` read it. The origin guard and the signed-in safety guard hold for the new tab before its first request. A tab on another origin fails the step with `the link opened a new tab on <host>`, with no retry and no model call. When an expectation fails and a tab was opened but not followed, the message says so. The page checks that listen during a flow (console, failed requests, request log) hear the first tab only.
+
 - **Healing.** When a cached action no longer works (a renamed button), rules and then the model produce new actions. The cache entry is rewritten with `healedFrom` holding the old actions, and the step is `healed` in the report. A cached step that fails with no model to heal it is `failed`.
 - **Assertions never heal (D34).** `expect` resolves once, by rules (`shows "text"`, `URL contains /path`) or by the model, and is cached. If a cached assertion fails, the flow fails; the model may propose a replacement, which appears in the report (`expect.proposed`) and is never written to the cache.
 - **Retry once.** A failed step retries the whole flow once from a fresh page load (`attempts: 2`). An unmet expectation is not retried.

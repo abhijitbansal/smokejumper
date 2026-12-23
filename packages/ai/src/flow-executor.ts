@@ -5,6 +5,7 @@ import { ActionCache } from './cache';
 import { msg, OffOriginError, SafetyStopError, settle, type Halted } from './flow-actions';
 import { resolveExpect } from './flow-expect';
 import { resolveStep } from './flow-step';
+import { NewTabError, watchTabs, type FlowTabs } from './flow-tabs';
 import type { FlowEnv, FlowRun, FlowRunCtx, Skip, StepTrace } from './flow-types';
 import type { ModelClient } from './model-client';
 import type { CacheEntry } from './schemas';
@@ -36,6 +37,7 @@ interface FlowAttempt {
   setPhase: (p: string) => void;
   counters: { calls: number };
   stoppedPath: () => string | null;
+  tabs: FlowTabs;
 }
 
 /** How the steps of a flow ended: a failed flow to return at once, or whether a step or the model skipped the rest. */
@@ -57,6 +59,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
     return path === null ? null : new SafetyStopError(path);
   };
   const ctx: FlowRunCtx = { page: a.page, base: a.base, guard: a.guard, halted: lateStop, timeouts: env.timeouts, env, spec: a.spec, flow: a.flow, cache, counters: a.counters };
+  ctx.followTab = () => followTab(ctx, a.tabs);
   try {
     return await runSteps(ctx, a, held);
   } finally {
@@ -66,6 +69,9 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
 
 async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Promise<FlowRun> {
   const steps: StepResult[] = [];
+  // A tab that the start page opens by itself must be heard of before the first step, or it would read as that step's.
+  // Only the short pause: waiting for an idle network here would let a late redirect of the page run before the step.
+  await ctx.page.waitForTimeout(ctx.timeouts.settleMs);
   const stepsEnd = await runStepLoop(ctx, a, held, steps);
   if ('failure' in stepsEnd) return stepsEnd.failure;
 
@@ -77,7 +83,10 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
 
   const { expectResult, skipped } = await runExpectation(ctx, a, steps.length, stepsEnd.skipped);
   if (expectResult?.status === 'failed') {
-    return { status: 'failed', steps, expect: expectResult, error: `expectation (${ctx.flow.expect}) not met: ${expectResult.error ?? ''}` };
+    // what was expected may be on a tab that no step opened, or on one the flow could not go on in
+    const note = a.tabs.hasUnfollowed() ? ' (a new tab was opened and not followed)' : '';
+    const error = `${expectResult.error ?? ''}${note}`;
+    return { status: 'failed', steps, expect: { ...expectResult, error }, error: `expectation (${ctx.flow.expect}) not met: ${error}` };
   }
   const status: FlowResult['status'] = skipped ?? (steps.some((s) => s.status === 'healed') ? 'healed' : 'passed');
   return { status, steps, ...(expectResult ? { expect: expectResult } : {}) };
@@ -94,6 +103,7 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
     }
     a.setPhase(`flow:${ctx.flow.id}:${index}`);
     trace.pending = undefined;
+    a.tabs.mark();
     const step = await resolveStep(ctx, trace, index, text);
     steps.push(step);
     if (step.status === 'failed') {
@@ -103,7 +113,8 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
     else {
       await settle(ctx);
       // the navigation that the step started after its action returned lands here, or in the next step
-      const late = ctx.halted();
+      // and a tab it opened is where the flow goes on, unless a stop is on record: then nothing is read from any tab
+      const late = ctx.halted() ?? (await openedElsewhere(ctx, a.tabs));
       if (late !== null) {
         steps[steps.length - 1] = { ...step, status: 'failed', error: late.message };
         return { failure: { status: 'failed', retryable: false, steps, error: `step ${index} ("${text}") failed: ${late.message}` } };
@@ -113,6 +124,25 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
     }
   }
   return { skipped };
+}
+
+/** Goes on in the tab the last actions opened, once it has settled. Throws `NewTabError` for one on another origin. */
+async function followTab(ctx: FlowRunCtx, tabs: FlowTabs): Promise<void> {
+  const next = await tabs.follow(ctx.page);
+  if (next === ctx.page) return;
+  ctx.page = next;
+  await settle(ctx);
+}
+
+/** `followTab` for the step loop: the tab on another origin is the step's failure, returned rather than thrown. */
+async function openedElsewhere(ctx: FlowRunCtx, tabs: FlowTabs): Promise<NewTabError | null> {
+  try {
+    await followTab(ctx, tabs);
+    return null;
+  } catch (e) {
+    if (e instanceof NewTabError) return e;
+    throw e;
+  }
 }
 
 /** The expectation of the flow, when it has one: skipped when a step was, else resolved. */
@@ -159,14 +189,19 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
   try {
     for (let attempt = 1; attempt <= 2; attempt++) {
       attempts = attempt;
+      // before the first goto, so that a tab the page opens while it loads is heard of
+      const tabs = watchTabs(page, guard, env.timeouts.actionMs);
       try {
         setPhase(`flow:${flow.id}:0`);
         await gotoStart(page, startUrl, guard);
-        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, stoppedPath: () => flowWatch?.path ?? null });
+        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, stoppedPath: () => flowWatch?.path ?? null });
       } catch (e) {
         if ((e as Error).name === 'CacheError') throw e;
         outcome = { status: 'error', steps: [], error: msg(e) };
         break;
+      } finally {
+        // a retry and the next flow start on the first page, with no tab of this attempt left
+        await tabs.close();
       }
       // only a failed step is retried; an unmet expectation is a result, not flakiness
       if (outcome.status !== 'failed' || !outcome.retryable) break;

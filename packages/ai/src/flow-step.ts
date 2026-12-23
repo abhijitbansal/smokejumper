@@ -1,6 +1,7 @@
 import { captureAriaSnapshot, type StepResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
 import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError } from './flow-actions';
+import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type StepTrace } from './flow-types';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseStepRule } from './rules';
@@ -44,6 +45,12 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     return done('failed', resolvedBy, new OffOriginError(origin).message);
   };
 
+  // a tab on another origin, seen between two actions of the step: as deterministic as leaving the app
+  const openedElsewhere = (e: NewTabError, resolvedBy: StepResult['resolvedBy']): StepResult => {
+    trace.offOrigin = true;
+    return done('failed', resolvedBy, e.message);
+  };
+
   // the signed-in guard stopped the step's navigation: deterministic, so no rules, no model, no retry
   const stoppedBy = (e: SafetyStopError, resolvedBy: StepResult['resolvedBy']): StepResult => {
     trace.safetyStopped = true;
@@ -57,7 +64,7 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     const halted = ctx.halted();
     return halted === null ? null : stoppedBy(halted, resolvedBy());
   };
-  return { done, remember, leftApp, stoppedBy, resolvedBy, stopBefore };
+  return { done, remember, leftApp, openedElsewhere, stoppedBy, resolvedBy, stopBefore };
 }
 type Outcomes = ReturnType<typeof stepOutcomes>;
 
@@ -72,6 +79,7 @@ async function tryCached(ctx: FlowRunCtx, st: StepState, o: Outcomes, cached: Ca
     return o.done('passed', 'cache');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'cache');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'cache');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'cache');
     st.healedFrom = cached.actions;
     st.lastError = msg(e);
@@ -94,6 +102,7 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     return o.done(st.healedFrom ? 'healed' : 'passed', 'rules');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'rules');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'rules');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'rules');
     st.lastError = msg(e);
     return null;
@@ -135,6 +144,7 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     return o.done(st.healedFrom ? 'healed' : 'passed', 'model');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'model');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'model');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'model');
     return o.done('failed', 'model', msg(e));
   }

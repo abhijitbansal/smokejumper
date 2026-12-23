@@ -13,6 +13,11 @@ export interface OriginGuard {
    */
   takeBlocked(page?: Page): string | null;
   /**
+   * The foreign origin that the first navigation of a new tab was aborted for since the last call, or null; it clears
+   * that mark only. Such a request has no page yet, so no page's own mark holds it.
+   */
+  takeBlockedNewTab(): string | null;
+  /**
    * The foreign origin the page was just sent to (an aborted navigation of this page) or is on, or null while it is on
    * the app origin or on a page that has no origin (`about:blank`, `data:`). Clears the page's blocked mark.
    */
@@ -55,6 +60,11 @@ export async function guardOrigin(context: BrowserContext, origin: string): Prom
       for (const seen of blocked.values()) latest = seen;
       blocked.clear();
       return latest;
+    },
+    takeBlockedNewTab: () => {
+      const seen = blocked.get(null) ?? null;
+      blocked.delete(null);
+      return seen;
     },
     foreignOrigin: (page) => {
       const seen = guard.takeBlocked(page);
