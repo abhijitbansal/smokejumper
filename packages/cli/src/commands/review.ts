@@ -12,6 +12,7 @@ import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { cutSnapshots } from './review-cut';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
+import { siteValue } from './review-paths';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
@@ -22,7 +23,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
+import { keptSeverity, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -236,7 +237,9 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     return usageError(io, `${named} ${answerFiles.length === 1 ? 'is' : 'are'} not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
   const judgeOnly = packed?.judgeOnly === true;
-  const review = storedReview(raw, packed, merged.answer);
+  // a finding that an earlier review rated higher keeps that rating: its known entry leaves the list
+  const { findings, raised } = keptSeverity(merged.answer.findings, judgeOnly ? [] : (packed?.known ?? []));
+  const review = storedReview(raw, packed, { ...merged.answer, findings });
   const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), ...countedSummary(raw, report, review), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
@@ -255,6 +258,13 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   setOutcome(io, 'review', { specUpdates: merged.updates.length });
   // never silent: what was dropped is said also with --quiet, and counts with what was attached
   for (const warning of merged.warnings ?? []) io.err(`warning: ${plainLine(warning)}\n`);
+  const tooLong = judgeOnly ? 0 : (packed?.knownTooLong ?? 0);
+  if (tooLong > 0) {
+    io.err(`warning: ${counted(tooLong, 'known finding')} of the pack ${tooLong === 1 ? 'is' : 'are'} too long to keep and ${tooLong === 1 ? 'is' : 'are'} not in this report (a title over 120 characters, a run over 200, a route over 500 or an address over 2000)\n`);
+  }
+  for (const { finding, run } of raised) {
+    io.err(`${plainLine(`raised ${JSON.stringify(finding.title)} (${finding.route}) to severity ${finding.severity}: the review of ${siteValue(run)} reported it so`)}\n`);
+  }
   const dropped = merged.dropped ?? [];
   for (const d of dropped) io.err(`dropped ${plainLine(`${d.file} findings[${d.index}] ${JSON.stringify(d.finding.title)} (${d.finding.route}): ${d.reason}`)}\n`);
   if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, merged.answer.findings.length, packed, review, dropped.length)}\n`);

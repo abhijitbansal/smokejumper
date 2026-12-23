@@ -312,6 +312,8 @@ export interface PackedJudge {
   judgeOnly: boolean;
   /** what the pack listed as reported by an earlier run's review, for `review.known` */
   known: StoredReviewKnown[];
+  /** how many of them are left out of `known` for their length, which the ingest warns of */
+  knownTooLong: number;
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
   offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
   /**
@@ -382,5 +384,6 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[] });
   }
-  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known: knownOfPack(pack.routes) };
+  const { known, tooLong } = knownOfPack(pack.routes);
+  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known, knownTooLong: tooLong };
 }
