@@ -1,4 +1,4 @@
-import { redactDeep, type Report } from '@smokejumper/core';
+import { ranChecks, redactDeep, wasRefused, type Report } from '@smokejumper/core';
 import type { PreviousPage, PreviousRun } from '@smokejumper/report';
 import { comparePages, pageId } from '../analyze/compare';
 import { readRunPages } from '../analyze/read-run';
@@ -51,14 +51,16 @@ async function pickEarlier(place: RunPlace & { id: string }, scan: ScanResult): 
   return 'error' in read ? { none: 'unreadable' } : { dir: picked.dir, ref: picked.rec.ref, how: scan.how, report: read.report };
 }
 
-async function compareWith(place: RunPlace & { id: string }, scan: ScanResult, pages: readonly PageStats[]): Promise<PreviousRun> {
+async function compareWith(place: RunPlace & { id: string }, scan: ScanResult, pages: readonly PageStats[], report: Report): Promise<PreviousRun> {
   const picked = await pickEarlier(place, scan);
   if ('none' in picked) return picked;
   const earlier = redactDeep(picked.report);
   // only the earlier pages this run also has are opened, so the work is bounded by this run and not by what the earlier report lists
   const only = new Set(pages.map(pageId));
   const compared = comparePages(pages, (await readRunPages(picked.dir, earlier, { only })).pages);
-  const gone = new Set(earlier.pages.filter((page) => page.kind === 'page' && page.skipped === undefined && page.requestLog !== undefined).map(passId).filter((id) => !only.has(id)));
+  // a page the site refused was not measured (D451): then, there is nothing that could be gone; now, it was asked for
+  const refusedNow = new Set(redactDeep(report).pages.filter(wasRefused).map(passId));
+  const gone = new Set(earlier.pages.filter((page) => page.kind === 'page' && ranChecks(page) && page.requestLog !== undefined).map(passId).filter((id) => !only.has(id) && !refusedNow.has(id)));
   const worse = compared.pages.map(worsePage).filter((page) => page.flags.length > 0).sort(byWorst);
   return {
     ref: picked.ref,
@@ -84,7 +86,7 @@ export async function previousRunFacts(place: RunPlace, report: Report, pages: r
   // a run with no measured page (`run --changed` that selected nothing, pages skipped or with no request log) would show every earlier page as missing
   if (pages.length === 0) return { none: 'no-pages' };
   try {
-    return redactDeep(await compareWith({ ...place, id: place.id }, scan ?? (await scanFor(place, report)), pages));
+    return redactDeep(await compareWith({ ...place, id: place.id }, scan ?? (await scanFor(place, report)), pages, report));
   } catch {
     return { none: 'unreadable' };
   }

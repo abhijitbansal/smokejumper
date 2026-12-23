@@ -3,6 +3,7 @@ import { cacheKey } from './cache';
 import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError, whyUnresolved } from './flow-actions';
 import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type StepTrace } from './flow-types';
+import { refusingMask } from './mask-address';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseStepRule } from './rules';
 import { ResolverStepOutputSchema, type Action, type CacheEntry } from './schemas';
@@ -131,14 +132,16 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
   const strayed = ctx.guard.foreignOrigin(ctx.page);
   if (strayed !== null) return o.leftApp(strayed, o.resolvedBy());
-  const prompt = buildResolverPrompt({
-    mode: 'step',
+  const shown = {
+    mode: 'step' as const,
     text,
     url: ctx.page.url(),
-    ariaSnapshot: await captureAriaSnapshot(ctx.page),
+    // whole: the prompt masks it and then cuts it
+    ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
     ...(st.lastError ? { previousError: st.lastError } : {}),
-  });
-  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverStepOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
+  };
+  const prompt = buildResolverPrompt(shown);
+  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverStepOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) {
     if (res.reason === 'budget') return o.done('skipped-budget');
     return o.done('failed', undefined, `the model gave no usable actions (${res.reason}${res.error ? `: ${res.error}` : ''})`);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
-import { resolveSpecUrl } from '@smokejumper/spec';
+import { addressPaths, isDestructivePath, isHashPage, maskPath, redactAndCut, routeOfUrl, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
+import { DEFAULT_EXCLUDE_QUERY, hasListedQuery, resolveSpecUrl } from '@smokejumper/spec';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -23,6 +23,10 @@ export interface ActionScope {
   timeouts: Timeouts;
   /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
   followTab?: () => Promise<void>;
+  /** `crawl.excludeQuery` (D438); the default list when the run names none. */
+  excludeQuery?: readonly string[] | undefined;
+  /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
+  startUrl?: string;
 }
 
 const POLL_MS = 100;
@@ -97,7 +101,7 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   // a navigation the signed-in guard stops never commits, so the action would wait for it until its own timeout
   const watch = watchStoppedNavigation(page);
   try {
-    const performing = perform(scope, action);
+    const performing = perform(scope, action, watch !== undefined);
     if (watch === undefined) fp = await performing;
     else {
       performing.catch(() => undefined); // the action that lost the race may still fail later: that is no news
@@ -118,7 +122,18 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   return fp;
 }
 
-async function perform(scope: ActionScope, action: Action): Promise<string | undefined> {
+/**
+ * Whether a signed-in flow may not go to `url`. The guard reads the path of each request; a hash is sent to no server, so
+ * the paths and the query behind it are read here (D452).
+ */
+function isBarred(url: URL, excludeQuery: readonly string[]): boolean {
+  if (addressPaths(url).some(isDestructivePath)) return true;
+  const inside = isHashPage(url) ? url.hash.replace(/^#!?/, '') : '';
+  return inside.includes('?') && hasListedQuery(new URL(`${url.origin}${inside}`), excludeQuery);
+}
+
+/** `guarded` is a pass that carries a sign-in or http access. */
+async function perform(scope: ActionScope, action: Action, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
   const { resolveMs, actionMs } = scope.timeouts;
   // A stop that is on record when the action is about to act is read here, after the element was found (that can take
@@ -132,6 +147,8 @@ async function perform(scope: ActionScope, action: Action): Promise<string | und
       const url = new URL(resolveSpecUrl(base.href, action.path));
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
+      const isStart = scope.startUrl !== undefined && url.href === new URL(scope.startUrl).href;
+      if (guarded && !isStart && isBarred(url, scope.excludeQuery ?? DEFAULT_EXCLUDE_QUERY)) throw new SafetyStopError(maskPath(routeOfUrl(url)));
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       return undefined;

@@ -16,6 +16,8 @@ const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers
 const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
 // a request with one of these changes nothing on the server, so it cannot have signed anyone in
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+// the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
+const CREDENTIAL_HEADERS = ['authorization', 'x-auth-token', 'x-access-token', 'x-session-token'];
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
@@ -69,10 +71,10 @@ interface Target {
 class FailedRequestsSession implements CheckSession {
   private readonly seen = new Map<string, Target>();
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
-  /** The requests that left while nothing could have signed the visitor in. */
+  /** The requests that left with no credential of their own, while nothing could have signed the visitor in. */
   private readonly beforeSignIn = new WeakSet<Request>();
-  /** The pass has sent the app a request that may have signed the visitor in. */
-  private wrote = false;
+  /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
+  private mayBeSignedIn = false;
 
   constructor(private readonly ctx: CheckContext) {
     for (const suppression of ctx.suppressions) {
@@ -134,13 +136,18 @@ class FailedRequestsSession implements CheckSession {
 
   /**
    * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
-   * its own; after it, a step of a flow can sign in through one, and a sign-in form is sent with a method that writes.
+   * its own; after it, a step of a flow can sign in: by a form, which is sent with a method that writes, or elsewhere, and
+   * then the app's own requests carry a token. A request with an `authorization` header is never one of a visitor the
+   * server does not know, in any phase: a server that refuses a credential is at fault.
    */
   private onSent(req: Request): void {
-    if (this.ctx.phase() === 'load' || !this.wrote) this.beforeSignIn.add(req);
-    if (SAFE_METHODS.has(req.method())) return;
+    const loading = this.ctx.phase() === 'load';
     const { origin } = new URL(req.url());
-    if (origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin)) this.wrote = true;
+    const toApp = origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
+    const headers = req.headers();
+    if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => name in headers)) this.mayBeSignedIn = true;
+    if (!('authorization' in headers) && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
+    if (toApp && !SAFE_METHODS.has(req.method())) this.mayBeSignedIn = true;
   }
 
   /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
@@ -209,9 +216,9 @@ class FailedRequestsSession implements CheckSession {
   }
 
   async setup(page: Page): Promise<void> {
-    page.on('request', (req) => this.onSent(req));
-    // a sign-in form may be sent from a tab that a flow opened
-    page.on('popup', (tab) => tab.on('request', (req) => this.onSent(req)));
+    // the context, not the page: a sign-in form may be sent into a new tab, whose first request leaves before its page
+    // exists. Each pass has a context of its own, so this hears no other pass
+    page.context().on('request', (req) => this.onSent(req));
     page.on('response', (res) => this.onResponse(res));
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));

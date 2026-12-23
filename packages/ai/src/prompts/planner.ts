@@ -1,5 +1,6 @@
+import { redactText } from '@smokejumper/core';
 import { maskAddress } from '../mask-address';
-import { clipLine, DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, SCREENSHOT_NOTE, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
+import { clipLine, DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, MASKED, SCREENSHOT_NOTE, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
 
 export interface PlannerPromptInput {
   route: string;
@@ -37,17 +38,19 @@ const SYSTEM = [
     'In "URL contains /<path>", /x also matches /x.html and /x/index.html, and a "#" part of the address counts only when the path you write has one.',
   'Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real ' +
     'people or change account security settings. Leave a flow out rather than guess at one.',
+  MASKED,
 ].join('\n\n');
 
 export function buildPlannerPrompt(input: PlannerPromptInput): Prompt {
-  const links = input.links.slice(0, MAX_LINKS).map((l) => clipLine(l, MAX_LINE_CHARS));
+  // everything is masked before it is cut: a token across a cut has no shape any more
+  const links = input.links.slice(0, MAX_LINKS).map((l) => clipLine(maskAddress(l), MAX_LINE_CHARS));
   const more = input.links.length - links.length;
   const page = [
     `URL: ${clipLine(maskAddress(input.url), MAX_LINE_CHARS)}`,
-    `Title: ${clipLine(input.title, MAX_LINE_CHARS) || '(none)'}`,
+    `Title: ${clipLine(redactText(input.title), MAX_LINE_CHARS) || '(none)'}`,
     links.length === 0 ? 'Links: (none)' : `Links (${input.links.length}):\n${links.join('\n')}${more > 0 ? `\n(${more} more links not shown)` : ''}`,
-    `Accessibility snapshot:\n${truncate(input.ariaSnapshot, input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
+    `Accessibility snapshot:\n${truncate(redactText(input.ariaSnapshot), input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
   ].join('\n');
-  const intro = [`Route: ${input.route}`, ...(input.hasScreenshot ? [SCREENSHOT_NOTE] : [])].join('\n');
+  const intro = [`Route: ${maskAddress(input.route)}`, ...(input.hasScreenshot ? [SCREENSHOT_NOTE] : [])].join('\n');
   return { system: SYSTEM, user: [{ type: 'text', text: `${intro}\n\n${untrustedBlock(page)}` }] };
 }

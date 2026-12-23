@@ -1,5 +1,6 @@
+import { redactText } from '@smokejumper/core';
 import { maskAddress } from '../mask-address';
-import { DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
+import { DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, MASKED, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
 
 export interface ResolverPromptInput {
   mode: 'step' | 'expect';
@@ -25,11 +26,6 @@ const LOCATORS =
   '{"text": "<visible text>"} or {"css": "<CSS selector>"}. Prefer a role and name exactly as the snapshot shows them, use ' +
   '"label" for form fields, and use "css" only when nothing else identifies the element. Every locator must match exactly ' +
   'one visible element.';
-
-/** `maskAddress` hides what may be a token; an answer that repeats the mask could only fail. */
-const MASKED =
-  'REDACTED in the URL stands for a part that is hidden on purpose. Never write REDACTED in an answer: use the part of the ' +
-  'address before it, or something that the page shows.';
 
 const STEP_SYSTEM = [
   'You are the resolver of smokejumper, a QA tool for web apps. You turn one plain-English test step into browser ' +
@@ -88,8 +84,9 @@ export function buildResolverPrompt(input: ResolverPromptInput): Prompt {
   const page = [
     // the callers pass the page's address as it is, and its path, query or hash can hold a token
     `URL: ${maskAddress(input.url)}`,
-    ...(failed ? [`Previous attempt failed: ${truncate(input.previousError as string, MAX_ERROR_CHARS)}`] : []),
-    `Accessibility snapshot:\n${truncate(input.ariaSnapshot, input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
+    // masked before they are cut: a token across a cut has no shape any more
+    ...(failed ? [`Previous attempt failed: ${truncate(redactText(input.previousError as string), MAX_ERROR_CHARS)}`] : []),
+    `Accessibility snapshot:\n${truncate(redactText(input.ariaSnapshot), input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
   ].join('\n');
   return {
     system: step ? STEP_SYSTEM : EXPECT_SYSTEM,
