@@ -297,6 +297,13 @@ describe('a path that holds a credential or an email address', () => {
     '/email/verify/1/0123456789abcdef0123456789abcdef01234567',
     `/#/reset/${UUID}`,
     `/app#!/verify/${UUID}`,
+    '/invite/M43M-XERT-XFAA-Z244-AZYZ',
+    '/reset/kowgovqoobejqtutibydugsv',
+    '/unsubscribe/BAh7CEkiD3Nlc3Npb25faWQGOgZFVA==--0123456789abcdef0123456789abcdef01234567',
+    '/password_resets/0123456789abcdef0123456789abcdef/edit',
+    `/resetpassword/${UUID}`,
+    `/share/link/${UUID}`,
+    `/#/invite/accept/${UUID}`,
   ])('%s gets no spec', (address) => expect(holdsCredentialPath(address)).toBe(true));
 
   it.each([
