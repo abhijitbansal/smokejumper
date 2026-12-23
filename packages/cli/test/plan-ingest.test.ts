@@ -700,6 +700,18 @@ describe('plan --ingest', () => {
       expect(await specFiles(p.specsDir)).toEqual([]);
     });
 
+    // a hand-written route can hold a query, and coverage reads past it: the line must not print its credential
+    it('prints no credential of a query in the route of a kept spec', async () => {
+      const p = await packed({}, ['/cart']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), 'cart:\n  route: /cart?token=s3cretvalue\n  purpose: The cart.\n  status: approved\n');
+      const r = await ingest(p, answerOf([draft('/cart')]));
+      const file = join('smokejumper', 'specs', 'specs.yaml');
+      expect(r.stdout).toBe(
+        `skipped: a spec now covers /cart (not replaced: its status is not draft). Kept: cart in ${file}. To update it, edit that file: its route holds a credential or a mask, so no command can name it\n`,
+      );
+    });
+
     // a spec of an earlier version can hold a mask in its route: `plan --refresh` could not name it (F14)
     it('says to edit the file of a kept spec whose route holds a mask', async () => {
       const p = await packed({}, ['/cart;jsessionid=REDACTED']);

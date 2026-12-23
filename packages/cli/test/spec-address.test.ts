@@ -107,6 +107,39 @@ describe('a parameter that may hold a credential or personal data is left out', 
     expect(result.text).not.toContain(SECRET);
   });
 
+  // the forms the reviewer probed and found handled, pinned so that they stay so
+  it.each([
+    ['a name encoded once', `%74oken=${SECRET}`],
+    ['mixed case', `ToKeN=${SECRET}`],
+    ['an &amp; entity', `amp;token=${SECRET}`],
+    ['a + in the name', `my+token=${SECRET}`],
+    ['otp', `otp=${SECRET}`],
+    ['a repeated name', `token=a&token=${SECRET}`],
+    ['an encoded & and = in a value', `data=a%26token%3D${SECRET}`],
+    ['a nested address with a token', `next=https%3A%2F%2Fh%2Fa%3Ftoken%3D${SECRET}`],
+    ['a nested address with user info', `next=https%3A%2F%2Fu%3A${SECRET}%40h%2F`],
+  ])('%s', async (_name, parameter) => {
+    const result = await written('/item', `http://h/item?id=1&${parameter}&tab=a`);
+    expect(result).toMatchObject({ url: '/item?id=1&tab=a', leftOut: ['credential'] });
+    expect(result.text).not.toContain(SECRET);
+  });
+
+  it.each([
+    ['after a ;', `id=1;token=${SECRET}`],
+    ['after an encoded ;', `id=1%3Btoken=${SECRET}`],
+    ['after a second ?', `id=1?token=${SECRET}`],
+  ])('leaves out the whole part when a token stands %s', async (_name, query) => {
+    const result = await written('/item', `http://h/item?${query}`);
+    expect(result).toMatchObject({ url: undefined, leftOut: ['credential'] });
+    expect(result.text).not.toContain(SECRET);
+  });
+
+  it('writes nothing of a fragment that holds a token', async () => {
+    const result = await written('/item', `http://h/item?id=1#access_token=${SECRET}`);
+    expect(result).toMatchObject({ url: '/item?id=1', leftOut: [] });
+    expect(result.text).not.toContain(SECRET);
+  });
+
   it('writes no url when nothing of the query is left', async () => {
     expect(await written('/item', `http://h/item?token=${SECRET}`)).toMatchObject({ url: undefined, leftOut: ['credential'] });
   });
@@ -118,6 +151,8 @@ describe('a parameter that acts is left out, however it is written (F4)', () => 
     ['beside a plain one', 'id=1&add-to-cart=5', '/cart?id=1'],
     ['with [] after its name', 'action%5B%5D=delete&id=1', '/cart?id=1'],
     ['in capitals', 'ACTION=DELETE&id=1', '/cart?id=1'],
+    ['with an index after its name', 'action[0]=delete&id=1', '/cart?id=1'],
+    ['as a bare name', 'delete&id=1', '/cart?id=1'],
     ['with a space after its value', 'action=delete%20&id=1', '/cart?id=1'],
     // `;` and a second `?` hide nothing; the whole `&` part goes, because it cannot be cut without changing its meaning
     ['after a ;', 'id=1;action=delete', undefined],

@@ -33,7 +33,7 @@ const MAX_MIXED = 8;
 const MAX_MIXED_WORDS = 2;
 
 /** Whether `text` holds what `redactText` masks, or was masked before. */
-const holdsMasked = (text: string): boolean => redactText(text) !== text || text.includes(REDACTED);
+export const holdsMasked = (text: string): boolean => redactText(text) !== text || text.includes(REDACTED);
 
 /** Whether the path of one of `addresses` holds a credential or a mask: such a page gets no spec. */
 export const holdsCredentialPath = (...addresses: string[]): boolean => addresses.some((address) => holdsMasked(address.split(/[?#]/, 1)[0] as string));

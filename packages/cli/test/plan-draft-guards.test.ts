@@ -98,6 +98,34 @@ describe('plan', () => {
     expect(`${r.stderr}${r.stdout}${await readFile(join(r.specsDir, 'specs.yaml'), 'utf8')}`).not.toContain(SECRET);
   });
 
+  // the reviewer's four spellings of a secret that the config holds
+  it.each([
+    ['percent-encoded', 'p%40ss%20word%2Fknown-secret'],
+    ['with + for its space', 'p%40ss+word%2Fknown-secret'],
+    ['with lower-case escapes', 'p%40ss%20word%2fknown-secret'],
+    ['partly raw', 'p@ss%20word/known-secret'],
+  ])('writes no parameter that holds a configured secret %s', async (_name, spelling) => {
+    const { cwd, specsDir } = await project();
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: BASE, framework: 'generic', http: { headers: { 'x-api-key': 'p@ss word/known-secret' } } }));
+    const address = `/item?id=1&ref=${spelling}`;
+    site.set(address, []);
+
+    const code = await runPlan([address], { model: false }, fakeIo(cwd).io);
+
+    expect(code).toBe(0);
+    expect(await specsOf(cwd, specsDir)).toEqual([['/item', '/item?id=1']]);
+  });
+
+  // a `\` of a path is a `/` to the URL parser, so none reaches a route
+  it('drafts a page whose address has a backslash in its path under the path the browser reads', async () => {
+    const { cwd, specsDir } = await project();
+    site.set('/a/b', []);
+
+    await runPlan(['/a\\b'], { model: false }, fakeIo(cwd).io);
+
+    expect(await specsOf(cwd, specsDir)).toEqual([['/a/b', undefined]]);
+  });
+
   it('writes no spec that does not parse, and drafts the other pages (F11)', async () => {
     site.set('/', ['//double', '/about']);
     site.set('//double', []);
@@ -172,6 +200,8 @@ describe('plan --pack', () => {
 
     const r = await pack(addresses);
 
+    // a known limit: the pack files mask what `redactText` masks and no more, so they hold this address as it is written
+    expect(r.files).toContain(`token%3D${SECRET}a`);
     expect(r.stderr).toBe(
       'warning: skipped another address of /item: one spec for each route, and /item is planned from /item; the two differ only in a part that is not shown\nplan --pack: packed 1 route\n',
     );

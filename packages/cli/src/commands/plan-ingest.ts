@@ -22,7 +22,7 @@ import { ingestRefresh } from './plan-refresh-ingest';
 import { shellQuote } from './review-pack';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
-import { atPageAddress, CREDENTIAL_PATH, holdsCredentialPath, queryLeftOutLines, type QueryLeftOut } from './spec-address';
+import { atPageAddress, CREDENTIAL_PATH, holdsCredentialPath, holdsMasked, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { reviewDay, type RefreshStamp } from './spec-refresh-plan';
 
 const MAX_ERRORS_SHOWN = 50;
@@ -199,7 +199,7 @@ async function standingSpecs(answered: readonly PlanPackRoute[], project: Ingest
 function keptLine(shown: string, { why, specs }: Kept): string {
   const named = specs.map((s) => plainLine(redactText(s.file.endsWith('.md') ? s.relFile : `${s.id} in ${s.relFile}`)));
   // `plan --refresh` takes a route: one that holds a mask or a credential cannot be printed, and a command with the mask names no spec
-  const masked = specs.some((s) => holdsCredentialPath(s.frontmatter.route));
+  const masked = specs.some((s) => holdsMasked(s.frontmatter.route));
   const routes = [...new Set(specs.map((s) => shellQuote(plainLine(s.frontmatter.route))))];
   const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: smokejumper plan --refresh ${routes.join(' ')}`;
   return `skipped: a spec now covers ${shown} (not replaced: ${why}). Kept: ${named.join(', ')}. To update it${update}\n`;
