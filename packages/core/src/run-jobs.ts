@@ -1,5 +1,6 @@
 import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
 import { maskPath } from './destructive-paths';
+import { placeOf } from './hash-page';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
@@ -162,7 +163,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   const { plan, deps } = s;
   // after three refusals no further page is loaded (D451)
   if (stoppedByRefusals(s.refusals)) {
-    s.refusals.notLoaded.add(job.url);
+    s.refusals.notLoaded.add(placeOf(job.url));
     s.scheduled--;
     return { links: [], guarded: false };
   }

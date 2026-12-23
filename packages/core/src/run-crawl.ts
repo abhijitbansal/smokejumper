@@ -4,7 +4,7 @@ import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
-import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
@@ -437,7 +437,7 @@ function countUnasked(c: Crawler, link: string): void {
   if (url === null) return;
   const parsed = new URL(url);
   if (leftOutByQuery(c.s, parsed) || leftOutByRobots(c.s, parsed)) return;
-  if (isFurtherPage(c.budget, c.s.refusals.notLoaded, url)) c.s.refusals.notLoaded.add(url);
+  if (isFurtherPage(c.budget, c.s.refusals.notLoaded, url)) c.s.refusals.notLoaded.add(placeOf(url));
 }
 
 /** One round: visit the frontier, then admit the links it found, in sorted order. The next frontier. */
@@ -514,7 +514,7 @@ function sayWhatRobotsLeftOut(c: Crawler): void {
 function sayRefusals(s: RunSession): void {
   if (s.refusals.refused === 0) return;
   // a page that was checked at one screen size is no page that was not checked
-  for (const page of s.pages) s.refusals.notLoaded.delete(page.url);
+  for (const page of s.pages) s.refusals.notLoaded.delete(placeOf(page.url));
   s.findings = lowerRefusedLinks(s.findings);
   const line = refusalSentence(s.refusals);
   s.warnings.push(line);

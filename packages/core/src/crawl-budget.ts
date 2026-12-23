@@ -1,6 +1,6 @@
 // Which admitted address a crawl spends a page of its limit on: each page once (D439), however it is spelled, and one
 // language of it (D453).
-import { documentUrl } from './hash-page';
+import { documentUrl, placeOf } from './hash-page';
 import { languageOf, spellingsOf } from './page-variants';
 import { pageAnswer, samePage, type PageAnswer } from './run-probes';
 import type { ProbeCache } from './run-session';
@@ -8,7 +8,7 @@ import type { ProbeCache } from './run-session';
 /** What a crawl knows of the pages it has admitted. */
 export interface PageBudget {
   maxPages: number;
-  /** the addresses that are crawled */
+  /** the addresses that are crawled, as `placeOf` compares them */
   visited: Set<string>;
   /** the visited pages that were kept as requested although they were sent elsewhere */
   kept: Set<string>;
@@ -31,6 +31,8 @@ export const newPageBudget = (maxPages: number, overLimit: Set<string>): PageBud
   variants: new Set(),
   overLimit,
 });
+
+const isVisited = (budget: PageBudget, address: string): boolean => budget.visited.has(placeOf(address));
 
 /** What the document of `address` answers, asked once in a crawl. */
 function answerOf(budget: PageBudget, cache: ProbeCache, address: string): Promise<PageAnswer | null> {
@@ -57,8 +59,8 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
   const language = languageOf(address);
   if (language === undefined) return false;
   const taken = budget.languages.get(language.group);
-  if (!budget.visited.has(language.plain) && (taken === undefined || taken === address)) return false;
-  if (!budget.visited.has(address)) budget.variants.add(address);
+  if (!isVisited(budget, language.plain) && (taken === undefined || placeOf(taken) === placeOf(address))) return false;
+  if (!isVisited(budget, address)) budget.variants.add(address);
   return true;
 }
 
@@ -67,11 +69,11 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
  * other language of one of them. Asks nothing, so a count made with it may be low and is never high.
  */
 export function isFurtherPage(budget: PageBudget, counted: ReadonlySet<string>, address: string): boolean {
-  const same = [address, ...spellingsOf(address)];
+  const same = [address, ...spellingsOf(address)].map(placeOf);
   if (same.some((other) => budget.visited.has(other) || counted.has(other))) return false;
   const group = languageOf(address)?.group;
   if (group === undefined) return true;
-  if (budget.languages.has(group) || budget.visited.has(languageOf(address)!.plain)) return false;
+  if (budget.languages.has(group) || isVisited(budget, languageOf(address)!.plain)) return false;
   return ![...counted].some((other) => languageOf(other)?.group === group);
 }
 
@@ -86,10 +88,10 @@ function takeLanguage(budget: PageBudget, address: string): void {
  * for where it was sent, which answers differently.
  */
 export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted: string, kept: boolean): Promise<string | null> {
-  if (budget.visited.has(admitted)) return null;
+  if (isVisited(budget, admitted)) return null;
   const spellings = kept ? [] : spellingsOf(admitted).filter((other) => !budget.kept.has(other));
   for (const other of spellings) {
-    if (budget.visited.has(other) && (await isOnePage(budget, cache, other, admitted))) return null;
+    if (isVisited(budget, other) && (await isOnePage(budget, cache, other, admitted))) return null;
   }
   if (budget.visited.size >= budget.maxPages) {
     // one page counts once, however many of its addresses are linked: the count stays a floor
@@ -97,7 +99,7 @@ export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted:
     takeLanguage(budget, admitted);
     return null;
   }
-  budget.visited.add(admitted);
+  budget.visited.add(placeOf(admitted));
   takeLanguage(budget, admitted);
   if (kept) budget.kept.add(admitted);
   return admitted;

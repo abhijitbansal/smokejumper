@@ -1,9 +1,10 @@
 // A single-page app with a hash router keeps its pages after the `#`: `/#/product/1`, `/#!/about`. Such a hash is part of the
 // identity of the page (D452). Every other hash is a place on one page and is dropped, as before. The server never sees a
 // hash, so an HTTP probe asks the address without it, and no request guard sees a move from one hash page to another.
-import { hasListedQuery, routeMatches } from '@smokejumper/spec';
+import { hasListedQuery, routeMatches, withoutTrailingSlashes } from '@smokejumper/spec';
 
-const PAGE_HASH = /^#!?\//;
+/** `#/` or `#!/` with something behind it: more than slashes. Nothing behind it is the document itself. */
+const PAGE_HASH = /^#!?\/(?!\/*$)/;
 
 /** Whether the hash of an address names a page of its own. */
 export const isHashPage = (url: URL): boolean => PAGE_HASH.test(url.hash);
@@ -11,12 +12,30 @@ export const isHashPage = (url: URL): boolean => PAGE_HASH.test(url.hash);
 /** Whether a spec route names a hash page: such a route is claimed by its own words only, never by a pattern. */
 export const isHashRoute = (route: string): boolean => /#!?\//.test(route);
 
+/** A route as two of them are compared: a route behind a hash has no trailing slash, and one with nothing behind it is the document's. */
+function placeRoute(route: string): string {
+  if (!isHashRoute(route)) return route;
+  const trimmed = withoutTrailingSlashes(route);
+  return trimmed.endsWith('#') || trimmed.endsWith('#!') ? trimmed.slice(0, trimmed.lastIndexOf('#')) : trimmed;
+}
+
 /**
  * Whether the spec of `specRoute` covers the page at `route`. A hash page is covered only by a spec that names its route,
  * and such a spec covers no document: a route pattern reads a path, and the path of a hash page is its document's.
  */
 export function specClaimsRoute(specRoute: string, route: string): boolean {
-  return specRoute === route || (!isHashRoute(specRoute) && !isHashRoute(route) && routeMatches(specRoute, route));
+  const [spec, page] = [placeRoute(specRoute), placeRoute(route)];
+  return spec === page || (!isHashRoute(spec) && !isHashRoute(page) && routeMatches(spec, page));
+}
+
+/** A hash page without the trailing slashes of the route behind its hash, so that two addresses of one page compare alike. */
+export function placeOf(address: string): string {
+  const url = new URL(address);
+  if (isHashPage(url)) {
+    const [path, ...query] = url.hash.split('?');
+    url.hash = [withoutTrailingSlashes(path as string), ...query].join('?');
+  }
+  return url.href;
 }
 
 /** The address as a crawl keeps it: with the hash of a hash page, without any other. A trailing slash is kept. */

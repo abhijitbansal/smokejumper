@@ -1,16 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { addressPaths, documentUrl, hashQueryUrl, isHashPage, isHashRoute, keepHashPage, pageUrl, routeOfUrl, specClaimsRoute } from '../src/hash-page';
+import { addressPaths, documentUrl, hashQueryUrl, isHashPage, isHashRoute, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from '../src/hash-page';
 import { pageKey } from '../src/page-key';
 
 const at = (path: string): URL => new URL(path, 'http://127.0.0.1:3000');
 
 describe('isHashPage', () => {
-  it.each([['/#/a'], ['/#!/a'], ['/#/'], ['/docs#/intro'], ['/x?q=1#/a?b=2']])('is true for %s', (path) => {
+  it.each([['/#/a'], ['/#!/a'], ['/#/?tab=2'], ['/docs#/intro'], ['/x?q=1#/a?b=2']])('is true for %s', (path) => {
     expect(isHashPage(at(path))).toBe(true);
   });
 
   it.each([['/a'], ['/a#section'], ['/a#'], ['/a#!'], ['/a#!top'], ['/a#a/b'], ['/a?x=#1']])('is false for %s', (path) => {
     expect(isHashPage(at(path))).toBe(false);
+  });
+
+  // nothing behind the slash is the home of a hash router, and `href="#/"` is a placeholder on many sites: the document itself
+  it.each([['/#/'], ['/#!/'], ['/a#/'], ['/#//']])('is false for %s, which names the document', (path) => {
+    expect(isHashPage(at(path))).toBe(false);
+  });
+});
+
+describe('placeOf', () => {
+  it.each([
+    ['/#/a/', '/#/a'],
+    ['/#!/a//', '/#!/a'],
+    ['/#/a/?tab=2', '/#/a?tab=2'],
+    ['/dir/', '/dir/'],
+  ])('compares %s as %s', (path, place) => {
+    expect(placeOf(at(path).href)).toBe(at(place).href);
   });
 });
 
@@ -117,6 +133,10 @@ describe('specClaimsRoute', () => {
     ['/', '/#/a', false],
     ['/#/a', '/', false],
     ['/#/a', '/#/b', false],
+    ['/#/a', '/#/a/', true],
+    ['/#/a/', '/#/a', true],
+    ['/#/', '/', true],
+    ['/app#!/', '/app', true],
   ])('says whether a spec of %s claims the route %s', (spec, route, claims) => {
     expect(specClaimsRoute(spec, route)).toBe(claims);
   });

@@ -109,6 +109,12 @@ describe('a crawl of pages behind a hash', () => {
     expect(outcome.warnings).toEqual([]);
   });
 
+  it('visits one page for a route behind a hash with and without a trailing slash', async () => {
+    answers['/'] = { links: ['/#/a', '/#/a/', '/#!/c/', '/#!/c'] };
+    await crawl();
+    expect(loaded.sort()).toEqual(['/', '/#!/c', '/#/a']);
+  });
+
   it('does not give them to the spec of the document', async () => {
     answers['/'] = { links: ['/#/a'] };
     const home = mkSpecIn(root, 'home', 'route: /\npurpose: p\nstatus: approved');
@@ -275,11 +281,13 @@ describe('a crawl that the site refuses', () => {
 
   it('does not count another spelling or language of a loaded page as a page it left unchecked', async () => {
     answers['/'] = { links: ['/a', '/b', '/c', '/d'] };
-    answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html'] };
+    answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e#/f'] };
+    answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html', '/e#/f/'] };
     for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 403 };
     const outcome = await crawl();
     expect(loaded).toEqual(['/', '/a', '/b', '/c', '/d']);
-    expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
+    // `/e#/f`, admitted and not loaded, and `/z`
+    expect(outcome.warnings[0]).toContain('at least 2 more pages were not checked');
   });
 
   it('counts each size of a page at two widths, and goes on to no further size once three loads were refused', async () => {
