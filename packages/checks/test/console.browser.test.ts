@@ -213,10 +213,13 @@ describe('console check on what comes from frames (D454)', () => {
     expect(r.findings[0]!.message).not.toContain('not gating');
   });
 
-  // only true if the message names the whole address: with the origin alone, the two refusals cannot be told apart
+  // Chromium names only the origin of a refused frame, so the two refusals read as one text, logged twice: which frame it is
+  // about cannot be told, and the one that answered 200 keeps that text gating
   it('still gates a frame that answered 200 next to one of the same site that answered 403', async () => {
     const r = await run('trigger-refused-both');
     expect(r.warnings).toEqual([]);
-    expect(r.findings.flatMap((f) => [f, ...(f.alsoSeen ?? [])]).map((f) => f.gating)).toContain(true);
+    expect(r.findings.map((f) => [f.message, f.gating, f.details?.['count'], f.alsoSeen])).toEqual([
+      [`console.error: Refused to display '${other.url}/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`, true, 2, undefined],
+    ]);
   });
 });
