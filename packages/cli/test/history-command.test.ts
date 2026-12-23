@@ -112,7 +112,7 @@ describe('smokejumper history --route', () => {
   });
 
   // a page the site refused was loaded and not checked: it has no measure to list (D451)
-  const refused = pageOf('/a', 375, { status: 403, ok: false, incomplete: ['refused'], metrics: { lcpMs: null, cls: null, inpMs: null, ttfbMs: null } });
+  const refused = pageOf('/a', 375, { status: 403, incomplete: ['refused'], metrics: { lcpMs: null, cls: null, inpMs: null, ttfbMs: null } });
 
   it('a run in which the site refused the page has no row for it', async () => {
     const { cwd } = await writeDays([DAYS[0]!, { day: 5, pages: [refused] }, DAYS[2]!]);

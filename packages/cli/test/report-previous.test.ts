@@ -44,7 +44,7 @@ function reportWith(id: string, specs: readonly PageSpec[], over: RunOver = {}):
     pageOf(spec.route, viewportOf(spec), {
       url: `${ORIGIN}${spec.route}${spec.search ?? ''}`,
       metrics: { lcpMs: spec.lcp, cls: 0, inpMs: null, ttfbMs: 30 },
-      ...(spec.refused ? { status: 403, ok: false, incomplete: ['refused'] } : {}),
+      ...(spec.refused ? { status: 403, incomplete: ['refused'] } : {}),
     }),
   );
   return reportOf(id, pages, {
