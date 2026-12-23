@@ -43,10 +43,20 @@ const LANGUAGE_TAG = /^([a-z]{2,3})(?:[-_][a-z]{4})?(?:[-_](?:[a-z]{2}|\d{3}))?$
 
 const isLanguageCode = (value: string): boolean => LANGUAGES.has((LANGUAGE_TAG.exec(value)?.[1] ?? '').toLowerCase());
 
+// Language codes that are also a programming language or a file type (ActionScript, Crystal, C#, Emacs Lisp, GDScript, Hy,
+// Io, Kivy, Makefile, ML, Mathematica, Perl, PowerShell, Scala script, shared object, Scheme, Smalltalk, SystemVerilog,
+// Teal, TypeScript). `lang` and `language` also pick a code sample, so alone these are not a language there.
+const ALSO_CODE: ReadonlySet<string> = new Set('as cr cs el gd hy io kv mk ml nb pl ps sc so ss st sv tl ts'.split(' '));
+const CODE_PARAMS: ReadonlySet<string> = new Set(['lang', 'language']);
+
 /** Whether one `name=value` of a query picks a language. */
 function picksLanguage(pair: string): boolean {
   const [read] = [...new URLSearchParams(pair)];
-  return read !== undefined && LANGUAGE_PARAMS.has(read[0].toLowerCase()) && isLanguageCode(read[1]);
+  if (read === undefined) return false;
+  const [name, value] = [read[0].toLowerCase(), read[1]];
+  // with a region or a script the value is a language tag, whatever its first part is (`cs-CZ`)
+  if (CODE_PARAMS.has(name) && ALSO_CODE.has(value.toLowerCase())) return false;
+  return LANGUAGE_PARAMS.has(name) && isLanguageCode(value);
 }
 
 /**
