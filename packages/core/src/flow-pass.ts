@@ -7,6 +7,7 @@ import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { loadDocument } from './load-document';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
@@ -292,7 +293,7 @@ const classify = (st: FlowPassState): LandingProblem | null =>
 async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boolean> {
   const { page, url, warnings, spec } = st;
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: st.navigationMs });
+    await loadDocument(page, url, { waitUntil: 'load', timeout: st.navigationMs });
     await page.waitForLoadState('networkidle', { timeout: st.networkIdleMs }).catch(() => undefined);
     await page.waitForTimeout(st.settleMs);
     // a flow that signs out sends the reload to the login page; the flows already ran on the right page, so this
