@@ -193,6 +193,32 @@ function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: re
   );
 }
 
+const SEVERITY_RANK = { low: 0, medium: 1, high: 2 } as const;
+
+/**
+ * `kept` with what a dropped repeat of it says more of, and the words for it: the higher severity, every width when the two
+ * were not of one, and its `loss` when the kept one has none.
+ */
+function takenFrom(kept: ReviewFinding, dropped: ReviewFinding): { finding: ReviewFinding; taken: string[] } {
+  const finding = { ...kept };
+  const taken: string[] = [];
+  if (SEVERITY_RANK[dropped.severity] > SEVERITY_RANK[kept.severity]) {
+    finding.severity = dropped.severity;
+    taken.push(`severity ${dropped.severity}`);
+  }
+  if (kept.viewport !== undefined && dropped.viewport !== kept.viewport) {
+    delete finding.viewport;
+    taken.push('all widths');
+  }
+  if (kept.loss === undefined && dropped.loss !== undefined) {
+    finding.loss = dropped.loss;
+    taken.push('its loss');
+  }
+  return { finding, taken };
+}
+
+const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
 /**
  * The findings of each file without what is already reported, and what was dropped. A finding is compared with the code
  * checks of the run and with the kept findings of the files before its own, never with another of its own file: one reader
@@ -205,19 +231,25 @@ export function dropRepeats(
 ): { kept: ReviewFinding[][]; dropped: Dropped[] } {
   const earlier: Placed[] = [];
   const dropped: Dropped[] = [];
-  const kept = files.map(({ name: file, findings }) => {
+  // what is kept of a finding that took something from a repeat; a later file is still compared with it as it was written
+  const enriched = new Map<Placed, ReviewFinding>();
+  const taken = files.map(({ name: file, findings }) => {
     const own: Placed[] = [];
     findings.forEach((finding, index) => {
       const check = checkThatHas(finding, code, widths);
       if (check !== undefined) return void dropped.push({ file, index, finding, reason: `repeats the code check ${check.source}: ${siteValue(check.message)}` });
       for (const of of earlier) {
         const why = repeats(of.finding, finding);
-        if (why !== undefined) return void dropped.push({ file, index, finding, of, reason: `repeats ${of.file} findings[${of.index}] ${JSON.stringify(of.finding.title)} (${why})` });
+        if (why === undefined) continue;
+        const merged = takenFrom(enriched.get(of) ?? of.finding, finding);
+        enriched.set(of, merged.finding);
+        const more = merged.taken.length === 0 ? '' : `; the kept one takes ${listed(merged.taken)}`;
+        return void dropped.push({ file, index, finding, of, reason: `repeats ${of.file} findings[${of.index}] ${JSON.stringify(of.finding.title)} (${why})${more}` });
       }
       own.push({ file, index, finding });
     });
     earlier.push(...own);
-    return own.map((placed) => placed.finding);
+    return own;
   });
-  return { kept, dropped };
+  return { kept: taken.map((own) => own.map((placed) => enriched.get(placed) ?? placed.finding)), dropped };
 }

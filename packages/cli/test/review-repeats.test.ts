@@ -51,7 +51,7 @@ async function ingest(files: Record<string, ReviewFinding[] | Record<string, unk
   const out = fakeIo(p.cwd);
   const exit = await runCli(['review', p.dir, ...args, ...extra], out.io);
   const stored = (JSON.parse(await readFile(join(p.dir, 'report.json'), 'utf8')) as Report).review;
-  return { code: exit, stderr: out.stderr(), titles: stored?.findings.map((f) => f.title) };
+  return { code: exit, stderr: out.stderr(), titles: stored?.findings.map((f) => f.title), findings: stored?.findings };
 }
 
 describe('review --ingest drops a repeat and says which', () => {
@@ -257,6 +257,39 @@ describe('a finding is dropped only with proof that it is the same fault', () =>
   });
 });
 
+describe('the finding that is kept takes what the dropped one says more of', () => {
+  const merged = (first: Partial<ReviewFinding>, second: Partial<ReviewFinding>) => {
+    const { kept, dropped } = dropRepeats([{ name: 'a.json', findings: [finding(first)] }, { name: 'b.json', findings: [finding(second)] }], [], [375, 1440]);
+    expect(dropped).toHaveLength(1);
+    return { kept: kept.flat()[0] as ReviewFinding, reason: dropped[0]?.reason };
+  };
+
+  it('the higher severity, the wider width and a missing loss, and the line says so', () => {
+    const r = merged({ severity: 'low', loss: undefined }, { severity: 'high', viewport: undefined });
+    expect(r.kept).toMatchObject({ severity: 'high', loss: 'A visitor cannot read the price.' });
+    expect(r.kept.viewport).toBeUndefined();
+    expect(r.reason).toBe('repeats a.json findings[0] "The notice covers the price" (same route, title and category); the kept one takes severity high, all widths and its loss');
+  });
+
+  it('all widths when the two were seen at one each', () => {
+    const r = merged({ viewport: 375 }, { viewport: 1440 });
+    expect(r.kept.viewport).toBeUndefined();
+    expect(r.reason).toContain('; the kept one takes all widths');
+  });
+
+  it('nothing from one that says less, and its own loss stays', () => {
+    const r = merged({ severity: 'high', viewport: undefined }, { severity: 'low', loss: 'Another loss.' });
+    expect(r.kept).toEqual(finding({ severity: 'high', viewport: undefined }));
+    expect(r.reason).not.toContain('takes');
+  });
+
+  it('is in report.json of an ingest, with the line on stderr', async () => {
+    const r = await ingest({ 'answer.json': [finding({ severity: 'low' })], 'visual-answer-1.json': [finding({ severity: 'high', viewport: undefined })] });
+    expect(r.stderr).toContain('(same route, title and category); the kept one takes severity high and all widths\n');
+    expect(r.findings).toEqual([expect.objectContaining({ severity: 'high' })]);
+  });
+});
+
 describe('dropRepeats', () => {
   const text = fc.constantFrom('The notice covers the price', 'Cookie notice hides the price', 'The price is cut off', 'Missing label', 'The page scrolls sideways');
   const any = fc.record({
@@ -275,12 +308,14 @@ describe('dropRepeats', () => {
     const { kept, dropped } = dropRepeats(input, [], [375, 1440]);
     const count = (lists: ReadonlyArray<readonly ReviewFinding[]>): number => lists.reduce((sum, list) => sum + list.length, 0);
     expect(count(kept) + dropped.length).toBe(count(input.map((f) => f.findings)));
-    for (const [i, file] of input.entries()) for (const f of kept[i] ?? []) expect(file.findings).toContain(f);
+    // a kept finding is one of its own file; only these three may have been taken from a repeat of it
+    const own = ({ severity: _s, viewport: _v, loss: _l, ...rest }: ReviewFinding) => rest;
+    for (const [i, file] of input.entries()) for (const f of kept[i] ?? []) expect(file.findings.map(own)).toContainEqual(own(f));
     for (const drop of dropped) {
       expect(drop.file).not.toBe(drop.of?.file);
       expect(drop.of?.finding.route).toBe(drop.finding.route);
       expect(input.indexOf(input.find((f) => f.name === drop.of?.file)!)).toBeLessThan(input.indexOf(input.find((f) => f.name === drop.file)!));
-      expect(kept.flat()).toContain(drop.of?.finding);
+      expect(kept.flat().map(own)).toContainEqual(own(drop.of!.finding));
     }
   });
 
