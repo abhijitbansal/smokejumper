@@ -174,6 +174,10 @@ export const COPY = {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
     fixRest: (n: number) => `Show ${n} more on Findings`,
+    /** Beside the heading of the fix list: how many cards it lists, of how many there are (D447). */
+    fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
+    /** After the routes a merged card names. */
+    andMore: (n: number) => `and ${n} more`,
     /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
     whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',

@@ -11,7 +11,8 @@ import { ctxOf, overviewOf, pass, vitals, baseRun, T, times, mustFix, secretFind
 
 describe('the fix list', () => {
   it('shows the pick\'s number of fixes, most severe first, and links to the rest', () => {
-    const findings = [mustFix({ id: 'a', severity: 'medium' }), ...times(6, (i) => mustFix({ id: `h${i}`, severity: 'high' })), mustFix({ id: 'c', severity: 'critical' })];
+    // each is its own element: two groups that read the same are one card (D447)
+    const findings = [mustFix({ id: 'a', severity: 'medium', selector: '.a' }), ...times(6, (i) => mustFix({ id: `h${i}`, severity: 'high', selector: `.h${i}` })), mustFix({ id: 'c', severity: 'critical', selector: '.c' })];
     const html = fixList(ctxOf(report(findings)));
     const shown = dataValues(html, 'fix');
     expect(shown).toHaveLength(THEME.layout.fixesShown);
@@ -23,8 +24,8 @@ describe('the fix list', () => {
   it('orders equal severity by the number of routes, then by id', () => {
     const wide = 'w'.repeat(64);
     const findings = [
-      mustFix({ id: 'b', severity: 'high', route: '/x' }),
-      mustFix({ id: 'a', severity: 'high', route: '/y' }),
+      mustFix({ id: 'b', severity: 'high', route: '/x', selector: '.b' }),
+      mustFix({ id: 'a', severity: 'high', route: '/y', selector: '.a' }),
       mustFix({ id: 'w1', severity: 'high', route: '/p', groupKey: wide }),
       mustFix({ id: 'w2', severity: 'high', route: '/q', groupKey: wide }),
     ];
@@ -104,7 +105,7 @@ describe('criticality of a route (D336)', () => {
   const specs: RouteSpecFacts[] = [{ route: '/checkout', criticality: 'high' }, { route: '/about', criticality: 'low' }];
 
   it('among equally severe fixes the one on a high-criticality route comes first, and both carry their chip', () => {
-    const findings = [mustFix({ id: 'a', severity: 'high', route: '/about' }), mustFix({ id: 'b', severity: 'high', route: '/checkout' })];
+    const findings = [mustFix({ id: 'a', severity: 'high', route: '/about', selector: '.a' }), mustFix({ id: 'b', severity: 'high', route: '/checkout', selector: '.b' })];
     const html = fixList(ctxOf(report(findings), { specs }));
     expect(dataValues(html, 'fix')).toEqual(['b', 'a']);
     expect(dataValues(html, 'criticality')).toEqual(['high', 'low']);
@@ -112,14 +113,14 @@ describe('criticality of a route (D336)', () => {
   });
 
   it('severity still comes before criticality', () => {
-    const findings = [mustFix({ id: 'b', severity: 'high', route: '/checkout' }), mustFix({ id: 'c', severity: 'critical', route: '/about' })];
+    const findings = [mustFix({ id: 'b', severity: 'high', route: '/checkout', selector: '.b' }), mustFix({ id: 'c', severity: 'critical', route: '/about', selector: '.c' })];
     expect(dataValues(fixList(ctxOf(report(findings), { specs })), 'fix')).toEqual(['c', 'b']);
   });
 
   it('a group takes the criticality of its most critical route', () => {
     const shared = 'z'.repeat(64);
     const findings = [
-      mustFix({ id: 'plain', severity: 'high', route: '/plain' }),
+      mustFix({ id: 'plain', severity: 'high', route: '/plain', selector: '.plain' }),
       mustFix({ id: 'g1', severity: 'high', route: '/about', groupKey: shared }),
       mustFix({ id: 'g2', severity: 'high', route: '/checkout', groupKey: shared }),
     ];
