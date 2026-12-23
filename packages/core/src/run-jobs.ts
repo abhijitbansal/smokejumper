@@ -4,7 +4,8 @@ import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pas
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
-import { UNREAD_LINKS, type PassWarning } from './pass-warnings';
+import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
+import { noteCheck, stoppedByRefusals } from './refusal';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -100,12 +101,15 @@ function recordLeftOut(s: RunSession, url: string, warning: PassWarning): void {
   s.passWarnings.push(warning);
 }
 
+const isRefused = (result: PagePassResult): boolean => result.page.incomplete?.includes(REFUSED) === true;
+
 /**
  * A crawl that could not read the links of its start page is incomplete, never a pass: its page lists `links` in
  * `incomplete`. Not when the page did not load or landed elsewhere and gates for that, which fails the run already.
  */
 function withStartLinks(s: RunSession, job: Job, result: PagePassResult, page: PageResult): PageResult {
-  if (job.startsCrawl !== true || result.linksUnread !== true) return page;
+  // a refused page says `refused`, and the run says it once
+  if (job.startsCrawl !== true || result.linksUnread !== true || isRefused(result)) return page;
   const gates = job.spec?.frontmatter.status !== 'draft' && result.findings.some((f) => f.checkId === 'page' && f.gating);
   if (gates) return page;
   const message = 'the links of the start page could not be read, so no other page was looked for and the crawl is incomplete';
@@ -155,6 +159,12 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
 /** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
 export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]; guarded: boolean }> {
   const { plan, deps } = s;
+  // after three refusals no further page is loaded (D451)
+  if (stoppedByRefusals(s.refusals)) {
+    s.refusals.notLoaded.add(job.url);
+    s.scheduled--;
+    return { links: [], guarded: false };
+  }
   const id: PassId = { label: passLabel(s, job), route: job.route, url: redactText(job.url), width: job.width, kind: 'page' };
   if (Date.now() >= plan.deadline) {
     s.budgetExhausted = true;
@@ -169,6 +179,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
   const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
+  noteCheck(s.refusals, isRefused(result) ? result.page.status : undefined);
   recordPage(s, job, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
   // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)

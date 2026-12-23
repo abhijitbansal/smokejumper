@@ -1,0 +1,104 @@
+// Which admitted address a crawl spends a page of its limit on: each page once (D439), however it is spelled, and one
+// language of it (D453).
+import { documentUrl } from './hash-page';
+import { languageOf, spellingsOf } from './page-variants';
+import { pageAnswer, samePage, type PageAnswer } from './run-probes';
+import type { ProbeCache } from './run-session';
+
+/** What a crawl knows of the pages it has admitted. */
+export interface PageBudget {
+  maxPages: number;
+  /** the addresses that are crawled */
+  visited: Set<string>;
+  /** the visited pages that were kept as requested although they were sent elsewhere */
+  kept: Set<string>;
+  /** what the documents of two spellings answered, asked once each */
+  answers: Map<string, Promise<PageAnswer | null>>;
+  /** for each set of language variants, the one that was taken */
+  languages: Map<string, string>;
+  /** the language variants that were not visited, each once */
+  variants: Set<string>;
+  /** the addresses that were refused only because the limit was reached (`RunSession.refusedByLimit`) */
+  overLimit: Set<string>;
+}
+
+export const newPageBudget = (maxPages: number, overLimit: Set<string>): PageBudget => ({
+  maxPages,
+  visited: new Set(),
+  kept: new Set(),
+  answers: new Map(),
+  languages: new Map(),
+  variants: new Set(),
+  overLimit,
+});
+
+/** What the document of `address` answers, asked once in a crawl. */
+function answerOf(budget: PageBudget, cache: ProbeCache, address: string): Promise<PageAnswer | null> {
+  const url = documentUrl(address);
+  let answer = budget.answers.get(url);
+  if (answer === undefined) {
+    answer = pageAnswer(cache, url);
+    budget.answers.set(url, answer);
+  }
+  return answer;
+}
+
+/** Whether two spellings of an address answer with one page. An answer that cannot be read is not the same. */
+async function isOnePage(budget: PageBudget, cache: ProbeCache, first: string, second: string): Promise<boolean> {
+  const [a, b] = await Promise.all([answerOf(budget, cache, first), answerOf(budget, cache, second)]);
+  return a !== null && b !== null && samePage(a, b);
+}
+
+/**
+ * Whether `address` differs only in its language from an address that is crawled, or that was taken before it; it is then
+ * counted as left out.
+ */
+export function isLanguageVariant(budget: PageBudget, address: string): boolean {
+  const language = languageOf(address);
+  if (language === undefined) return false;
+  const taken = budget.languages.get(language.group);
+  if (!budget.visited.has(language.plain) && (taken === undefined || taken === address)) return false;
+  if (!budget.visited.has(address)) budget.variants.add(address);
+  return true;
+}
+
+/**
+ * Whether `address` is a page of its own beside the ones that are crawled and the ones in `counted`: no other spelling and no
+ * other language of one of them. Asks nothing, so a count made with it may be low and is never high.
+ */
+export function isFurtherPage(budget: PageBudget, counted: ReadonlySet<string>, address: string): boolean {
+  const same = [address, ...spellingsOf(address)];
+  if (same.some((other) => budget.visited.has(other) || counted.has(other))) return false;
+  const group = languageOf(address)?.group;
+  if (group === undefined) return true;
+  if (budget.languages.has(group) || budget.visited.has(languageOf(address)!.plain)) return false;
+  return ![...counted].some((other) => languageOf(other)?.group === group);
+}
+
+function takeLanguage(budget: PageBudget, address: string): void {
+  const language = languageOf(address);
+  if (language !== undefined && !budget.languages.has(language.group)) budget.languages.set(language.group, address);
+}
+
+/**
+ * The page URL to visit, or null when it was visited already or the page limit is reached. `/x`, `/x/`, `/x.html` and
+ * `/x/index.html` are one page when they answer with the same title and nearly the same length; `kept` marks a page kept
+ * for where it was sent, which answers differently.
+ */
+export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted: string, kept: boolean): Promise<string | null> {
+  if (budget.visited.has(admitted)) return null;
+  const spellings = kept ? [] : spellingsOf(admitted).filter((other) => !budget.kept.has(other));
+  for (const other of spellings) {
+    if (budget.visited.has(other) && (await isOnePage(budget, cache, other, admitted))) return null;
+  }
+  if (budget.visited.size >= budget.maxPages) {
+    // one page counts once, however many of its addresses are linked: the count stays a floor
+    if (!spellings.some((other) => budget.overLimit.has(other))) budget.overLimit.add(admitted);
+    takeLanguage(budget, admitted);
+    return null;
+  }
+  budget.visited.add(admitted);
+  takeLanguage(budget, admitted);
+  if (kept) budget.kept.add(admitted);
+  return admitted;
+}

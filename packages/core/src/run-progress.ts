@@ -1,3 +1,4 @@
+import { isHashPage } from './hash-page';
 import { redactText } from './redact';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
 import type { RunSession } from './run-session';
@@ -62,5 +63,5 @@ export function reportProgress(
 export function passLabel(s: RunSession, job: { route: string; url: string; width: number }): string {
   if (s.plan.mode !== 'crawl') return `${job.route}@${job.width}`;
   const url = new URL(job.url);
-  return `${redactText(url.pathname + url.search)}@${job.width}`;
+  return `${redactText(url.pathname + url.search + (isHashPage(url) ? url.hash : ''))}@${job.width}`;
 }
