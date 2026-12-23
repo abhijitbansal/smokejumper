@@ -120,14 +120,14 @@ describe('pack.md names the slices of a page', () => {
   it('under the screen of their width, with what they do not show', async () => {
     const { md, dir } = await packed(long(), [], files);
     expect(section(md, '/long')).toContain(
-      [`  - 375 px: ${join(dir, stem)}.png`, `    - further down, from the top: ${join(dir, stem)}-part1.png, ${join(dir, stem)}-part2.png`, '    - The slices show the top 2400 px of a page 5000 px high: the last 2600 px are not shown.'].join('\n'),
+      [`  - 375 px: ${join(dir, stem)}.png`, '    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png', '    - The slices show the top 2400 px of a page 5000 px high: the last 2600 px are not shown.'].join('\n'),
     );
     expect(md).toContain('Where a route lists slices, they show the page further down.');
   });
 
   it('also with --no-visual', async () => {
     const { md } = await packed(long(), ['--no-visual'], files);
-    expect(section(md, '/long')).toContain('- further down, from the top: ');
+    expect(section(md, '/long')).toContain('- further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png');
   });
 
   it('says nothing of slices for a run without them', async () => {

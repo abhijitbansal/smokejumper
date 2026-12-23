@@ -528,7 +528,8 @@ function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualP
     ...Object.entries(route.screenshots).flatMap(([width, file]) => {
       const at = sliced.get(width);
       const screen = `  - ${width} px: ${abs(file)}`;
-      return at === undefined ? [screen] : [screen, `    - further down, from the top: ${at.parts.map(abs).join(', ')}`, `    - ${at.below}`];
+      // the slices stand beside the screenshot: their names are enough, and the folder is not said three times more
+      return at === undefined ? [screen] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, `    - ${at.below}`];
     }),
   ];
 }
