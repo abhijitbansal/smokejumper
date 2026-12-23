@@ -35,7 +35,8 @@ describe('the files of a journey in the packs of a real run', () => {
     const r = await runCli(['analyze', dir], { cwd });
     expect(r.code).toBe(0);
     const log = 'requests/go@1440-flows.json';
-    expect(await readFile(join(dir, 'analysis', 'pack.md'), 'utf8')).toContain(`: ${join(dir, log)}\n`);
+    // by the path relative to the run folder, which the pack gives once
+    expect(await readFile(join(dir, 'analysis', 'pack.md'), 'utf8')).toContain(`\`${log}\``);
     expect((JSON.parse(await readFile(join(dir, 'analysis', 'pack.json'), 'utf8')) as { citable: string[] }).citable).toContain(log);
   });
 });

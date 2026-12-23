@@ -39,7 +39,7 @@ describe("analyze and the request log of a journey", () => {
     expect([r.code, r.stderr.includes('warning:')]).toEqual([0, false]);
     const { md, citable } = await packOf(p.dir);
     const routeA = md.slice(md.indexOf('### `/a`'), md.indexOf('### `/b`'));
-    expect(routeA).toContain(`- Request log of a journey at 1440 px (its requests are not in the numbers here): ${join(p.dir, LOG)}\n`);
+    expect(routeA).toContain(`- Journey request logs (their requests are not in the numbers here): \`${LOG}\`\n`);
     expect(md.slice(md.indexOf('### `/b`'))).not.toContain('journey');
     expect(citable.filter((c) => c.endsWith('-flows.json'))).toEqual([LOG]);
   });

@@ -31,7 +31,7 @@ describe('analyze writes the statistics and the pack', () => {
     const { cwd, older, newer } = await twoRuns();
     await analyze(cwd, []);
     const lines = (await readFile(join(newer, 'analysis', 'pack.md'), 'utf8')).split('\n');
-    expect(lines).toContain(`  - Request log of the compare run (do not cite it): ${join(older, 'requests/a@1440.json')}`);
+    expect(lines).toContain(`The compare run is in \`${older}\`: its request log of a key is \`${join(older, 'requests/<key>.json')}\`. Read it beside this run's; never cite it.`);
   });
 
   it('a second run writes the same bytes', async () => {
@@ -315,6 +315,8 @@ describe('analyze reads a run directory as input', () => {
     const runsDir = join(cwd, '.smokejumper', 'runs');
     const id = '20261213-100000-a1b1';
     const leaky = { ...entry({ url: 'http://localhost:3000/api/me?token=abc123' }), 'set-cookie': 'sid=s3cr3t' };
+    // an earlier run without the call, so that the route is flagged and its calls are listed in pack.md
+    await writeRun(runsDir, '20261212-090000-0002', reportOf('20261212-090000-0002', [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry()] });
     const dir = await writeRun(runsDir, id, reportOf(id, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [leaky, leaky] });
     const r = await analyze(cwd, []);
     const written = await readAnalysis(dir);
