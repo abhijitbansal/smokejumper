@@ -9,7 +9,8 @@
  * Whether what stands outside the document can still come into view: in an element that scrolls or hides what overflows, as
  * a list or a carousel does, or moved by a transform. `body` and the root scroll the document itself.
  */
-export function canComeIntoView(image: Element): boolean {  for (let el: Element | null = image; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+export function canComeIntoView(image: Element): boolean {
+  for (let el: Element | null = image; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
     const style = getComputedStyle(el);
     if (style.transform !== 'none' || style.translate !== 'none') return true;
     // the image itself holds nothing to scroll
