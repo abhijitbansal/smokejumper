@@ -5,7 +5,7 @@
 import type { Finding } from '@smokejumper/core';
 import { openingTag } from '../component';
 import { cutText } from '../escape';
-import { isColour, isLighter, shadeThatReaches } from './contrast';
+import { isColour, shadeThatReaches } from './contrast';
 
 /** The highest ratio two colours can have. */
 const MOST_CONTRAST = 21;
@@ -82,21 +82,56 @@ function roleTodo(rule: string, html: unknown): string | null {
 
 const isNeed = (value: unknown): value is number => typeof value === 'number' && value > 1 && value <= MOST_CONTRAST;
 
+/** The words of `details.contrast.dimmedBy` and what a sentence calls each. */
+const PAINT_NAMES = {
+  opacity: 'an opacity below 1',
+  fill: 'a -webkit-text-fill-color',
+  filter: 'a filter',
+  blend: 'a blend mode',
+  backdrop: 'a backdrop-filter',
+  clip: 'a background-clip: text',
+  animation: 'a running colour animation',
+} as const;
+type Paint = keyof typeof PAINT_NAMES;
+
 /** What the check saw painting the text in another colour than its `color`; null where the report does not say. */
-function paintsOf(value: unknown): readonly ('opacity' | 'fill')[] | null {
-  return Array.isArray(value) && value.every((paint) => paint === 'opacity' || paint === 'fill') ? value : null;
+function paintsOf(value: unknown): readonly Paint[] | null {
+  return Array.isArray(value) && value.every((paint) => typeof paint === 'string' && Object.hasOwn(PAINT_NAMES, paint)) ? (value as Paint[]) : null;
+}
+
+/** After these the colours that the check read are not the colours that show, so no colour is named, not even a measured one. */
+const repaints = (paints: readonly Paint[] | null): boolean => paints !== null && paints.some((paint) => paint !== 'opacity' && paint !== 'fill');
+
+function repaintedTodo(paints: readonly Paint[]): string {
+  const names = paints.map((paint) => PAINT_NAMES[paint]);
+  const said = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  const changes = names.length === 1 ? 'changes' : 'change';
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)} on it or around it ${changes} what shows, so no colour is named: raise the contrast until the text on screen reaches that.`;
 }
 
 /**
  * What to say where no colour may be named: the measured colour is the one on screen and not the one to set. A new `color`
- * would be faded again, or not show at all.
+ * would be faded again, or not show at all. `verb` is the way the text colour reaches the need, null where none does.
  */
-function paintedTodo(paints: readonly ('opacity' | 'fill')[] | null, verb: string): string {
-  if (paints === null) return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} the text, or change the background-color, until it does.`;
+function paintedTodo(paints: readonly Paint[] | null, verb: 'darken' | 'lighten' | null): string {
+  if (paints === null) {
+    return verb === null
+      ? 'Raise the contrast between the text and the background-color until it does.'
+      : `${verb === 'darken' ? 'Darken' : 'Lighten'} the text, or change the background-color, until it does.`;
+  }
   const [opacity, fill] = [paints.includes('opacity'), paints.includes('fill')];
-  if (opacity && fill) return `An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or ${verb} the fill colour.`;
-  if (fill) return `-webkit-text-fill-color paints it, so a new color changes nothing: ${verb} the fill colour.`;
-  return `An opacity below 1 fades it: raise the opacity, or ${verb} the text.`;
+  const filled = verb === null ? 'raise the contrast of the fill colour against the background-color' : `${verb} the fill colour`;
+  if (opacity && fill) return `An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or ${filled}.`;
+  if (fill) return `-webkit-text-fill-color paints it, so a new color changes nothing: ${filled}.`;
+  const faded = verb === null ? 'or raise the contrast between the text and the background-color' : `${verb} the text, or change the background-color`;
+  return `An opacity below 1 fades it: raise the opacity, ${faded}.`;
+}
+
+/** The way to the need from here, which is not always away from the background: black on a dark grey reaches very little. */
+function verbOf(fg: string, bg: string, needed: number): 'darken' | 'lighten' | null {
+  const shade = shadeThatReaches(fg, bg, needed);
+  if (shade === null) return null;
+  return shade.direction === 'darker' ? 'darken' : 'lighten';
 }
 
 /** What to set where the text's `color` is what shows: the nearest shade of it, and for white or black text the background's too. */
@@ -118,11 +153,13 @@ function contrastTodo(measured: unknown): string | null {
   // large text needs less than small text does, and one card holds both: the advice must do for all of them
   const forAll = isNeed(cardNeeded) && cardNeeded > needed ? cardNeeded : needed;
   const paints = paintsOf(dimmedBy);
-  const shown = paints !== null && paints.length === 0 ? 'is' : 'shows as';
   const more = forAll > needed ? `; other text of this card needs ${times(forAll)}:1` : '';
-  const now = `The text ${shown} ${fg} on ${bg}, ${times(ratio)}:1, and it needs ${times(needed)}:1${more}.`;
+  const need = `and it needs ${times(needed)}:1${more}.`;
+  if (repaints(paints)) return `The text has ${times(ratio)}:1 as the check read it, ${need} ${repaintedTodo(paints!)}`;
+  const shown = paints !== null && paints.length === 0 ? 'is' : 'shows as';
+  const now = `The text ${shown} ${fg} on ${bg}, ${times(ratio)}:1, ${need}`;
   if (shown === 'is') return `${now} ${shadeTodo(fg, bg, forAll, forAll > needed ? 'both' : 'it')}`;
-  return `${now} ${paintedTodo(paints, isLighter(fg, bg) ? 'lighten' : 'darken')}`;
+  return `${now} ${paintedTodo(paints, verbOf(fg, bg, forAll))}`;
 }
 
 /** What to change for a finding of `rule` with these `details`. */
@@ -142,7 +179,7 @@ const neededBy = (f: Finding): number => {
   return typeof needed === 'number' && Number.isFinite(needed) ? needed : 0;
 };
 
-const paintsOfFinding = (f: Finding): readonly ('opacity' | 'fill')[] | null => paintsOf((f.details?.contrast as { dimmedBy?: unknown } | undefined)?.dimmedBy);
+const paintsOfFinding = (f: Finding): readonly Paint[] | null => paintsOf((f.details?.contrast as { dimmedBy?: unknown } | undefined)?.dimmedBy);
 
 /**
  * The details that the sentence of `m` reads on a card of `members`. A contrast card is one colour pair: the colour it suggests

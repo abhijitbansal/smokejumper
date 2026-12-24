@@ -72,6 +72,24 @@ describe('the advice of an accessibility card, followed in a browser', () => {
     expect(await faults('color-contrast', page(false))).toEqual([]);
   });
 
+  // under these, a shade set as `color` can lower what shows (a blend mode `difference` does it to a readable grey)
+  it.each<[string, string, string]>([
+    ['a blend mode', 'mix-blend-mode:difference', 'A blend mode'],
+    ['a filter', 'filter:brightness(1.6)', 'A filter'],
+    ['a colour animation', 'animation:tint 60s infinite', 'A running colour animation'],
+  ])('where %s paints the text, it names no colour', async (_what, style, cause) => {
+    const todo = await sentenceFor('color-contrast', `<style>@keyframes tint{from{color:#aaaaaa}to{color:#999999}}</style><main><h1>t</h1><p style="color:#aaaaaa;${style}">Painted text</p></main>`);
+    expect(todo).toContain(`${cause} on it or around it changes what shows, so no colour is named`);
+    expect(todo).not.toMatch(/#[0-9a-f]{6}/);
+  });
+
+  it('says to lighten a dark text on a dark grey, and lightening it passes while black does not', async () => {
+    const page = (color: string): string => `<main><h1 style="color:#000000">t</h1><p style="color:${color};background:#444444;opacity:.99">Dim text</p></main>`;
+    expect(await sentenceFor('color-contrast', page('#252525'))).toContain('lighten the text');
+    expect(await faults('color-contrast', page('#000000'))).toHaveLength(1);
+    expect(await faults('color-contrast', page('#eeeeee'))).toEqual([]);
+  });
+
   const tabs = (between: string): string =>
     `<main><h1>t</h1><ul role="tablist"><li ${between}><a role="tab" href="#a" aria-selected="true">One</a></li><li ${between}><a role="tab" href="#b">Two</a></li></ul></main>`;
   const main = (inner: string): string => `<main><h1>t</h1>${inner}</main>`;

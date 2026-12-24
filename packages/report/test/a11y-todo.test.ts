@@ -110,7 +110,7 @@ describe('a contrast fault', () => {
 
   // the check reads the colour after opacity and fill colour: a shade set as `color` would not be the shade on screen
   it.each<[string, string, Record<string, unknown>, string]>([
-    ['an opacity fades it', '#808080', { dimmedBy: ['opacity'] }, ' An opacity below 1 fades it: raise the opacity, or darken the text.'],
+    ['an opacity fades it', '#808080', { dimmedBy: ['opacity'] }, ' An opacity below 1 fades it: raise the opacity, darken the text, or change the background-color.'],
     ['a fill colour paints it', '#808080', { dimmedBy: ['fill'] }, ' -webkit-text-fill-color paints it, so a new color changes nothing: darken the fill colour.'],
     ['both are at work', '#808080', { dimmedBy: ['opacity', 'fill'] }, ' An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or darken the fill colour.'],
     ['the report does not say what paints it', '#808080', {}, ' Darken the text, or change the background-color, until it does.'],
@@ -120,9 +120,41 @@ describe('a contrast fault', () => {
     expect(todoOf(contrast(fg, '#ffffff', 3.94, 4.5, more))).toBe(`The text shows as ${fg} on #ffffff, 3.94:1, and it needs 4.5:1.${rest}`);
   });
 
+  // what these paint is not what axe read, so not even the measured colours are named
+  it.each<[string, string[], string]>([
+    ['a filter', ['filter'], 'A filter on it or around it changes what shows'],
+    ['a blend mode', ['blend'], 'A blend mode on it or around it changes what shows'],
+    ['a backdrop filter', ['backdrop'], 'A backdrop-filter on it or around it changes what shows'],
+    ['a clipped background', ['clip', 'fill'], 'A background-clip: text and a -webkit-text-fill-color on it or around it change what shows'],
+    ['a colour animation', ['animation'], 'A running colour animation on it or around it changes what shows'],
+    ['an opacity and a filter', ['opacity', 'filter'], 'An opacity below 1 and a filter on it or around it change what shows'],
+  ])('names no colour at all where %s paints the text, only the ratio and the need', (_what, dimmedBy, cause) => {
+    expect(todoOf(contrast('#aaaaaa', '#ffffff', 2.32, 4.5, { dimmedBy }))).toBe(
+      `The text has 2.32:1 as the check read it, and it needs 4.5:1. ${cause}, so no colour is named: raise the contrast until the text on screen reaches that.`,
+    );
+  });
+
+  // the way to the need, not which of the two colours is lighter now: black on #444444 reaches 2.2:1 only
+  it.each<[string, Record<string, unknown>, string]>([
+    ['the report does not say what paints it', {}, 'Lighten the text, or change the background-color, until it does.'],
+    ['an opacity fades it', { dimmedBy: ['opacity'] }, 'An opacity below 1 fades it: raise the opacity, lighten the text, or change the background-color.'],
+    ['a fill colour paints it', { dimmedBy: ['fill'] }, '-webkit-text-fill-color paints it, so a new color changes nothing: lighten the fill colour.'],
+  ])('says to lighten where only a lighter shade reaches the need: %s', (_what, more, rest) => {
+    expect(todoOf(contrast('#252525', '#444444', 1.57, 4.5, more))).toBe(`The text shows as #252525 on #444444, 1.57:1, and it needs 4.5:1. ${rest}`);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['the report does not say what paints it', {}, 'Raise the contrast between the text and the background-color until it does.'],
+    ['an opacity fades it', { dimmedBy: ['opacity'] }, 'An opacity below 1 fades it: raise the opacity, or raise the contrast between the text and the background-color.'],
+    ['a fill colour paints it', { dimmedBy: ['fill'] }, '-webkit-text-fill-color paints it, so a new color changes nothing: raise the contrast of the fill colour against the background-color.'],
+    ['both are at work', { dimmedBy: ['opacity', 'fill'] }, 'An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or raise the contrast of the fill colour against the background-color.'],
+  ])('says to raise the contrast where no shade of the text reaches the need: %s', (_what, more, rest) => {
+    expect(todoOf(contrast('#777777', '#808080', 1.14, 7, more))).toBe(`The text shows as #777777 on #808080, 1.14:1, and it needs 7:1. ${rest}`);
+  });
+
   it('says to lighten a faded text that is lighter than its background', () => {
     expect(todoOf(contrast('#555555', '#000000', 2.82, 4.5, { dimmedBy: ['opacity'] }))).toBe(
-      'The text shows as #555555 on #000000, 2.82:1, and it needs 4.5:1. An opacity below 1 fades it: raise the opacity, or lighten the text.',
+      'The text shows as #555555 on #000000, 2.82:1, and it needs 4.5:1. An opacity below 1 fades it: raise the opacity, lighten the text, or change the background-color.',
     );
   });
 
