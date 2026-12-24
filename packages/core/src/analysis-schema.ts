@@ -58,7 +58,12 @@ export const analysisAnswerSchema = z
   })
   .strict();
 
+/** The answer of a pack that was written before an anomaly named its cause (0.5.0 and before): the same, but for that. */
+const uncausedAnswerSchema = analysisAnswerSchema.extend({ anomalies: z.array(anomalySchema.partial({ cause: true })).max(MAX_ANOMALIES) });
+
 export type Anomaly = z.infer<typeof anomalySchema>;
+/** An anomaly as `validateAnalysisAnswer` returns it: without a cause only when the context says the pack asked for none. */
+export type ReadAnomaly = Omit<Anomaly, 'cause'> & { cause?: string | undefined };
 export type StoredAnomaly = z.infer<typeof storedAnomalySchema>;
 export type AnalysisAnswer = z.infer<typeof analysisAnswerSchema>;
 
@@ -70,9 +75,11 @@ export interface AnalysisAnswerContext {
   routes: string[];
   widths: number[];
   citable: string[];
+  /** the pack of the run was written before answers named a cause: an anomaly without one is taken */
+  causeOptional?: boolean;
 }
 
-export type AnalysisAnswerResult = { ok: true; answer: AnalysisAnswer } | { ok: false; errors: string[] };
+export type AnalysisAnswerResult = { ok: true; answer: Omit<AnalysisAnswer, 'anomalies'> & { anomalies: ReadAnomaly[] } } | { ok: false; errors: string[] };
 
 const FLAG_ID = /^F\d+$/;
 
@@ -105,7 +112,7 @@ const citesHint = (citable: string[]): string => {
  */
 export function validateAnalysisAnswer(raw: unknown, ctx: AnalysisAnswerContext): AnalysisAnswerResult {
   const found: Found[] = [];
-  const parsed = analysisAnswerSchema.safeParse(raw);
+  const parsed = (ctx.causeOptional === true ? uncausedAnswerSchema : analysisAnswerSchema).safeParse(raw);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const index = anomalyIndex(issue.path);

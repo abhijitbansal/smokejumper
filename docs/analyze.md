@@ -158,7 +158,7 @@ Every object is closed: a key the schema does not name is an error, so a misspel
 | `confidence` | yes | `high`, `medium` or `low`. |
 | `title` | yes | 1 to 120 characters. |
 | `evidence` | yes | What happens: the requests and the numbers. 1 to 1000 characters, not blank. |
-| `cause` | yes | Why it happens. 1 to 500 characters, not blank. |
+| `cause` | yes | Why it happens. 1 to 500 characters, not blank. An answer for a run that was analyzed by 0.5.0 or before (its `analysis/anomalies.schema.json` names no `cause`) may leave it out; the `attached` line then says how many did. |
 | `suggestion` | yes | What to do about it. 1 to 500 characters, not blank. |
 | `cites` | yes | 1 to 10 entries of 1 to 500 characters each. |
 

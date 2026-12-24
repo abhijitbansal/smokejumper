@@ -1,7 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Anomaly, type Finding, type Report, type StoredAnomaly } from '@smokejumper/core';
+import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Finding, type ReadAnomaly, type Report, type StoredAnomaly } from '@smokejumper/core';
 import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
 import { loadSpecs } from '@smokejumper/spec';
 import { buildStats, renderFlagTable } from '../analyze/flags';
@@ -132,6 +132,20 @@ const json = (value: unknown): string => `${JSON.stringify(redactDeep(value), nu
 const MAX_ERRORS_SHOWN = 50;
 const SEVERITY_RANK: Record<StoredAnomaly['severity'], number> = { high: 0, medium: 1, low: 2 };
 
+/**
+ * Whether the pack of the run was written before an answer named a cause: its answer schema asks for a title and for no
+ * cause. An answer written for that pack must still attach. With no schema that says so, a cause is asked for.
+ */
+async function packAsksNoCause(dir: string): Promise<boolean> {
+  try {
+    const schema = JSON.parse(await readRunFile(dir, join('analysis', 'anomalies.schema.json'))) as { properties?: { anomalies?: { items?: { properties?: object } } } };
+    const fields = schema.properties?.anomalies?.items?.properties;
+    return fields !== undefined && 'title' in fields && !('cause' in fields);
+  } catch {
+    return false;
+  }
+}
+
 /** The anomalies by severity, high first, then in the order of the answer (`sort` is stable). */
 const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [...anomalies].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 
@@ -198,7 +212,7 @@ async function readSummary(dir: string, io: Io): Promise<{ summary: string | nul
 }
 
 /** A line for each anomaly that a code check of the run also reports (`codeRepeatOf`). */
-function alsoReported(anomalies: readonly Anomaly[], findings: readonly Finding[]): string[] {
+function alsoReported(anomalies: readonly ReadAnomaly[], findings: readonly Finding[]): string[] {
   return anomalies.flatMap((anomaly, i) => {
     const check = codeRepeatOf(anomaly, findings);
     if (check === undefined) return [];
@@ -207,12 +221,14 @@ function alsoReported(anomalies: readonly Anomaly[], findings: readonly Finding[
 }
 
 /** An anomaly as report.json holds it: why it happens stands behind what happens, so every reader of the report has it. */
-const withCause = ({ cause, evidence, ...anomaly }: Anomaly) => ({ ...anomaly, evidence: `${sentence(evidence)} Why: ${cause}` });
+const withCause = ({ cause, evidence, ...anomaly }: ReadAnomaly) => ({ ...anomaly, evidence: cause === undefined ? evidence : `${sentence(evidence)} Why: ${cause}` });
 
-function sayAttached(io: Io, attached: number, alsoBy: readonly string[], options: AnalyzeOptions): void {
+function sayAttached(io: Io, answered: readonly ReadAnomaly[], alsoBy: readonly string[], options: AnalyzeOptions): void {
   if (options.quiet === true) return;
   for (const line of alsoBy) io.err(`${line}\n`);
-  io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}\n`);
+  const uncaused = answered.filter((a) => a.cause === undefined).length;
+  const note = uncaused === 0 ? '' : ` (${uncaused} without a cause: the pack of this run was written before answers named one)`;
+  io.err(`attached ${answered.length} ${answered.length === 1 ? 'anomaly' : 'anomalies'}${note}\n`);
 }
 
 /**
@@ -228,7 +244,8 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   const { answerFile, answer, pack } = inputs;
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable });
+  const causeOptional = await packAsksNoCause(dir);
+  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable, causeOptional });
   if (!checked.ok) {
     const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
     const more = checked.errors.length - MAX_ERRORS_SHOWN;
@@ -254,7 +271,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
-  sayAttached(io, analysis.anomalies.length, alsoBy, options);
+  sayAttached(io, checked.answer.anomalies, alsoBy, options);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }

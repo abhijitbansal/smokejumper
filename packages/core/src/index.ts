@@ -15,6 +15,7 @@ export {
   type AnalysisAnswerContext,
   type AnalysisAnswerResult,
   type Anomaly,
+  type ReadAnomaly,
   type StoredAnomaly,
 } from './analysis-schema';
 export {

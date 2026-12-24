@@ -3,7 +3,7 @@
  * proves that it says no more. The ingest names the check, so that a reader of the two sees they are one fault. The match
  * is on what the finding records (its check, its request, its route and widths) and on a few words of the title.
  */
-import type { Anomaly, Finding } from '@smokejumper/core';
+import type { Finding, ReadAnomaly } from '@smokejumper/core';
 
 type Fault = 'duplicate' | 'failed' | 'uncached' | 'uncompressed' | 'slow';
 
@@ -20,7 +20,7 @@ const SAID: Record<Fault, RegExp> = {
 const TWO_CLAUSES = /;|\b(and|but)\b/i;
 
 /** The kinds that say more than any one check does: what got worse since a run, and a call made once per item. */
-const MORE_THAN_A_CHECK: ReadonlySet<Anomaly['kind']> = new Set(['regression', 'n-plus-one', 'waterfall', 'purpose-mismatch']);
+const MORE_THAN_A_CHECK: ReadonlySet<ReadAnomaly['kind']> = new Set(['regression', 'n-plus-one', 'waterfall', 'purpose-mismatch']);
 
 const PERF_FAULTS: Record<string, Fault> = { 'no-cache-static': 'uncached', 'uncompressed-text': 'uncompressed', 'slow-api': 'slow', 'slow-request': 'slow' };
 
@@ -60,7 +60,7 @@ function namesOnly(text: string, address: URL, route: string): boolean {
 }
 
 /** The code finding `anomaly` only says again, or undefined: it says more, something else, or of something else. */
-export function codeRepeatOf(anomaly: Anomaly, findings: readonly Finding[]): Finding | undefined {
+export function codeRepeatOf(anomaly: ReadAnomaly, findings: readonly Finding[]): Finding | undefined {
   if (MORE_THAN_A_CHECK.has(anomaly.kind) || TWO_CLAUSES.test(anomaly.title)) return undefined;
   const faults = (Object.keys(SAID) as Fault[]).filter((fault) => SAID[fault].test(anomaly.title));
   if (faults.length !== 1) return undefined;
@@ -68,6 +68,6 @@ export function codeRepeatOf(anomaly: Anomaly, findings: readonly Finding[]): Fi
     if (finding.status !== 'new' || finding.route !== anomaly.route || faultOf(finding) !== faults[0]) return false;
     if (anomaly.viewport !== undefined && !finding.viewports.includes(anomaly.viewport)) return false;
     const address = addressOf(finding);
-    return address !== undefined && namesOnly(`${anomaly.title}\n${anomaly.evidence}\n${anomaly.cause}`, address, anomaly.route);
+    return address !== undefined && namesOnly(`${anomaly.title}\n${anomaly.evidence}\n${anomaly.cause ?? ''}`, address, anomaly.route);
   });
 }

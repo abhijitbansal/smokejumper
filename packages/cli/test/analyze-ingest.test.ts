@@ -99,6 +99,30 @@ describe('analyze --ingest attaches an answer', () => {
     expect(await read(p.dir, 'report.json')).toBe(p.original);
   });
 
+  // an answer written for an earlier pack must still attach: that pack never asked for the field
+  it('takes an anomaly without a cause when the pack of the run was written before answers named one, and says so', async () => {
+    const p = await ingestProject();
+    const schemaFile = join(p.dir, 'analysis', 'anomalies.schema.json');
+    const schema = JSON.parse(await readFile(schemaFile, 'utf8')) as { properties: { anomalies: { items: { properties: Record<string, unknown>; required: string[] } } } };
+    delete schema.properties.anomalies.items.properties.cause;
+    schema.properties.anomalies.items.required = schema.properties.anomalies.items.required.filter((key) => key !== 'cause');
+    await writeFile(schemaFile, JSON.stringify(schema));
+
+    const r = await ingest(p, ASKED, { ...GOOD, title: 'One with a cause' });
+
+    expect(r.printed).toBe('attached 2 anomalies (1 without a cause: the pack of this run was written before answers named one)\n');
+    expect((await reportOf(p.dir)).analysis.anomalies).toEqual([ASKED, { ...STORED, title: 'One with a cause' }]);
+    // the rest of an anomaly is checked as before
+    expect((await ingest(p, { ...ASKED, extra: 1 })).printed).toContain('anomalies[0].extra: unknown key');
+    expect((await ingest(p, { ...ASKED, cause: ' ' })).printed).toContain('anomalies[0].cause: missing: say why it happens');
+  });
+
+  it('asks for a cause when the pack of the run has no answer schema to say it did not', async () => {
+    const p = await ingestProject();
+    await rm(join(p.dir, 'analysis', 'anomalies.schema.json'));
+    expect((await ingest(p, ASKED)).printed).toContain('anomalies[0].cause: missing: say why it happens');
+  });
+
   // the words of an anomaly never prove that it says no more than the check: it is kept, and the check is named
   it('keeps an anomaly that a code check also reports, and says which check', async () => {
     const p = await ingestProject();
