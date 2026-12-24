@@ -9,6 +9,42 @@ const TOKEN = 'gh' + 'p_' + 'a1B2'.repeat(9);
 const BIG_INPUT = `<input data-key="${TOKEN}" id="q" class="${'c'.repeat(300)}">`;
 const page = (body: string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`;
 
+/** A faint text for each thing that paints it in another colour than its styles give. The last two are the controls. */
+const PAINTED = `<style>
+@keyframes tint { from { color: #aaaaaa } to { color: #999999 } }
+@keyframes nudge { from { transform: translateX(0) } to { transform: translateX(2px) } }
+p { color: #aaaaaa; background: #ffffff }
+</style>
+<p id="filtered" style="filter: brightness(1.1)">Filtered text</p>
+<div style="filter: saturate(.5)"><p id="in-filtered">Text in a filtered box</p></div>
+<p id="blended" style="mix-blend-mode: multiply">Blended text</p>
+<p id="backdrop" style="backdrop-filter: blur(1px)">Text over a backdrop filter</p>
+<p id="clipped" style="-webkit-background-clip: text; background-clip: text">Clipped text</p>
+<p id="animated" style="animation: tint 60s infinite">Animated text</p>
+<div style="animation: tint 60s infinite; color: #aaaaaa"><p id="in-animated" style="color: inherit">Text in an animated box</p></div>
+<p id="moved" style="animation: nudge 60s infinite">Moving text</p>
+<p id="plain">Plain text</p>`;
+
+/** A page that answers the check with a word of its own where the check names an opacity. */
+const HOSTILE_PUSH = `<script>
+const push = Array.prototype.push;
+Array.prototype.push = function (...items) { return push.apply(this, items.map((item) => (item === 'opacity' ? '<img src=x>' : item))); };
+const add = Set.prototype.add;
+Set.prototype.add = function (item) { return add.call(this, item === 'opacity' ? '<img src=x>' : item); };
+</script><p id="faded" style="color: #000000; opacity: .4">Faded text</p>`;
+
+/** A page whose styles throw when the check asks for the fill colour. */
+const HOSTILE_STYLE = `<script>
+const real = window.getComputedStyle;
+window.getComputedStyle = (element, pseudo) => new Proxy(real(element, pseudo), {
+  get(style, key) {
+    if (key === 'webkitTextFillColor') throw new Error('no');
+    const value = Reflect.get(style, key, style);
+    return typeof value === 'function' ? value.bind(style) : value;
+  },
+});
+</script><p id="faint" style="color: #b0b0b0">Faint text</p>`;
+
 describe('a11y check', () => {
   let env: Env;
   beforeAll(async () => {
@@ -20,6 +56,9 @@ describe('a11y check', () => {
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><input id="q" data-note="${'x '.repeat(80)}${TOKEN}"></main></body></html>`,
         ),
         '/a11y/trigger-big-element.html': respond.html(page(BIG_INPUT)),
+        '/a11y/trigger-painted-contrast.html': respond.html(page(PAINTED)),
+        '/a11y/trigger-contrast-hostile-push.html': respond.html(page(HOSTILE_PUSH)),
+        '/a11y/trigger-contrast-hostile-style.html': respond.html(page(HOSTILE_STYLE)),
         // inside a shadow root no selector reaches the element, so only what axe wrote is there to show
         '/a11y/trigger-big-element-in-shadow.html': respond.html(
           page(`<div id="host"></div><script>document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<input data-key="' + '${'gh'}' + '${TOKEN.slice(2)}' + '" class="${'c'.repeat(300)}">';</script>`),
@@ -120,6 +159,40 @@ describe('a11y check', () => {
     const inShadow = dimmed.filter(([selector]) => String(selector).includes(' '));
     expect(inShadow).toHaveLength(1);
     expect(inShadow[0]![1]).toBeUndefined();
+  });
+
+  /** What the contrast findings of a page record as painting them, by selector. */
+  const paintsAt = async (path: string): Promise<Record<string, unknown>> => {
+    const r = await run(path);
+    const found = r.findings.filter((f) => f.details?.ruleId === 'color-contrast');
+    return Object.fromEntries(found.map((f) => [f.selector, (f.details?.contrast as { dimmedBy?: unknown }).dimmedBy]));
+  };
+
+  // each of these paints a text in another colour than its styles give, so no shade of `color` can be promised to show
+  it('records a filter, a blend mode, a backdrop filter, a clipped background and a colour animation, on the element or around it', async () => {
+    expect(await paintsAt('trigger-painted-contrast.html')).toEqual({
+      '#filtered': ['filter'],
+      '#in-filtered': ['filter'],
+      '#blended': ['blend'],
+      '#backdrop': ['backdrop'],
+      '#clipped': ['clip'],
+      '#animated': ['animation'],
+      '#in-animated': ['animation'],
+      // control: an animation that moves the box changes no colour
+      '#moved': [],
+      '#plain': [],
+    });
+  });
+
+  // the page's own built-ins answer the check, and a page can change them
+  it('records only words of its own list, whatever the page answers', async () => {
+    expect(await paintsAt('trigger-contrast-hostile-push.html')).toEqual({ '#faded': undefined });
+  });
+
+  it('keeps its findings when the page throws while the check reads what paints a text', async () => {
+    const r = await run('trigger-contrast-hostile-style.html');
+    expect(r.warnings).toEqual([]);
+    expect(await paintsAt('trigger-contrast-hostile-style.html')).toEqual({ '#faint': undefined });
   });
 
   // `scrollable-region-focusable` is serious to axe: it reads `low` and still fails a run that gates accessibility (D430)

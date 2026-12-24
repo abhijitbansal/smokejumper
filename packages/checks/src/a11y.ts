@@ -10,6 +10,10 @@ const AXE_TIMEOUT_MS = 15_000;
 /** The most characters of an element's HTML that a finding shows. */
 const MAX_HTML_CHARS = 200;
 
+/** What can paint a text in another colour than its styles give; `details.contrast.dimmedBy` holds no other word. */
+const PAINTS = ['opacity', 'fill', 'filter', 'blend', 'backdrop', 'clip', 'animation'] as const;
+type Paint = (typeof PAINTS)[number];
+
 interface RuleResult {
   id: string;
   impact: string | null;
@@ -72,23 +76,44 @@ function wholeHtml(n: AxeNode, el: Element | null): string {
   return tag.endsWith(closing) ? tag.slice(0, -closing.length) : tag;
 }
 
-/**
- * What makes the colour that axe reports another than the `color` of the text: an opacity below 1, on the element or on one
- * around it, and a `-webkit-text-fill-color` of its own. Undefined where the element is not in this document (a frame or a
- * shadow root), so that "nothing" is only said of an element that was read.
- */
-function dimmedBy(el: Element | null): Array<'opacity' | 'fill'> | undefined {
-  if (!el) return undefined;
-  const found: Array<'opacity' | 'fill'> = [];
-  for (let node: Element | null = el; node; node = node.parentElement) {
-    if (Number(getComputedStyle(node).opacity) < 1) {
-      found.push('opacity');
-      break;
-    }
-  }
-  const style = getComputedStyle(el);
-  if (style.webkitTextFillColor !== style.color) found.push('fill');
+/** Whether an animation of an element changes a colour: its keyframes set one, or a custom property that one may read. */
+function recolours(animation: Animation): boolean {
+  const effect = animation.effect as KeyframeEffect | null;
+  const colours = ['color', 'backgroundColor', 'backgroundImage', 'webkitTextFillColor'];
+  return effect !== null && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => key.startsWith('--') || colours.includes(key)));
+}
+
+/** What the style of one element, or an animation on it, does to the colours of the text inside it. */
+function paintsOn(node: Element): Paint[] {
+  const style = getComputedStyle(node);
+  const found: Paint[] = [];
+  if (Number(style.opacity) < 1) found.push('opacity');
+  if (style.filter !== 'none') found.push('filter');
+  if (style.mixBlendMode !== 'normal') found.push('blend');
+  if (style.backdropFilter !== 'none') found.push('backdrop');
+  if (style.backgroundClip.includes('text')) found.push('clip');
+  if (node.getAnimations().some(recolours)) found.push('animation');
   return found;
+}
+
+/**
+ * What makes the colour that shows another than the `color` of the text: what `paintsOn` finds on the element or on one
+ * around it, and a `-webkit-text-fill-color` of its own. Undefined where the element is not in this document (a frame or a
+ * shadow root) or could not be read, so that "nothing" is only said of an element that was read.
+ */
+function dimmedBy(el: Element | null): Paint[] | undefined {
+  if (!el) return undefined;
+  try {
+    const found: Paint[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      for (const paint of paintsOn(node)) if (!found.includes(paint)) found.push(paint);
+    }
+    const style = getComputedStyle(el);
+    if (style.webkitTextFillColor !== style.color) found.push('fill');
+    return found;
+  } catch {
+    return undefined;
+  }
 }
 
 function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResult['nodes'][number] {
@@ -140,7 +165,7 @@ async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<Ru
 }
 
 /** What `runAxe` calls, in the page, by name. */
-const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, dimmedBy, nodeResult, isFocusGuard];
+const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, recolours, paintsOn, dimmedBy, nodeResult, isFocusGuard];
 
 const SEVERITY: Record<string, { severity: Severity; gating: boolean }> = {
   critical: { severity: 'critical', gating: true },
@@ -166,10 +191,15 @@ export interface Contrast {
   fg: string;
   bg: string;
   /** what paints the text in another colour than its `color`, empty when nothing does; absent where it could not be read */
-  dimmedBy?: Array<'opacity' | 'fill'>;
+  dimmedBy?: Paint[];
 }
 
 const COLOUR = /^#[0-9a-f]{6}$/i;
+
+/** The list the page sent, when it is a list of these words only: a page can change what its own built-ins answer. */
+function paintsOf(value: unknown): Paint[] | undefined {
+  return Array.isArray(value) && value.every((paint) => (PAINTS as readonly unknown[]).includes(paint)) ? (value as Paint[]) : undefined;
+}
 
 /** axe's `data` of a contrast node, or undefined when a part of it is missing: a colour it could not tell, a picture behind. */
 function contrastOf(data: unknown): Contrast | undefined {
@@ -223,7 +253,8 @@ class A11ySession implements CheckSession {
         const suppression: Suppression | undefined =
           node.suppressedIdx >= 0 ? this.ctx.suppressions[node.suppressedIdx] : undefined;
         const found = contrastOf(node.contrast);
-        const contrast = found && node.dimmedBy ? { ...found, dimmedBy: node.dimmedBy } : found;
+        const paints = paintsOf(node.dimmedBy);
+        const contrast = found && paints ? { ...found, dimmedBy: paints } : found;
         const measured = contrast ? ` (${contrast.ratio}:1, needs ${contrast.needed}:1)` : '';
         const finding: RawFinding = {
           checkId: 'a11y',
