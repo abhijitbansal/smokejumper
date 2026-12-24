@@ -107,6 +107,13 @@ describe('the failed requests of one host, page and status', () => {
     expect(textOf(html)).toContain('Fix these first 5');
   });
 
+  it('names the address of each request in the fold, for four equal links tell a reader nothing', () => {
+    const fold = /<details class="also">[\s\S]*?<\/details>/.exec(fixList(ctxOf(report(four))))?.[0] ?? '';
+    expect([...fold.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1]!))).toEqual(
+      ['a', 'b', 'c', 'd'].map((id, i) => `Problem ${i + 1} on /products 403 GET cdn.example.test/${id}.png`),
+    );
+  });
+
   it.each<[string, Finding]>([
     ['another host', image('x', 'img.example.test')],
     ['another method', image('x', 'cdn.example.test', { request: { method: 'POST', url: 'http://cdn.example.test/x.png', status: 403 } })],

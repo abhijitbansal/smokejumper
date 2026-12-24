@@ -131,10 +131,18 @@ function fixItem(ctx: PageCtx, card: Card): string {
   return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g), cardDetails(g.members, f)))}</p></li>`;
 }
 
-/** A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. */
+/**
+ * A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. Where
+ * they name different things, as the files of one dead host do, each link says which.
+ */
 function standsFor({ groups }: Card): string {
   if (groups.length < 2) return '';
-  const items = groups.map((g, i) => `<li><a href="#finding-${e(g.first.id)}">${e(COPY.overview.problemOn(i + 1))} <code>${e(g.first.route)}</code></a></li>`);
+  const things = groups.map((g) => thingOf(g.first));
+  const differ = new Set(things.map((thing) => thing?.full)).size > 1;
+  const items = groups.map((g, i) => {
+    const which = differ ? ` ${e(things[i]?.shown ?? '')}` : '';
+    return `<li><a href="#finding-${e(g.first.id)}">${e(COPY.overview.problemOn(i + 1))} <code>${e(g.first.route)}</code>${which}</a></li>`;
+  });
   return `<details class="also"><summary>${e(COPY.overview.standsFor(groups.length))}</summary><ul>${items.join('')}</ul></details>`;
 }
 
