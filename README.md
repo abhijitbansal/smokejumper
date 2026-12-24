@@ -111,9 +111,9 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.5.0
 
-- **Tested on ten public sites** by two independent reviewers: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
-- **Better on the same five sites:** "Must fix" went from 21 problems (10 true) to 10 (9 true), and the whole list from 1,653 to 389.
-- **The score did not rise:** 0.4.0 got 55 of 100 on those five sites, 0.5.0 got 53 on five others. One of them refused the crawler; without it the score is 63.
+- **Better than 0.4.0 on the same nine public sites:** "Must fix" went from 49 problems, about half of them false, to 15 with none false. The whole list went from 2,940 to 805.
+- **Score: 71 of 100 on those nine sites,** 64 when a repeated fault counts once. We tuned on them, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **On five sites it had never seen,** 36 of 85 "Must fix" rows were real, 47 trivial and 2 false. 28 of the 36 were one fault, listed once per page and message.
 - **Fixed: fewer false alarms.** One wide element is one problem. A picture is "too large" only when 100 KB can be saved, and missing security headers count only where there is something to protect.
 - **Fixed: what other sites refuse.** A site that refuses the crawler reads "not checked", not broken. A file another site refuses, or a 401 with no sign-in, no longer fails a run.
 - **New: apps behind `#/`.** A crawl visits pages such as `/#/products`, and spends its page limit on one spelling and one language of each page.
