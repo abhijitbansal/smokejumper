@@ -33,6 +33,7 @@ describe('flow executor', () => {
     const hits = () => site.requests.filter((q) => q.url === '/users/sign_out').length;
 
     beforeAll(async () => {
+      const pixel = respond.text(200, 'x', 'image/png');
       site = await startServer({
         routes: {
           '/shop': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><a href="/users/sign_out">Sign out</a></main></body></html>'),
@@ -54,12 +55,15 @@ describe('flow executor', () => {
               '<form id="f" method="post" action="/api/confirm" hidden><button>Confirm</button></form></main>' +
               '<script>setTimeout(() => { document.getElementById(\'f\').hidden = false; }, 2600);</script></body></html>',
           ),
-          // F5: the tab is opened while the page loads (the image holds the load event back 1.5 s), and Confirm is there from the start
+          // F5: the tab is opened while the page loads (the image holds the load event of a signed-in run back 1.5 s), and Confirm
+          // is there from the start
           '/shop-startup': respond.html(
             '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><form method="post" action="/api/confirm"><button>Confirm</button></form></main>' +
               '<script>window.open(\'/users/sign_out\');</script><img alt="" src="/api/slow-img"></body></html>',
           ),
-          '/api/slow-img': respond.delay(1500, respond.text(200, 'x', 'image/png')),
+          // a run that is not signed in has nothing to wait for, so it gets the image at once
+          '/api/slow-img': (req, res) =>
+            (/(^|;\s*)sj_session=/.test(req.headers.cookie ?? '') ? respond.delay(1500, pixel) : pixel)(req, res),
           '/api/confirm': respond.html('<!doctype html><html lang="en"><title>confirmed</title><body><main><h1>Confirmed</h1></main></body></html>'),
           // F6: the stop lands while the expectation polls for a text that shows 3 s after load
           '/shop-expect': respond.html(
@@ -196,15 +200,16 @@ describe('flow executor', () => {
         await close();
       });
 
-      it('during the settle of the step that started it: that step fails, and the next one is not tried', async () => {
+      it('during the settle of the step that started it: that step fails and is not in the cache file, and the next one is not tried', async () => {
         const dir = await makeTempDir('sj-flow-');
         const fake = fakeModel([{ when: NEXT_STEP, reply: NEXT_REPLY }]);
         site.requests.length = 0;
         const { result, close } = await runSigned(settlingSlowExecutor(dir, client(fake)), true, signOutSpec('/shop-late', [SIGN_OUT_STEP, NEXT_STEP]));
         expect(fake.requests).toHaveLength(0);
         expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
-        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'failed']]);
+        expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules' })]);
         expect(result.error).toContain(`step 0 ("${SIGN_OUT_STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(await cachedSteps(dir)).toEqual([]);
         expect(hits()).toBe(0);
         expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the page's handler ran
         await close();
@@ -251,6 +256,10 @@ describe('flow executor', () => {
       // a locator wait that outlasts the page's 2.6 s, so the Confirm form is found after the stop has landed
       const awaitingExecutor = (cacheDir: string, c: ModelClient | null) =>
         createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, idleMs: 100, resolveMs: 4000, actionMs: LONG_ACTION_MS } });
+      // the same with a shorter action limit, for the rows whose stop is in a tab of its own, and their controls: the flow
+      // waits `actionMs` for that tab, which never comes. 3 s from the stop (about 1.2 s) ends well past the 2.6 s of the form
+      const tabStopExecutor = (cacheDir: string, c: ModelClient | null) =>
+        createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, idleMs: 100, resolveMs: 4000, actionMs: 3000 } });
       const entryKinds = (dir: string) =>
         readFile(join(dir, 'shop.json'), 'utf8').then(
           (text) => Object.values((JSON.parse(text) as { entries: Record<string, { kind: string }> }).entries).map((e) => e.kind),
@@ -261,7 +270,7 @@ describe('flow executor', () => {
         const dir = await makeTempDir('sj-flow-');
         const fake = fakeModel([{ when: CONFIRM, reply: CONFIRM_REPLY }]);
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
         expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran and asked for its answer
         expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
         expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
@@ -274,7 +283,7 @@ describe('flow executor', () => {
       it('the same page lets the tab open and the Confirm form post when the pass is not signed in (control for the row above)', async () => {
         const dir = await makeTempDir('sj-flow-');
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, null), false, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, null), false, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
         expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'passed']]);
         expect(confirms()).toBe(1);
         expect(hits()).toBe(1);
@@ -286,7 +295,7 @@ describe('flow executor', () => {
       it('the Confirm form that shows late on the first page is found and posts (control for the signed-in rows)', async () => {
         const dir = await makeTempDir('sj-flow-');
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, null), false, signOutSpec('/shop-confirm', [CONFIRM]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, null), false, signOutSpec('/shop-confirm', [CONFIRM]));
         expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed']]);
         expect(confirms()).toBe(1);
         expect(hits()).toBe(0);
@@ -296,7 +305,7 @@ describe('flow executor', () => {
       it('B2: a step whose click started the stopped logout is not remembered when the stop lands during the next step', async () => {
         const dir = await makeTempDir('sj-flow-');
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, null), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, null), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
         expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran
         expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
         expect(result.error).toContain(`step 1 ("${CONFIRM}") failed: signed-in safety did not send a request to /users/sign_out`);
@@ -340,7 +349,7 @@ describe('flow executor', () => {
         const skipped = createSkippedPaths();
         const fake = answersAfterStop(skipped, CONFIRM_REPLY);
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, STEP]), skipped);
+        const { result, close } = await runSigned(tabStopExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, STEP]), skipped);
         expect(fake.requests).toHaveLength(1); // positive control: the model was asked, and its reply came after the stop
         expect(skipped.list()).toEqual(['/users/sign_out']);
         expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
@@ -357,7 +366,7 @@ describe('flow executor', () => {
         const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Leave' } }, CONFIRM_REPLY.actions[0]] };
         const fake = fakeModel([{ when: STEP, reply }]);
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [STEP]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [STEP]));
         expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the first action ran
         expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
         expect(result.error).toContain(`step 0 ("${STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
@@ -372,7 +381,7 @@ describe('flow executor', () => {
         const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Leave' } }, CONFIRM_REPLY.actions[0]] };
         const fake = fakeModel([{ when: STEP, reply }]);
         site.requests.length = 0;
-        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), false, signOutSpec('/shop-confirm', [STEP]));
+        const { result, close } = await runSigned(tabStopExecutor(dir, client(fake)), false, signOutSpec('/shop-confirm', [STEP]));
         expect(result).toMatchObject({ status: 'passed', attempts: 1, modelCalls: 1 });
         expect(confirms()).toBe(1);
         expect(await cachedSteps(dir)).toHaveLength(1);
@@ -436,13 +445,8 @@ describe('flow executor', () => {
         await close();
       });
 
-      it('F7: the step that the late stop fails is not in the cache file, and the same step passes into it when nothing stops it (control)', async () => {
-        const stoppedDir = await makeTempDir('sj-flow-');
-        const stopped = await runSigned(settlingSlowExecutor(stoppedDir, null), true, signOutSpec('/shop-late', [SIGN_OUT_STEP]));
-        expect(stopped.result).toMatchObject({ status: 'failed' });
-        expect(stopped.result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules' })]);
-        expect(await cachedSteps(stoppedDir)).toEqual([]);
-        await stopped.close();
+      // the control of the "during the settle" row above, where the stop fails this step and nothing of it is cached
+      it('F7: the same step passes into the cache file when nothing stops it (control)', async () => {
         const freeDir = await makeTempDir('sj-flow-');
         const free = await runSigned(settlingSlowExecutor(freeDir, null), false, signOutSpec('/shop-late', [SIGN_OUT_STEP]));
         expect(free.result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed', resolvedBy: 'rules' })]);

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { runPagePass, type CheckPlugin, type LinkStatusCache, type PagePassInput, type RawFinding } from '../src/index';
+import { runPagePass, type CheckPlugin, type LinkStatusCache, type PagePassInput, type PagePassResult, type RawFinding } from '../src/index';
 
 const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
 const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
@@ -15,12 +15,16 @@ const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEA
  * that races a timer against it keeps the two at least 1 s apart, so no result depends on how loaded the machine is.
  */
 const READ_MS = 2000;
+/** The same bound on `/stalls`, whose main thread never answers again: no healthy read races it there, so it is short. */
+const STALL_READ_MS = 1000;
 /**
- * A stalled page answers none of the recorder's reads either, and those have a bound of their own (`READ_SETTLE_MS`, 5 s) that
- * runs out several times before and after a check reads the page. The first test keeps it, as a real run does, and takes about
- * 19 s; the others are about what comes after it, so they shorten it.
+ * A stalled page answers none of the recorder's reads either, and those have a bound of their own (`READ_SETTLE_MS`, 5 s),
+ * which such a pass runs out once. The shared pass below keeps it, as a real run does; the other tests are about what comes
+ * after it, so they shorten it.
  */
 const LOG_READ_MS = 250;
+/** The timeouts of a pass on `/stalls`. */
+const STALLS = { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: STALL_READ_MS };
 /** The most one test may take: without the bound under test the pass never ends. */
 const TEST_MS = 60_000;
 
@@ -61,6 +65,67 @@ const pureCheck: CheckPlugin = {
   }),
 };
 
+// a check says whether it needs the page (D292); core knows no check id. This one reads the page, tells in its warnings what
+// it could not read, and reports from what it already holds
+const advisory = (id: 'perf' | 'security', over: { needsPage?: boolean } = { needsPage: false }): CheckPlugin => ({
+  id,
+  listener: false,
+  ...over,
+  create: () => {
+    const notes: string[] = [];
+    return {
+      async setup() {},
+      async collect(p) {
+        try {
+          await p.evaluate(() => document.title);
+        } catch (e) {
+          notes.push(`${id}: the page could not be read: ${(e as Error).message.split('\n')[0]}`);
+        }
+      },
+      async evaluate() {
+        return [{ ...found, checkId: id, message: `${id} from what it holds` }];
+      },
+      warnings: () => notes,
+    };
+  },
+});
+
+const withMetrics = (plugin: CheckPlugin, metrics: Record<string, number>): CheckPlugin => ({ ...plugin, create: (ctx) => ({ ...plugin.create(ctx), metrics: () => metrics }) });
+
+// what a check holds after a read that did not finish is half a result: an empty axe run would read as "no violations"
+const halfRead: CheckPlugin = {
+  id: 'a11y',
+  listener: false,
+  create: () => ({
+    async setup() {},
+    async collect(p) {
+      await p.evaluate(() => document.title);
+    },
+    async evaluate() {
+      return [{ ...found, checkId: 'a11y', message: 'from half a read' }];
+    },
+  }),
+};
+
+/**
+ * Resolves once the pass has had the answer to the next read of `p`: while a check is pending, that read is the probe of
+ * the pass, which it makes after `readMs`. `answer` stands in for the page; without it the page answers.
+ */
+function probed(p: Page, answer?: () => Promise<unknown>): Promise<void> {
+  const stubbed = p as unknown as { evaluate: (...args: unknown[]) => Promise<unknown> };
+  const real = stubbed.evaluate.bind(p);
+  return new Promise((resolve) => {
+    // a macrotask later, so that what the pass does with the answer runs first: it has taken it for a stall, or not
+    const done = (): void => void setImmediate(resolve);
+    stubbed.evaluate = (...args) => {
+      stubbed.evaluate = real;
+      const read = answer ? answer() : real(...args);
+      void read.then(done, done);
+      return read;
+    };
+  });
+}
+
 describe('runPagePass on a page whose main thread stops after it loads', () => {
   let browser: Browser;
   let server: TestServer;
@@ -89,16 +154,91 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     ...over,
   });
 
-  it('ends the pass with a warning when a check reads the page in collect, and keeps what a check that reads nothing found', async () => {
-    const r = await runPagePass(await input({ checks: [readingCheck('collect'), pureCheck], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS } }));
-    expect(r.page.status).toBe(200);
-    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
-    expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 2 s \(check a11y, collect\); it was closed and its other reads were skipped$/)]);
-    // the check that could not finish is incomplete, so the run exits 3 (the rule for a check that threw) and JUnit shows an error; the check that read nothing finished
-    expect(r.page.incomplete).toEqual(['a11y']);
-    // the listener answered after the stall, from what it had heard: its list may be short, so the page says so
-    expect(r.page.capped).toEqual(['overflow']);
-  }, TEST_MS);
+  describe('one pass whose first check is stalled in collect', () => {
+    let r: PagePassResult;
+    beforeAll(async () => {
+      const checks = [
+        withMetrics(halfRead, { partial: 1 }),
+        { ...readingCheck('collect'), id: 'broken-links' as const },
+        advisory('security', {}),
+        advisory('perf'),
+        withMetrics(pureCheck, { kept: 2 }),
+      ];
+      // the log bound keeps the product's value here, so one pass runs as a real one does
+      r = await runPagePass(await input({ checks, timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: STALL_READ_MS } }));
+    }, TEST_MS);
+
+    it('ends the pass with a warning when a check reads the page in collect, and keeps what a check that reads nothing found', () => {
+      expect(r.page.status).toBe(200);
+      expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds', 'from data it already held']);
+      expect(r.warnings).toEqual([
+        expect.stringMatching(/^the page did not answer a read within 1 s \(check a11y, collect\); it was closed and its other reads were skipped$/),
+        expect.stringMatching(/^perf: the page could not be read: /),
+      ]);
+      // the check that could not finish is incomplete, so the run exits 3 (the rule for a check that threw) and JUnit shows an error; the check that read nothing finished
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+      // the listener answered after the stall, from what it had heard: its list may be short, so the page says so
+      expect(r.page.capped).toEqual(['overflow', 'perf']);
+    });
+
+    it('marks a check that reads the page after the stall as incomplete too, and not one that reads nothing', () => {
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+      expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds', 'from data it already held']);
+      // one line says the page stalled, and no check after it adds one; `perf` says on its own what it did not read
+      expect(r.warnings.filter((w) => !w.startsWith('perf: '))).toHaveLength(1);
+    });
+
+    it('does not mark a check incomplete that needs no page, when the page stalled before it ran, and keeps what it reports', () => {
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+      expect(r.page.capped).toEqual(['overflow', 'perf']);
+      expect(r.findings.filter((f) => f.checkId === 'perf').map((f) => f.message)).toEqual(['perf from what it holds']);
+      expect(r.warnings.filter((w) => w.startsWith('perf: the page could not be read'))).toHaveLength(1);
+    });
+
+    // the rule is the check's own, not a list of ids: a check named `security` that does not say it needs no page is incomplete
+    it('marks a check incomplete that does not say it needs no page, whatever its id', () => {
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+      expect(r.findings.filter((f) => f.checkId === 'security')).toEqual([]);
+    });
+
+    it('does not evaluate a check whose collect did not finish', () => {
+      expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds', 'from data it already held']);
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+    });
+
+    // what a check holds after a read that did not finish is half a number: it is not put on the page
+    it('puts the metrics of a check that did not finish on no page, and keeps those of one that did', () => {
+      expect(r.page.metrics).toEqual({ kept: 2 });
+      expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
+    });
+
+    // axe has its own timer (15 s) under the stall bound (20 s): which one fires first must not change the result
+    it('marks the check incomplete whether it gives up before the stall is found or the stall is found in it', async () => {
+      const givesUp: CheckPlugin = {
+        id: 'a11y',
+        listener: false,
+        create: () => ({
+          async setup() {},
+          async collect(p) {
+            const own = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('axe did not finish within 15000 ms')), 300));
+            await Promise.race([p.evaluate(() => document.title), own]);
+          },
+          async evaluate() {
+            return [];
+          },
+        }),
+      };
+      const early = await runPagePass(await input({ checks: [givesUp, pureCheck] }));
+      // the shared pass is the other order: the stall was found in `a11y`, and two later checks that read are incomplete too
+      expect([early.page.incomplete, r.page.incomplete]).toEqual([['a11y'], ['a11y', 'broken-links', 'security']]);
+      // each case took the path its name says: the 300 ms timer is 1.7 s ahead of the read bound, so it always fires first
+      expect(early.warnings).toContain('check a11y failed during collect: axe did not finish within 15000 ms');
+      expect(r.warnings.filter((w) => w.includes('failed during collect'))).toEqual([]);
+      // the page is stalled either way, and says so
+      expect(early.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
+      expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
+    }, TEST_MS);
+  });
 
   // positive control for the bound: a check that is slow because it works (it probes links) is not a stalled page
   it('waits for a check that takes longer than the bound while the page answers', async () => {
@@ -107,8 +247,9 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       listener: false,
       create: () => ({
         async setup() {},
-        async collect() {
-          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+        // longer than the bound: it ends only when the pass has probed the page, which it does after `readMs`
+        async collect(p) {
+          await probed(p);
         },
         async evaluate() {
           return [found];
@@ -122,124 +263,30 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
   }, TEST_MS);
 
   it('ends the pass with a warning when a check reads the page in evaluate', async () => {
-    const r = await runPagePass(await input({ checks: [readingCheck('evaluate'), pureCheck] }));
+    const r = await runPagePass(await input({ checks: [readingCheck('evaluate'), pureCheck], timeouts: STALLS }));
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
     expect(r.warnings).toEqual([expect.stringMatching(/\(check a11y, evaluate\); it was closed/)]);
     expect(r.page.incomplete).toEqual(['a11y']);
   }, TEST_MS);
 
   it('ends the pass with a warning when the only read of the page is the list of links', async () => {
-    const r = await runPagePass(await input({ checks: [pureCheck] }));
+    const r = await runPagePass(await input({ checks: [pureCheck], timeouts: STALLS }));
     expect(r.page.status).toBe(200);
     expect(r.links).toEqual([]);
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
-    expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 2 s \(the links\); it was closed and its other reads were skipped$/)]);
+    expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 1 s \(the links\); it was closed and its other reads were skipped$/)]);
     // every check finished: the stall lost the links, which is no check's result
     expect(r.page.incomplete).toBeUndefined();
     expect(r.page.capped).toBeUndefined();
   }, TEST_MS);
 
-  it('marks a check that reads the page after the stall as incomplete too, and not one that reads nothing', async () => {
-    const r = await runPagePass(await input({ checks: [readingCheck('collect'), { ...readingCheck('collect'), id: 'broken-links' }, pureCheck] }));
-    expect(r.page.incomplete).toEqual(['a11y', 'broken-links']);
-    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
-    expect(r.warnings).toHaveLength(1);
-  }, TEST_MS);
-
-  // a check says whether it needs the page (D292); core knows no check id. This one reads the page, tells in its warnings what
-  // it could not read, and reports from what it already holds
-  const advisory = (id: 'perf' | 'security', over: { needsPage?: boolean } = { needsPage: false }): CheckPlugin => ({
-    id,
-    listener: false,
-    ...over,
-    create: () => {
-      const notes: string[] = [];
-      return {
-        async setup() {},
-        async collect(p) {
-          try {
-            await p.evaluate(() => document.title);
-          } catch (e) {
-            notes.push(`${id}: the page could not be read: ${(e as Error).message.split('\n')[0]}`);
-          }
-        },
-        async evaluate() {
-          return [{ ...found, checkId: id, message: `${id} from what it holds` }];
-        },
-        warnings: () => notes,
-      };
-    },
-  });
-
-  it('does not mark a check incomplete that needs no page, when the page stalled before it ran, and keeps what it reports', async () => {
-    const r = await runPagePass(await input({ checks: [readingCheck('collect'), advisory('perf')] }));
-    expect(r.page.incomplete).toEqual(['a11y']);
-    expect(r.page.capped).toEqual(['perf']);
-    expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds']);
-    expect(r.warnings.filter((w) => w.startsWith('perf: the page could not be read'))).toHaveLength(1);
-  }, TEST_MS);
-
   it('does not mark a check incomplete that needs no page, whose own read stalled, and still asks it for what it holds', async () => {
-    const r = await runPagePass(await input({ checks: [advisory('security')] }));
+    const r = await runPagePass(await input({ checks: [advisory('security')], timeouts: STALLS }));
     expect(r.warnings).toEqual([expect.stringMatching(/\(check security, collect\); it was closed/)]);
     expect(r.page.incomplete).toBeUndefined();
     expect(r.page.capped).toEqual(['security']);
     expect(r.findings.map((f) => f.message)).toEqual(['security from what it holds']);
   }, TEST_MS);
-
-  // the rule is the check's own, not a list of ids: a check named `security` that does not say it needs no page is incomplete
-  it('marks a check incomplete that does not say it needs no page, whatever its id', async () => {
-    const r = await runPagePass(await input({ checks: [readingCheck('collect'), advisory('security', {})] }));
-    expect(r.page.incomplete).toEqual(['a11y', 'security']);
-    expect(r.findings).toEqual([]);
-  }, TEST_MS);
-
-  // the half of a read that arrived is not a result: an empty axe run would read as "no violations"
-  it('does not evaluate a check whose collect did not finish', async () => {
-    const partial: CheckPlugin = {
-      id: 'a11y',
-      listener: false,
-      create: () => ({
-        async setup() {},
-        async collect(p) {
-          await p.evaluate(() => document.title);
-        },
-        async evaluate() {
-          return [{ ...found, checkId: 'a11y', message: 'from half a read' }];
-        },
-      }),
-    };
-    const r = await runPagePass(await input({ checks: [partial, pureCheck] }));
-    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
-    expect(r.page.incomplete).toEqual(['a11y']);
-  }, TEST_MS);
-
-  // axe has its own timer (15 s) under the stall bound (20 s): which one fires first must not change the result
-  it('gives the same incomplete checks whether the check gives up before the stall is found or the stall is found first', async () => {
-    const givesUp: CheckPlugin = {
-      id: 'a11y',
-      listener: false,
-      create: () => ({
-        async setup() {},
-        async collect(p) {
-          const own = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('axe did not finish within 15000 ms')), 300));
-          await Promise.race([p.evaluate(() => document.title), own]);
-        },
-        async evaluate() {
-          return [];
-        },
-      }),
-    };
-    const early = await runPagePass(await input({ checks: [givesUp, pureCheck] }));
-    const late = await runPagePass(await input({ checks: [readingCheck('collect'), pureCheck] }));
-    expect([early.page.incomplete, late.page.incomplete]).toEqual([['a11y'], ['a11y']]);
-    // each case took the path its name says: the 300 ms timer is 1.7 s ahead of the read bound, so it always fires first
-    expect(early.warnings).toContain('check a11y failed during collect: axe did not finish within 15000 ms');
-    expect(late.warnings.filter((w) => w.includes('failed during collect'))).toEqual([]);
-    // the page is stalled either way, and says so
-    expect(early.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
-    expect(late.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
-  }, TEST_MS * 2);
 
   // a page that is closed, or that navigates, answers a read with an error at once: that is no hang
   it('does not take a closed page for a stalled one: the check that could not finish is incomplete and the warning says the page was closed', async () => {
@@ -274,7 +321,8 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
           await p.evaluate(() => {
             location.href = '/basic.html';
           });
-          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+          // ends with the probe that follows: the navigation is long done by then
+          await probed(p);
         },
         async evaluate() {
           return [];
@@ -295,15 +343,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       create: () => ({
         async setup() {},
         async collect(p) {
-          // the first read of the page while this check is pending is the probe of the pass
-          const real = p.evaluate.bind(p);
-          let failed = false;
-          (p as { evaluate: unknown }).evaluate = (...args: Parameters<typeof real>) => {
-            if (failed) return real(...args);
-            failed = true;
-            return Promise.reject(new Error('Execution context was destroyed, most likely because of a navigation'));
-          };
-          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+          await probed(p, () => Promise.reject(new Error('Execution context was destroyed, most likely because of a navigation')));
         },
         async evaluate() {
           return [found];
@@ -329,8 +369,8 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         },
       }),
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 3 * READ_MS } }));
-    expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 6 s although the page answers']);
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 2 * READ_MS } }));
+    expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 4 s although the page answers']);
     expect(r.page.incomplete).toEqual(['broken-links']);
     // its evaluate would have worked from half a collect
     expect(r.findings).toEqual([]);
@@ -379,21 +419,13 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         },
       }),
     });
-    const timeouts = { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 100 * READ_MS, passMs: 3 * READ_MS };
+    const timeouts = { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 100 * READ_MS, passMs: 2 * READ_MS };
     const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs('broken-links'), hangs('vitals')], timeouts }));
     expect(r.warnings).toEqual([
-      'check broken-links failed during collect: the page pass did not finish within 6 s although the page answers',
-      'check vitals failed during collect: the page pass did not finish within 6 s although the page answers',
+      'check broken-links failed during collect: the page pass did not finish within 4 s although the page answers',
+      'check vitals failed during collect: the page pass did not finish within 4 s although the page answers',
     ]);
     expect(r.page.incomplete).toEqual(['broken-links', 'vitals']);
-  }, TEST_MS);
-
-  // what a check holds after a read that did not finish is half a number: it is not put on the page
-  it('puts the metrics of a check that did not finish on no page, and keeps those of one that did', async () => {
-    const withMetrics = (plugin: CheckPlugin, metrics: Record<string, number>): CheckPlugin => ({ ...plugin, create: (ctx) => ({ ...plugin.create(ctx), metrics: () => metrics }) });
-    const r = await runPagePass(await input({ checks: [withMetrics(readingCheck('collect'), { partial: 1 }), withMetrics(pureCheck, { kept: 2 })] }));
-    expect(r.page.metrics).toEqual({ kept: 2 });
-    expect(r.page.incomplete).toEqual(['a11y']);
   }, TEST_MS);
 
   it('says the trace could not be closed, not saved, when no finding asked for one', async () => {

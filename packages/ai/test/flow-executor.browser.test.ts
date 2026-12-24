@@ -286,8 +286,8 @@ describe('flow executor', () => {
     await close();
   });
 
-  // 2000 ms of settling keeps a margin over 1 s: the 150 ms redirect of /pay-late always lands inside it
-  const SLOW_SETTLE = { ...QUICK, settleMs: 2000 };
+  // 1200 ms of settling keeps a margin over 1 s: the 150 ms redirect of /pay-late always lands inside it
+  const SLOW_SETTLE = { ...QUICK, settleMs: 1200 };
   const slowSettleExecutor = (cacheDir: string, c: ModelClient | null) =>
     createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: SLOW_SETTLE });
 

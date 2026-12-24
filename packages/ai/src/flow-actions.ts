@@ -18,6 +18,8 @@ export interface Timeouts {
   settleMs: number;
   /** milliseconds a page is waited for, after a `goto` and after a click that asks for one; `LOAD_MS` when not given */
   loadMs?: number;
+  /** how long after an action a tab still counts as its own; `TAB_CLAIM_MS` when not given */
+  tabClaimMs?: number;
 }
 
 /** The limit of a page load. */

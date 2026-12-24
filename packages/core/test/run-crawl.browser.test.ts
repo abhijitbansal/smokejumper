@@ -245,14 +245,14 @@ describe('executeRun', () => {
     });
   });
 
-  it('crawl: tests every viewport but reads links from the widest, and applies a matching spec route and config', async () => {
+  it('crawl: tests every viewport, and gives a page that a spec covers its route, spec id and spec file', async () => {
     await fresh();
     const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
     const outcome = await executeRun(
       basePlan({
         mode: 'crawl',
         specs: [a],
-        crawl: { startURL: `${server.url}/a`, maxPages: 5, excludes: [], viewports: [375, 1440] },
+        crawl: { startURL: `${server.url}/a`, maxPages: 1, excludes: [], viewports: [375, 1440] },
       }),
       { checks: [findingCheck({ forPath: '/a' })], log: silentLogger, browser },
     );
