@@ -72,6 +72,15 @@
   - An anomaly can cite the request log of a journey, and the review pack names the picture of the page a journey ended on.
 
   For readers of `report.json`: `pages[].incomplete` may hold `refused`, the route of a page behind `#/` holds the hash, and an `overflow` finding may have `details.tag`, `details.leftEdge` and `details.oldGroupKey`.
+- The report says what to fix, worst first:
+
+  - "Fix these first" starts with what breaks for a visitor: pages that do not load and errors that break them, then dead links and content out of reach, then controls that some people cannot use. Another host that refuses several files is one entry.
+  - Each accessibility card says what to change on that element. Low-contrast text gets a colour that is readable; where an opacity, a filter or an animation paints the text, the card says so and names no colour.
+  - Problems of one rule on elements that are built alike are one card, with every place on it. "Must fix" and "Should fix" are the same numbers on the page, in `summary.md`, in the pull request comment, in `compare` and in the terminal. What a comparison lists is called findings.
+  - When nothing must be fixed, the strongest suggestions of the AI review stand first, still marked as advisory.
+  - A passed run says in its first sentence when journeys of a draft failed, and every spec rule that a model judged as failed is named.
+
+  For readers of `report.json`: a contrast finding may have `details.contrast.dimmedBy`.
 - Journeys and statements on real sites:
 
   - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page, and it prints each query it keeps. A parameter that acts (`?action=delete`), that holds a credential, or whose name says personal data (`phone`, `email`, `user`, `state` and their like) is left out of the spec with a warning. A short word or number under a name that says nothing is still written, so read `url` before you commit a spec. A page with a recognised credential or an email address in its path gets no spec.
