@@ -1,0 +1,108 @@
+/**
+ * The accessibility rules the page words itself: a title in plain words (D446) and what to change. Every value of a finding
+ * is input, so it is checked before it stands in a sentence, and the caller escapes the sentence.
+ */
+import type { Finding } from '@smokejumper/core';
+import { openingTag } from '../component';
+import { cutText } from '../escape';
+import { isColour, shadeThatReaches } from './contrast';
+
+/** The highest ratio two colours can have. */
+const MOST_CONTRAST = 21;
+/** A ratio with at most two decimals, as `fmtUnit` writes one; `parts.ts` reads `copy.ts`, which reads this module. */
+const times = (ratio: number): string => String(Number(ratio.toFixed(2)));
+/** The most characters of axe's help line in a sentence. */
+const HELP_MAX = 120;
+
+/** The titles of the most common axe rules in plain words, and what to change for each; any other rule is titled with axe's help text. */
+export const A11Y_RULES: ReadonlyArray<readonly [rule: string, title: string, todo: string]> = [
+  ['color-contrast', 'Text is hard to read against its background', "Change the text's color or its background-color until the ratio is at least 4.5:1, or 3:1 for large text."],
+  ['image-alt', 'A picture has no text for screen readers', 'Add an alt attribute to the <img> that says what the picture shows, or alt="" when it is only decoration.'],
+  ['link-name', 'A link has no name a screen reader can say', 'Put text inside the <a> that says where it goes, or add aria-label; for a link around a picture, give the <img> an alt.'],
+  ['button-name', 'A button has no name a screen reader can say', 'Put text inside the <button> that says what it does, or add aria-label to it.'],
+  ['label', 'A form field has no label', 'Add a <label> whose for attribute is the id of the field, or add aria-label to the field.'],
+  ['select-name', 'A drop-down list has no name', 'Add a <label> whose for attribute is the id of the <select>, or add aria-label to the <select>.'],
+  ['html-has-lang', 'The page does not say what language it is in', 'Add a lang attribute to the <html> element, such as lang="en".'],
+  ['document-title', 'The page has no title', 'Add a <title> element inside <head> that names the page.'],
+  ['page-has-heading-one', 'The page has no main heading', 'Add one <h1> that names the page, or make its main heading an <h1>.'],
+  ['heading-order', 'The headings skip a level', "Change the heading's tag to at most one level below the heading before it, such as <h3> after <h2>, and set its size with CSS."],
+  ['landmark-one-main', 'The page does not mark its main content', "Put the page's main content inside one <main> element."],
+  ['landmark-unique', 'Two parts of the page have the same name', 'Give each of the two parts an aria-label of its own, or keep only one of them.'],
+  ['region', "Some content is outside the page's marked parts", 'Move the content into <main>, <nav>, <header>, <footer> or another landmark element.'],
+  ['meta-viewport', 'The page stops people from zooming in', 'In <meta name="viewport">, remove user-scalable=no and any maximum-scale below 2.'],
+  ['target-size', 'A tap target is too small', 'Make the link or button at least 24 by 24 CSS px with padding, min-width or min-height, or move its neighbours further away.'],
+  ['link-in-text-block', 'A link looks like the text around it', 'Underline the link with text-decoration, or mark it in some other way than colour alone.'],
+  ['list', 'A list holds something that is not a list item', 'Leave only <li> elements directly inside the <ul> or <ol>, and move anything else into an <li> or out of the list.'],
+  ['listitem', 'A list item is outside a list', 'Put the <li> inside a <ul> or an <ol>.'],
+  ['frame-title', 'An embedded frame has no name', 'Add a title attribute to the <iframe> that says what it holds.'],
+  ['nested-interactive', 'A control sits inside another control', 'Move the inner control out of the outer one, so that no <button> or <a> holds another control.'],
+  ['scrollable-region-focusable', 'A scrolling box cannot be reached with the keyboard', 'Add tabindex="0" to the element that scrolls, or put a link or button inside it.'],
+  ['aria-hidden-focus', 'The keyboard reaches something hidden from screen readers', 'Remove aria-hidden="true", or take the control out of the tab order with tabindex="-1" or disabled.'],
+  ['aria-allowed-attr', 'An element has an ARIA setting it cannot use', "Remove the aria- attribute that the element's role does not allow, or change the element's role."],
+  ['aria-required-attr', 'An element lacks an ARIA setting it needs', "Add the aria- attribute that the element's role needs, such as aria-checked on a checkbox."],
+  ['aria-valid-attr-value', 'An ARIA setting has a value that does not work', 'Correct the value of the aria- attribute: an id it names must be on the page, and a word must be one the attribute takes.'],
+  ['aria-required-parent', 'An element is outside the ARIA parent it needs', 'Put the element inside the parent that its role needs, such as a tab inside an element with role="tablist", or remove the role attribute.'],
+  ['aria-required-children', 'An ARIA widget lacks the elements it needs inside', 'Give the element the children that its role needs, such as elements with role="tab" inside a tablist, or remove the role attribute.'],
+];
+
+/** The roles that ARIA 1.2 asks to stand in one of these, and the roles it asks these to hold. */
+const PARENT_ROLES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['tab', ['tablist']], ['option', ['listbox']], ['menuitem', ['menu', 'menubar']], ['menuitemcheckbox', ['menu', 'menubar']],
+  ['menuitemradio', ['menu', 'menubar']], ['treeitem', ['tree']], ['row', ['table', 'grid', 'treegrid']], ['rowgroup', ['table', 'grid', 'treegrid']],
+  ['cell', ['row']], ['gridcell', ['row']], ['columnheader', ['row']], ['rowheader', ['row']], ['listitem', ['list']],
+]);
+const CHILD_ROLES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['tablist', ['tab']], ['listbox', ['option']], ['menu', ['menuitem']], ['menubar', ['menuitem']], ['tree', ['treeitem']],
+  ['table', ['row', 'rowgroup']], ['grid', ['row', 'rowgroup']], ['treegrid', ['row', 'rowgroup']], ['rowgroup', ['row']],
+  ['row', ['cell', 'gridcell']], ['list', ['listitem']], ['feed', ['article']],
+]);
+
+const either = (roles: readonly string[]): string => roles.map((role) => `role="${role}"`).join(' or ');
+
+/** The sentence that names the parent or the children of the element's own role, or null when its HTML names no role known here. */
+function roleTodo(rule: string, html: unknown): string | null {
+  const role = typeof html === 'string' ? openingTag(html)?.attributes.get('role') : undefined;
+  const roles = role === undefined ? undefined : (rule === 'aria-required-parent' ? PARENT_ROLES : CHILD_ROLES).get(role);
+  if (roles === undefined) return null;
+  return rule === 'aria-required-parent'
+    ? `Put this role="${role}" element inside an element with ${either(roles)}, or remove its role attribute.`
+    : `Put elements with ${either(roles)} inside this role="${role}" element, or remove its role attribute.`;
+}
+
+/** The sentence with the colours the check measured, or null when a part of the measure is missing or is none. */
+function contrastTodo(measured: unknown): string | null {
+  const { fg, bg, ratio, needed } = (measured ?? {}) as Record<string, unknown>;
+  if (!isColour(fg) || !isColour(bg) || typeof ratio !== 'number' || !Number.isFinite(ratio) || typeof needed !== 'number') return null;
+  if (!(needed > 1 && needed <= MOST_CONTRAST)) return null;
+  const now = `The text is ${fg} on ${bg}, ${times(ratio)}:1, and it needs ${times(needed)}:1.`;
+  const shade = shadeThatReaches(fg, bg, needed);
+  if (shade === null) return `${now} No shade of this text colour reaches it, so change the background-color too.`;
+  return `${now} Change its color to ${shade.colour}, a ${shade.direction} shade that reaches it, or change the background-color.`;
+}
+
+/** What to change for a finding of `rule` with these `details`. */
+export function a11yTodo(rule: string | undefined, details: Record<string, unknown>): string {
+  const measured = rule === 'color-contrast' ? contrastTodo(details.contrast) : null;
+  const named = rule === 'aria-required-parent' || rule === 'aria-required-children' ? roleTodo(rule, details.html) : null;
+  const own = measured ?? named ?? A11Y_RULES.find(([id]) => id === rule)?.[2];
+  if (own !== undefined) return own;
+  const help = typeof details.help === 'string' ? details.help.trim() : '';
+  return help === ''
+    ? 'Change the element or attribute that the rule names until the rule passes. The how-to-fix link shows how.'
+    : `Change the marked element or attribute until this holds: "${cutText(help, HELP_MAX)}".`;
+}
+
+const neededBy = (f: Finding): number => {
+  const needed = (f.details?.contrast as { needed?: unknown } | undefined)?.needed;
+  return typeof needed === 'number' && Number.isFinite(needed) ? needed : 0;
+};
+
+/**
+ * The details that the sentence of `m` reads on a card of `members`. A contrast card is one colour pair, and large text needs
+ * less than small text does, so the colour it suggests must reach the highest need of the card.
+ */
+export function cardDetails(members: readonly Finding[], m: Finding): Record<string, unknown> {
+  const details = m.details ?? {};
+  if (details.ruleId !== 'color-contrast' || typeof details.contrast !== 'object' || details.contrast === null) return details;
+  return { ...details, contrast: { ...details.contrast, needed: Math.max(...members.map(neededBy)) } };
+}

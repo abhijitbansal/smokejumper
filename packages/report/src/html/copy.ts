@@ -1,6 +1,7 @@
 import { appSourceLabel, LOST_SIGN_IN, REFUSED, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { cutText } from '../escape';
+import { A11Y_RULES, a11yTodo } from './copy-a11y';
 import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
@@ -830,7 +831,8 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'A request failed',
     todo: 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
   },
-  a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
+  // its sentence is that of `a11yTodo`, which reads the finding
+  a11y: { title: 'Accessibility problem', todo: a11yTodo(undefined, {}) },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
   perf: { title: 'Speed tip', todo: 'Read the tip and decide whether the page needs the change. A tip does not fail the run.' },
   vitals: {
@@ -852,43 +854,12 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
 };
 
-/**
- * The titles of the 25 most common axe rules in plain words (D446); "What to do" stays that of the source. Any other rule is
- * titled with axe's own help text.
- */
-const A11Y_TITLES: ReadonlyArray<readonly [rule: string, title: string]> = [
-  ['color-contrast', 'Text is hard to read against its background'],
-  ['image-alt', 'A picture has no text for screen readers'],
-  ['link-name', 'A link has no name a screen reader can say'],
-  ['button-name', 'A button has no name a screen reader can say'],
-  ['label', 'A form field has no label'],
-  ['select-name', 'A drop-down list has no name'],
-  ['html-has-lang', 'The page does not say what language it is in'],
-  ['document-title', 'The page has no title'],
-  ['page-has-heading-one', 'The page has no main heading'],
-  ['heading-order', 'The headings skip a level'],
-  ['landmark-one-main', 'The page does not mark its main content'],
-  ['landmark-unique', 'Two parts of the page have the same name'],
-  ['region', "Some content is outside the page's marked parts"],
-  ['meta-viewport', 'The page stops people from zooming in'],
-  ['target-size', 'A tap target is too small'],
-  ['link-in-text-block', 'A link looks like the text around it'],
-  ['list', 'A list holds something that is not a list item'],
-  ['listitem', 'A list item is outside a list'],
-  ['frame-title', 'An embedded frame has no name'],
-  ['nested-interactive', 'A control sits inside another control'],
-  ['scrollable-region-focusable', 'A scrolling box cannot be reached with the keyboard'],
-  ['aria-hidden-focus', 'The keyboard reaches something hidden from screen readers'],
-  ['aria-allowed-attr', 'An element has an ARIA setting it cannot use'],
-  ['aria-required-attr', 'An element lacks an ARIA setting it needs'],
-  ['aria-valid-attr-value', 'An ARIA setting has a value that does not work'],
-];
 /** The most characters of a title taken from the report: axe's help text is a short sentence. */
 const TITLE_MAX = 80;
 
 /** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the accessibility titles, the security rules and the perf rules. */
 const RULES = new Map<string, RuleCopy>([
-  ...A11Y_TITLES.map(([rule, title]) => [`a11y/${rule}`, { title, todo: SOURCES.a11y.todo }] as [string, RuleCopy]),
+  ...A11Y_RULES.map(([rule, title, todo]) => [`a11y/${rule}`, { title, todo }] as [string, RuleCopy]),
   ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
   ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
@@ -935,7 +906,10 @@ export function titleOf(source: Finding['source'], rule?: string, help?: unknown
   return source === 'a11y' && typeof help === 'string' && help.trim() !== '' ? cutText(help.trim(), TITLE_MAX) : SOURCES[source].title;
 }
 
-/** The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. */
-export function whatToDo(source: Finding['source'], rule?: string): string {
-  return copyOf(source, rule).todo;
+/**
+ * The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. An accessibility
+ * sentence also reads the finding's `details`: the colours of a contrast fault, the role of an element, axe's help line.
+ */
+export function whatToDo(source: Finding['source'], rule?: string, details?: Record<string, unknown>): string {
+  return source === 'a11y' ? a11yTodo(rule, details ?? {}) : copyOf(source, rule).todo;
 }

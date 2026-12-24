@@ -940,37 +940,7 @@ const RULE_ROWS: ReadonlyArray<readonly [source: Parameters<typeof titleOf>[0], 
   ['duplicate-requests', undefined, 'The same request is sent twice', 'Find the code that sends this request twice (often two components, or an effect that runs again) and send it once.'],
   ['console', undefined, 'An error shows in the browser console', 'Open the page, read the error and its line in the console, and fix the code that throws it.'],
   ['failed-requests', undefined, 'A request failed', 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.'],
-  ['a11y', undefined, 'Accessibility problem', 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.'],
-  // D446: the 25 axe rules with a title in plain words; their "What to do" stays that of the source
-  ...(
-    [
-      ['color-contrast', 'Text is hard to read against its background'],
-      ['image-alt', 'A picture has no text for screen readers'],
-      ['link-name', 'A link has no name a screen reader can say'],
-      ['button-name', 'A button has no name a screen reader can say'],
-      ['label', 'A form field has no label'],
-      ['select-name', 'A drop-down list has no name'],
-      ['html-has-lang', 'The page does not say what language it is in'],
-      ['document-title', 'The page has no title'],
-      ['page-has-heading-one', 'The page has no main heading'],
-      ['heading-order', 'The headings skip a level'],
-      ['landmark-one-main', 'The page does not mark its main content'],
-      ['landmark-unique', 'Two parts of the page have the same name'],
-      ['region', "Some content is outside the page's marked parts"],
-      ['meta-viewport', 'The page stops people from zooming in'],
-      ['target-size', 'A tap target is too small'],
-      ['link-in-text-block', 'A link looks like the text around it'],
-      ['list', 'A list holds something that is not a list item'],
-      ['listitem', 'A list item is outside a list'],
-      ['frame-title', 'An embedded frame has no name'],
-      ['nested-interactive', 'A control sits inside another control'],
-      ['scrollable-region-focusable', 'A scrolling box cannot be reached with the keyboard'],
-      ['aria-hidden-focus', 'The keyboard reaches something hidden from screen readers'],
-      ['aria-allowed-attr', 'An element has an ARIA setting it cannot use'],
-      ['aria-required-attr', 'An element lacks an ARIA setting it needs'],
-      ['aria-valid-attr-value', 'An ARIA setting has a value that does not work'],
-    ] as const
-  ).map(([rule, title]) => ['a11y', rule, title, 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.'] as const),
+  ['a11y', undefined, 'Accessibility problem', 'Change the element or attribute that the rule names until the rule passes. The how-to-fix link shows how.'],
   ['broken-links', undefined, 'A link leads nowhere', 'Fix the link address or add the missing page.'],
   ['perf', undefined, 'Speed tip', 'Read the tip and decide whether the page needs the change. A tip does not fail the run.'],
   ['vitals', undefined, 'A speed measure is over its limit', 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.'],
@@ -1010,6 +980,39 @@ describe('titleOf and whatToDo', () => {
   it.each(RULE_ROWS)('%s %s has the title and sentence of copy.md', (source, rule, title, todo) => {
     expect(titleOf(source, rule)).toBe(title);
     expect(whatToDo(source, rule)).toBe(todo);
+  });
+
+  // D446: the axe rules with a title in plain words; the sentence of each is in a11y-todo.test.ts
+  it.each<[string, string]>([
+    ['color-contrast', 'Text is hard to read against its background'],
+    ['image-alt', 'A picture has no text for screen readers'],
+    ['link-name', 'A link has no name a screen reader can say'],
+    ['button-name', 'A button has no name a screen reader can say'],
+    ['label', 'A form field has no label'],
+    ['select-name', 'A drop-down list has no name'],
+    ['html-has-lang', 'The page does not say what language it is in'],
+    ['document-title', 'The page has no title'],
+    ['page-has-heading-one', 'The page has no main heading'],
+    ['heading-order', 'The headings skip a level'],
+    ['landmark-one-main', 'The page does not mark its main content'],
+    ['landmark-unique', 'Two parts of the page have the same name'],
+    ['region', "Some content is outside the page's marked parts"],
+    ['meta-viewport', 'The page stops people from zooming in'],
+    ['target-size', 'A tap target is too small'],
+    ['link-in-text-block', 'A link looks like the text around it'],
+    ['list', 'A list holds something that is not a list item'],
+    ['listitem', 'A list item is outside a list'],
+    ['frame-title', 'An embedded frame has no name'],
+    ['nested-interactive', 'A control sits inside another control'],
+    ['scrollable-region-focusable', 'A scrolling box cannot be reached with the keyboard'],
+    ['aria-hidden-focus', 'The keyboard reaches something hidden from screen readers'],
+    ['aria-allowed-attr', 'An element has an ARIA setting it cannot use'],
+    ['aria-required-attr', 'An element lacks an ARIA setting it needs'],
+    ['aria-valid-attr-value', 'An ARIA setting has a value that does not work'],
+    ['aria-required-parent', 'An element is outside the ARIA parent it needs'],
+    ['aria-required-children', 'An ARIA widget lacks the elements it needs inside'],
+  ])('a11y %s has its title', (rule, title) => {
+    expect(titleOf('a11y', rule)).toBe(title);
   });
 
   it('an unknown rule gets the sentence of its source', () => {

@@ -11,6 +11,7 @@ import { escapeHtml as e } from '../escape';
 import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
+import { cardDetails } from './copy-a11y';
 import { dataBlock } from './embed';
 import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
 import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedOf, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
@@ -163,7 +164,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
     + `<h5 data-field="title">${e(titleOf(f.source, rule, f.details?.help))}</h5>`
     + seenFields(ctx, g)
     + beyondBlock(ctx, g)
-    + `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule))}</p>`
+    + perField(ctx, g, (m) => `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule, cardDetails(g.members, m)))}</p>`, ' data-slot="todo"')
     + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
     + alsoOn(g)
     + moreFold(ctx, g)

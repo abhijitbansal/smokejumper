@@ -9,7 +9,7 @@ const OPENING_TAG = /^<([a-z][a-z0-9-]*)(?=[\s/>])/i;
 const ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/y;
 
 /** The attributes of the opening tag of `html` that are written whole, with the tag; null when it starts with no tag. */
-function openingTag(html: string): { tag: string; attributes: Map<string, string> } | null {
+export function openingTag(html: string): { tag: string; attributes: Map<string, string> } | null {
   const tag = OPENING_TAG.exec(html);
   if (tag === null) return null;
   const attributes = new Map<string, string>();

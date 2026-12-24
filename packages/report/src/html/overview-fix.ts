@@ -8,6 +8,7 @@ import { escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
+import { cardDetails } from './copy-a11y';
 import { lossesOf } from './fix-order';
 import { criticalityChip, levelChip, panel } from './parts';
 import { THEME } from './theme';
@@ -111,7 +112,7 @@ function fixItem(ctx: PageCtx, card: Card): string {
   const g = card.group;
   const f = g.first;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
-  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g), cardDetails(g.members, f)))}</p></li>`;
 }
 
 /** A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. */
