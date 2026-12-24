@@ -13,8 +13,8 @@ import { createFlowExecutor } from '../src/index';
 import { client, QUICK } from './flow-executor-harness';
 import { fakeModel } from './helpers/fake-model';
 
-/** `act(name)` keeps what acted in the session storage of the origin, which a frame of the same origin shares. */
-const ACT = `function act(name) { sessionStorage.setItem('acted', (sessionStorage.getItem('acted') ?? '') + name + ';'); }`;
+/** `act(name)` keeps what acted in the local storage of the origin, which its frames and tabs share. */
+const ACT = `function act(name) { localStorage.setItem('acted', (localStorage.getItem('acted') ?? '') + name + ';'); }`;
 const html = (body: string): string => `<!doctype html><html lang="en"><head><title>t</title><script>${ACT}</script></head><body><main>${body}</main></body></html>`;
 const page = (body: string) => respond.html(html(body));
 const script = (code: string): string => `<script>${code}</script>`;
@@ -91,6 +91,7 @@ const ROUTES = {
   '/slow': respond.delay(3000, page(`<h1>Arrived</h1>${BOX}`)),
   '/to-slow-form': page(`<form action="/slow" onsubmit="act('next')"><button>Next</button></form>`),
   '/to-slow-script': page(`<a href="/slow-script" onclick="act('next')">Next</a>`),
+  '/opens-tab': page('<a href="/to-slow-form" target="_blank">Open</a>'),
   '/slow-script': respond.html('<!doctype html><html lang="en"><title>t</title><script src="/late.js"></script><h1>Arrived</h1>'),
   '/late.js': respond.delay(3000, respond.html('')),
   '/leaves-later': page(`<button onclick="act('next'); setTimeout(() => { location.href = '/slow'; }, 150)">Next</button>`),
@@ -130,9 +131,9 @@ describe('a press lands on the element its step names', () => {
     leaving?: boolean;
   }
 
-  async function run(url: string, step: string, { actions, expectation = '', screen = {}, actionMs = QUICK.actionMs, leaving = false }: Extra = {}) {
+  async function run(url: string, step: string | string[], { actions, expectation = '', screen = {}, actionMs = QUICK.actionMs, leaving = false }: Extra = {}) {
     const { spec } = parseSpec(
-      `---\nroute: /shop\nurl: ${url}\npurpose: p\nflows:\n  - id: f\n    steps: ['${step}']\n${expectation ? `    expect: '${expectation}'\n` : ''}status: approved\n---\n`,
+      `---\nroute: /shop\nurl: ${url}\npurpose: p\nflows:\n  - id: f\n    steps: ['${[step].flat().join("', '")}']\n${expectation ? `    expect: '${expectation}'\n` : ''}status: approved\n---\n`,
       '/r/specs/shop.md',
       '/r',
     );
@@ -143,7 +144,7 @@ describe('a press lands on the element its step names', () => {
       const model = actions === undefined ? null : client(fakeModel([{ when: 'URL:', reply: { actions } }]));
       const executor = createFlowExecutor({ cacheDir: await makeTempDir('sj-target-'), client: model, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, actionMs } });
       const result = await executor.run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: server.url, setPhase: () => undefined, runDir: '/unused' });
-      const read = (frame: (typeof first)['mainFrame'] extends () => infer F ? F : never) => frame.evaluate(() => (sessionStorage.getItem('acted') ?? '').split(';').filter(Boolean));
+      const read = (frame: (typeof first)['mainFrame'] extends () => infer F ? F : never) => frame.evaluate(() => (localStorage.getItem('acted') ?? '').split(';').filter(Boolean));
       const acted = leaving ? [] : await read(first.mainFrame());
       const elsewhere = first.frames().find((frame) => frame.url().startsWith(other.url));
       return { result, step: result.steps[0], acted: elsewhere === undefined ? acted : [...acted, ...(await read(elsewhere))], warnings: executor.warnings() };
@@ -274,7 +275,13 @@ describe('a press lands on the element its step names', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('and on nothing when the page is left while the label of a box is looked at', async () => {
+  it('once, in a tab that the step before opened, and the page it asks for there is waited for', async () => {
+    const { result, acted } = await run('/opens-tab', ['Click "Open"', 'Click "Next"'], { expectation: 'shows "Arrived"' });
+    expect(acted).toEqual(['next']);
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, expect: { status: 'passed' } });
+  });
+
+  it('or ends, and says that nothing was pressed, when the page is left while the label of a box is looked at', async () => {
     const { result, step } = await run('/label-leaves', 'Click "Terms"', { leaving: true });
     expect(step?.error).toBe('Timeout 1500ms exceeded: the page gave no answer about the label of the box, so it was not pressed');
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });

@@ -126,6 +126,34 @@ describe('the one press of a step', () => {
     expect(seen.presses).toEqual([1]);
   });
 
+  it('moves the pointer to an element that is drawn anew and then covered', async () => {
+    let looks = 0;
+    const { press, seen } = fakePress({ look: () => ((looks += 1) === 1 ? 'gone' : seen.hovers.length < 2 ? COVERED : 'armed') });
+    const done = pressOnce(press);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(seen.hovers).toHaveLength(2);
+    expect(seen.presses).toEqual([2]);
+  });
+
+  it('gives a cover that every move brings back more time to go after the second move', async () => {
+    let moved = 0;
+    const { press, seen } = fakePress({ hover: async () => void (moved = Date.now()), look: () => (Date.now() - moved < 700 ? COVERED : 'armed') });
+    const done = pressOnce(press);
+    await vi.advanceTimersByTimeAsync(2500);
+    await done;
+    expect(seen.hovers).toHaveLength(2);
+    expect(seen.presses).toEqual([1]);
+  });
+
+  it('presses nothing on a covered element that the pointer had time to reach only once', async () => {
+    const { press, seen } = fakePress({ enabledAfterMs: 1900, look: () => COVERED });
+    const failed = expect(pressOnce(press)).rejects.toThrow('Timeout 2000ms exceeded: the element stayed covered by <div id="cover">, so it was not pressed');
+    await vi.advanceTimersByTimeAsync(2700);
+    await failed;
+    expect(seen.presses).toEqual([]);
+  });
+
   it('leaves it to the press when the look never finds the element and the pointer always reaches it', async () => {
     const { press, seen } = fakePress({ look: () => COVERED });
     const done = pressOnce(press);
@@ -162,6 +190,17 @@ describe('the one press of a step', () => {
     await failed;
     expect(seen.presses).toEqual([]);
     expect(seen.sent).toBe(false);
+  });
+
+  it('ends the wait for a covered element when the flow is stopped, not at the limit', async () => {
+    const stop = new Error('stop');
+    let stopped = false;
+    setTimeout(() => void (stopped = true), 300);
+    const { press } = fakePress({ look: () => COVERED }, { halted: () => (stopped ? stop : null) });
+    let outcome: unknown = 'still waiting';
+    pressOnce(press).catch((e: unknown) => void (outcome = e));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(outcome).toBe(stop);
   });
 
   it('presses the element the page drew in place of the one that was taken out', async () => {
@@ -249,6 +288,15 @@ describe('the one press of a step', () => {
     const failed = expect(pressOnce(press)).rejects.toThrow('the page gave no answer in 30000ms');
     await vi.advanceTimersByTimeAsync(30_100);
     await failed;
+    expect(seen).toMatchObject({ sent: true, withheld: false });
+  });
+
+  it('ends with the stop when the flow is stopped while the page that was asked for is waited for', async () => {
+    const stop = new Error('stop');
+    let stopped = false;
+    const come = async (): Promise<boolean> => (stopped = true);
+    const { press, seen } = fakePress({}, { halted: () => (stopped ? stop : null), arrival: { ...NO_ARRIVAL, come } });
+    await expect(pressOnce(press)).rejects.toBe(stop);
     expect(seen).toMatchObject({ sent: true, withheld: false });
   });
 
