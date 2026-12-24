@@ -22,3 +22,6 @@ packages/cli/README.md
 # promo film renders (docs/launch/promo/film.json); docs/launch/smokejumper-explainer.assets/ holds the web copy
 docs/launch/promo/out/
 docs/launch/promo/web/
+
+# Stills for the launch videos, made by docs/launch/promo/video/frame-shorts.mjs
+docs/launch/promo/video/assets/

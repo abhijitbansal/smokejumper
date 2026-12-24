@@ -1,0 +1,83 @@
+{
+  "version": 2,
+  "mode": "viral",
+  "look": "poster",
+  "format": "1:1",
+  "seed": 9,
+  "sound": "off",
+  "captions": true,
+  "generatedBy": {
+    "model": "claude-opus-5-6",
+    "agent": "Claude Code"
+  },
+  "shots": [
+    {
+      "id": "half",
+      "show": "statement",
+      "say": "About half our alarms were *false*. (0.5)"
+    },
+    {
+      "id": "fix",
+      "show": "statement",
+      "say": "We tested our own *QA tool* on nine public sites. Then we fixed it. (0.5)",
+      "cut": "punch"
+    },
+    {
+      "id": "drop",
+      "show": "chart",
+      "type": "column",
+      "title": "Must fix, same nine sites",
+      "data": [
+        {
+          "label": "0.4.0",
+          "value": 49
+        },
+        {
+          "label": "0.5.0",
+          "value": 15
+        }
+      ],
+      "highlight": "0.5.0",
+      "source": "Judged by two AIs",
+      "say": "On the same sites, forty nine alarms became fifteen. (1.0)",
+      "cut": "slide"
+    },
+    {
+      "id": "none",
+      "show": "statement",
+      "say": "Of those fifteen, *none* was false. (0.4)",
+      "cut": "punch"
+    },
+    {
+      "id": "tuned",
+      "show": "statement",
+      "say": "But we *learned* from those nine. So we tried five new ones.",
+      "cut": "slide"
+    },
+    {
+      "id": "new",
+      "show": "number",
+      "value": 2,
+      "suffix": "of 85",
+      "label": "false alarms on the five new sites",
+      "say": "Two of eighty five were false. (0.8)",
+      "cut": "punch"
+    },
+    {
+      "id": "trivial",
+      "show": "statement",
+      "say": "Forty seven were true, but *trivial*. (0.4)",
+      "text": "47 were true, but *trivial*.",
+      "cut": "slide"
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "title": "Tell us what | it still gets | wrong.",
+      "ask": "Free on npm: smokejumper",
+      "mark": "smokejumper",
+      "say": "Tell us what it still gets wrong. (1.6)",
+      "cut": "slide"
+    }
+  ]
+}

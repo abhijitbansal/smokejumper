@@ -1,9 +1,151 @@
 # Launch posts (drafts)
 
-Drafts for the owner to edit and post. Nothing here has been posted. This file has two parts: the drafts for
-**0.3.0** come first ([below](#030-drafts)); the 0.2.0 drafts follow them and are kept as history (the 0.2 picture
-and video are replaced by the showcase site, [README.md](../README.md#launch-material)). Post only after the version is
-on npm and the repository is public ([../going-public.md](../going-public.md)), because every post links to both.
+Drafts for the owner to edit and post. Nothing here has been posted. The newest come first: the announcement with **0.5.0**, then the
+drafts for [0.3.0](#030-drafts) and 0.2.0, kept as history. There were none for 0.4.0. Post only after the pull request with the link
+preview is live, because every post carries the link.
+
+## Announcement, with 0.5.0
+
+Readers: people who use coding agents, web developers and QA people. Voice: the maker's own. No story is invented; add your own if you have one.
+
+Every number names its source. Do not quote one that is not in this list:
+
+- 49 and 15 "must fix" problems on the same nine sites, about half and none of them false; two AI reviewers judged them blind; the sites are the ones 0.5.0 was tuned on. Source: `packages/cli/CHANGELOG.md` and D522.
+- 85 "must fix" rows on five unseen sites: 36 real, 47 trivial, 2 false. Source: `packages/cli/CHANGELOG.md`.
+- 25 pages, 4 screen sizes, 100 checks, 5 problems to fix. Source: one run of 0.5.0 on `fixtures/buggy-shop` with `--max-pages 25`, 2026-12-24.
+- The score of 71 of 100 is left out on purpose: it needs too much explaining for a post.
+
+### LinkedIn post
+
+Media: short-done.mp4
+
+```text
+Your coding agent says it is done. The tests pass. Has anyone opened the page on a phone?
+
+I built smokejumper for that moment. One command follows the links of a web app in a real browser, at phone, tablet and laptop sizes, and says what is broken: pages wider than the screen, requests that fail, links that lead nowhere, errors in the console, text that is hard to read.
+
+What matters to me:
+
+• Code decides pass or fail. No model has a say in it.
+• Your coding agent can use it. It runs the checks, reads the report and fixes what they found. It can also review the screenshots like a manual tester, as advice only.
+• False alarms cost you time, so I count them. On nine public sites, version 0.4.0 listed 49 problems as "must fix", and about half were false. 0.5.0 lists 15 on the same sites, none of them false.
+
+Two AI reviewers judged that, and I had tuned the tool on those nine sites, so expect less on yours. On five sites it had never seen, 2 of 85 were false and 47 were true but trivial. That is what I work on next.
+
+It is free and open source. If it gets something wrong on your app, please tell me.
+
+https://abhijitbansal.github.io/smokejumper/
+```
+
+### LinkedIn, second opening line (replaces the first line)
+
+Media: short-false-alarms.mp4 with this one
+
+```text
+I tested my own QA tool on nine public sites. About half of its alarms were false.
+```
+
+### X post
+
+Media: short-done.mp4
+
+```text
+Your coding agent says it is done. The tests pass. Has anyone opened the page on a phone?
+
+I built smokejumper: one command opens your web app at phone, tablet and laptop sizes and says what is broken. Code decides, not a model.
+
+https://abhijitbansal.github.io/smokejumper/
+```
+
+### X post, second opening line (replaces the first line)
+
+Media: short-command.mp4 with this one
+
+```text
+One command, and every page your app links to is checked at 4 screen sizes.
+```
+
+### X thread, 1 of 5
+
+Media: short-done.mp4
+
+```text
+Your coding agent says it is done. The tests pass. Has anyone opened the page on a phone?
+
+I built smokejumper for that. One command opens your web app at phone, tablet and laptop sizes and says what is broken.
+```
+
+### X thread, 1 of 5, second opening (for QA people)
+
+Media: short-false-alarms.mp4
+
+```text
+I tested my own QA tool on nine public sites. About half of its alarms were false.
+
+So I fixed the checks. It is called smokejumper: one command opens your web app at phone, tablet and laptop sizes and says what is broken.
+```
+
+### X thread, 2 of 5
+
+Media: short-command.mp4
+
+```text
+It needs no test code. It follows the links and looks for pages wider than the screen, requests that fail, dead links, console errors and text that is hard to read.
+
+The report puts the worst first and says what to do.
+```
+
+### X thread, 3 of 5
+
+Media: no media
+
+```text
+Code decides pass or fail. No model has a say in it.
+
+Your coding agent can run it, read the report and fix what it found. It can also review the screenshots like a manual tester, as advice only.
+```
+
+### X thread, 4 of 5
+
+Media: short-false-alarms.mp4, unless it opened the thread
+
+```text
+False alarms, "must fix" list, same nine sites:
+0.4.0: 49, about half false
+0.5.0: 15, none false
+
+Two AI reviewers judged it, and I tuned on those sites. On five new ones: 2 of 85 false, 47 true but trivial. More to do.
+```
+
+### X thread, 5 of 5
+
+Media: no media: the link shows its own picture
+
+```text
+Free and open source:
+
+npm i -D smokejumper
+
+If it gets something wrong on your app, please tell me. That helps the most.
+
+https://abhijitbansal.github.io/smokejumper/
+```
+
+### Descriptions for people who cannot see the media
+
+- **short-done.mp4:** Text cards and two pictures. A coding agent says it is done and the tests pass. On a phone, a price table is cut off at the edge of the screen. A smokejumper report card names the page, marks the table with a red box and says how to fix it. Last card: Check it before you believe it.
+- **short-command.mp4:** Text cards. The command npx smokejumper crawl runs on a practice shop: 25 pages at 4 screen sizes, 100 checks. The report says 5 problems must be fixed and lists the worst first. It finds pages too wide for a phone, failed requests, dead links and console errors. Code decides pass or fail, not a model.
+- **short-false-alarms.mp4:** Text cards and a bar chart. About half of our alarms were false on nine public sites. After the fixes, the must-fix list went from 49 to 15, and none was false, judged by two AI reviewers. On five new sites, 2 of 85 were false and 47 were true but trivial.
+- **Link picture (og.png):** A smokejumper report beside the words: Your agent says done. Is it? The report lists what must be fixed first.
+
+### Media
+
+Three square shorts (1080 x 1080, 30 frames a second, H.264, no sound track), made from `promo/video/short-*.film.json`; see `promo/video/README.md`. The videos are not committed. For readers who want more, the 107 s walkthrough of 0.5.0 fits both platforms; nobody has listened to its sound yet.
+
+Limits read on 2026-12-24:
+
+- X, account without Premium: 140 seconds and 512 MB ([X Help](https://help.x.com/en/using-x/x-videos)). The developer pages name a longer limit; the lower one is used here.
+- LinkedIn: 15 minutes from a computer, 10 from the app, 75 KB to 5 GB, from 1:2.4 to 2.4:1, 10 to 60 frames a second ([LinkedIn Help](https://www.linkedin.com/help/linkedin/answer/a548372)). MP4 is accepted ([video specifications](https://www.linkedin.com/help/linkedin/answer/a1311816)).
 
 ## 0.3.0 drafts
 
