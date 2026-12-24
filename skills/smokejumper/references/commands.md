@@ -468,7 +468,7 @@ Options:
 
 ## compare
 
-No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.
+No browser, model call or gate: it compares a run with an earlier one (findings new, fixed or still there, pages slower or faster) and redraws the report. `--with <run>` picks any past run and the choice is kept.
 
 ```text
 Usage: smokejumper compare [options] [run]
