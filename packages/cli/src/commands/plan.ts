@@ -192,7 +192,7 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
 }
 
 /** Writes the drafts, tells what was written and, when the model drafted flows, files them as proposals in `llmLogDir`. */
-async function writeAndReport(
+export async function writeAndReport(
   io: Io,
   setup: PlanSetup,
   options: PlanOptions,

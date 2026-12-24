@@ -12,7 +12,7 @@ const HOME = '<a href="/open">open</a> <a href="/private/a">private</a> <a href=
 const RULES = 'User-agent: *\nDisallow: /private\n';
 const robotsText = (body: string): RouteHandler => respond.text(200, body);
 
-async function siteWith(robots: RouteHandler | undefined, home = HOME): Promise<TestServer> {
+async function siteWith(robots: RouteHandler, home = HOME): Promise<TestServer> {
   const site = await startServer({
     routes: {
       '/': respond.html(page(home)),
@@ -21,7 +21,7 @@ async function siteWith(robots: RouteHandler | undefined, home = HOME): Promise<
       '/private/b': respond.html(page('<p>private</p>')),
       // an allowed address that leads to one the rules leave out
       '/hop': respond.redirect('/private/b'),
-      ...(robots ? { '/robots.txt': robots } : {}),
+      '/robots.txt': robots,
     },
   });
   sites.push(site);
@@ -55,12 +55,10 @@ describe('a crawl of a site that is not the baseURL', () => {
     expect(run.stderr).toContain(line);
   });
 
-  it.each([
-    ['--ignore-robots', { flags: ['--ignore-robots'] }],
-    ['crawl.robots: ignore', { crawl: { robots: 'ignore' } }],
-  ])('requests them with %s, and does not read the file', async (_what, options) => {
+  // `crawl.robots: ignore` is the same choice made in the config: crawl-flags.test.ts has it
+  it('requests them with --ignore-robots, and does not read the file', async () => {
     const site = await siteWith(robotsText(RULES));
-    const run = await crawl(site, options);
+    const run = await crawl(site, { flags: ['--ignore-robots'] });
     expect(run.privatePaths).toEqual(['/private/a', '/private/b']);
     expect(run.paths).not.toContain('/robots.txt');
   });
@@ -75,8 +73,8 @@ describe('a crawl of a site that is not the baseURL', () => {
     expect(run.stderr).toContain(line);
   });
 
+  // a missing file (404) is a row of robots-read.test.ts in packages/core
   it.each([
-    ['is missing', undefined],
     ['is an HTML page', respond.html(RULES)],
     ['is sent with another status', respond.text(503, RULES)],
     ['redirects to a logout path', respond.redirect('/logout')],

@@ -78,6 +78,10 @@ function site(plan: Answer[], body = '<script>fetch("/api/thing")</script>'): Pr
         await wait(SLOW_MS);
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=600' }).end('window.ready = true;');
       },
+      '/slow.svg': async (_req, res) => {
+        await wait(SLOW_MS);
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=600' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+      },
       // quick, and it adds the slow script before the load ends
       '/boot.js': respond.text(200, 'document.head.appendChild(Object.assign(document.createElement("script"), { src: "/slow.js" }));', 'text/javascript'),
     },
@@ -231,12 +235,17 @@ describe('perf: a slow page is measured twice', () => {
     expect(load!.details).not.toHaveProperty('secondMs');
   });
 
-  it('keeps the slow request of anything but the page itself', async () => {
-    const { found } = await run([0], { body: '<script src="/slow.js"></script>' });
+  it('keeps the slow request of anything but the page itself: the load, a script and an image are high findings that gate, with the measured times', async () => {
+    const { found, r } = await run([0], { body: '<img src="/slow.svg" alt=""><script src="/slow.js"></script>' });
     expect(found).toEqual([
       ['perf', 'slow-load fail', true],
       ['perf', 'slow-request fail GET /slow.js', true],
+      ['perf', 'slow-request fail GET /slow.svg', true],
     ]);
+    expect(r.findings.map((f) => f.severity)).toEqual(['high', 'high', 'high']);
+    for (const request of r.findings.slice(1)) expect(request.details).toMatchObject({ band: 'fail', threshold: LIMITS.slowFailMs, unit: 'ms' });
+    // the server holds the files 2 s; the browser's clock may start a little after it
+    for (const f of r.findings) expect(f.details!['actual']).toBeGreaterThanOrEqual(1500);
   });
 
   // one slow moment: the script held the first load up, and was quick the second time
@@ -260,13 +269,6 @@ describe('perf: a slow page is measured twice', () => {
     expect(found).toEqual([['perf', 'slow-load fail', gating]]);
     expect(load!.message).toMatch(/^Page took 2\.\d s to load \(over 1 s\)$/);
     expect(asked(server, '/page.html')).toBe(1);
-  });
-
-  it('measures a page over the warn limit twice, and warns when both are over it', async () => {
-    const { found, load, server } = await run([SLOW_MS], { perf: { thresholds: { ...DEFAULT_PERF, slowWarnMs: 500, slowFailMs: 3000 } } });
-    expect(found.filter((f) => f[1] === 'slow-load warn')).toHaveLength(1);
-    expect(load!.message).toMatch(/^Page took 2\.\d s, then 2\.\d s on a second load \(over 0\.5 s\)$/);
-    expect(asked(server, '/page.html')).toBe(2);
   });
 
   it('loads a page once when nothing was slow', async () => {
