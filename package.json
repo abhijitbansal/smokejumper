@@ -10,6 +10,7 @@
     "build": "cd packages/cli && tsup",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:changed": "node scripts/test-changed.ts",
     "eval": "node scripts/eval.ts",
     "gen:skill-commands": "node scripts/gen-skill-commands.ts",
     "gen:config-schema": "node scripts/gen-config-schema.ts",
