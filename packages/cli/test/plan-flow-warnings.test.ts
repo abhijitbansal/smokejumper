@@ -246,6 +246,12 @@ describe('plan --ingest about a Select that names no list', () => {
   - listbox "Toppings":
     - option "Basil"
   - radio "Express delivery"
+  - combobox "Fruit":
+    - group "Citrus":
+      - option "Lemon"
+  - combobox "Country":
+    - listbox:
+      - option "Norway"
 `;
   const lines = async (steps: string[]): Promise<string[]> => (await ingest([flow(steps)], {}, FORM)).warnings;
 
@@ -253,6 +259,7 @@ describe('plan --ingest about a Select that names no list', () => {
     ['by the option alone', 'Select "Large"', '"Large" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Large" from "Size"'],
     ['without quotes, after another step', 'Select Small option', '"Small" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Small" from "Size"'],
     ['in a list with no name', 'Select "Blue"', '"Blue" is a choice of a drop-down list, which a run cannot take by the choice alone: write Select "Blue" from "<the name of the list>"'],
+    ['in a group of one', 'Select "Lemon"', '"Lemon" is a choice of the drop-down list "Fruit", which a run cannot take by the choice alone: write Select "Lemon" from "Fruit"'],
   ])('warns for a choice of a drop-down list %s', async (_what, step, words) => {
     expect(await lines(['Click Choose Pro', step])).toContain(`${WHERE} "${step}": ${words}`);
   });
@@ -261,6 +268,7 @@ describe('plan --ingest about a Select that names no list', () => {
     ['names the list', 'Select "Large" from "Size"'],
     ['picks a radio button', 'Select Express delivery'],
     ['picks from an open list, whose choices can be clicked', 'Select "Basil"'],
+    ['picks from the open list of a box, whose choices can be clicked', 'Select "Norway"'],
     ['picks what the page text does not hold', 'Select "Medium"'],
   ])('says nothing of a Select that %s', async (_what, step) => {
     expect(await lines([step])).toEqual([]);

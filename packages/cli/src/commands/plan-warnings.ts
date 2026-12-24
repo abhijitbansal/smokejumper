@@ -209,19 +209,25 @@ function choiceAlone(step: string): string | null {
   return option !== undefined && 'target' in option && option.target !== undefined && 'name' in option.target ? squeezed(option.target.name) : null;
 }
 
+/** The `combobox` whose closed list holds `node`, groups and all; none for a choice that stands in an open `listbox`. */
+function closedListOf(node: Node): Node | undefined {
+  for (let held = node.parent; held !== undefined && held.role !== 'listbox'; held = held.parent) if (held.role === 'combobox') return held;
+  return undefined;
+}
+
 /**
  * A choice of a drop-down list shows only in the list: a run cannot click it, so a `Select` must name the list. Said only
- * when the page text holds the choice directly in a `combobox` and no radio button has the name; the choices of an open
- * list stand in a `listbox` and are clicked.
+ * when the page text holds every choice of that name in the closed list of a `combobox` and no radio button has the name;
+ * the choices of an open list stand in a `listbox` and are clicked.
  */
 function selectWarnings(flow: Flow, nodes: readonly Node[]): string[] {
   return flow.steps.flatMap((step) => {
     const choice = choiceAlone(step);
     if (choice === null) return [];
     const named = (role: string): Node[] => nodes.filter((n) => n.role === role && n.name?.toLowerCase() === choice.toLowerCase());
-    const found = named('option');
-    if (named('radio').length > 0 || found.length === 0 || !found.every((n) => n.parent?.role === 'combobox')) return [];
-    const lists = new Set(found.map((n) => n.parent?.name));
+    const held = named('option').map(closedListOf);
+    if (named('radio').length > 0 || held.length === 0 || held.includes(undefined)) return [];
+    const lists = new Set(held.map((list) => list?.name));
     const list = lists.size === 1 ? [...lists][0] : undefined;
     const of = list === undefined ? 'a drop-down list' : `the drop-down list "${redactText(list)}"`;
     const from = list === undefined ? '<the name of the list>' : redactText(list);
