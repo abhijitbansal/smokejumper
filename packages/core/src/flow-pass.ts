@@ -18,7 +18,7 @@ import {
   saveRecording,
   suppressionsFor,
 } from './page-pass';
-import { bounded, closeBeforeRetry, isAnonymous } from './page-pass-state';
+import { bounded, closeBeforeRetry, isAnonymous, ReadTimeout } from './page-pass-state';
 import { recordRequests, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
@@ -637,6 +637,9 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     await navigate(st);
     return await runFlowPhases(st);
   } finally {
-    await context.close();
+    // as in a page pass: a context of a page that is stuck may not close, and the pass then ends without it
+    await bounded(context.close(), input.timeouts?.readMs ?? READ_TIMEOUT_MS).catch((e: unknown) => {
+      if (!(e instanceof ReadTimeout)) throw e;
+    });
   }
 }

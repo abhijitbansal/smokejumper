@@ -251,6 +251,19 @@ describe('flow pass', () => {
     }
   }, 20_000);
 
+  it('a context that never closes does not hold the pass: it ends with its results', async () => {
+    const flows: FlowExecutor = { run: async (_page, input) => flowResult(input.flow.id, 'passed') };
+    const contextNeverCloses = async (context: BrowserContext): Promise<void> => {
+      await blockNonLoopback(context);
+      context.close = () => new Promise<void>(() => undefined);
+    };
+    const r = await runFlowPass({
+      browser, baseURL: server.url, spec: spec(FLOWS), width: 1440, devServer: false, excludes: [], checks: [], flows, runDir: await makeTempDir('sj-fp-'), key: 'context@1440.flows',
+      links: { check: async () => ({ status: 200, method: 'HEAD' }) }, onContext: contextNeverCloses, timeouts: { readMs: 1000 },
+    });
+    expect(r.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
+  }, 20_000);
+
   it('a flow pass that cannot load records every flow as error, runs none, and adds no flow finding', async () => {
     const gone = await startServer({ routes: {} });
     const deadUrl = gone.url;

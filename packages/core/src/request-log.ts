@@ -191,7 +191,7 @@ export function pairResourceTiming(
 
 export interface RequestRecorder {
   readonly entries: RequestLogEntry[];
-  /** Waits up to `READ_SETTLE_MS` for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
+  /** Waits up to `readMs` of the recorder (`READ_SETTLE_MS` by default) for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
   settle(): Promise<void>;
   /**
    * Resolves when every request that is pending at the call, is not a stream and is not named by `ignore`, has finished,
