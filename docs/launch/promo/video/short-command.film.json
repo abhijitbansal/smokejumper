@@ -14,7 +14,7 @@
     {
       "id": "hook",
       "show": "statement",
-      "say": "One command. *Every page* you have. (0.6)"
+      "say": "One command. *Four screen sizes.* (0.6)"
     },
     {
       "id": "run",
@@ -24,7 +24,7 @@
       "title": "On our practice shop",
       "say": "It follows the links, in a real browser. No test code. (0.3)",
       "cut": "punch",
-      "code": "npx smokejumper \\\n  crawl \\\n  http://localhost:3382"
+      "code": "npx smokejumper \\\n  crawl \\\n  http://localhost:3382 \\\n  --max-pages 25"
     },
     {
       "id": "checks",

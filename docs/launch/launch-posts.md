@@ -12,6 +12,7 @@ Every number names its source. Do not quote one that is not in this list:
 
 - 49 and 15 "must fix" problems on the same nine sites, about half and none of them false; two AI reviewers judged them blind; the sites are the ones 0.5.0 was tuned on. Source: `packages/cli/CHANGELOG.md` and D522.
 - 85 "must fix" rows on five unseen sites: 36 real, 47 trivial, 2 false. Source: `packages/cli/CHANGELOG.md`.
+- Up to 50 pages: the default of `--max-pages`; it can be raised. Source: `docs/cli.md`.
 - 25 pages, 4 screen sizes, 100 checks, 5 problems to fix. Source: one run of 0.5.0 on `fixtures/buggy-shop` with `--max-pages 25`, 2026-12-24.
 - The score of 71 of 100 is left out on purpose: it needs too much explaining for a post.
 
@@ -37,12 +38,25 @@ It is free and open source. If it gets something wrong on your app, please tell 
 https://abhijitbansal.github.io/smokejumper/
 ```
 
-### LinkedIn, second opening line (replaces the first line)
+### LinkedIn post, second version (for QA people)
 
-Media: short-false-alarms.mp4 with this one
+Media: short-false-alarms.mp4
 
 ```text
 I tested my own QA tool on nine public sites. About half of its alarms were false.
+
+It is called smokejumper, and I fixed the checks. Version 0.4.0 listed 49 problems as "must fix" on those sites. 0.5.0 lists 15, none of them false. Two AI reviewers judged that, and I had tuned the tool on those nine sites, so expect less on yours. On five sites it had never seen, 2 of 85 were false and 47 were true but trivial. That is what I work on next.
+
+What it does: one command follows the links of a web app in a real browser, at phone, tablet and laptop sizes, and says what is broken: pages wider than the screen, requests that fail, links that lead nowhere, errors in the console, text that is hard to read.
+
+What matters to me:
+
+• Code decides pass or fail. No model has a say in it.
+• Your coding agent can use it. It runs the checks, reads the report and fixes what they found. It can also review the screenshots like a manual tester, as advice only.
+
+It is free and open source. If it gets something wrong on your app, please tell me.
+
+https://abhijitbansal.github.io/smokejumper/
 ```
 
 ### X post
@@ -57,12 +71,16 @@ I built smokejumper: one command opens your web app at phone, tablet and laptop 
 https://abhijitbansal.github.io/smokejumper/
 ```
 
-### X post, second opening line (replaces the first line)
+### X post, second version (for web developers)
 
-Media: short-command.mp4 with this one
+Media: short-command.mp4
 
 ```text
-One command, and every page your app links to is checked at 4 screen sizes.
+Up to 50 pages of your web app, opened in a real browser at 4 screen sizes, and you write no test for it.
+
+I built smokejumper: one command says what is broken and how to fix it. Code decides pass or fail, not a model.
+
+https://abhijitbansal.github.io/smokejumper/
 ```
 
 ### X thread, 1 of 5
@@ -134,8 +152,8 @@ https://abhijitbansal.github.io/smokejumper/
 ### Descriptions for people who cannot see the media
 
 - **short-done.mp4:** Text cards and two pictures. A coding agent says it is done and the tests pass. On a phone, a price table is cut off at the edge of the screen. A smokejumper report card names the page, marks the table with a red box and says how to fix it. Last card: Check it before you believe it.
-- **short-command.mp4:** Text cards. The command npx smokejumper crawl runs on a practice shop: 25 pages at 4 screen sizes, 100 checks. The report says 5 problems must be fixed and lists the worst first. It finds pages too wide for a phone, failed requests, dead links and console errors. Code decides pass or fail, not a model.
-- **short-false-alarms.mp4:** Text cards and a bar chart. About half of our alarms were false on nine public sites. After the fixes, the must-fix list went from 49 to 15, and none was false, judged by two AI reviewers. On five new sites, 2 of 85 were false and 47 were true but trivial.
+- **short-command.mp4:** Text cards. The command npx smokejumper crawl, limited to 25 pages, runs on a practice shop: 25 pages at 4 screen sizes, 100 checks. The report says 5 problems must be fixed and lists the worst first. It finds pages too wide for a phone, failed requests, dead links and console errors. Code decides pass or fail, not a model.
+- **short-false-alarms.mp4:** Text cards and a bar chart. A QA tool's maker says about half of its alarms were false on nine public sites. After the fixes, the must-fix list went from 49 to 15, and none was false, judged by two AI reviewers. On five new sites, 2 of 85 were false and 47 were true but trivial.
 - **Link picture (og.png):** A smokejumper report beside the words: Your agent says done. Is it? The report lists what must be fixed first.
 
 ### Media

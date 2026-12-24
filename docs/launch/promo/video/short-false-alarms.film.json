@@ -14,12 +14,12 @@
     {
       "id": "half",
       "show": "statement",
-      "say": "About half our alarms were *false*. (0.5)"
+      "say": "About half my alarms were *false*. (0.5)"
     },
     {
       "id": "fix",
       "show": "statement",
-      "say": "We tested our own *QA tool* on nine public sites. Then we fixed it. (0.5)",
+      "say": "I tested my own *QA tool* on nine public sites. Then I fixed it. (0.5)",
       "cut": "punch"
     },
     {
@@ -51,7 +51,7 @@
     {
       "id": "tuned",
       "show": "statement",
-      "say": "But we *learned* from those nine. So we tried five new ones.",
+      "say": "But I *learned* from those nine. So I tried five new ones.",
       "cut": "slide"
     },
     {
@@ -73,10 +73,10 @@
     {
       "id": "close",
       "show": "end",
-      "title": "Tell us what | it still gets | wrong.",
+      "title": "Tell me what | it still gets | wrong.",
       "ask": "Free on npm: smokejumper",
       "mark": "smokejumper",
-      "say": "Tell us what it still gets wrong. (1.6)",
+      "say": "Tell me what it still gets wrong. (1.6)",
       "cut": "slide"
     }
   ]
