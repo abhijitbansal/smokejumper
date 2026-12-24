@@ -108,8 +108,18 @@ describe('a11y check', () => {
   it('gives a contrast finding its ratio, the ratio needed and both colours, and says them in the message', async () => {
     const r = await run('trigger-contrast.html');
     const f = r.findings.find((x) => x.target.startsWith('color-contrast'));
-    expect(f?.details?.contrast).toEqual({ ratio: 2.16, needed: 4.5, fg: '#b0b0b0', bg: '#ffffff' });
+    expect(f?.details?.contrast).toEqual({ ratio: 2.16, needed: 4.5, fg: '#b0b0b0', bg: '#ffffff', dimmedBy: [] });
     expect(f?.message).toMatch(/ \(color-contrast\) at #faint \(2\.16:1, needs 4\.5:1\)$/);
+  });
+
+  // axe reads the colour after opacity and fill colour, so a report must know of them before it names a colour to set
+  it('records what paints text in another colour than its `color`, and records nothing for an element it cannot read', async () => {
+    const r = await run('trigger-faded-contrast.html');
+    const dimmed = r.findings.filter((f) => f.details?.ruleId === 'color-contrast').map((f) => [f.selector, (f.details?.contrast as { dimmedBy?: string[] }).dimmedBy]);
+    expect(dimmed.filter(([selector]) => !String(selector).includes(' '))).toEqual([['#own', ['opacity']], ['#parent', ['opacity']], ['#fill', ['fill']]]);
+    const inShadow = dimmed.filter(([selector]) => String(selector).includes(' '));
+    expect(inShadow).toHaveLength(1);
+    expect(inShadow[0]![1]).toBeUndefined();
   });
 
   // `scrollable-region-focusable` is serious to axe: it reads `low` and still fails a run that gates accessibility (D430)

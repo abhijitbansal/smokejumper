@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Faded text</title></head>
+<body style="background:#fff">
+<main>
+<h1>Faded text</h1>
+<p id="own" style="color:#000;opacity:.5">Muted by its own opacity</p>
+<div style="opacity:.6"><p id="parent" style="color:#333">Muted by the opacity of the box around it</p></div>
+<p id="fill" style="color:#000;-webkit-text-fill-color:#aaa">Painted by a fill colour</p>
+<div id="host"></div>
+</main>
+<script>document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<p style="color:#aaa">Faint inside a shadow root</p>';</script>
+</body>
+</html>

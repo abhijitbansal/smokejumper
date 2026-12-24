@@ -22,7 +22,11 @@ const ratioOf = (a: string, b: string): number => {
   return (light + 0.05) / (dark + 0.05);
 };
 
-const contrast = (fg: string, bg: string, ratio: number, needed: number): Record<string, unknown> => ({ ruleId: 'color-contrast', contrast: { fg, bg, ratio, needed } });
+/** A contrast finding whose check saw nothing that fades the text, unless `more` says otherwise. */
+const contrast = (fg: string, bg: string, ratio: number, needed: number, more: Record<string, unknown> = { dimmedBy: [] }): Record<string, unknown> => ({
+  ruleId: 'color-contrast',
+  contrast: { fg, bg, ratio, needed, ...more },
+});
 const todoOf = (details: Record<string, unknown>): string => whatToDo('a11y', details.ruleId as string, details);
 
 describe('the sentence of a rule', () => {
@@ -98,6 +102,31 @@ describe('a contrast fault', () => {
     expect(todoOf(contrast(fg, bg, ratio, needed))).toBe(sentence);
   });
 
+  // the check reads the colour after opacity and fill colour: a shade set as `color` would not be the shade on screen
+  it.each<[string, string, Record<string, unknown>, string]>([
+    ['an opacity fades it', '#808080', { dimmedBy: ['opacity'] }, ' An opacity below 1 fades it: raise the opacity, or darken the text.'],
+    ['a fill colour paints it', '#808080', { dimmedBy: ['fill'] }, ' -webkit-text-fill-color paints it, so a new color changes nothing: darken the fill colour.'],
+    ['both are at work', '#808080', { dimmedBy: ['opacity', 'fill'] }, ' An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or darken the fill colour.'],
+    ['the report does not say what paints it', '#808080', {}, ' Darken the text, or change the background-color, until it does.'],
+    ['the record is no list', '#808080', { dimmedBy: 'none' }, ' Darken the text, or change the background-color, until it does.'],
+    ['the record names something unknown', '#808080', { dimmedBy: ['blur'] }, ' Darken the text, or change the background-color, until it does.'],
+  ])('names no colour to set where %s', (_what, fg, more, rest) => {
+    expect(todoOf(contrast(fg, '#ffffff', 3.94, 4.5, more))).toBe(`The text shows as ${fg} on #ffffff, 3.94:1, and it needs 4.5:1.${rest}`);
+  });
+
+  it('says to lighten a faded text that is lighter than its background', () => {
+    expect(todoOf(contrast('#555555', '#000000', 2.82, 4.5, { dimmedBy: ['opacity'] }))).toBe(
+      'The text shows as #555555 on #000000, 2.82:1, and it needs 4.5:1. An opacity below 1 fades it: raise the opacity, or lighten the text.',
+    );
+  });
+
+  it('offers a background for white or black text, since a designer changes the button before its white label', () => {
+    const said = todoOf(contrast('#ffffff', '#777777', 4.48, 4.5));
+    const text = /^The text is #ffffff on #777777, 4\.48:1, and it needs 4\.5:1\. Change the background-color to #767676, a darker shade that reaches it, or change its color to (#[0-9a-f]{6})\.$/.exec(said)?.[1];
+    expect(text, said).toBeDefined();
+    expect(ratioOf(text!, '#777777')).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('says to change the background when no shade of the text reaches the need', () => {
     expect(todoOf(contrast('#777777', '#808080', 1.14, 7))).toBe(
       'The text is #777777 on #808080, 1.14:1, and it needs 7:1. No shade of this text colour reaches it, so change the background-color too.',
@@ -118,7 +147,7 @@ describe('a contrast fault', () => {
 
   it.prop([hex, hex, fc.constantFrom(3, 4.5)])('suggests only a colour that reaches the need, and always one', (fg, bg, needed) => {
     const said = todoOf(contrast(fg, bg, 1.5, needed));
-    const suggested = /Change its color to (#[0-9a-f]{6}),/.exec(said)?.[1];
+    const suggested = /hange its color to (#[0-9a-f]{6})[,.]/.exec(said)?.[1];
     // at a need of 4.5 or less, black or white reaches it on every background
     expect(suggested).toBeDefined();
     expect(ratioOf(suggested!, bg)).toBeGreaterThanOrEqual(needed);
@@ -129,12 +158,23 @@ describe('the sentence on the cards', () => {
   const faint = (id: string, needed: number, over: Partial<Finding> = {}): Finding =>
     finding({ id, source: 'a11y', groupKey: 'c'.repeat(64), selector: `#${id}`, gating: true, details: contrast('#999999', '#ffffff', 2.84, needed), ...over });
 
-  it('reaches the highest need of the places of one card, on the fix list and on Findings', () => {
+  it('states the need of the element on screen and reaches the highest need of the card, on the fix list and on Findings', () => {
     const ctx = ctxOf(report([faint('large', 3), faint('small', 4.5)]));
-    const sentence = 'and it needs 4.5:1. Change its color to #767676';
+    const sentence = 'and it needs 3:1; other text of this card needs 4.5:1. Change its color to #767676, a darker shade that reaches both,';
     expect(textOf(fixList(ctx))).toContain(sentence);
     expect(textOf(findingItem(ctx, ctx.groups[0]!))).toContain(sentence);
     expect(textOf(findingItem(ctx, ctx.groups[0]!))).not.toContain('#949494');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['is faded', { dimmedBy: ['opacity'] }],
+    ['was not read', {}],
+  ])('names no colour to set on a card where one place %s, on any of its places', (_what, more) => {
+    const other = faint('small', 4.5, { details: contrast('#999999', '#ffffff', 2.84, 4.5, more) });
+    const ctx = ctxOf(report([faint('large', 4.5), other]));
+    const said = `${textOf(fixList(ctx))} ${textOf(findingItem(ctx, ctx.groups[0]!))}`;
+    expect(said).not.toContain('Change its color to');
+    expect(said).toContain('The text shows as #999999 on #ffffff');
   });
 
   it('is the sentence of the element on screen where the places differ', () => {

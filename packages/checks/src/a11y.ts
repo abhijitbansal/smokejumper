@@ -15,7 +15,7 @@ interface RuleResult {
   impact: string | null;
   help: string;
   helpUrl: string;
-  nodes: Array<{ selector: string; html: string; suppressedIdx: number; contrast?: unknown }>;
+  nodes: Array<{ selector: string; html: string; suppressedIdx: number; contrast?: unknown; dimmedBy?: Contrast['dimmedBy'] }>;
 }
 
 // The functions down to `runAxe` run in the page (evalInPage sends them as source, D71): each refers to nothing but the
@@ -72,13 +72,34 @@ function wholeHtml(n: AxeNode, el: Element | null): string {
   return tag.endsWith(closing) ? tag.slice(0, -closing.length) : tag;
 }
 
+/**
+ * What makes the colour that axe reports another than the `color` of the text: an opacity below 1, on the element or on one
+ * around it, and a `-webkit-text-fill-color` of its own. Undefined where the element is not in this document (a frame or a
+ * shadow root), so that "nothing" is only said of an element that was read.
+ */
+function dimmedBy(el: Element | null): Array<'opacity' | 'fill'> | undefined {
+  if (!el) return undefined;
+  const found: Array<'opacity' | 'fill'> = [];
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (Number(getComputedStyle(node).opacity) < 1) {
+      found.push('opacity');
+      break;
+    }
+  }
+  const style = getComputedStyle(el);
+  if (style.webkitTextFillColor !== style.color) found.push('fill');
+  return found;
+}
+
 function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResult['nodes'][number] {
   const first = n.target[0];
   const selector = typeof first === 'string' ? first : (first ?? []).join(' ');
   const el = elementOf(first);
   const suppressedIdx = ignoredBy(ignore, v.id, el);
-  // bounded for the way back only: what the finding shows is masked first and cut in Node
-  return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx, ...(v.id === 'color-contrast' ? { contrast: n.any?.[0]?.data } : {}) };
+  // bounded for the way back only: what the finding shows is masked first and cut in Node. A target of several steps is in a
+  // frame, and `el` is then the frame and not the element
+  const contrast = v.id === 'color-contrast' ? { contrast: n.any?.[0]?.data, dimmedBy: dimmedBy(n.target.length === 1 ? el : null) } : {};
+  return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx, ...contrast };
 }
 
 /**
@@ -119,7 +140,7 @@ async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<Ru
 }
 
 /** What `runAxe` calls, in the page, by name. */
-const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, nodeResult, isFocusGuard];
+const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, dimmedBy, nodeResult, isFocusGuard];
 
 const SEVERITY: Record<string, { severity: Severity; gating: boolean }> = {
   critical: { severity: 'critical', gating: true },
@@ -144,6 +165,8 @@ export interface Contrast {
   needed: number;
   fg: string;
   bg: string;
+  /** what paints the text in another colour than its `color`, empty when nothing does; absent where it could not be read */
+  dimmedBy?: Array<'opacity' | 'fill'>;
 }
 
 const COLOUR = /^#[0-9a-f]{6}$/i;
@@ -199,7 +222,8 @@ class A11ySession implements CheckSession {
       for (const node of rule.nodes) {
         const suppression: Suppression | undefined =
           node.suppressedIdx >= 0 ? this.ctx.suppressions[node.suppressedIdx] : undefined;
-        const contrast = contrastOf(node.contrast);
+        const found = contrastOf(node.contrast);
+        const contrast = found && node.dimmedBy ? { ...found, dimmedBy: node.dimmedBy } : found;
         const measured = contrast ? ` (${contrast.ratio}:1, needs ${contrast.needed}:1)` : '';
         const finding: RawFinding = {
           checkId: 'a11y',

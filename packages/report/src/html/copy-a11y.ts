@@ -5,7 +5,7 @@
 import type { Finding } from '@smokejumper/core';
 import { openingTag } from '../component';
 import { cutText } from '../escape';
-import { isColour, shadeThatReaches } from './contrast';
+import { isColour, isLighter, shadeThatReaches } from './contrast';
 
 /** The highest ratio two colours can have. */
 const MOST_CONTRAST = 21;
@@ -69,15 +69,49 @@ function roleTodo(rule: string, html: unknown): string | null {
     : `Put elements with ${either(roles)} inside this role="${role}" element, or remove its role attribute.`;
 }
 
+const isNeed = (value: unknown): value is number => typeof value === 'number' && value > 1 && value <= MOST_CONTRAST;
+
+/** What the check saw painting the text in another colour than its `color`; null where the report does not say. */
+function paintsOf(value: unknown): readonly ('opacity' | 'fill')[] | null {
+  return Array.isArray(value) && value.every((paint) => paint === 'opacity' || paint === 'fill') ? value : null;
+}
+
+/**
+ * What to say where no colour may be named: the measured colour is the one on screen and not the one to set. A new `color`
+ * would be faded again, or not show at all.
+ */
+function paintedTodo(paints: readonly ('opacity' | 'fill')[] | null, verb: string): string {
+  if (paints === null) return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} the text, or change the background-color, until it does.`;
+  const [opacity, fill] = [paints.includes('opacity'), paints.includes('fill')];
+  if (opacity && fill) return `An opacity below 1 fades it and -webkit-text-fill-color paints it: raise the opacity, or ${verb} the fill colour.`;
+  if (fill) return `-webkit-text-fill-color paints it, so a new color changes nothing: ${verb} the fill colour.`;
+  return `An opacity below 1 fades it: raise the opacity, or ${verb} the text.`;
+}
+
+/** What to set where the text's `color` is what shows: the nearest shade of it, and for white or black text the background's too. */
+function shadeTodo(fg: string, bg: string, needed: number, reached: string): string {
+  const shade = shadeThatReaches(fg, bg, needed);
+  const behind = /^#(000000|ffffff)$/i.test(fg) ? shadeThatReaches(bg, fg, needed) : null;
+  if (behind !== null) {
+    const text = shade === null ? '' : ` to ${shade.colour}`;
+    return `Change the background-color to ${behind.colour}, a ${behind.direction} shade that reaches ${reached}, or change its color${text}.`;
+  }
+  if (shade === null) return 'No shade of this text colour reaches it, so change the background-color too.';
+  return `Change its color to ${shade.colour}, a ${shade.direction} shade that reaches ${reached}, or change the background-color.`;
+}
+
 /** The sentence with the colours the check measured, or null when a part of the measure is missing or is none. */
 function contrastTodo(measured: unknown): string | null {
-  const { fg, bg, ratio, needed } = (measured ?? {}) as Record<string, unknown>;
-  if (!isColour(fg) || !isColour(bg) || typeof ratio !== 'number' || !Number.isFinite(ratio) || typeof needed !== 'number') return null;
-  if (!(needed > 1 && needed <= MOST_CONTRAST)) return null;
-  const now = `The text is ${fg} on ${bg}, ${times(ratio)}:1, and it needs ${times(needed)}:1.`;
-  const shade = shadeThatReaches(fg, bg, needed);
-  if (shade === null) return `${now} No shade of this text colour reaches it, so change the background-color too.`;
-  return `${now} Change its color to ${shade.colour}, a ${shade.direction} shade that reaches it, or change the background-color.`;
+  const { fg, bg, ratio, needed, cardNeeded, dimmedBy } = (measured ?? {}) as Record<string, unknown>;
+  if (!isColour(fg) || !isColour(bg) || typeof ratio !== 'number' || !Number.isFinite(ratio) || !isNeed(needed)) return null;
+  // large text needs less than small text does, and one card holds both: the advice must do for all of them
+  const forAll = isNeed(cardNeeded) && cardNeeded > needed ? cardNeeded : needed;
+  const paints = paintsOf(dimmedBy);
+  const shown = paints !== null && paints.length === 0 ? 'is' : 'shows as';
+  const more = forAll > needed ? `; other text of this card needs ${times(forAll)}:1` : '';
+  const now = `The text ${shown} ${fg} on ${bg}, ${times(ratio)}:1, and it needs ${times(needed)}:1${more}.`;
+  if (shown === 'is') return `${now} ${shadeTodo(fg, bg, forAll, forAll > needed ? 'both' : 'it')}`;
+  return `${now} ${paintedTodo(paints, isLighter(fg, bg) ? 'lighten' : 'darken')}`;
 }
 
 /** What to change for a finding of `rule` with these `details`. */
@@ -97,12 +131,17 @@ const neededBy = (f: Finding): number => {
   return typeof needed === 'number' && Number.isFinite(needed) ? needed : 0;
 };
 
+const paintsOfFinding = (f: Finding): readonly ('opacity' | 'fill')[] | null => paintsOf((f.details?.contrast as { dimmedBy?: unknown } | undefined)?.dimmedBy);
+
 /**
- * The details that the sentence of `m` reads on a card of `members`. A contrast card is one colour pair, and large text needs
- * less than small text does, so the colour it suggests must reach the highest need of the card.
+ * The details that the sentence of `m` reads on a card of `members`. A contrast card is one colour pair: the colour it suggests
+ * must reach the highest need of the card, and it suggests one only where the check read every place and found nothing that
+ * paints the text.
  */
 export function cardDetails(members: readonly Finding[], m: Finding): Record<string, unknown> {
   const details = m.details ?? {};
   if (details.ruleId !== 'color-contrast' || typeof details.contrast !== 'object' || details.contrast === null) return details;
-  return { ...details, contrast: { ...details.contrast, needed: Math.max(...members.map(neededBy)) } };
+  const paints = members.map(paintsOfFinding);
+  const dimmedBy = paints.every((p) => p !== null) ? [...new Set(paints.flatMap((p) => p ?? []))] : undefined;
+  return { ...details, contrast: { ...details.contrast, cardNeeded: Math.max(...members.map(neededBy)), dimmedBy } };
 }

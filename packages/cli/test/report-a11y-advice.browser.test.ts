@@ -1,0 +1,82 @@
+/**
+ * What "What to do" says, done: the accessibility check runs on a page, the change that the sentence names is made to that page,
+ * and the check runs again. The arithmetic of a suggested colour says nothing of what the browser paints, so only this shows
+ * that the advice works.
+ */
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { a11y } from '@smokejumper/checks';
+import { whatToDo } from '@smokejumper/report';
+import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { createEnv, type Env } from '../../checks/test/helpers';
+
+describe('the advice of an accessibility card, followed in a browser', () => {
+  let env: Env;
+  let server: TestServer;
+  let dir: string;
+  let made = 0;
+  beforeAll(async () => {
+    dir = await makeTempDir('sj-advice-');
+    server = await startServer({ dir });
+    env = await createEnv();
+  });
+  afterAll(async () => {
+    await env.close();
+    await server.close();
+  });
+
+  /** The findings of `rule` on a page with this body. */
+  async function faults(rule: string, body: string): Promise<{ selector?: string; todo: string }[]> {
+    made += 1;
+    const name = `page-${made}.html`;
+    await writeFile(join(dir, name), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body style="background:#fff">${body}</body></html>`);
+    const result = await env.run({ path: `/${name}`, checks: [a11y], server });
+    expect(result.warnings).toEqual([]);
+    return result.findings.filter((f) => f.details?.ruleId === rule).map((f) => ({ selector: f.selector, todo: whatToDo('a11y', rule, f.details) }));
+  }
+
+  /** The one sentence of `rule` on the page; the page must have the fault, or nothing is proven. */
+  async function sentenceFor(rule: string, body: string): Promise<string> {
+    const found = await faults(rule, body);
+    expect(found.length, `the page before the change must break ${rule}`).toBeGreaterThan(0);
+    return found[0]!.todo;
+  }
+
+  const named = (todo: string, pattern: RegExp): string => {
+    const match = pattern.exec(todo);
+    expect(match, todo).not.toBeNull();
+    return match![1]!;
+  };
+
+  it('a colour it names passes when it is set', async () => {
+    const page = (color: string): string => `<main><h1>t</h1><p style="color:${color}">Faint text on white</p></main>`;
+    const colour = named(await sentenceFor('color-contrast', page('#aaaaaa')), /Change its color to (#[0-9a-f]{6}),/);
+    expect(await faults('color-contrast', page(colour))).toEqual([]);
+  });
+
+  it('a background it names under white text passes when it is set', async () => {
+    const page = (background: string): string => `<main><h1>t</h1><button style="color:#ffffff;background-color:${background}">Pay now</button></main>`;
+    const colour = named(await sentenceFor('color-contrast', page('#00a8cc')), /Change the background-color to (#[0-9a-f]{6}),/);
+    expect(await faults('color-contrast', page(colour))).toEqual([]);
+  });
+
+  it.each<[string, (on: boolean) => string]>([
+    ['its own', (on) => `<main><h1>t</h1><p style="color:#000000;${on ? 'opacity:.5' : ''}">Muted text</p></main>`],
+    ['that of the box around it', (on) => `<main><h1>t</h1><div style="${on ? 'opacity:.6' : ''}"><p style="color:#333333">Muted text</p></div></main>`],
+  ])('where the opacity is %s, it names no colour, and raising the opacity passes', async (_whose, page) => {
+    const todo = await sentenceFor('color-contrast', page(true));
+    expect(todo).toContain('raise the opacity');
+    expect(todo).not.toContain('Change its color');
+    expect(await faults('color-contrast', page(false))).toEqual([]);
+  });
+
+  it('where a fill colour paints the text, it names no colour, and darkening the fill passes while a new color would not', async () => {
+    const page = (color: string, fill: string): string => `<main><h1>t</h1><p style="color:${color};-webkit-text-fill-color:${fill}">Painted text</p></main>`;
+    const todo = await sentenceFor('color-contrast', page('#000000', '#aaaaaa'));
+    expect(todo).toContain('darken the fill colour');
+    expect(await faults('color-contrast', page('#222222', '#aaaaaa'))).toHaveLength(1);
+    expect(await faults('color-contrast', page('#000000', '#333333'))).toEqual([]);
+  });
+});

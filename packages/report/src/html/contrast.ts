@@ -23,7 +23,9 @@ function ratio(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-const distance = (a: Rgb, b: Rgb): number => a.reduce((sum, c, i) => sum + (c - (b[i] as number)) ** 2, 0);
+export const isLighter = (colour: string, than: string): boolean => luminance(rgbOf(colour)) > luminance(rgbOf(than));
+
+const distance = (a: Rgb, b: Rgb): number =>a.reduce((sum, c, i) => sum + (c - (b[i] as number)) ** 2, 0);
 
 export interface Shade {
   colour: string;
