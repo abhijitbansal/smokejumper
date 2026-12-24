@@ -2,7 +2,8 @@
 // that cannot be hit where it is (D471).
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Dialog, ElementHandle, Locator as PwLocator, Page } from 'playwright';
-import { ACTS, pressOnce, type Press } from './flow-press';
+import { ACTS, inTime } from './flow-guard';
+import { pressOnce, type Press } from './flow-press';
 import type { Locator } from './schemas';
 
 /** What a click turns on or off. */
@@ -118,10 +119,12 @@ function freePoint(label: Node, { input, acts }: { input: Node | null; acts: str
  * box changed or became indeterminate, or a dialog opened. A radio button that was chosen already stays as it was, and a
  * page that left or drew the box anew says nothing about it. `way` is how the one press of the step is made.
  */
-export async function clickByLabel(page: Page, label: ElementHandle, way: Omit<Press, 'aim' | 'input'>): Promise<boolean> {
-  const { el, deadline } = way;
-  const input = (await el.elementHandle({ timeout: Math.max(1, deadline - Date.now()) })) as ElementHandle<HTMLInputElement>;
-  const find = (): Promise<{ x: number; y: number } | null> => label.evaluate(freePoint, { input, acts: ACTS });
+export async function clickByLabel(label: ElementHandle, way: Omit<Press, 'aim'>): Promise<boolean> {
+  const { page, el, deadline, halted } = way;
+  const left = (): number => Math.max(1, deadline - Date.now());
+  const input = (await el.elementHandle({ timeout: left() })) as ElementHandle<HTMLInputElement>;
+  // a page that is being left gives no answer, and the question has no limit of its own
+  const find = (): Promise<{ x: number; y: number } | null> => inTime(left(), label.evaluate(freePoint, { input, acts: ACTS }), halted);
   // a cover can still be on its way out
   let position = await find();
   while (position === null) {
@@ -138,7 +141,7 @@ export async function clickByLabel(page: Page, label: ElementHandle, way: Omit<P
   };
   page.on('dialog', answer);
   try {
-    await pressOnce({ ...way, aim: { at: label, position }, input: (at, options) => at.click(options) });
+    if (await pressOnce({ ...way, aim: { at: label, position } })) return true;
     if (before.type === 'radio' && before.checked) return true;
     const until = Date.now() + CHECKED_MS;
     for (;;) {

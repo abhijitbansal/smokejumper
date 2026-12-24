@@ -3,7 +3,8 @@ import type { Locator as PwLocator, Page, Response as PwResponse } from 'playwri
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
-import { pressOnce, stopLoading, type Press } from './flow-press';
+import { watchArrival, type Arrival } from './flow-arrival';
+import { pressOnce, type Press } from './flow-press';
 import type { TabEffect } from './flow-tabs';
 import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
@@ -40,6 +41,11 @@ export interface ActionScope {
    * element or an expectation is looked for, so `page` can change under a wait.
    */
   lateTab?: () => Promise<void>;
+  /**
+   * Hears of the page that the last click, check or uncheck asked for. It is waited for before anything more is looked
+   * for, however late it was asked for.
+   */
+  arrival?: Arrival;
   /** Told before an action is made, so that a tab heard while it runs is its own; what it returns ends the action. */
   acting?: () => () => void;
   /** Told of each action that was made, for the tabs it can open. */
@@ -95,6 +101,15 @@ export function locate(page: Page, t: Locator): PwLocator {
   return page.locator(t.css);
 }
 
+/**
+ * What is looked for next is on the page that the last press asked for, or in the tab it opened: neither is waited for
+ * when none is on its way.
+ */
+async function landed(scope: ActionScope): Promise<void> {
+  await scope.arrival?.come(0);
+  await scope.lateTab?.();
+}
+
 async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise<T | null> {
   const deadline = Date.now() + ms;
   for (;;) {
@@ -132,7 +147,7 @@ async function resolveOne(scope: ActionScope, t: Locator, ms: number, kind: Acti
   const visible = (): PwLocator => locate(scope.page, t).filter({ visible: true });
   let seen = 0;
   const found = await pollUntil(ms, async () => {
-    await scope.lateTab?.();
+    await landed(scope);
     seen = await visible().count();
     if (seen === 1) return visible();
     return isClick && seen > 1 && (await placesAmong(scope, visible(), nameOf(t))) === 'one' ? visible().first() : null;
@@ -314,12 +329,21 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         stopIfHalted();
         if (PRESSES.has(action.kind)) scope.sent = 'clicked';
       };
-      const way = { el, ms: actionMs, deadline, loadMs: scope.timeouts.loadMs ?? LOAD_MS, halted, sending, stopLoading: () => stopLoading(page) };
+      const before = scope.sent;
+      const withheld = (): void => {
+        if (before === undefined) delete scope.sent;
+        else scope.sent = before;
+      };
+      const loadMs = scope.timeouts.loadMs ?? LOAD_MS;
+      scope.arrival?.close();
+      const arrival = watchArrival(page, loadMs, halted);
+      scope.arrival = arrival;
+      const way: Press = { page, el, ms: actionMs, deadline, loadMs, halted, sending, withheld, arrival };
       /** What to warn of a box that the click left as it was. */
       let unchanged: string | undefined;
       if (label !== null) {
-        if (!(await clickByLabel(page, label, way))) unchanged = 'the click on the label of the box did not change it';
-      } else if (action.kind === 'click') await pressOnce({ ...way, input: (at, options) => at.click(options) });
+        if (!(await clickByLabel(label, way))) unchanged = 'the click on the label of the box did not change it';
+      } else if (action.kind === 'click') await pressOnce(way);
       else if (action.kind === 'check' || action.kind === 'uncheck') unchanged = await setBox(way, action.kind === 'check', stopIfHalted);
       else if (action.kind === 'press') {
         sending();
@@ -334,7 +358,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
 }
 
 /** `check` or `uncheck`; returns what to warn of a box that is not as wanted afterwards. */
-async function setBox(way: Omit<Press, 'aim' | 'input'>, wanted: boolean, stopIfHalted: () => void): Promise<string | undefined> {
+async function setBox(way: Press, wanted: boolean, stopIfHalted: () => void): Promise<string | undefined> {
   const { el, deadline } = way;
   const left = (): number => Math.max(1, deadline - Date.now());
   const checked = await el.isChecked({ timeout: left() });
@@ -349,7 +373,11 @@ async function setBox(way: Omit<Press, 'aim' | 'input'>, wanted: boolean, stopIf
     await el.uncheck({ timeout: left() });
     return undefined;
   }
-  return unchangedBox(pressOnce({ ...way, input: (at, options) => (wanted ? at.check(options) : at.uncheck(options)) }));
+  if (await pressOnce(way)) return undefined;
+  // asked of the page, not of the box that was pressed: the change can have drawn it anew. A box that is gone says nothing
+  // against the press
+  const now = await within(REASON_MS, (async () => ((await el.count()) === 1 ? el.isChecked({ timeout: REASON_MS }) : null))());
+  return now === null || now === wanted ? undefined : 'the click on the box did not change it';
 }
 
 /** What kind of box the element is, or the box of the label it is in. */
@@ -358,20 +386,6 @@ function boxKind(node: Node): { radio: boolean; mixed: boolean } {
   const control = element.matches('a, input, textarea, button, select, [role="checkbox"], [role="radio"], [role="switch"]') ? element : (element.closest('label')?.control ?? element);
   const input = control instanceof HTMLInputElement ? control : null;
   return { radio: input?.type === 'radio', mixed: input?.indeterminate === true || control.getAttribute('aria-checked') === 'mixed' };
-}
-
-/** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */
-const UNCHANGED_BOX = 'Clicking the checkbox did not change its state';
-
-/** The warning of a check or uncheck that clicked and saw no change, or undefined when the box changed. */
-async function unchangedBox(checked: Promise<void>): Promise<string | undefined> {
-  try {
-    await checked;
-    return undefined;
-  } catch (e) {
-    if (!msg(e).includes(UNCHANGED_BOX)) throw e;
-    return 'the click on the box did not change it';
-  }
 }
 
 /**
@@ -421,7 +435,7 @@ export async function runActions(scope: ActionScope, actions: Action[]): Promise
   for (const [index, a] of actions.entries()) {
     // the next action of one step is for the tab the last one opened, and any action for one a click opened late
     if (index > 0) await scope.followTab?.();
-    await scope.lateTab?.();
+    await landed(scope);
     // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
     const stop = scope.halted();
     if (stop !== null) throw stop;
@@ -510,7 +524,7 @@ export async function firstResolvable(scope: ActionScope, alternatives: Action[]
   const texts = alternatives.filter(isText);
   const textTargets = texts.flatMap((alt) => targetOf(alt) ?? []);
   return pollUntil(scope.timeouts.resolveMs, async () => {
-    await scope.lateTab?.();
+    await landed(scope);
     const preferred = alternatives[0];
     if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
     /** whether a switch or checkbox was passed over for a text that says the name, which the text is then taken for */
@@ -675,7 +689,7 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
 /** Polls what holds on the page the flow is on, which is another one when a tab opens late. */
 function holds(scope: ActionScope, probe: (page: Page) => Promise<boolean>): Promise<true | null> {
   return pollUntil(scope.timeouts.resolveMs, async () => {
-    await scope.lateTab?.();
+    await landed(scope);
     return (await probe(scope.page)) ? true : null;
   });
 }
@@ -715,6 +729,9 @@ export async function check(scope: ActionScope, assertions: Assertion[]): Promis
 }
 
 export async function settle(scope: ActionScope): Promise<void> {
-  await scope.page.waitForLoadState('networkidle', { timeout: scope.timeouts.idleMs }).catch(() => undefined);
-  await scope.page.waitForTimeout(scope.timeouts.settleMs);
+  do {
+    await scope.page.waitForLoadState('networkidle', { timeout: scope.timeouts.idleMs }).catch(() => undefined);
+    await scope.page.waitForTimeout(scope.timeouts.settleMs);
+    // a page that the step asked for a moment after its press has its own time to settle
+  } while ((await scope.arrival?.come(0)) === true);
 }

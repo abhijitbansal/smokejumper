@@ -1,60 +1,80 @@
 // The one press of a step, against a fake element and a fake clock: one time limit for all that is waited for before the
-// press, the stop read right before it, and what becomes of a press whose page does not come.
-import type { ElementHandle, Locator } from 'playwright';
+// press, the stop read right before it, and what the step makes of what the press hit.
+import type { Locator, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pressOnce, type Press } from '../src/flow-press';
+import { guardHandle, NO_ARRIVAL, pageOfOneFrame, type FakeGuard } from './helpers/fake-guard';
 
-const HERE = { position: { x: 1, y: 1 } };
-const covered = { why: 'covered' as const, by: '<div id="cover">' };
+const COVERED = { other: '<div id="cover">' };
+const never = (): Promise<never> => new Promise(() => undefined);
 const timeoutError = (message: string): Error => Object.assign(new Error(message), { name: 'TimeoutError' });
 
 interface Fake {
   /** from when on the element is enabled */
   enabledAfterMs?: number;
-  /** what the last look finds, asked anew each time */
-  look?: () => unknown;
-  /** what the press does */
-  press?: () => Promise<void>;
-  /** how often the first element is found to be out of the page */
-  detached?: number;
   /** how the element answers whether it is enabled, in place of `enabledAfterMs` */
   enabled?: () => Promise<boolean>;
+  /** what the last look finds, asked anew each time */
+  look?: () => unknown;
+  /** what the pointer meets on its way to the element */
+  hover?: (count: number) => Promise<void>;
+  /** how often the first element is found to be out of the page */
+  detached?: number;
+  /** what the press hit, as the page says */
+  hit?: () => unknown;
+  /** what becomes of the button going down */
+  down?: () => Promise<void>;
 }
 
-/** A press of a fake element with `fake`'s ways; `hovers` holds the time each was given, `presses` what was pressed. */
-function fakePress(fake: Fake, over: Partial<Press> = {}): { press: Press; hovers: number[]; presses: unknown[]; sent: () => boolean } {
+/** A press of a fake element with `fake`'s ways. */
+function fakePress(fake: Fake, over: Partial<Press> = {}) {
   const start = Date.now();
-  const hovers: number[] = [];
-  const presses: unknown[] = [];
+  const seen = { hovers: [] as number[], presses: [] as number[], ups: 0, sent: false, withheld: false };
   let handles = 0;
-  let sent = false;
   const handle = () => {
     const number = (handles += 1);
+    const guard: Partial<FakeGuard> = {
+      where: () => (seen.hovers.length > 0 ? { x: 1, y: 1 } : null),
+      arm: (anyway) => {
+        const found = (fake.look ?? (() => 'armed'))();
+        return anyway && found !== 'gone' ? 'armed' : found;
+      },
+      hit: fake.hit ?? (() => 'element'),
+    };
     return {
-      number,
       isEnabled: fake.enabled ?? (async () => Date.now() - start >= (fake.enabledAfterMs ?? 0)),
       hover: async ({ timeout }: { timeout: number }) => {
         if (number <= (fake.detached ?? 0)) throw new Error('elementHandle.hover: Element is not attached to the DOM');
-        hovers.push(timeout);
+        seen.hovers.push(timeout);
+        await fake.hover?.(seen.hovers.length);
       },
-      evaluate: async () => (fake.look ?? (() => HERE))(),
+      evaluateHandle: async () => guardHandle(guard),
     };
   };
+  const mouse = {
+    down: async () => {
+      seen.presses.push(handles);
+      await fake.down?.();
+    },
+    up: async () => void (seen.ups += 1),
+  };
   const press: Press = {
+    page: pageOfOneFrame(mouse) as unknown as Page,
     el: { elementHandle: async () => handle() } as unknown as Locator,
     ms: 2000,
     deadline: start + 2000,
     loadMs: 30_000,
     halted: () => null,
-    sending: () => void (sent = true),
-    stopLoading: async () => undefined,
-    input: async (at: ElementHandle) => {
-      presses.push((at as unknown as { number: number }).number);
-      await fake.press?.();
+    sending: () => {
+      const stop = over.halted?.();
+      if (stop) throw stop;
+      seen.sent = true;
     },
+    withheld: () => void (seen.withheld = true),
+    arrival: NO_ARRIVAL,
     ...over,
   };
-  return { press, hovers, presses, sent: () => sent };
+  return { press, seen };
 }
 
 describe('the one press of a step', () => {
@@ -62,120 +82,169 @@ describe('the one press of a step', () => {
   afterEach(() => void vi.useRealTimers());
 
   it('leaves the pointer only what the wait for an enabled element did not use', async () => {
-    const { press, hovers, presses } = fakePress({ enabledAfterMs: 600 });
+    const { press, seen } = fakePress({ enabledAfterMs: 600 });
     const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(600);
     await done;
-    expect(hovers).toEqual([1400]);
-    expect(presses).toEqual([1]);
+    expect(seen.hovers).toEqual([1400]);
+    expect(seen.presses).toEqual([1]);
   });
 
   it('gives the pointer half a second when the element became enabled late in the limit', async () => {
-    const { press, hovers, presses } = fakePress({ enabledAfterMs: 1900 });
+    const { press, seen } = fakePress({ enabledAfterMs: 1900 });
     const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(1900);
     await done;
-    expect(hovers).toEqual([500]);
-    expect(presses).toEqual([1]);
+    expect(seen.hovers).toEqual([500]);
+    expect(seen.presses).toEqual([1]);
   });
 
   it('presses an element that becomes enabled in the last moment of the limit', async () => {
-    const { press, presses } = fakePress({ enabledAfterMs: 1999 });
+    const { press, seen } = fakePress({ enabledAfterMs: 1999 });
     const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(2000);
     await done;
-    expect(presses).toEqual([1]);
+    expect(seen.presses).toEqual([1]);
   });
 
   it('waits for a cover to go without moving the pointer again', async () => {
     let looks = 0;
-    const { press, hovers, presses } = fakePress({ look: () => ((looks += 1) < 4 ? covered : HERE) });
+    const { press, seen } = fakePress({ look: () => ((looks += 1) < 4 ? COVERED : 'armed') });
     const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(400);
     await done;
-    expect(hovers).toHaveLength(1);
-    expect(presses).toEqual([1]);
+    expect(seen.hovers).toHaveLength(1);
+    expect(seen.presses).toEqual([1]);
   });
 
-  it.each([
-    ['stays disabled', { enabledAfterMs: Number.POSITIVE_INFINITY }, 'stayed disabled'],
-    ['stays covered', { look: () => covered }, 'stayed covered by <div id="cover">'],
-    ['is disabled by the time of the press', { look: () => ({ why: 'disabled' }) }, 'stayed disabled'],
-  ])('presses nothing on an element that %s, and says why', async (_what, fake, why) => {
-    const { press, presses, sent } = fakePress(fake);
-    const failed = expect(pressOnce(press)).rejects.toThrow(`Timeout 2000ms exceeded: the element ${why}, so it was not pressed`);
+  it('moves the pointer again when the element is not under it after half a second, and presses once', async () => {
+    const { press, seen } = fakePress({ look: () => (seen.hovers.length < 2 ? COVERED : 'armed') });
+    const done = pressOnce(press);
+    await vi.advanceTimersByTimeAsync(700);
+    await done;
+    expect(seen.hovers).toHaveLength(2);
+    expect(seen.presses).toEqual([1]);
+  });
+
+  it('leaves it to the press when the look never finds the element and the pointer always reaches it', async () => {
+    const { press, seen } = fakePress({ look: () => COVERED });
+    const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(2500);
+    await done;
+    expect(seen.presses).toEqual([1]);
+    expect(seen.withheld).toBe(false);
+  });
+
+  it.each<[string, Fake, string]>([
+    ['stays disabled', { enabledAfterMs: Number.POSITIVE_INFINITY }, 'stayed disabled'],
+    ['is disabled by the pointer', { enabled: async () => false }, 'stayed disabled'],
+    [
+      'stays covered',
+      { look: () => COVERED, hover: async (count) => (count === 1 ? undefined : Promise.reject(timeoutError('elementHandle.hover: Timeout\n  - <div id="cover"></div> intercepts pointer events'))) },
+      'stayed covered by <div id="cover"></div>',
+    ],
+  ])('presses nothing on an element that %s, and says why', async (_what, fake, why) => {
+    const { press, seen } = fakePress(fake);
+    const failed = expect(pressOnce(press)).rejects.toThrow(`Timeout 2000ms exceeded: the element ${why}, so it was not pressed`);
+    await vi.advanceTimersByTimeAsync(2700);
     await failed;
-    expect(presses).toEqual([]);
-    expect(sent()).toBe(false);
+    expect(seen.presses).toEqual([]);
+    expect(seen.sent).toBe(false);
   });
 
   it('presses nothing once the flow is stopped while the element is waited for', async () => {
     const stop = new Error('stop');
     let stopped = false;
     setTimeout(() => void (stopped = true), 300);
-    const { press, presses, sent } = fakePress({ look: () => (stopped ? HERE : covered) }, { halted: () => (stopped ? stop : null) });
+    const { press, seen } = fakePress({ look: () => (stopped ? 'armed' : COVERED) }, { halted: () => (stopped ? stop : null) });
     const failed = expect(pressOnce(press)).rejects.toBe(stop);
     await vi.advanceTimersByTimeAsync(500);
     await failed;
-    expect(presses).toEqual([]);
-    expect(sent()).toBe(false);
+    expect(seen.presses).toEqual([]);
+    expect(seen.sent).toBe(false);
   });
 
   it('presses the element the page drew in place of the one that was taken out', async () => {
-    const { press, presses } = fakePress({ detached: 1 });
+    const { press, seen } = fakePress({ detached: 1 });
     const done = pressOnce(press);
     await vi.advanceTimersByTimeAsync(200);
     await done;
-    expect(presses).toEqual([2]);
+    expect(seen.presses).toEqual([2]);
   });
 
-  it.each([
+  it.each<[string, Fake, string]>([
     ['is drawn anew every time it is looked at', { detached: Number.POSITIVE_INFINITY }, 'was gone'],
-    ['is drawn anew each time it is about to be pressed', { look: () => ({ why: 'gone' }) }, 'was gone'],
-    ['never says whether it is enabled', { enabled: () => new Promise<boolean>(() => undefined) }, 'stayed disabled'],
-    ['never answers the last look', { look: () => new Promise(() => undefined) }, 'stayed hidden, covered or moving'],
+    ['is drawn anew each time it is about to be pressed', { look: () => 'gone' }, 'was gone'],
+    ['is out of the page whenever it is asked about', { enabled: () => Promise.reject(new Error('elementHandle.isEnabled: Element is not attached to the DOM')) }, 'was gone'],
+    ['never says whether it is enabled', { enabled: never }, 'stayed disabled'],
+    ['never answers the last look', { look: never }, 'stayed hidden, covered or moving'],
   ])('gives up, within its limit, on an element that %s', async (_what, fake, why) => {
-    const { press, presses } = fakePress(fake);
+    const { press, seen } = fakePress(fake);
     let outcome = 'still waiting';
     pressOnce(press).then(
       () => void (outcome = 'pressed'),
       (e: Error) => void (outcome = e.message),
     );
     // the limit is 2000 ms, and half a second is all that may be added to it
-    await vi.advanceTimersByTimeAsync(2600);
+    await vi.advanceTimersByTimeAsync(2700);
     expect(outcome).toBe(`Timeout 2000ms exceeded: the element ${why}, so it was not pressed`);
-    expect(presses).toEqual([]);
+    expect(seen.presses).toEqual([]);
   });
 
-  it('ends the wait for the page of a press when the flow is stopped, with the press on record', async () => {
+  it.each<[string, unknown, string]>([
+    ['something else', COVERED, 'the element was covered by <div id="cover"> at the moment of the press, so it was not pressed'],
+    ['what holds the element', { other: '' }, 'the element was hidden, moved or gone at the moment of the press, so it was not pressed'],
+    ['the element, disabled by then', 'disabled', 'the element was disabled at the moment of the press, so it was not pressed'],
+    ['nothing that hears it', null, 'nothing on the page heard the press of the element, so it was not pressed'],
+  ])('fails, and says that nothing was pressed, when the press hit %s', async (_what, hit, why) => {
+    const { press, seen } = fakePress({ hit: () => hit });
+    const failed = expect(pressOnce(press)).rejects.toThrow(why);
+    await vi.advanceTimersByTimeAsync(100);
+    await failed;
+    expect(seen.presses).toHaveLength(1);
+    expect(seen.withheld).toBe(true);
+  });
+
+  it.each<[string, () => unknown]>([
+    ['was left', () => Promise.reject(new Error('Execution context was destroyed'))],
+    ['does not answer', never],
+  ])('takes the press for made when the page %s before it says what was hit', async (_what, hit) => {
+    const { press, seen } = fakePress({ hit });
+    const done = expect(pressOnce(press)).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(1100);
+    await done;
+    expect(seen.presses).toHaveLength(1);
+    expect(seen.withheld).toBe(false);
+  });
+
+  it('ends the wait for a page that is busy with the press when the flow is stopped, with the press on record', async () => {
     const stop = new Error('stop');
     let stopped = false;
-    const { press, presses, sent } = fakePress({ press: () => new Promise<void>(() => undefined) }, { halted: () => (stopped ? stop : null) });
+    let release = (): void => undefined;
+    const { press, seen } = fakePress({ down: () => new Promise<void>((resolve) => void (release = resolve)) }, { halted: () => (stopped ? stop : null) });
     const failed = expect(pressOnce(press)).rejects.toBe(stop);
     await vi.advanceTimersByTimeAsync(300);
     stopped = true;
     await vi.advanceTimersByTimeAsync(100);
     await failed;
-    expect(presses).toEqual([1]);
-    expect(sent()).toBe(true);
+    expect(seen.sent).toBe(true);
+    expect(seen.withheld).toBe(false);
+    // the button does not stay down for the next step
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.ups).toBe(1);
   });
 
-  it('takes a press whose page did not come in time for made, and gives the page up', async () => {
-    const waiting = timeoutError('elementHandle.click: Timeout 30000ms exceeded.\nCall log:\n  - click action done\n  - waiting for scheduled navigations to finish');
-    let givenUp = 0;
-    const { press } = fakePress({ press: () => Promise.reject(waiting) }, { stopLoading: async () => void (givenUp += 1) });
-    const done = expect(pressOnce(press)).resolves.toBeUndefined();
-    await vi.advanceTimersByTimeAsync(100);
-    await done;
-    expect(givenUp).toBe(1);
-  });
-
-  it('fails a press whose events were not made in time', async () => {
-    const stuck = timeoutError('elementHandle.click: Timeout 30000ms exceeded.\nCall log:\n  - performing click action');
-    const { press } = fakePress({ press: () => Promise.reject(stuck) });
-    const failed = expect(pressOnce(press)).rejects.toBe(stuck);
-    await vi.advanceTimersByTimeAsync(100);
+  it('fails, with the press on record, when the page does not take it within the time of a page load', async () => {
+    const { press, seen } = fakePress({ down: never });
+    const failed = expect(pressOnce(press)).rejects.toThrow('the page gave no answer in 30000ms');
+    await vi.advanceTimersByTimeAsync(30_100);
     await failed;
+    expect(seen).toMatchObject({ sent: true, withheld: false });
+  });
+
+  it('says whether the press left the page', async () => {
+    const { press } = fakePress({}, { arrival: { ...NO_ARRIVAL, come: async () => true } });
+    await expect(pressOnce(press)).resolves.toBe(true);
   });
 });

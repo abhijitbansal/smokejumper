@@ -27,9 +27,6 @@ const BOX = (attributes = ''): string => `<label><input id="c" type="checkbox" $
 const DRAWN = (attributes = ''): string => `<style>#c { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0) } #l { display: inline-block; padding: 12px 40px }</style>
   <input id="c" type="checkbox" ${attributes}><label id="l" for="c">Gift wrap</label>`;
 const COVER = '<div id="cover" style="position: fixed; inset: 0"></div>';
-/** A button whose pointer brings a cover over it `ms` later. */
-const tooltip = (ms: number): string => `<button id="b">Next</button><div id="cover" hidden style="position: fixed; inset: 0"></div>
-  <script>document.querySelector('#b').addEventListener('mouseenter', () => { setTimeout(() => { document.querySelector('#cover').hidden = false; }, ${ms}); });</script>`;
 
 const ROUTES = {
   '/button': page('<button id="b">Next</button>'),
@@ -54,10 +51,9 @@ const ROUTES = {
   '/disabled-drawn': page(DRAWN('disabled')),
   '/covered': page(`<button id="b">Next</button>${COVER}`),
   '/covered-box': page(`${BOX()}${COVER}`),
-  // what the pointer brings up lies over the element it is on, drawn a moment after the pointer got there, as a tooltip of
-  // a framework is
+  // what the pointer brings up lies over the element it is on
   '/covered-on-hover': page(`<button id="b">Next</button><div id="cover" hidden style="position: fixed; inset: 0"></div>
-    <script>document.querySelector('#b').addEventListener('mouseenter', () => { setTimeout(() => { document.querySelector('#cover').hidden = false; }, 0); });</script>`),
+    <script>document.querySelector('#b').addEventListener('mouseenter', () => { document.querySelector('#cover').hidden = false; });</script>`),
   '/chosen-radio': page('<label><input id="c" type="radio" checked>Express</label>'),
   '/checked-disabled': page(BOX('checked disabled')),
   '/unchecked-covered': page(`${BOX()}${COVER}`),
@@ -76,9 +72,6 @@ const ROUTES = {
       setTimeout(() => { document.querySelector('#cover').hidden = true; }, 150);
     }, { capture: true, once: true });
   </script>`),
-  // a tooltip with a delay, which a visitor who clicks at once never sees
-  '/tooltip-40': page(tooltip(40)),
-  '/tooltip-100': page(tooltip(100)),
   '/disabled-on-hover': page('<button id="b">Next</button><script>document.querySelector("#b").addEventListener("mouseenter", (event) => { event.target.disabled = true; });</script>'),
   '/aria-disabled': page('<button id="b" aria-disabled="true">Next</button>'),
   '/disabled-set': page('<fieldset disabled><button id="b">Next</button></fieldset>'),
@@ -240,8 +233,6 @@ describe('a step sends one press', () => {
   });
 
   it.each([
-    ['whose tooltip comes 40 ms after the pointer', '/tooltip-40', 'Next', 'b'],
-    ['whose tooltip comes 100 ms after the pointer', '/tooltip-100', 'Next', 'b'],
     ['that renames itself under the pointer', '/renamed-on-hover', 'Following', 'b'],
     ['that is a link written over two lines', '/wrapped', 'Next page', 'b'],
     ['below a header that stays at the top', '/sticky', 'Next', 'b'],

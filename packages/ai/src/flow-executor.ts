@@ -77,6 +77,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   try {
     return await runSteps(ctx, a, held);
   } finally {
+    ctx.arrival?.close();
     if (a.stoppedPath() === null) for (const entry of held) cache.set(entry);
   }
 }
