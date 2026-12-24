@@ -43,8 +43,9 @@ const DELAYS = [0, 2, 4, 8, 15, 40, 100];
 
 const ROUTES = {
   // what comes up on the way to the press
-  '/cover-on-second-move': page(`${NEXT}${DELETE}${script(`let moves = 0; addEventListener('mousemove', () => { if ((moves += 1) === 2) raise(); });`)}`),
-  '/shift-on-second-move': page(`<div id="ad"></div>${NEXT}<br><button style="height: 300px; width: 300px" onclick="act('delete')">Delete</button>${script(`let moves = 0; addEventListener('mousemove', () => { if ((moves += 1) === 2) document.querySelector('#next').style.marginTop = '320px'; });`)}`),
+  // only a move over the button counts: Chromium on Linux sends one of its own, at 0,0, when a page opens
+  '/cover-on-second-move': page(`${NEXT}${DELETE}${script(`let moves = 0; addEventListener('mousemove', (e) => { if (e.target.id === 'next' && (moves += 1) === 2) raise(); });`)}`),
+  '/shift-on-second-move': page(`<div id="ad"></div>${NEXT}<br><button style="height: 300px; width: 300px" onclick="act('delete')">Delete</button>${script(`let moves = 0; addEventListener('mousemove', (e) => { if (e.target.id === 'next' && (moves += 1) === 2) document.querySelector('#next').style.marginTop = '320px'; });`)}`),
   '/shift-on-hover': page(`<div id="ad"></div>${NEXT}${script(`document.querySelector('#next').addEventListener('mouseenter', () => { document.querySelector('#ad').style.height = '300px'; }, { once: true });`)}`),
   '/cover-goes': page(`${NEXT}${DELETE}${script(`addEventListener('mousemove', () => { raise(); setTimeout(() => { document.querySelector('#delete').hidden = true; }, 300); });`)}`),
   '/cover-once-looked-at': page(`${NEXT}${DELETE}${onceLookedAt('raise()')}`),
