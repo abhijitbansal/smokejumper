@@ -149,16 +149,19 @@ describe('guardOrigin', () => {
     const { context, tab } = await freshContext();
     const guard = await guardOrigin(context, own.url);
     await tab.goto(`${own.url}/home`);
-    // the abort itself is the signal: the browser reports the popup's request as failed once the guard has answered it
-    const failed = context.waitForEvent('requestfailed', { predicate: (r) => r.url().startsWith(foreign.url), timeout: 10_000 });
     await tab.evaluate((url) => void window.open(url), `${foreign.url}/landing`);
-    expect((await failed).failure()?.errorText).toContain('ERR_BLOCKED_BY_CLIENT');
-    expect(hits(foreign, '/landing')).toBe(0); // aborted: the foreign server never saw it
+    // The guard's own mark is the signal: Playwright does not always report the first request of a popup as failed, because it can
+    // end before the popup has a page. Each look asks for the main page's mark first, so one that was put there would be seen.
+    const marksOfTab: Array<string | null> = [];
+    await expect
+      .poll(() => {
+        marksOfTab.push(guard.foreignOrigin(tab), guard.takeBlocked(tab));
+        return guard.takeBlocked();
+      }, { timeout: 10_000 })
+      .toBe(foreign.url);
     // the popup made the request, so the main page's next step must not fail for it
-    expect(guard.foreignOrigin(tab)).toBeNull();
-    expect(guard.takeBlocked(tab)).toBeNull();
-    // the no-argument call still sees it (any page)
-    expect(guard.takeBlocked()).toBe(foreign.url);
+    expect(marksOfTab.filter((mark) => mark !== null)).toEqual([]);
+    expect(hits(foreign, '/landing')).toBe(0); // aborted: the foreign server never saw it
     expect(guard.takeBlocked()).toBeNull();
   });
 
