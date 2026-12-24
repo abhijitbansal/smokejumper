@@ -17,6 +17,8 @@ interface Fake {
   press?: () => Promise<void>;
   /** how often the first element is found to be out of the page */
   detached?: number;
+  /** how the element answers whether it is enabled, in place of `enabledAfterMs` */
+  enabled?: () => Promise<boolean>;
 }
 
 /** A press of a fake element with `fake`'s ways; `hovers` holds the time each was given, `presses` what was pressed. */
@@ -30,7 +32,7 @@ function fakePress(fake: Fake, over: Partial<Press> = {}): { press: Press; hover
     const number = (handles += 1);
     return {
       number,
-      isEnabled: async () => Date.now() - start >= (fake.enabledAfterMs ?? 0),
+      isEnabled: fake.enabled ?? (async () => Date.now() - start >= (fake.enabledAfterMs ?? 0)),
       hover: async ({ timeout }: { timeout: number }) => {
         if (number <= (fake.detached ?? 0)) throw new Error('elementHandle.hover: Element is not attached to the DOM');
         hovers.push(timeout);
@@ -126,6 +128,24 @@ describe('the one press of a step', () => {
     await vi.advanceTimersByTimeAsync(200);
     await done;
     expect(presses).toEqual([2]);
+  });
+
+  it.each([
+    ['is drawn anew every time it is looked at', { detached: Number.POSITIVE_INFINITY }, 'was gone'],
+    ['is drawn anew each time it is about to be pressed', { look: () => ({ why: 'gone' }) }, 'was gone'],
+    ['never says whether it is enabled', { enabled: () => new Promise<boolean>(() => undefined) }, 'stayed disabled'],
+    ['never answers the last look', { look: () => new Promise(() => undefined) }, 'stayed hidden, covered or moving'],
+  ])('gives up, within its limit, on an element that %s', async (_what, fake, why) => {
+    const { press, presses } = fakePress(fake);
+    let outcome = 'still waiting';
+    pressOnce(press).then(
+      () => void (outcome = 'pressed'),
+      (e: Error) => void (outcome = e.message),
+    );
+    // the limit is 2000 ms, and half a second is all that may be added to it
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(outcome).toBe(`Timeout 2000ms exceeded: the element ${why}, so it was not pressed`);
+    expect(presses).toEqual([]);
   });
 
   it('ends the wait for the page of a press when the flow is stopped, with the press on record', async () => {

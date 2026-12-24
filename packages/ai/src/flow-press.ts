@@ -123,6 +123,9 @@ async function ready({ el, aim, ms, deadline: limit, halted }: Press): Promise<{
   let why = 'was gone';
   // Playwright reads a limit of 0 as no limit
   const left = (): number => Math.max(1, deadline - Date.now());
+  /** Nothing is waited for past this moment, however often the page draws the element anew. */
+  const last = limit + FLOOR_MS;
+  const asked = <T>(work: Promise<T>): Promise<T> => inTime(Math.max(1, last - Date.now()), work);
   const stop = (): void => {
     const stopped = halted();
     if (stopped !== null) throw stopped;
@@ -137,17 +140,17 @@ async function ready({ el, aim, ms, deadline: limit, halted }: Press): Promise<{
       try {
         why = 'stayed disabled';
         // asked here, not waited for by Playwright, which asks only twice a second after a moment
-        while (!(await named.isEnabled())) {
+        while (!(await asked(named.isEnabled()))) {
           stop();
           if (Date.now() >= deadline) throw notPressed();
           await sleep(Math.min(POLL_MS, left()));
         }
-        deadline = Math.max(deadline, Date.now() + FLOOR_MS);
+        deadline = Math.max(deadline, Math.min(Date.now() + FLOOR_MS, last));
         why = coveredBy(undefined);
         await at.hover({ ...(aim ? { position: aim.position } : {}), timeout: left() });
         for (;;) {
           stop();
-          const seen = await at.evaluate(look, { control: aim ? named : null, position: aim?.position ?? null, acts: ACTS });
+          const seen = await asked(at.evaluate(look, { control: aim ? named : null, position: aim?.position ?? null, acts: ACTS }));
           if ('position' in seen) return { at, position: seen.position };
           if (seen.why === 'gone') break;
           why = seen.why === 'covered' ? coveredBy(seen.by) : seen.why === 'disabled' ? 'stayed disabled' : 'stayed hidden';
@@ -168,6 +171,19 @@ async function ready({ el, aim, ms, deadline: limit, halted }: Press): Promise<{
     const by = coverInLog(e.message);
     if (by !== undefined) why = coveredBy(by);
     throw notPressed(e);
+  }
+}
+
+/** What `work` gives, or a timeout: an element handle sets no time limit of its own, and a busy page answers nothing. */
+async function inTime<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`no answer in ${ms}ms`), { name: 'TimeoutError' })), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
