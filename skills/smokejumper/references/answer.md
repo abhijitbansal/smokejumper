@@ -103,7 +103,7 @@ At least one field besides `specId`. `reviewed`, `status`, `checks` and `budgets
 
 ## The visual answer
 
-Each job file (`review/visual-1.md` and so on) asks a reader that looks at pictures only to write its own file, `<run directory>/review/visual-answer-1.json` for job 1. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
+Each job file (`review/visual-1.md` and so on) asks a reader that judges the pictures to write its own file, `<run directory>/review/visual-answer-1.json` for job 1. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
 
 ```json
 {

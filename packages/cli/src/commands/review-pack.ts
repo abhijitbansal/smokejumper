@@ -575,8 +575,8 @@ function visualLines(pack: ReviewPack, jobs: NonNullable<ReviewPack['visualJobs'
   const first = `\`${join(pack.runDir, jobs[0]?.job ?? '')}\``;
   const one = jobs.length === 1;
   const where = one
-    ? `1 job of pictures only: ${first}. It asks its questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it; it says where its answer goes.`
-    : `${jobs.length} jobs of pictures only, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures alone. Do each as its own job, by another agent or in a fresh context, so that the page text does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
+    ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
+    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
   return ['## Separate jobs: the visual pass', '', `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
