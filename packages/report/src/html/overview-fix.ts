@@ -10,7 +10,7 @@ import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { cardDetails } from './copy-a11y';
-import { lossesOf } from './fix-order';
+import { lossOf } from './fix-order';
 import { criticalityChip, levelChip, panel } from './parts';
 import { THEME } from './theme';
 import { moreLikeIt, thingOf } from './thing';
@@ -35,7 +35,7 @@ function groupCriticality(ctx: PageCtx, g: FindingGroup): Criticality {
  * What the visitor loses first (`fix-order.ts`), then the group that stands on more routes, then severity (what the check
  * measured), then the owner's word for the route (criticality), then the id so the order never moves between two renders.
  */
-function byFixOrder(ctx: PageCtx, lossOf: (g: FindingGroup) => number): (a: FindingGroup, b: FindingGroup) => number {
+function byFixOrder(ctx: PageCtx): (a: FindingGroup, b: FindingGroup) => number {
   return (a, b) =>
     lossOf(a) - lossOf(b) ||
     b.routes.length - a.routes.length ||
@@ -77,17 +77,32 @@ function sameAs(g: FindingGroup): string | null {
   return `${titleFor(g)}\u0000${thing?.full ?? ''}`;
 }
 
-/** The groups as cards, in their order: a later group that reads like an earlier one joins it (D447). */
+/**
+ * Failed requests of one host, on one page, with one status or one failure, are one fix: a host that refuses its images would
+ * else fill the list by itself. The method is part of what failed, so a GET and a POST stay apart. Null for any other group
+ * and for an address that is none.
+ */
+function sameHost(g: FindingGroup): string | null {
+  const { source, request } = g.first;
+  if (source !== 'failed-requests' || request === undefined || !URL.canParse(request.url)) return null;
+  const said = request.status ?? request.failure ?? '';
+  return ['host', titleFor(g), new URL(request.url).host, request.method, said, ...[...g.routes].sort()].join('\u0000');
+}
+
+/**
+ * The groups as cards, in their order: a later group that reads like the first of an earlier card, or failed like it, joins
+ * that card (D447). Only the first group of a card is compared with, so a card never grows through its later ones.
+ */
 function cardsOf(sorted: readonly FindingGroup[]): Card[] {
   const cards: Card[] = [];
-  const byWords = new Map<string, Card>();
+  const byKey = new Map<string, Card>();
   for (const g of sorted) {
-    const words = sameAs(g);
-    const card = words === null ? undefined : byWords.get(words);
+    const keys = [sameAs(g), sameHost(g)].filter((key): key is string => key !== null);
+    const card = keys.map((key) => byKey.get(key)).find((found) => found !== undefined);
     if (card === undefined) {
       const own = { group: g, groups: [g] };
       cards.push(own);
-      if (words !== null) byWords.set(words, own);
+      for (const key of keys) byKey.set(key, own);
       continue;
     }
     const into = card.group;
@@ -134,7 +149,9 @@ function named({ groups }: Card): string {
   const here = elementsOn(members, f.route);
   const onPage = here.length > 1 ? COPY.findings.moreHere(moreElementsOn(members, f.route), here.every((m) => m.selector !== undefined)) : moreLikeIt(f);
   const alike = moreAlike(members, f.route);
-  const more = alike > 0 ? COPY.findings.moreAlike(alike) : onPage;
+  // cards of one host that failed alike name one address and count the others
+  const others = f.source === 'failed-requests' ? new Set(groups.map((g) => thingOf(g.first)?.full)).size - 1 : 0;
+  const more = others > 0 ? COPY.overview.moreFromHost(others) : alike > 0 ? COPY.findings.moreAlike(alike) : onPage;
   return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 
@@ -145,7 +162,7 @@ export function fixList(ctx: PageCtx): string {
   const suggest = live.filter((g) => groupLevel(g) === 'should');
   const suggestions = must.length === 0;
   const listed = suggestions ? suggest : must;
-  const inOrder = byFixOrder(ctx, lossesOf(listed));
+  const inOrder = byFixOrder(ctx);
   // a card of several groups stands on their routes together, so the cards are put in order once more
   const cards = cardsOf(listed.sort(inOrder)).sort((a, b) => inOrder(a.group, b.group));
   if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;

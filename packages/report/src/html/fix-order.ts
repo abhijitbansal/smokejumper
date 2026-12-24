@@ -20,8 +20,9 @@ const FEW_PIXELS = 40;
 
 /** The axe rules whose fault leaves a control or a link that some visitors cannot use: no name, no label, or no way there by keyboard. */
 const CONTROL_RULES: ReadonlySet<unknown> = new Set([
-  'area-alt', 'aria-command-name', 'aria-hidden-focus', 'aria-input-field-name', 'aria-toggle-field-name', 'aria-treeitem-name',
-  'button-name', 'frame-focusable-content', 'input-button-name', 'input-image-alt', 'label', 'link-name', 'nested-interactive',
+  'area-alt', 'aria-command-name', 'aria-dialog-name', 'aria-hidden-body', 'aria-hidden-focus', 'aria-input-field-name',
+  'aria-toggle-field-name', 'aria-treeitem-name', 'button-name', 'frame-focusable-content', 'input-button-name', 'input-image-alt',
+  'label', 'link-name', 'nested-interactive',
   'scrollable-region-focusable', 'select-name', 'server-side-image-map', 'summary-name',
 ]);
 
@@ -46,38 +47,8 @@ const LOSS: Partial<Record<Finding['source'], (f: Finding) => number>> = {
   a11y: (f) => (CONTROL_RULES.has(f.details?.ruleId) ? UNUSABLE : OTHER),
 };
 
-/** Characters that carry an address on: a path followed by one of them is another address. */
-const PATH_CHAR = /[\w\-.~%/]/;
-
-/** Whether `text` holds `path` as a whole address: `/api/cart` is not in `/api/cart-items`. */
-function namesPath(text: string, path: string): boolean {
-  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1)) {
-    const next = text[at + path.length];
-    if (next === undefined || !PATH_CHAR.test(next)) return true;
-  }
-  return false;
-}
-
-/** The paths of the failed requests of each route; a path of one slash says nothing about what was asked. */
-function failedPaths(groups: readonly FindingGroup[]): Map<string, string[]> {
-  const paths = new Map<string, string[]>();
-  for (const m of groups.flatMap((g) => (g.first.source === 'failed-requests' ? g.members : []))) {
-    const address = m.request?.url;
-    if (address === undefined || !URL.canParse(address)) continue;
-    const { pathname } = new URL(address);
-    if (pathname.length > 1) paths.set(m.route, [...(paths.get(m.route) ?? []), pathname]);
-  }
-  return paths;
-}
-
 /**
- * The class of each group of the list, lowest first, found by the id of its first finding. A console message that names the
- * address of a failed request of its route, also on the list, only repeats it, so it is among the rest and stands behind that
- * request.
+ * The class of a group, lowest first: that of its worst member. A `console.error` that repeats a failed request is among the
+ * rest and so stands behind that request; an uncaught exception that names one stays above it, for the page broke.
  */
-export function lossesOf(groups: readonly FindingGroup[]): (g: FindingGroup) => number {
-  const failed = failedPaths(groups);
-  const repeats = (m: Finding): boolean => m.source === 'console' && (failed.get(m.route) ?? []).some((path) => namesPath(m.message, path));
-  const losses = new Map(groups.map((g) => [g.first.id, Math.min(...g.members.map((m) => (repeats(m) ? OTHER : (LOSS[m.source]?.(m) ?? OTHER))))] as const));
-  return (g) => losses.get(g.first.id) ?? OTHER;
-}
+export const lossOf = (g: FindingGroup): number => Math.min(...g.members.map((m) => LOSS[m.source]?.(m) ?? OTHER));

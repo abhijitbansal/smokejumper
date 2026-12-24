@@ -114,7 +114,7 @@ it('the buggy-shop extras carry every case of the spec fields', () => {
   // two: /checkout, with every field, and /slow, the page that did not load, which stands first in the fix list
   expect(high.map((f) => f.route)).toEqual(['/checkout', '/slow']);
   expect(high[0]).toMatchObject({ tags: ['checkout', 'payments'], reviewed: { at: '2026-06-01', model: 'reference-model' } });
-  expect(report.findings.some((f) => f.gating && f.route === high[0]!.route)).toBe(true); // the first screen shows its chip (Task 10)
+  expect(report.findings.some((f) => f.gating && f.route === high[0]!.route)).toBe(true); // it has a Must fix finding (Task 10)
   expect(facts.filter((f) => f.criticality === 'low')).toHaveLength(1);
   expect(facts.filter((f) => f.summary !== undefined)).toHaveLength(2);
   expect(facts.filter((f) => f.reviewed !== undefined)).toHaveLength(2);

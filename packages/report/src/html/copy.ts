@@ -198,6 +198,8 @@ export const COPY = {
     problemOn: (n: number) => `Problem ${n} on`,
     /** After the routes a merged card names. */
     andMore: (n: number) => `and ${n} more`,
+    /** After the address of a card of failed requests of one host: how many other addresses it stands for. */
+    moreFromHost: (n: number) => `and ${n} more from this host`,
     /** The strongest suggestions of the AI review, under the fix list (D448). */
     aiSuggestTitle: 'AI suggestions (advisory)',
     aiSuggestMark: (severity: string, confidence: string) => `${severity} importance · ${confidence} confidence`,

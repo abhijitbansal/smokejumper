@@ -53,7 +53,7 @@ describe('the order of the fix list, by what the visitor loses', () => {
     expect(order([a11y('name', 'button-name'), missing])).toEqual(['x', 'name']);
   });
 
-  it.each(['link-name', 'button-name', 'label', 'select-name', 'input-image-alt', 'nested-interactive', 'aria-hidden-focus', 'scrollable-region-focusable'])(
+  it.each(['link-name', 'button-name', 'label', 'select-name', 'input-image-alt', 'nested-interactive', 'aria-hidden-focus', 'scrollable-region-focusable', 'aria-hidden-body', 'aria-dialog-name'])(
     'counts %s as a control that some visitors cannot use, above a contrast fault',
     (rule) => {
       expect(order([a11y('text', 'color-contrast'), a11y('x', rule, { severity: 'low' })])).toEqual(['x', 'text']);
@@ -82,26 +82,39 @@ describe('the order of the fix list, by what the visitor loses', () => {
     expect(order([spills, a11y('name', 'link-name', { severity: 'low' })])).toEqual(['name', 'spills']);
   });
 
-  it.each<[string, string]>([
-    ['a console.error', 'console.error: GET /api/cart failed with 500'],
-    ['an uncaught error that only names the failed address', 'Uncaught exception: Request failed: http://localhost:3100/api/cart'],
-  ])('puts %s behind the failed request it repeats', (_label, message) => {
-    expect(order([scripted('echo', message, { severity: 'critical' }), failedRequest('call', '/api/cart')])).toEqual(['call', 'echo']);
+  it('puts a console.error behind the failed request it repeats', () => {
+    const echo = scripted('echo', 'console.error: GET /api/cart failed with 500', { severity: 'critical' });
+    expect(order([echo, failedRequest('call', '/api/cart')])).toEqual(['call', 'echo']);
   });
 
-  it('keeps an uncaught error first when it names another address than the failed one (control)', () => {
-    const boom = scripted('boom', 'Uncaught exception: /api/cart-items is not an array');
-    expect(order([failedRequest('call', '/api/cart'), boom])).toEqual(['boom', 'call']);
+  // it names the request, and still the page broke: an app that does not catch the failure stops there
+  it('keeps an uncaught error that names a failed request above it: the page broke', () => {
+    const boom = scripted('boom', 'Uncaught exception: GET http://localhost:3100/api/cart failed with 500; the page was unmounted', { severity: 'medium' });
+    expect(order([failedRequest('call', '/api/cart', { severity: 'critical' }), a11y('name', 'link-name'), boom])).toEqual(['boom', 'call', 'name']);
+  });
+});
+
+describe('the failed requests of one host, page and status', () => {
+  const image = (id: string, host: string, over: Partial<Finding> = {}): Finding =>
+    at(id, { source: 'failed-requests', selector: undefined, severity: 'high', request: { method: 'GET', url: `http://${host}/${id}.png`, status: 403 }, ...over });
+  const four = ['a', 'b', 'c', 'd'].map((id) => image(id, 'cdn.example.test'));
+
+  it('are one card that says how many, so one dead host leaves room for the other faults', () => {
+    const html = fixList(ctxOf(report([...four, a11y('name', 'link-name')])));
+    expect(dataValues(html, 'fix')).toEqual(['a', 'name']);
+    expect(textOf(html)).toContain('403 GET cdn.example.test/a.png and 3 more from this host');
+    expect(textOf(html)).toContain('stands for 4 problems');
+    expect(textOf(html)).toContain('Fix these first 5');
   });
 
-  it('keeps an uncaught error first when the failed request is on another route (control)', () => {
-    const boom = scripted('boom', 'Uncaught exception: /api/cart failed', { route: '/about' });
-    expect(order([failedRequest('call', '/api/cart'), boom])).toEqual(['boom', 'call']);
-  });
-
-  it('takes no address of one slash as a repeat', () => {
-    const boom = scripted('boom', 'Uncaught exception: a / b');
-    expect(order([failedRequest('call', '/'), boom])).toEqual(['boom', 'call']);
+  it.each<[string, Finding]>([
+    ['another host', image('x', 'img.example.test')],
+    ['another method', image('x', 'cdn.example.test', { request: { method: 'POST', url: 'http://cdn.example.test/x.png', status: 403 } })],
+    ['another status', image('x', 'cdn.example.test', { request: { method: 'GET', url: 'http://cdn.example.test/x.png', status: 500 } })],
+    ['no answer at all', image('x', 'cdn.example.test', { request: { method: 'GET', url: 'http://cdn.example.test/x.png', failure: 'net::ERR_ABORTED' } })],
+    ['another page', image('x', 'cdn.example.test', { route: '/about' })],
+  ])('keeps %s apart', (_label, other) => {
+    expect(dataValues(fixList(ctxOf(report([four[0]!, other]))), 'fix')).toHaveLength(2);
   });
 });
 

@@ -487,6 +487,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['overview.standsFor', () => COPY.overview.standsFor(3), 'stands for 3 problems'],
   ['overview.problemOn', () => COPY.overview.problemOn(2), 'Problem 2 on'],
   ['overview.andMore', () => COPY.overview.andMore(2), 'and 2 more'],
+  ['overview.moreFromHost', () => COPY.overview.moreFromHost(3), 'and 3 more from this host'],
   ['overview.aiSuggestMark', () => COPY.overview.aiSuggestMark('high', 'medium'), 'high importance · medium confidence'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 8), '/[[...path]] (8 URLs)'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 2), '/[[...path]] (2 URLs)'],
