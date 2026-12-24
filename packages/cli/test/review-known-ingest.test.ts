@@ -136,6 +136,22 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect(saved).not.toHaveProperty('known');
   });
 
+  it('names one that another page had, and leaves the finding and the list as they are', async () => {
+    const two = (id: string, mode: 'crawl' | 'run'): Report => ({ ...runOf(id, mode), pages: [...runOf(id, mode).pages, pg('/about', 1440)] });
+    const p = await project(two(THIRD, 'run'), THIRD);
+    const first = await folder(p.runsDir, two(FIRST, 'crawl'));
+    const said = { ...finding('The footer logo has no text', 'medium'), category: 'ux' };
+    expect(await attach(p.cwd, first, { findings: [said] })).toMatchObject({ code: 0 });
+
+    const r = await attach(p.cwd, p.dir, { findings: [{ ...said, route: '/about', severity: 'low' }] });
+
+    expect(r.stderr).toContain(`"The footer logo has no text" (/about): the review of \`${FIRST}\` reported this title on /pricing\n`);
+    expect(r.stderr).toContain('attached 1 finding (1 low); 1 reported by an earlier review, not checked again\n');
+    const { review: saved } = await stored(p.dir);
+    expect(saved?.findings.map((f) => f.severity)).toEqual(['low']);
+    expect(saved?.known?.map((k) => k.route)).toEqual(['/pricing']);
+  });
+
   it('warns how many known findings are too long to keep', async () => {
     const { cwd, dir } = await afterReview();
     expect(await review(cwd, [dir])).toMatchObject({ code: 0 });

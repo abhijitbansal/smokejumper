@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredReviewKnown } from '@smokejumper/core';
-import { alreadyKnown, keptSeverity, notReportedAgain } from '../src/commands/review-known';
+import { alreadyKnown, keptSeverity, namedElsewhere, notReportedAgain } from '../src/commands/review-known';
 
-// A fault an earlier review reported is the same one on whatever page a new review names it.
+// A fault an earlier review reported is the same one on a page the finding names. On another page the same title proves
+// no more than a likeness: the entry is named, and changes nothing.
 
 const TITLE = 'Footer logo has no text for readers';
 
@@ -40,16 +41,22 @@ describe('a known finding of another page than the finding names', () => {
     expect(notReportedAgain([known()], [said()])).toEqual([known()]);
   });
 
-  it('is the same fault by a title that says what it is about: the finding is already reported and takes its severity', () => {
-    expect(alreadyKnown([said()], [known()])).toBe(1);
-    expect(keptSeverity([said()], [known()]).findings).toEqual([said({ severity: 'medium' })]);
+  it('is only named by a title that says what it is about: not counted, and the severity stands', () => {
+    expect(alreadyKnown([said()], [known()])).toBe(0);
+    expect(keptSeverity([said()], [known()])).toEqual({ findings: [said()], raised: [] });
+    expect(namedElsewhere([said()], [known(), known({ route: '/c' })])).toEqual([{ finding: said(), entry: known() }]);
+  });
+
+  it('is not named for a finding that an entry of its own page already answers', () => {
+    expect(namedElsewhere([said({ route: '/a' })], [known(), known({ route: '/c' })])).toEqual([]);
   });
 
   it.each<[string, Partial<StoredReviewKnown>, Record<string, unknown>]>([
     ['a short title', { title: 'Broken logo' }, { title: 'Broken logo' }],
     ['another category', { category: 'layout' }, {}],
     ['a category whose fault is the words, which the entry does not keep', { category: 'wording' }, { category: 'wording' }],
-  ])('is not taken for the same one with %s', (_name, entry, finding) => {
+  ])('is not named for the same title with %s', (_name, entry, finding) => {
+    expect(namedElsewhere([said(finding)], [known(entry)])).toEqual([]);
     expect(alreadyKnown([said(finding)], [known(entry)])).toBe(0);
     expect(keptSeverity([said(finding)], [known(entry)]).findings).toEqual([said(finding)]);
   });

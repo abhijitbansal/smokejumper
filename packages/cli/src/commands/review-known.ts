@@ -169,12 +169,20 @@ type Said = Pick<StoredReviewKnown, 'route' | 'title' | 'category'> & { alsoOn?:
 const problemKey = (of: Said, route = of.route): string => `${of.category} ${titleKey(route, of.title)}`;
 const problemKeys = (of: Said): string[] => [of.route, ...(of.alsoOn ?? [])].map((route) => problemKey(of, route));
 
+/** The finding says the entry again, on a page it names: the same title on another page is no more than a likeness. */
+const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
+
 /**
- * The finding says the entry again: on a page it names, or on any other page when its title says enough to be the same
- * fault there (the header of every page).
+ * For each finding that says no entry again: the first entry of another page with its title, when that says enough to be
+ * the same fault there (the header of every page). It is only named: not counted, and its severity is not taken.
  */
-const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean =>
-  problemKeys(finding).includes(problemKey(entry)) || (namesOneFault(finding.title, finding.category) && problemKey(finding, entry.route) === problemKey(entry));
+export function namedElsewhere<T extends Said>(findings: readonly T[], known: readonly StoredReviewKnown[]): Array<{ finding: T; entry: StoredReviewKnown }> {
+  return findings.flatMap((finding) => {
+    if (!namesOneFault(finding.title, finding.category) || known.some((k) => saysAgain(finding, k))) return [];
+    const entry = known.find((k) => problemKey(finding, k.route) === problemKey(k));
+    return entry === undefined ? [] : [{ finding, entry }];
+  });
+}
 
 /** How many findings of an answer an earlier review reported too. */
 export const alreadyKnown = (findings: readonly Said[], known: readonly StoredReviewKnown[]): number => findings.filter((f) => known.some((k) => saysAgain(f, k))).length;

@@ -24,7 +24,7 @@ import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { pagesSaid } from './review-join';
-import { alreadyKnown, keptSeverity, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
+import { alreadyKnown, keptSeverity, namedElsewhere, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -268,6 +268,9 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   }
   const dropped = merged.dropped ?? [];
   for (const d of dropped) io.err(`dropped ${plainLine(`${d.file} findings[${d.index}] ${JSON.stringify(d.finding.title)} (${d.finding.route}): ${d.reason}`)}\n`);
+  for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(findings, packed?.known ?? [])) {
+    io.err(`${plainLine(`${JSON.stringify(finding.title)} (${finding.route}): the review of ${siteValue(entry.run)} reported this title on ${entry.route}`)}\n`);
+  }
   const joins = merged.joins ?? [];
   for (const { into, joined } of joins) io.err(`joined ${joined} findings into ${plainLine(`${JSON.stringify(into.title)} (${into.route}): also on ${pagesSaid(into.alsoOn ?? [])}`)}\n`);
   if (options.quiet !== true) {
