@@ -28,7 +28,7 @@ const BUCKET_OF: Record<LostReason, Bucket> = {
   'not-compared': 'other',
 };
 
-/** After `1 problem that failed the earlier run` and after `3 problems that failed the earlier run`. */
+/** After `1 finding that failed the earlier run` and after `3 findings that failed the earlier run`. */
 const SAID: Record<Bucket, [one: string, many: string]> = {
   baseline: ['was accepted in the baseline', 'were accepted in the baseline'],
   ignored: ['is ignored now', 'are ignored now'],
@@ -41,7 +41,7 @@ const COUNTED: Record<Bucket, string> = { baseline: 'accepted in the baseline', 
 /** The start of the end of the closing line when one reason stands for all. */
 const END: Record<Bucket, string> = { baseline: 'accepted in the baseline', ignored: 'ignored now', 'not-looked': 'not checked', other: 'no longer failing' };
 
-const problems = (n: number): string => `${n} ${n === 1 ? 'problem' : 'problems'}`;
+const findings = (n: number): string => `${n} ${n === 1 ? 'finding' : 'findings'}`;
 
 /** Whether a change already says that something is ignored now: the sentence does not say that cause a second time. */
 const namesAnIgnore = ({ changes }: CoverageDiff): boolean =>
@@ -60,13 +60,13 @@ function counted({ softened }: CoverageDiff, merge: Partial<Record<Bucket, Bucke
   return BUCKETS.flatMap((bucket): Array<[Bucket, number]> => (by.has(bucket) ? [[bucket, by.get(bucket) as number]] : []));
 }
 
-/** `2 problems that failed the earlier run were not looked for.`; `''` when there is no such problem. */
+/** `2 findings that failed the earlier run were not looked for.`; `''` when there is no such finding. */
 export function lostSentence(coverage: CoverageDiff): string {
   const total = coverage.softened.total;
   const buckets = total === 0 ? [] : counted(coverage, namesAnIgnore(coverage) ? { ignored: 'other' } : {});
   const [first] = buckets;
   if (first === undefined) return '';
-  const start = `${problems(total)} that failed the earlier run`;
+  const start = `${findings(total)} that failed the earlier run`;
   if (buckets.length === 1) return `${start} ${SAID[first[0]][total === 1 ? 0 : 1]}.`;
   return `${start} no longer fail: ${buckets.map(([bucket, n]) => `${n} ${COUNTED[bucket]}`).join(', ')}.`;
 }
@@ -80,11 +80,11 @@ export function lostNote(coverage: CoverageDiff): string | null {
   return said === '' || lostMakesHeadline(coverage) ? null : said;
 }
 
-/** `not checked: 1 problem that failed then`, the end of the closing line; `''` when there is no such problem. */
+/** `not checked: 1 finding that failed then`, the end of the closing line; `''` when there is no such finding. */
 export function lostEnd(coverage: CoverageDiff): string {
   const total = coverage.softened.total;
   const buckets = total === 0 ? [] : counted(coverage);
   const [first] = buckets;
   if (first === undefined) return '';
-  return `${buckets.length === 1 ? END[first[0]] : 'no longer failing, not fixed'}: ${problems(total)} that failed then`;
+  return `${buckets.length === 1 ? END[first[0]] : 'no longer failing, not fixed'}: ${findings(total)} that failed then`;
 }

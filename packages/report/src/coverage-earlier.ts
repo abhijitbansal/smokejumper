@@ -22,7 +22,7 @@ function said(coverage: CoverageDiff): string {
   if (coverage.totals.less > 0) return `failed and ${checkedMore(coverage)}`;
   if (coverage.totals.softer > 0) return 'failed and was judged more strictly than this run';
   const n = coverage.softened.total;
-  return `failed, with ${n} ${n === 1 ? 'problem' : 'problems'} that ${n === 1 ? 'does' : 'do'} not fail this run and ${n === 1 ? 'is' : 'are'} not fixed`;
+  return `failed, with ${n} ${n === 1 ? 'finding' : 'findings'} that ${n === 1 ? 'does' : 'do'} not fail this run and ${n === 1 ? 'is' : 'are'} not fixed`;
 }
 
 /**

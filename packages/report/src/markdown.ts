@@ -399,7 +399,7 @@ function addLostBlocks({ blocks }: Sections, coverage: CoverageDiff): void {
   if (note !== null) blocks.push([escapeMarkdown(note)]);
   const listed = rows.map((p) => `- ${[p.level, p.source, p.route, p.message, p.id ?? '-', softenedWords(p.because)].map(cell).join(' · ')}`);
   if (total > rows.length) listed.push(`- …and ${total - rows.length} more.`);
-  blocks.push([`Not fixed, and not failing now: ${plural(total, 'problem')} that failed the earlier run.`], listed);
+  blocks.push([`Not fixed, and not failing now: ${plural(total, 'finding')} that failed the earlier run.`], listed);
 }
 
 /** The headline of the comparison and up to 5 of its changes, then the failing problems that went; no headline when nothing is less, softer or gone. */

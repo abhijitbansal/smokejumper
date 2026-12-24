@@ -12,7 +12,7 @@ export const NEAREST_SHOWN = 5;
 const BYTES_PER_KB = 1024;
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-const problems = (n: number): string => plural(n, 'problem');
+const findings = (n: number): string => plural(n, 'finding');
 
 const HOW: Record<ComparedRun['how'], string> = {
   group: 'the previous run of the group',
@@ -37,10 +37,10 @@ function problemRow(row: CompareProblem): string {
   return plainLine(`  ${row.level} ${row.source} ${row.route}${more} (${row.viewports.join(', ')}): ${row.message}`);
 }
 
-/** A list of problems: its count, then up to 5 rows and how many more. */
+/** A list of findings: its count, then up to 5 rows and how many more. */
 function problemList(title: string, list: ProblemList, always: boolean): string[] {
   if (list.total === 0) return always ? [`${title}: none`] : [];
-  const lines = [`${title}: ${problems(list.total)}`, ...list.rows.slice(0, ROWS_SHOWN).map(problemRow)];
+  const lines = [`${title}: ${findings(list.total)}`, ...list.rows.slice(0, ROWS_SHOWN).map(problemRow)];
   const more = list.total - Math.min(list.rows.length, ROWS_SHOWN);
   return more > 0 ? [...lines, `  and ${more} more`] : lines;
 }
@@ -78,7 +78,7 @@ function notCheckedLines(run: ComparedRun): string[] {
   ].filter((clause): clause is string => clause !== null);
   if (n.problems === 0 && clauses.length === 0) return [];
   // what the run did less is not the reason of every problem in the count (a spec can have stopped asking), so it stands beside the count
-  return [`not checked in this run: ${[problems(n.problems), ...clauses].join('; ')}`];
+  return [`not checked in this run: ${[findings(n.problems), ...clauses].join('; ')}`];
 }
 
 type ConfigRow = NonNullable<ComparedRun['config']>['rows'][number];
@@ -126,7 +126,7 @@ function lostLines({ softened, ...coverage }: CoverageDiff): string[] {
   if (softened.total === 0) return [];
   const note = lostNote({ softened, ...coverage });
   const more = softened.total - softened.rows.length;
-  const title = `not fixed, and not failing now: ${problems(softened.total)} that failed the earlier run`;
+  const title = `not fixed, and not failing now: ${findings(softened.total)} that failed the earlier run`;
   return [...(note === null ? [] : [note]), title, ...softened.rows.map(lostRow), ...(more > 0 ? [`  and ${more} more`] : [])];
 }
 
@@ -153,7 +153,7 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
 
 /**
  * The short result of one comparison, for the terminal: what is new, fixed, fails the run now, still there, not checked (and why), not
- * compared, slower, faster, the settings that differ, and how the two runs differ. Counts are of problems (a defect on 20 routes is one).
+ * compared, slower, faster, the settings that differ, and how the two runs differ. Counts are of findings matched by group key (a defect on 20 routes is one).
  * What was checked less or judged more softly comes first (`coverageLines`); `nowVerdict` words its headline.
  * Every value that came from a report goes through `plainLine`. `nowRef` is the newer run; the older one is always "then".
  */
@@ -163,12 +163,12 @@ export function compareLines(run: ComparedRun, nowRef: string, nowVerdict?: Cove
   lines.push(...problemList('new', run.fresh, true));
   lines.push(...problemList('fixed', run.fixed, true));
   lines.push(...problemList('fails the run now, and did not then', run.nowGating, false));
-  lines.push(run.still === 0 ? 'still there: none' : `still there: ${problems(run.still)}`);
+  lines.push(run.still === 0 ? 'still there: none' : `still there: ${findings(run.still)}`);
   // a problem that this run ignores is not one of the still there: the two counts are apart, as on the page and in the JSON
-  if (run.nowIgnored > 0) lines.push(`ignored now: ${problems(run.nowIgnored)}`);
+  if (run.nowIgnored > 0) lines.push(`ignored now: ${findings(run.nowIgnored)}`);
   lines.push(...notCheckedLines(run));
-  if (run.notCompared > 0) lines.push(`not compared: ${problems(run.notCompared)} (a list was cut in one of the runs, or a limit that can hide them differs)`);
-  if (run.unseen > 0) lines.push(`not seen before: ${problems(run.unseen)} (the earlier run did not look for them)`);
+  if (run.notCompared > 0) lines.push(`not compared: ${findings(run.notCompared)} (a list was cut in one of the runs, or a limit that can hide them differs)`);
+  if (run.unseen > 0) lines.push(`not seen before: ${findings(run.unseen)} (the earlier run did not look for them)`);
   lines.push(...pageList('slower', run.slower), ...pageList('faster', run.faster));
   lines.push(...configLines(run.config));
   for (const note of run.notes) lines.push(plainLine(`note: ${note === 'viewports' && run.sizes !== undefined ? sizesLine(run.sizes) : NOTE[note]}`));

@@ -41,7 +41,7 @@ describe('a crawl whose links changed', () => {
     const boom: BuiltPage = { route: '/old', w: 375, raws: [{ checkId: 'console', target: 'TypeError boom', message: 'TypeError boom' }] };
     const got = await surfaces(now(['/', '/new'], crawl), reportOf(THEN, [...at('/'), boom], { exitCode: 1, ...crawl }));
 
-    expect(got.warn).toContain('1 problem that failed the earlier run was not looked for.');
+    expect(got.warn).toContain('1 finding that failed the earlier run was not looked for.');
   });
 });
 

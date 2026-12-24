@@ -89,6 +89,6 @@ describe('what the failed run had that this one has not', () => {
 
     const got = await surfaces(accepted(NOW), accepted(THEN), reportOf(OLDER, [CART], { exitCode: 1 }));
 
-    for (const said of EVERY(got)) expect(said).toContain(`Run ${OLDER} failed, with 1 problem that does not fail this run and is not fixed.`);
+    for (const said of EVERY(got)) expect(said).toContain(`Run ${OLDER} failed, with 1 finding that does not fail this run and is not fixed.`);
   });
 });

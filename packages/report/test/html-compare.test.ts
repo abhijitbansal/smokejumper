@@ -30,15 +30,15 @@ describe('the Compare tab in the strip', () => {
 
   it('counts the new problems against the run it shows: two words on the tab, and the full words as the name of the tab', () => {
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })]) });
-    expect(html).toContain('<a href="#compare" aria-label="Compare 2 new problems">Compare <span class="tab-c">2 new</span></a>');
+    expect(html).toContain('<a href="#compare" aria-label="Compare 2 new findings">Compare <span class="tab-c">2 new</span></a>');
     const picked = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })], { selected: runId(1) }) });
-    expect(picked).toContain('<a href="#compare" aria-label="Compare 1 new problem">Compare <span class="tab-c">1 new</span></a>');
+    expect(picked).toContain('<a href="#compare" aria-label="Compare 1 new finding">Compare <span class="tab-c">1 new</span></a>');
   });
 
   it('says the same two words and the same name in the data that the script puts on the tab when the choice changes', () => {
     const html = compareTab(compareOf([busyRun(2), calmRun(1)]));
     expect(dataValues(html, 'count-label')).toEqual(['2 new', '0 new']);
-    expect(dataValues(html, 'count-name')).toEqual(['2 new problems', '0 new problems']);
+    expect(dataValues(html, 'count-name')).toEqual(['2 new findings', '0 new findings']);
   });
 
   it('gives no other tab a name of its own: their counts are short enough to be read as they stand', () => {
@@ -51,6 +51,17 @@ describe('the Compare tab in the strip', () => {
       const html = renderHtml(pageReport(), compare === undefined ? {} : { compare });
       expect(html).toContain('<a href="#compare">Compare</a>');
     }
+  });
+});
+
+// "problem" is what the header counts (a card); a comparison matches by group key, so it may hold more than the header does
+describe('what a comparison calls the things it counts', () => {
+  it('calls them findings, and says once how they relate to the problems of the header', () => {
+    const text = textOf(compareTab(compareOf([busyRun(3)])));
+    expect(text).toContain('A finding here is counted once, on however many routes it is; one problem of the header can hold several.');
+    expect(text).toContain('New findings (2)');
+    expect(text).toContain('Fixed findings (2)');
+    expect(text).not.toContain('New problems');
   });
 });
 
@@ -117,7 +128,7 @@ describe('what a comparison says, in order', () => {
 
   it('says the result in one sentence that does not read as a verdict on the run', () => {
     const sentence = textOf(/<p class="cmp-result"[^>]*>([\s\S]*?)<\/p>/.exec(run)![1]!);
-    expect(sentence).toBe('Since then: 2 new problems, 1 problem that now fails the run, 2 problems fixed, 1 page slower, 1 page faster.');
+    expect(sentence).toBe('Since then: 2 new findings, 1 finding that now fails the run, 2 findings fixed, 1 page slower, 1 page faster.');
     expect(sentence).not.toMatch(/\b(good|better|worse|passed|clean|green)\b/i);
   });
 
@@ -154,7 +165,7 @@ describe('what a comparison says, in order', () => {
     const some = sectionsOf(compareTab(compareOf([busyRun(4, { nowGating: { rows: [], total: 0 }, slower: { rows: [], total: 0 }, faster: { rows: [], total: 0 } })])))[0]!;
     expect(dataValues(some, 'cmp-list')).toEqual(['fresh', 'fixed']);
     expect(textOf(some)).not.toContain('(0)');
-    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(some)![1]!)).toBe('Nothing else: no problem that fails the run only now, no page slower or faster.');
+    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(some)![1]!)).toBe('Nothing else: no finding that fails the run only now, no page slower or faster.');
     // the sentence closes the lists: it stands after the last of them and before the counts
     expect(some.indexOf('data-cmp-list="fixed"')).toBeLessThan(some.indexOf('data-part="cmp-nothing-else"'));
     expect(some.indexOf('data-part="cmp-nothing-else"')).toBeLessThan(some.indexOf('data-part="cmp-counts"'));
@@ -163,8 +174,8 @@ describe('what a comparison says, in order', () => {
   it.each<[string, Partial<ComparedRun>, string]>([
     ['slower', { slower: { rows: [], total: 0 } }, 'Nothing else: no page slower.'],
     ['faster', { faster: { rows: [], total: 0 } }, 'Nothing else: no page faster.'],
-    ['new problems', { fresh: { rows: [], total: 0 } }, 'Nothing else: no new problem.'],
-    ['fixed problems', { fixed: { rows: [], total: 0 } }, 'Nothing else: no problem fixed.'],
+    ['new problems', { fresh: { rows: [], total: 0 } }, 'Nothing else: no new finding.'],
+    ['fixed problems', { fixed: { rows: [], total: 0 } }, 'Nothing else: no finding fixed.'],
   ])('names a single empty list in its own words (%s)', (_name, over, sentence) => {
     const html = sectionsOf(compareTab(compareOf([busyRun(4, over)])))[0]!;
     expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(html)![1]!)).toBe(sentence);
@@ -193,7 +204,7 @@ describe('what a comparison says, in order', () => {
 
   it('says what was not checked in this run: pages, screen sizes, checks, user journeys, rules, cut lists and problems', () => {
     const list = textOf(/<ul data-part="cmp-not-checked">([\s\S]*?)<\/ul>/.exec(run)![1]!);
-    expect(list).toBe('38 pages of the earlier run were not in this run 1 screen size of the earlier run was not used on some pages 2 checks of the earlier run did not run 1 user journey of the earlier run did not run as far 3 rules that were on in the earlier run are off in this run A list was cut by its own limit in one of the runs on 2 routes, so a problem there can be missing 4 problems of the earlier run cannot be called fixed, because this run did not look for them');
+    expect(list).toBe('38 pages of the earlier run were not in this run 1 screen size of the earlier run was not used on some pages 2 checks of the earlier run did not run 1 user journey of the earlier run did not run as far 3 rules that were on in the earlier run are off in this run A list was cut by its own limit in one of the runs on 2 routes, so a problem there can be missing 4 findings of the earlier run cannot be called fixed, because this run did not look for them');
   });
 
   it.each<[string, Partial<ComparedRun['notChecked']>, string]>([
@@ -263,7 +274,7 @@ describe('the problems of a comparison', () => {
     const many = Array.from({ length: COMPARE_LIST_MAX + 5 }, (_, i) => problem(i));
     const page = compareTab(compareOf([busyRun(3, { fresh: { rows: many, total: 80 } })]));
     expect(page.match(/data-cmp-row="fresh"/g)).toHaveLength(COMPARE_LIST_MAX);
-    expect(textOf(page)).toContain(`New problems (80)`);
+    expect(textOf(page)).toContain(`New findings (80)`);
     expect(textOf(page)).toContain('and 60 more, not listed');
     expect(page).toContain('data-cmp-more="fresh"');
   });

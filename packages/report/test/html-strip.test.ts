@@ -65,7 +65,7 @@ describe('the strip of the tabs', () => {
   it('shows the Compare count as two words and names it in full, and names no other tab', () => {
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2)]) });
     const nav = /<nav class="tabs"[\s\S]*?<\/nav>/.exec(html)![0];
-    expect(nav).toContain('<a href="#compare" aria-label="Compare 2 new problems">Compare <span class="tab-c">2 new</span></a>');
+    expect(nav).toContain('<a href="#compare" aria-label="Compare 2 new findings">Compare <span class="tab-c">2 new</span></a>');
     expect(nav.match(/aria-label="[^"]*">/g)).toHaveLength(2); // the nav's own label and the one tab
   });
 });

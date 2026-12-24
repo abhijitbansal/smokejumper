@@ -19,7 +19,7 @@ describe('the Compare tab of report.html in a browser', () => {
   let browser: Browser;
   const servers = new Map<string, TestServer>();
 
-  /** Three comparisons: the first (the choice when none is named) has 2 new problems, the second 3 (a second sample), the third none. */
+  /** Three comparisons: the first (the choice when none is named) has 2 new findings, the second 3 (a second sample), the third none. */
   const extras = (selected: string | null = null): ReportExtras => ({
     compare: compareOf(
       [
@@ -71,7 +71,7 @@ describe('the Compare tab of report.html in a browser', () => {
       expect(await page.locator(`label[for="cmp-run"]`).innerText()).toBe('Compare with');
       expect(await shown(page)).toEqual([runId(3)]);
       expect(await page.locator(`${SELECT} option`).count()).toBe(3);
-      expect(await compareTabText(page)).toContain('2 new problems');
+      expect(await compareTabText(page)).toContain('2 new findings');
     } finally {
       await close(page);
     }
@@ -82,7 +82,7 @@ describe('the Compare tab of report.html in a browser', () => {
     try {
       expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
       expect(await shown(page)).toEqual([runId(2)]);
-      expect(await compareTabText(page)).toContain('3 new problems');
+      expect(await compareTabText(page)).toContain('3 new findings');
     } finally {
       await close(page);
     }
@@ -93,10 +93,10 @@ describe('the Compare tab of report.html in a browser', () => {
     try {
       await page.locator(SELECT).selectOption(runId(1));
       expect(await shown(page)).toEqual([runId(1)]);
-      expect(await compareTabText(page)).toContain('0 new problems');
+      expect(await compareTabText(page)).toContain('0 new findings');
       await page.locator(SELECT).selectOption(runId(2));
       expect(await shown(page)).toEqual([runId(2)]);
-      expect(await compareTabText(page)).toContain('3 new problems');
+      expect(await compareTabText(page)).toContain('3 new findings');
     } finally {
       await close(page);
     }

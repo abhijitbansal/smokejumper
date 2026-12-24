@@ -42,25 +42,25 @@ const extras = (runs: ComparedRun[], selected: string | null = runs[0]?.ref ?? n
 
 describe('the compare line of a run', () => {
   it('says the problems that are new, fixed and still there, and since which run', () => {
-    expect(compareText(extras([compared()]))).toBe('2 new, 1 fixed, 4 still there since pr-42/20261216-100000-a1b1');
+    expect(compareText(extras([compared()]))).toBe('2 new findings, 1 fixed, 4 still there since pr-42/20261216-100000-a1b1');
   });
 
   it('counts problems as the page does: a problem on many routes is one', () => {
-    expect(compareText(extras([compared({ fresh: list(1), fixed: list(0), still: 0 })]))).toBe('1 new, 0 fixed, 0 still there since pr-42/20261216-100000-a1b1');
+    expect(compareText(extras([compared({ fresh: list(1), fixed: list(0), still: 0 })]))).toBe('1 new finding, 0 fixed, 0 still there since pr-42/20261216-100000-a1b1');
   });
 
   it('says how many problems that were there before now fail the run, between the counts and the run', () => {
-    expect(compareText(extras([compared({ nowGating: list(2) })]))).toBe('2 new, 1 fixed, 4 still there, 2 now fail the run since pr-42/20261216-100000-a1b1');
+    expect(compareText(extras([compared({ nowGating: list(2) })]))).toBe('2 new findings, 1 fixed, 4 still there, 2 now fail the run since pr-42/20261216-100000-a1b1');
   });
 
   it('says "fails" for one problem that now fails the run and says nothing when none does', () => {
-    expect(compareText(extras([compared({ nowGating: list(1) })]))).toBe('2 new, 1 fixed, 4 still there, 1 now fails the run since pr-42/20261216-100000-a1b1');
+    expect(compareText(extras([compared({ nowGating: list(1) })]))).toBe('2 new findings, 1 fixed, 4 still there, 1 now fails the run since pr-42/20261216-100000-a1b1');
     expect(compareText(extras([compared({ nowGating: list(0) })]))).not.toContain('now fail');
   });
 
   it('is the default pick, the newest of the runs, when no run was chosen', () => {
     const newer = compared({ ref: 'r-newer', fresh: list(9) });
-    expect(compareText(extras([newer, compared()]))).toBe('9 new, 1 fixed, 4 still there since r-newer');
+    expect(compareText(extras([newer, compared()]))).toBe('9 new findings, 1 fixed, 4 still there since r-newer');
   });
 
   it('is the selected run when one was chosen', () => {
