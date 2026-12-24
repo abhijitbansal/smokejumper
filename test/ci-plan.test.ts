@@ -1,9 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { browserTestFiles, dependentsOf, FULL_REASON, planFor, shardsOf, type Times } from '../scripts/ci-plan.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { browserTestFiles, changedPaths, dependentsOf, FULL_REASON, outputsOf, planFor, shardsOf, type Times } from '../scripts/ci-plan.ts';
 import { collectWorkspace } from './boundaries';
+import { makeTempDir } from './helpers/tmp';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ALL = ['ai', 'checks', 'cli', 'core', 'impact', 'report', 'spec'];
@@ -146,5 +148,61 @@ describe('shardsOf splits the browser tests by measured time', () => {
       'test/block-non-loopback.browser.test.ts',
       'test/static-server.browser.test.ts',
     ]);
+  });
+});
+
+describe('outputsOf tells the workflow what to run', () => {
+  const texts = planFor(['README.md']);
+  const code = planFor(['packages/checks/src/a11y.ts']);
+
+  it('only the unit tests for texts', () => {
+    expect(outputsOf(texts, [], false)).toEqual({ run: ['unit'], nodes: ['24'], shards: [] });
+  });
+
+  it('every job for code, and the browser tests and the eval on the oldest Node only on main', () => {
+    const run = ['unit', 'oldest', 'types', 'browser', 'eval'];
+    const shards = [{ name: '1 of 2', files: 'a.ts b.ts' }, { name: '2 of 2', files: 'c.ts' }];
+    expect(outputsOf(code, [['a.ts', 'b.ts'], ['c.ts']], false)).toEqual({ run, nodes: ['24'], shards });
+    expect(outputsOf(code, [['a.ts', 'b.ts'], ['c.ts']], true)).toEqual({ run, nodes: ['24', '22.18.0'], shards });
+  });
+
+  it.each(['a b.ts', 'a;rm.ts', '$(x).ts', "a'.ts"])('refuses a test file named %j, which a shell would read as more than a name', (file) => {
+    expect(() => outputsOf(code, [[file]], false)).toThrow(/a name CI cannot pass on/);
+  });
+});
+
+describe('changedPaths reads a pull request from its merge commit', () => {
+  const repoWith = async (merge: boolean): Promise<string> => {
+    const repo = await makeTempDir('sj-ci-plan-');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8' });
+    const commit = (name: string, text: string): void => {
+      writeFileSync(join(repo, name), text);
+      git('add', '-A');
+      git('commit', '-q', '-m', name);
+    };
+    git('init', '-q', '-b', 'main');
+    commit('old.md', 'the same text, so that git sees a rename\n');
+    git('switch', '-q', '-c', 'work');
+    git('mv', 'old.md', 'new name.md');
+    git('commit', '-q', '-m', 'rename');
+    commit('one.ts', '1');
+    git('switch', '-q', 'main');
+    commit('of-main.ts', 'came to main meanwhile');
+    if (merge) git('merge', '-q', '--no-edit', 'work');
+    return repo;
+  };
+
+  it('lists every commit of the branch and both names of a rename, and nothing that main got meanwhile', async () => {
+    expect(changedPaths(await repoWith(true))?.sort()).toEqual(['new name.md', 'old.md', 'one.ts']);
+  });
+
+  it('knows nothing when HEAD is no merge, so that everything runs', async () => {
+    const said = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      expect(changedPaths(await repoWith(false))).toBeNull();
+      expect(said).toHaveBeenCalledWith(expect.stringContaining('everything runs'));
+    } finally {
+      said.mockRestore();
+    }
   });
 });

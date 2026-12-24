@@ -27,7 +27,7 @@ const TEXT_FILES = new Set(['README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE
 export const FULL_REASON = { unknown: 'the changed paths are not known', push: 'a push to main runs everything' } as const;
 
 /** The conditional jobs of `ci.yml`. `unit` is not one of them: it always runs. */
-export type Job = 'unit' | 'types' | 'browser' | 'eval';
+export type Job = 'unit' | 'oldest' | 'types' | 'browser' | 'eval';
 
 export interface Plan {
   mode: 'texts' | 'packages' | 'full';
@@ -117,7 +117,7 @@ export function outputsOf(plan: Plan, shards: readonly string[][], push: boolean
   // the names go through a shell variable into a command line, so nothing but a plain path may pass
   for (const file of shards.flat()) if (!/^[A-Za-z0-9._/-]+$/.test(file)) throw new Error(`a test file with a name CI cannot pass on: ${JSON.stringify(file)}`);
   const run: Job[] = ['unit'];
-  if (plan.code) run.push('types');
+  if (plan.code) run.push('oldest', 'types');
   if (shards.length > 0) run.push('browser');
   if (plan.evaluate) run.push('eval');
   return {

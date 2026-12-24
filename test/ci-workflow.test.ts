@@ -45,7 +45,7 @@ describe('ci workflow', () => {
   it('leaves a job out only on the word of the plan, and never the unit tests', () => {
     const { plan, unit, verify: _verify, ...planned } = ci.jobs;
     expect([plan?.if, unit?.if, unit?.needs]).toEqual([undefined, undefined, undefined]);
-    expect(Object.keys(planned).sort()).toEqual(['browser', 'eval', 'types']);
+    expect(Object.keys(planned).sort()).toEqual(['browser', 'eval', 'oldest', 'types']);
     for (const [name, job] of Object.entries(planned)) {
       expect(job.needs, name).toBe('plan');
       expect(job.if, name).toBe(`contains(fromJSON(needs.plan.outputs.run), '${name}')`);
