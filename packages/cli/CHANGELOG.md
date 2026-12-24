@@ -96,7 +96,7 @@
   - After a click or a check that opens a page, a step waits up to 30 seconds for the page and up to 5 more for the rest of it, such as images, so a slow answer no longer fails the step.
   - `Select "2"` chooses the option that says 2, not one whose hidden value is 2. `Select "<option>"` with no list named chooses from the one list on the page that has that option. A missing option is named.
   - A step no longer stops at two links of one name and address because one has a `title` that repeats its text.
-  - Behaves differently: a click on a row that is itself a button no longer presses another button inside it. A bare `Select All` takes a list with the option "All" before a radio button named "All items". An `Uncheck` of a half-ticked box presses nothing and warns.
+  - Behaves differently: a bare `Select All` takes a list with the option "All" before a radio button named "All items". An `Uncheck` of a half-ticked box presses nothing and warns.
 - Journeys and statements on real sites:
 
   - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page, and it prints each query it keeps. A parameter that acts (`?action=delete`), that holds a credential, or whose name says personal data (`phone`, `email`, `user`, `state` and their like) is left out of the spec with a warning. A short word or number under a name that says nothing is still written, so read `url` before you commit a spec. A page with a recognised credential or an email address in its path gets no spec.

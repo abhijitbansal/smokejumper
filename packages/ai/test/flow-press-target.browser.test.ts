@@ -100,13 +100,13 @@ const ROUTES = {
   '/two-lines': page(`<p style="line-height: 60px; width: 420px" onclick="if (event.target === this) act('between')">Some words that stand before <a href="#x" onclick="act('next')">Next<br>page</a></p>`),
 
   // one control in another
-  '/row-with-delete': page(`<div id="row" role="button" tabindex="0" onclick="act('row')" style="width: 300px; text-align: center">Open <button onclick="event.stopPropagation(); act('delete')" style="width: 200px">Delete</button></div>`),
-  '/icon-row-with-delete': page(`<div id="row" role="button" tabindex="0" onclick="act('row')" style="width: 300px; text-align: center"><svg width="20" height="20"></svg><button onclick="event.stopPropagation(); act('delete')" style="width: 200px"><svg width="20" height="20"></svg></button></div>`),
-  '/component-row': page(`<x-row id="row" role="button" style="display: block; width: 300px; text-align: center"></x-row>${script(`document.querySelector('#row').attachShadow({ mode: 'open' }).innerHTML = 'Open <button onclick="act(\\'delete\\')" style="width: 200px">Delete</button>';`)}`),
-  '/component-row-slot': page(`<x-row id="row" role="button" style="display: block; width: 300px; text-align: center">Open</x-row>${script(`document.querySelector('#row').attachShadow({ mode: 'open' }).innerHTML = '<slot></slot> <button aria-label="Delete" onclick="act(\\'delete\\')" style="width: 200px"><svg width="20" height="20"></svg></button>';`)}`),
-  '/component-two': page(`<x-row id="row" role="button" style="display: block; width: 300px; text-align: center"></x-row>${script(`document.querySelector('#row').attachShadow({ mode: 'open' }).innerHTML = '<button aria-label="Open" style="width: 40px"></button><button aria-label="Delete" onclick="act(\\'delete\\')" style="width: 200px"><svg width="20" height="20"></svg></button>';`)}`),
-  '/component-in-row': page(`<x-row id="row" role="button" style="display: block; width: 300px; text-align: center"></x-row>${script(`const row = document.querySelector('#row').attachShadow({ mode: 'open' }); row.innerHTML = 'Open <x-delete></x-delete>';
-  row.querySelector('x-delete').attachShadow({ mode: 'open' }).innerHTML = '<button onclick="act(\\'delete\\')" style="width: 200px">Delete</button>';`)}`),
+  // what is drawn over or in a control belongs to it
+  '/checkbox-role': page(`<div role="checkbox" aria-checked="false" aria-label="Terms" tabindex="0" style="position: relative; width: 30px; height: 30px"><input type="checkbox" tabindex="-1" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0" onchange="act('box'); this.parentElement.setAttribute('aria-checked', this.checked)"></div>`),
+  '/upload-button': page(`<button type="button" style="position: relative; padding: 20px">Upload<input type="file" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0" onclick="event.preventDefault(); act('file')"></button>`),
+  '/card-link': page(`<a href="#x" onclick="act('link')" style="display: inline-block; width: 200px; text-align: center"><h3>Cats</h3><button style="width: 180px; height: 60px">Read more</button><p>About</p></a>`),
+  '/icon-with-tabindex': page(`<button aria-label="Close" onclick="act('close')"><svg tabindex="0" width="40" height="40"><rect width="40" height="40" /></svg></button>`),
+  '/icon-with-onclick': page(`<button aria-label="Menu" onclick="act('menu')"><i onclick="1" style="display: inline-block; width: 40px; height: 40px"></i></button>`),
+  '/combobox-around-input': page(`<div role="combobox" aria-label="City" aria-expanded="false" onclick="act('open')" style="width: 200px"><input style="width: 190px"></div>`),
   '/slot-component': page(`<x-button id="host" role="button" onclick="act('host')">Save</x-button>${script(`document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<style>button { padding: 9px }</style><span tabindex="-1"><button><slot></slot></button></span><slot name="end"></slot>';`)}`),
   '/plain-wrapper': page(`<div data-testid="next">Step 1 ${NEXT.replace('id="next"', 'style="display: block; width: 100%; height: 90px"')}</div>`),
   '/label-of-field': page(`<label id="mail" onclick="act('mail')" style="display: block">Mail <input style="display: block; width: 100%; height: 90px"></label>`),
@@ -265,28 +265,25 @@ describe('a press lands on the element its step names', () => {
   });
 
   it.each([
-    ['with words of its own', '/row-with-delete'],
-    ['when neither has words', '/icon-row-with-delete'],
-    ['that a component draws beside its text', '/component-row'],
-    ['that a component draws beside the text it is given', '/component-row-slot'],
-    ['that a component draws beside a second one', '/component-two'],
-    ['that is all of a component within it', '/component-in-row'],
-  ])('and not on another control inside it, %s', async (_what, url) => {
-    const { step, acted } = await run(url, 'do it', { actions: [{ kind: 'click', target: { css: '#row' } }] });
-    expect(acted).toEqual([]);
-    // what was hit is named: the button, or the picture in it
-    expect(step?.error).toMatch(/covered by <(button|svg)[ >].*, so it was not pressed$/);
-  });
-
-  it.each([
     ['a plain element around one button', '/plain-wrapper', { testId: 'next' }, 'next'],
     ['a label around its own field', '/label-of-field', { css: '#mail' }, 'mail'],
     ['a component whose own shadow root draws the button', '/icon-component', { role: 'button', name: 'Close' }, 'host'],
     ['a component that draws a button around the text it is given', '/slot-component', { css: '#host' }, 'host'],
     ['a menu item around the link of the same words', '/menu-item-link', { css: '#item' }, 'item'],
+    ['an upload button with a file field over it', '/upload-button', { role: 'button', name: 'Upload' }, 'file'],
+    ['a link around a card that holds a button', '/card-link', { css: 'a' }, 'link'],
+    ['a button whose icon can take the focus', '/icon-with-tabindex', { role: 'button', name: 'Close' }, 'close'],
+    ['a button whose icon has a click of its own', '/icon-with-onclick', { role: 'button', name: 'Menu' }, 'menu'],
+    ['a combobox around its input', '/combobox-around-input', { role: 'combobox', name: 'City' }, 'open'],
   ])('once, for %s', async (_what, url, target, name) => {
     const { result, acted } = await run(url, 'do it', { actions: [{ kind: 'click', target }] });
     expect(acted).toEqual([name]);
+    expect(result).toMatchObject(PASSED);
+  });
+
+  it('once, for a drawn checkbox with a native one over it, asked by its name', async () => {
+    const { result, acted } = await run('/checkbox-role', 'Check "Terms"');
+    expect(acted).toEqual(['box']);
     expect(result).toMatchObject(PASSED);
   });
 

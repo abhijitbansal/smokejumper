@@ -67,30 +67,12 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
   /** No other element of the page was like the target when the guard was armed: one that is like it later is the same, drawn anew. */
   let alone = false;
   const isTarget = (e: Element): boolean => e === target || (alone && target?.isConnected === false && e.isEqualNode(target));
-  const words = (e: Element): string => (e.getAttribute('aria-label') ?? (e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const isText = (n: Node): boolean => n.nodeType === 3 && n.textContent!.trim() !== '';
-  /** Whether `e` is all that the component `host` draws itself: no other text, picture, control or filled slot beside it. */
-  const isAllOf = (e: Element, host: Element): boolean => {
-    const root = e.getRootNode() as ShadowRoot;
-    const beside = (n: ParentNode & Node): boolean =>
-      [...n.childNodes].some(isText) ||
-      (n instanceof Element && !n.contains(e) && n.matches(`${acts}, img, svg`)) ||
-      (n instanceof HTMLSlotElement && n.assignedNodes().some((given) => given.nodeType === 1 || isText(given)));
-    return root.host === host && ![root, ...root.querySelectorAll(':not(style, script)')].some((n) => !e.contains(n) && beside(n));
-  };
-  /** Another control inside the one that is named takes the press for itself. One of the same words, the control of a label and all that a component draws are a part of it. */
-  const isAnother = (e: Element, named: Element): boolean =>
-    e.matches(acts) && e !== (named as HTMLLabelElement).control && !isAllOf(e, named) && (words(e) === '' || words(e) !== words(named));
-  const isIn = (path: Element[]): boolean => {
-    const at = path.findIndex(isTarget);
-    return at !== -1 && !(path[at]!.matches(acts) && path.slice(0, at).some((e) => isAnother(e, path[at]!)));
-  };
   /** `path` is what was hit and all that holds it, from the inside out. */
   const judge = (path: Element[]): Hit => {
     // the label takes the press for its box, unless what was hit does its own thing on a click
     const through = path.findIndex((e) => e === box || labels.includes(e));
     const byLabel = through !== -1 && !path.slice(0, through).some((e) => e.matches(acts)) && !path.slice(through + 1).some((e) => e.matches('a[href], area[href]'));
-    if (byLabel || (control === null && isIn(path))) return [target, box].some((e) => e?.matches(':disabled')) ? 'disabled' : 'element';
+    if (byLabel || (control === null && path.some(isTarget))) return [target, box].some((e) => e?.matches(':disabled')) ? 'disabled' : 'element';
     const first = path[0];
     // what holds the element covers nothing: the element is hidden, moved or gone
     if (first === undefined || (element !== null && (!element.isConnected || first.contains(element)))) return { other: '' };
