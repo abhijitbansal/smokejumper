@@ -1,6 +1,6 @@
 # How long our own CI takes
 
-Figures of smokejumper's own tests, read from the logs of GitHub Actions. How the jobs fit together is in [CONTRIBUTING.md](../../CONTRIBUTING.md#continuous-integration).
+Figures of smokejumper's own tests, read from the logs of GitHub Actions. Every slow test with the reason it is there: [slow-tests.md](slow-tests.md). How the jobs fit together is in [CONTRIBUTING.md](../../CONTRIBUTING.md#continuous-integration).
 
 Measure a run again with `node scripts/ci-times.ts <run id>`; with `--write` it also updates `test/browser-times.json`, the table that balances the browser shards. Vitest prints a single test only when it takes longer than about 300 ms, so the times of single tests cover the slow ones, and the times of files cover all.
 
