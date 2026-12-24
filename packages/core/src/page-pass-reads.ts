@@ -194,7 +194,7 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   const short = deadline !== undefined && deadline - Date.now() < SCROLL_MIN_TIME_LEFT_MS;
   if (short) st.warnings.push(`the page was not scrolled or sliced for its full-page picture: under ${SCROLL_MIN_TIME_LEFT_MS / 1000} s of the run is left`);
   const box = short ? null : await findScroller(st);
-  if (!short && !st.stalled) await scrollThrough(st, box);
+  if (!short && !st.stalled) await scrollThrough(st, box, atAnEnd(input));
   if (st.stalled) return { screenshotFull, screenshotParts: taken.parts, frozenLog };
   const scrolledAway = movedTo(before, st.page.url());
   if (scrolledAway !== undefined) return dropMoved(st, scrolledAway, [], frozenLog);

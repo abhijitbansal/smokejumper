@@ -320,7 +320,8 @@ export interface JudgeInput {
     screenshot: string;
     /**
      * The slices of the whole page that the page pass took at this width (D442): `shown` is the height in px they show
-     * together and `of` the height of the page (at most `FULL_PAGE_MAX_HEIGHT`). `of` is absent for a box that scrolls
+     * together and `of` the height of the page (`FULL_PAGE_MAX_HEIGHT` where only the full picture tells it: at least
+     * that high). `of` is absent for a box that scrolls
      * inside the page, and both are when a picture could not be read.
      */
     slices?: { screenshots: string[]; shown?: number; of?: number };

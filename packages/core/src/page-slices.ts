@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { ElementHandle } from 'playwright';
+import type { ElementHandle, Frame } from 'playwright';
 import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
 
@@ -13,6 +13,9 @@ export const FULL_PAGE_MAX_HEIGHT = 12_000;
 
 /** The slices of a long page: the page from the top down, at a size a model can read. */
 const NARROW_WIDTH = 768;
+/** How far down the slices of a width under `NARROW_WIDTH`, and of a wider one, go: a wide slice costs far more to read. */
+const NARROW_SLICES_MAX_HEIGHT = FULL_PAGE_MAX_HEIGHT;
+const WIDE_SLICES_MAX_HEIGHT = 7000;
 const NARROW_SLICE_HEIGHT = 1200;
 const WIDE_SLICE_HEIGHT = 1400;
 const SLICE_TIMEOUT_MS = 15_000;
@@ -79,11 +82,12 @@ const reachOf = (st: PagePassState, box: Scroller): Promise<number[]> =>
 
 /**
  * Scrolls down screen by screen so that lazy pictures and content that appears on scroll are there for the pictures, waits
- * for the pictures and frames it passed (`watchFrames`), and goes back to the top, also when a step fails. The caps are Node's: a page that grows as it
+ * for the pictures it passed and, with `forFrames`, for the frames of the scrolled part (`watchFrames`), and goes back to
+ * the top, also when a step fails. The caps are Node's: a page that grows as it
  * is scrolled has no end. Each read is bounded by what is left of the 3 s and by the read limit (the frames have a limit of their own); a page that gives no answer
  * within the read limit is closed, as by any other read.
  */
-export async function scrollThrough(st: PagePassState, box: Scroller = null): Promise<void> {
+export async function scrollThrough(st: PagePassState, box: Scroller = null, forFrames = true): Promise<void> {
   const until = Date.now() + SCROLL_TIMEOUT_MS;
   // whether the running read was given less than the read limit: then no answer says the time is up, not that the page is stuck
   let cut = false;
@@ -93,8 +97,8 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null): Pr
     return bounded(work, cut ? left : st.readMs);
   };
   const frames = watchFrames(st.page);
+  let reached = 0;
   try {
-    let reached = 0;
     for (let step = 1; step <= SCROLL_MAX_STEPS && Date.now() < until; step++) {
       await read(scrollToStep(st, box, step));
       await wait(SCROLL_STEP_MS);
@@ -103,15 +107,32 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null): Pr
       if (!(reached < Number(at[1]))) break;
     }
     while (Date.now() < until && (await pendingPictures(st, box, reached, read)) > 0) await wait(SCROLL_STEP_MS);
-    await frames.drawn();
   } catch (e) {
     if (e instanceof ReadTimeout) {
       if (!cut) await stall(st, 'the scroll before the full-page picture');
     } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
+  }
+  // also after a scroll that used up its time: the frames it asked for have a time of their own
+  try {
+    if (forFrames && !st.stalled) await frames.drawn((frame) => inScrolledPart(box, frame, reached));
   } finally {
     frames.stop();
     await backToTop(st, box);
   }
+}
+
+/** Whether the element of `frame` is shown, above `reached` in the box or the document. */
+async function inScrolledPart(box: Scroller, frame: Frame, reached: number): Promise<boolean> {
+  const element = await frame.frameElement();
+  return element.evaluate(
+    (held, { scroller, bottom }) => {
+      const node = held as Element;
+      const at = node.getBoundingClientRect();
+      const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : window.scrollY;
+      return node.checkVisibility({ visibilityProperty: true }) && at.width > 1 && at.height > 1 && at.top + offset < bottom;
+    },
+    { scroller: box, bottom: reached },
+  );
 }
 
 /** The way back, with the read limit of its own: the time of the scroll may be up. */
@@ -152,15 +173,23 @@ const sliceHeightOf = (st: PagePassState): number => (st.input.width < NARROW_WI
 
 const withEnd = (parts: string[], at: number, of: number): Slices => (parts.length > 0 && at < of ? { parts, end: { at, of } } : { parts });
 
+/** As many slices as reach the limit of the width: 10 of 1,200 px, 5 of 1,400 px. */
+const mostSlices = (st: PagePassState): number => Math.ceil((st.input.width < NARROW_WIDTH ? NARROW_SLICES_MAX_HEIGHT : WIDE_SLICES_MAX_HEIGHT) / sliceHeightOf(st));
+
 /**
  * The slices of a run go to `screenshots/<key>-part<n>.png`; this takes them in turn until `take` returns false or throws,
- * and at most as many as reach `FULL_PAGE_MAX_HEIGHT` (10 of 1,200 px, 9 of 1,400 px), a box's like a page's: the count
- * bounds the time of the pass and the pictures an agent is asked to read.
+ * at most `mostSlices`, a box's like a page's: the count bounds the time of the pass and the pictures an agent is asked
+ * to read. None is started with less of the run left than one may take.
  */
 async function slices(st: PagePassState, take: (n: number, path: string) => Promise<boolean>): Promise<string[]> {
   const parts: string[] = [];
-  const most = Math.ceil(FULL_PAGE_MAX_HEIGHT / sliceHeightOf(st));
+  const most = mostSlices(st);
+  const deadline = st.input.perf?.deadline;
   for (let n = 1; n <= most; n++) {
+    if (deadline !== undefined && deadline - Date.now() < SLICE_TIMEOUT_MS) {
+      st.warnings.push(`full-page slices stopped after ${parts.length}: under ${SLICE_TIMEOUT_MS / 1000} s of the run is left`);
+      break;
+    }
     const rel = `screenshots/${st.input.key}-part${n}.png`;
     try {
       if (!(await take(n, join(st.input.runDir, rel)))) break;

@@ -150,21 +150,26 @@ describe('the full-page picture and its slices', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  // 12,000 px is as far as the whole-page picture goes, and no slice goes further
+  // a phone is scrolled far, so its slices go as far as the whole-page picture; a wide page costs more per slice
   it.each([
-    [375, 10, 1200],
-    [1440, 9, 800],
-  ])('at %i px ends the slices of a longer page at 12,000 px, and says where and how high the page is', async (width, count, last) => {
+    [375, 10, 1200, 12_000],
+    [767, 10, 1200, 12_000],
+    [768, 5, 1400, 7_000],
+    [1440, 5, 1400, 7_000],
+  ])('at %i px ends the slices of a longer page at its limit, and says where and how high the page is', async (width, count, last, at) => {
     const { result, runDir } = await pass(page(block(15_000)), { width, key: `test@${width}` });
     expect(result.page.screenshotParts).toEqual(partsOf(`test@${width}`, count));
     expect(pngSize(join(runDir, `screenshots/test@${width}-part${count}.png`)).height).toBe(last);
-    expect(result.page.slicesEnd).toEqual({ at: 12_000, of: 15_000 });
+    expect(result.page.slicesEnd).toEqual({ at, of: 15_000 });
     expect(result.warnings).toEqual([]);
   });
 
-  it('says nothing of an end for a page of exactly 12,000 px', async () => {
-    const { result } = await pass(page(block(12_000)), { width: 375, key: 'test@375' });
-    expect(result.page.screenshotParts).toHaveLength(10);
+  it.each([
+    [375, 12_000, 10],
+    [1440, 7_000, 5],
+  ])('at %i px says nothing of an end for a page of exactly %i px', async (width, height, count) => {
+    const { result } = await pass(page(block(height)), { width, key: `test@${width}` });
+    expect(result.page.screenshotParts).toHaveLength(count);
     expect(result.page.slicesEnd).toBeUndefined();
   });
 
@@ -179,9 +184,9 @@ describe('the full-page picture and its slices', () => {
     },
   });
 
-  // 2 s is longer than the scroll and the first slices take, and 1 s inside the wait for frames
+  // 1.5 s is longer than the scroll and the first slices take, and 1.5 s inside the wait for frames
   it('has a frame further down drawn before its slice is taken', async () => {
-    const { result, runDir } = await pass(framed(2000));
+    const { result, runDir } = await pass(framed(1500));
     expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual([255, 0, 0]);
     expect(result.warnings).toEqual([]);
   });
@@ -191,6 +196,28 @@ describe('the full-page picture and its slices', () => {
     expect(result.page.screenshotParts).toEqual(partsOf('test@1440', 5));
     expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual([255, 255, 255]);
     expect(result.warnings).toEqual([]);
+  });
+
+  // the page turns red 2.5 s after the scroll began: pictures taken without a wait for a frame are white
+  const RED_LATER = `<script>addEventListener('scroll', () => setTimeout(() => (document.querySelectorAll('div').forEach((box) => (box.style.background = '#f00'))), 2500), { once: true })</script>`;
+  const lazyFrame = (style: string) => `<iframe loading="lazy" src="/frame" style="${style}"></iframe>`;
+  const silent: Record<string, RouteHandler> = { '/frame': () => undefined };
+
+  it.each([
+    ['is not displayed', page(`${block(3000)}${lazyFrame('display:none')}${RED_LATER}`)],
+    ['is hidden', page(`${block(8000)}${lazyFrame('visibility:hidden')}${RED_LATER}`)],
+    ['stands below the screens that are scrolled', page(`${block(25_000)}${lazyFrame('display:block')}${RED_LATER}`)],
+  ])('waits for no frame that %s', async (_name, routes) => {
+    const { result, runDir } = await pass({ ...routes, ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).not.toEqual([255, 0, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('waits for no frame at a width that gets no slices', async () => {
+    const framedPage = page(`${block(3000)}${lazyFrame('display:block')}${RED_LATER}`);
+    const { result, runDir } = await pass({ ...framedPage, ...silent }, { width: 768, key: 'test@768', runWidths: [375, 768, 1440] });
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(topLeft(join(runDir, 'screenshots/test@768-full.png'))).not.toEqual([255, 0, 0]);
   });
 
   it.each([
@@ -264,8 +291,9 @@ describe('the full-page picture and its slices', () => {
     expect(result.page.innerScroller).toBe(true);
     const parts = (result.page.screenshotParts ?? []).map((p) => join(runDir, p));
     expect(parts.slice(0, 3).map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
-    expect(parts.map(pngSize)).toEqual(Array.from({ length: 9 }, () => ({ width: 1440, height: 900 })));
-    expect(result.page.slicesEnd).toEqual({ at: 8100, of: 8710 });
+    // as many pictures as a wide document gets, each as high as the window
+    expect(parts.map(pngSize)).toEqual(Array.from({ length: 5 }, () => ({ width: 1440, height: 900 })));
+    expect(result.page.slicesEnd).toEqual({ at: 4500, of: 8710 });
     expect(asked(server)).toContain('/foot.gif');
     expect(left).toBe(0);
   });
