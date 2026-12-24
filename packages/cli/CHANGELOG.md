@@ -81,6 +81,15 @@
   - A passed run says in its first sentence when journeys of a draft failed, and every spec rule that a model judged as failed is named.
 
   For readers of `report.json`: a contrast finding may have `details.contrast.dimmedBy`.
+- What your agent sees and hands back:
+
+  - Pictures of a long page go on to its end, up to 12,000 pixels on a phone and 7,000 on a wide screen, and the pack says where they end. So more spec rules can be judged, and frames that load late are no longer pictured empty.
+  - `review --ingest` joins a fault that it finds on several pages under one title, with every page named and nothing left out, and prints counts by severity, joined and already known.
+  - An anomaly must say why it happens and what to do. An answer without a cause is refused with a message, unless its pack was written by an earlier version. One that repeats a code check is named.
+  - The packs say that spec rules are judged at phone width too, where a page text was cut, and that the start page comes on top of `--max-pages`. In a project that has smokejumper installed, "next:" lines are printed with `--no-install`.
+  - `plan --ingest` warns of a `Select` step that names no list when the page draws its own.
+
+  For readers of `report.json`: a review finding may have `alsoOn`, and a page pass `slicesEnd`.
 - Journeys and statements on real sites:
 
   - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page, and it prints each query it keeps. A parameter that acts (`?action=delete`), that holds a credential, or whose name says personal data (`phone`, `email`, `user`, `state` and their like) is left out of the spec with a warning. A short word or number under a name that says nothing is still written, so read `url` before you commit a spec. A page with a recognised credential or an email address in its path gets no spec.
