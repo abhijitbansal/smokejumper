@@ -51,6 +51,8 @@ export interface ReviewPack {
   notReviewable: Array<{ route: string; reason: string }>;
   /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
+  /** the start page came on top of `--max-pages`, so `routes` holds one more than the limit. Additive; absent when it did not. */
+  startPageOnTop?: true;
   /** `leftOutRoutes.length` */
   omittedRoutes: number;
   /** with `--tag` (D334): the tags, and the routes of the run they left out, which are also the last entries of `leftOutRoutes`. Additive; absent without `--tag`. */
@@ -433,6 +435,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     routes: kept,
     notReviewable,
     leftOutRoutes: leftOut,
+    ...(kept.length > opts.maxPages ? { startPageOnTop: true as const } : {}),
     omittedRoutes: leftOut.length,
     ...(taggedRoutes === undefined ? {} : { tagFilter: { tags: [...(opts.tags ?? [])], leftOut: leftOutByTag } }),
     invariants: judge.invariants,
@@ -699,7 +702,7 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
   const out: string[] = [];
   out.push(
     ...attachLines(pack),
-    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
+    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''}${pack.startPageOnTop ? `: ${pack.routes.length - 1} by --max-pages, and the start page on top` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
     '',

@@ -235,3 +235,34 @@ describe('a warning about a route that holds a credential', () => {
     expect(lines).toEqual(['warning: /pricing;jsessionid=REDACTED, flow a-flow: "Click Buy now": nothing on the page as the pack has it is named "Buy now"\n']);
   });
 });
+
+describe('plan --ingest about a Select that names no list', () => {
+  const FORM = `- main:
+  - combobox "Size":
+    - option "Small" [selected]
+    - option "Large"
+  - combobox:
+    - option "Blue"
+  - listbox "Toppings":
+    - option "Basil"
+  - radio "Express delivery"
+`;
+  const lines = async (steps: string[]): Promise<string[]> => (await ingest([flow(steps)], {}, FORM)).warnings;
+
+  it.each([
+    ['by the option alone', 'Select "Large"', '"Large" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Large" from "Size"'],
+    ['without quotes, after another step', 'Select Small option', '"Small" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Small" from "Size"'],
+    ['in a list with no name', 'Select "Blue"', '"Blue" is a choice of a drop-down list, which a run cannot take by the choice alone: write Select "Blue" from "<the name of the list>"'],
+  ])('warns for a choice of a drop-down list %s', async (_what, step, words) => {
+    expect(await lines(['Click Choose Pro', step])).toContain(`${WHERE} "${step}": ${words}`);
+  });
+
+  it.each([
+    ['names the list', 'Select "Large" from "Size"'],
+    ['picks a radio button', 'Select Express delivery'],
+    ['picks from an open list, whose choices can be clicked', 'Select "Basil"'],
+    ['picks what the page text does not hold', 'Select "Medium"'],
+  ])('says nothing of a Select that %s', async (_what, step) => {
+    expect(await lines([step])).toEqual([]);
+  });
+});

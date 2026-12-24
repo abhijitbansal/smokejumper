@@ -8,6 +8,7 @@ import { knownLines, type KnownFindings } from './review-known';
 import type { ReviewPack } from './review-pack';
 import { checkNamedPath, resolvesOutsideRun, siteValue } from './review-paths';
 import { visualPassText } from './review-visual-text';
+import { CUT_NOTE } from './review-cut';
 
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
 const ROUTES_PER_JOB = 2;
@@ -30,6 +31,8 @@ interface VisualWidth {
   full?: string;
   /** the page's text, for one question only: whether an area that looks empty is */
   text?: string;
+  /** the run cut `text`, so what is not in it may still be on the page */
+  textCut?: true;
   /** the slices are of a box that scrolls inside the page, each the whole window */
   isBoxed: boolean;
   /** how much of the page these pictures do not show, in one line */
@@ -86,7 +89,7 @@ async function belowLine(runDir: string, realRunDir: string, page: Report['pages
  * page. Only the names the run gives the slices of this screenshot count: a report is input, and a list of another page's pictures, or of
  * thousands, is not one the agent is told to open.
  */
-async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['routes'][number], width: number): Promise<VisualWidth[]> {
+async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['routes'][number], width: number, cut: ReadonlySet<string>): Promise<VisualWidth[]> {
   const page = report.pages.find((p) => p.kind === 'page' && p.route === route.route && p.url === route.url && p.viewport === width);
   const screen = route.screenshots[String(width)];
   if (screen === undefined) return [];
@@ -97,15 +100,15 @@ async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['r
   const full = await fileOfRun(pack.runDir, realRunDir, page?.screenshotFull, 'screenshot');
   const snapshot = checkNamedPath(page?.snapshot, 'snapshot');
   const text = snapshot !== undefined && 'path' in snapshot && !(await resolvesOutsideRun(realRunDir, pack.runDir, snapshot.path)) ? snapshot.path : undefined;
-  return [{ width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0, below, ...(full === undefined ? {} : { full }), ...(text === undefined ? {} : { text }) }];
+  return [{ width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0, below, ...(full === undefined ? {} : { full }), ...(text === undefined ? {} : { text }), ...(text !== undefined && cut.has(text) ? { textCut: true as const } : {}) }];
 }
 
 /** The pictures of each route of the pack at its URL, at every width of the pack; a route without one is left out. */
-export async function pagePictures(report: Report, pack: ReviewPack): Promise<VisualPage[]> {
+export async function pagePictures(report: Report, pack: ReviewPack, cut: ReadonlySet<string> = new Set()): Promise<VisualPage[]> {
   const pages: VisualPage[] = [];
   for (const route of pack.routes) {
     const at: VisualWidth[] = [];
-    for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width)));
+    for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width, cut)));
     if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings, ...(route.known === undefined ? {} : { known: route.known }) });
   }
   return pages;
@@ -141,7 +144,7 @@ function pageLines(page: VisualPage, own: readonly CodeFindingLine[], hasShared:
     lines.push(`- ${at.width} px${note}:`, `  - screen: ${at.screen}`);
     at.parts.forEach((file, i) => lines.push(`  - part${i + 1}: ${file}`));
     if (at.full !== undefined) lines.push(`  - whole page: ${at.full}`);
-    if (at.text !== undefined) lines.push(`  - page text, only to check an area you would call empty: ${at.text}`);
+    if (at.text !== undefined) lines.push(`  - page text, only to check an area you would call empty: ${at.text}${at.textCut ? ` ${CUT_NOTE}` : ''}`);
     lines.push(`  - ${at.below}`);
   }
   if (own.length > 0) lines.push('- Already reported by the code checks (leave these out):', ...own.map(renderCodeFinding));

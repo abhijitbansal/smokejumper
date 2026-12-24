@@ -87,7 +87,8 @@ describe('the start page is always among the reviewed pages', () => {
     const { json, md } = await packed(routes(names, findings), ['--max-pages', '2']);
     expect(json.routes.map((r) => r.route)).toEqual(['/a', '/b', '/']);
     expect(json.leftOutRoutes).toEqual(['/c']);
-    expect(md).toContain('## Routes to review (3 of 4 routes)');
+    // three routes for a limit of two: the heading says why
+    expect(md).toContain('## Routes to review (3 of 4 routes: 2 by --max-pages, and the start page on top)');
   });
 
   it('leaves the route with the finding in a pack of one', async () => {
@@ -102,7 +103,8 @@ describe('the start page is always among the reviewed pages', () => {
   });
 
   it('changes nothing when the start page is kept anyway', async () => {
-    const { json } = await packed(routes(names, findings), ['--max-pages', '4']);
+    const { json, md } = await packed(routes(names, findings), ['--max-pages', '4']);
+    expect(md).toContain('## Routes to review (4 of 4 routes)\n');
     expect(json.routes.map((r) => r.route)).toEqual(['/a', '/b', '/c', '/']);
   });
 });

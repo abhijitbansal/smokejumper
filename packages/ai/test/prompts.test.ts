@@ -221,3 +221,15 @@ describe('buildJudgePrompt', () => {
     expect(text).not.toContain('screenshot');
   });
 });
+
+describe('the planner is told where a rule is judged', () => {
+  const system = buildPlannerPrompt(planner).system;
+
+  it('asks for invariants that hold at a phone width too', () => {
+    expect(system).toContain('An invariant can be judged on a phone picture too, so state only what holds at every screen width.');
+  });
+
+  it('asks a Select of a drop-down list to name the list', () => {
+    expect(system).toContain('In a drop-down list name the list: "Select <option> from <field label>"; "Select <option>" alone is for a radio button.');
+  });
+});

@@ -651,7 +651,7 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
   const cut = await cutSnapshots(plan.linked.report, pack.runDir);
   // pack.md names the slices too, with --no-visual as well; a judge-only pack has no route
-  const pictures = await pagePictures(plan.linked.report, pack);
+  const pictures = await pagePictures(plan.linked.report, pack, cut);
   const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
   const whole = jobs.length > 0 ? { ...pack, visualJobs: jobs.map(jobRecord) } : pack;
   const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));

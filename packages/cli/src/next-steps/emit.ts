@@ -33,7 +33,7 @@ export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise
   const there = outcome.hasConfig === true ? { found: true, stopped: false } : await configIsThere(cwd, given.config, io);
   const [git, prefix] = await Promise.all([
     findGitRoot(cwd),
-    launcherPrefix({ env: io.env, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),
+    launcherPrefix({ env: io.env, cwd: io.cwd, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),
   ]);
   return {
     prefix,

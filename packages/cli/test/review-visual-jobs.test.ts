@@ -330,3 +330,19 @@ describe('a picture job names every picture of a long page', () => {
     expect(pack).toContain('- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.\n');
   });
 });
+
+describe('a picture job and a page text the run cut', () => {
+  const NOTE = '(cut at 50,000 characters)';
+
+  it.each([
+    ['says so beside a page text the run cut', `${'x'.repeat(50_000)}\n[truncated]`, true],
+    ['says nothing beside a whole one that ends with the same words', 'short\n[truncated]', false],
+  ])('%s', async (_name, text, isCut) => {
+    const p = await project(report([pg('/long', 375, { snapshot: 'snapshots/long@375.yml' })]));
+    await mkdir(join(p.dir, 'snapshots'), { recursive: true });
+    await writeFile(join(p.dir, 'snapshots/long@375.yml'), text);
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+    const job = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
+    expect(job).toContain(`  - page text, only to check an area you would call empty: snapshots/long@375.yml${isCut ? ` ${NOTE}` : ''}\n`);
+  });
+});
