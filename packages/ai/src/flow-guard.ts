@@ -68,9 +68,19 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
   let alone = false;
   const isTarget = (e: Element): boolean => e === target || (alone && target?.isConnected === false && e.isEqualNode(target));
   const words = (e: Element): string => (e.getAttribute('aria-label') ?? (e as HTMLElement).innerText ?? e.textContent ?? '').replace(/\s+/g, ' ').trim();
-  /** Another control inside the one that is named takes the press for itself. One of the same words, the control of a label and what a component draws itself are a part of it. */
+  const isText = (n: Node): boolean => n.nodeType === 3 && n.textContent!.trim() !== '';
+  /** Whether `e` is all that the component `host` draws itself: no other text, picture, control or filled slot beside it. */
+  const isAllOf = (e: Element, host: Element): boolean => {
+    const root = e.getRootNode() as ShadowRoot;
+    const beside = (n: ParentNode & Node): boolean =>
+      [...n.childNodes].some(isText) ||
+      (n instanceof Element && !n.contains(e) && n.matches(`${acts}, img, svg`)) ||
+      (n instanceof HTMLSlotElement && n.assignedNodes().some((given) => given.nodeType === 1 || isText(given)));
+    return root.host === host && ![root, ...root.querySelectorAll(':not(style, script)')].some((n) => !e.contains(n) && beside(n));
+  };
+  /** Another control inside the one that is named takes the press for itself. One of the same words, the control of a label and all that a component draws are a part of it. */
   const isAnother = (e: Element, named: Element): boolean =>
-    e.matches(acts) && e !== (named as HTMLLabelElement).control && (e.getRootNode() as ShadowRoot).host !== named && words(e) !== words(named);
+    e.matches(acts) && e !== (named as HTMLLabelElement).control && !isAllOf(e, named) && (words(e) === '' || words(e) !== words(named));
   const isIn = (path: Element[]): boolean => {
     const at = path.findIndex(isTarget);
     return at !== -1 && !(path[at]!.matches(acts) && path.slice(0, at).some((e) => isAnother(e, path[at]!)));
