@@ -1,7 +1,7 @@
 import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
+import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, REVIEW_LEVELS, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
@@ -23,7 +23,8 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { keptSeverity, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
+import { pagesSaid } from './review-join';
+import { alreadyKnown, keptSeverity, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -267,23 +268,48 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   }
   const dropped = merged.dropped ?? [];
   for (const d of dropped) io.err(`dropped ${plainLine(`${d.file} findings[${d.index}] ${JSON.stringify(d.finding.title)} (${d.finding.route}): ${d.reason}`)}\n`);
-  if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, merged.answer.findings.length, packed, review, dropped.length)}\n`);
+  const joins = merged.joins ?? [];
+  for (const { into, joined } of joins) io.err(`joined ${joined} findings into ${plainLine(`${JSON.stringify(into.title)} (${into.route}): also on ${pagesSaid(into.alsoOn ?? [])}`)}\n`);
+  if (options.quiet !== true) {
+    const counts = { dropped: dropped.length, joinedAway: joins.reduce((sum, j) => sum + j.joined - 1, 0), again: judgeOnly ? 0 : alreadyKnown(findings, packed?.known ?? []) };
+    io.err(`${attachedLine(judgeOnly, findings, packed, review, counts)}\n`);
+  }
   return 0;
 }
 
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** What an ingest attached: `attached 21 findings, 14 verdicts`. A judge-only answer attached verdicts alone. */
-function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge | undefined, review: Record<string, unknown>, dropped: number): string {
-  const parts = judgeOnly ? [] : [counted(findings, 'finding')];
+/** What became of the findings of the answer files before they were attached, and how many an earlier review had too. */
+interface AttachedCounts {
+  dropped: number;
+  joinedAway: number;
+  again: number;
+}
+
+/**
+ * What an ingest attached: `attached 21 findings (2 high, 19 low), 14 verdicts`. A judge-only answer attached verdicts
+ * alone.
+ */
+function attachedLine(judgeOnly: boolean, findings: ReadonlyArray<{ severity: string }>, packed: PackedJudge | undefined, review: Record<string, unknown>, { dropped, joinedAway, again }: AttachedCounts): string {
+  const levels = REVIEW_LEVELS.flatMap((level) => {
+    const n = findings.filter((f) => f.severity === level).length;
+    return n === 0 ? [] : [`${n} ${level}`];
+  });
+  const gathered = [
+    ...(dropped === 0 ? [] : [`${dropped} dropped as ${dropped === 1 ? 'a repeat' : 'repeats'}`]),
+    ...(joinedAway === 0 ? [] : [`${joinedAway} joined into ${joinedAway === 1 ? 'another' : 'others'}`]),
+  ];
+  const of = [...(gathered.length === 0 ? [] : [`${findings.length + dropped + joinedAway} in the files`]), ...gathered].join(', ');
+  const counts = [levels.join(', '), of].filter((part) => part !== '').join('; ');
+  const parts = judgeOnly ? [] : [`${counted(findings.length, 'finding')}${counts === '' ? '' : ` (${counts})`}`];
   if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
-  const of = dropped === 0 ? '' : ` (${findings + dropped} in the files, ${dropped} dropped as ${dropped === 1 ? 'a repeat' : 'repeats'})`;
   // one line with what was attached: what an earlier review reported is in the report too, apart from the findings
   const carried = judgeOnly ? [] : ((review.known ?? []) as ReadonlyArray<{ gone?: boolean }>);
   const gone = carried.filter((k) => k.gone === true).length;
   const unchecked = carried.length > gone ? `; ${carried.length - gone} reported by an earlier review, not checked again` : '';
   const said = gone > 0 ? `; ${gone} no longer there, says the reviewer` : '';
-  return `attached ${parts.join(', ')}${of}${unchecked}${said}`;
+  const reported = again === 0 ? '' : `; ${again} already reported by an earlier review`;
+  return `attached ${parts.join(', ')}${reported}${unchecked}${said}`;
 }
 
 /**

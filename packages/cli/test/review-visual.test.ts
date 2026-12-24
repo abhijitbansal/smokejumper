@@ -297,11 +297,14 @@ describe('review --ingest with several answer files', () => {
     expect((await stored(dir))?.findings.map((f) => f.title)).toEqual([title, `${'x'.repeat(116)} (2)`]);
   });
 
-  it('takes the same title on two routes, and on one route in two categories', async () => {
+  it('takes one title on one route in two categories, and joins it over two routes', async () => {
     const { cwd, dir } = await packed();
     const file = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [finding(), finding({ route: '/about' }), finding({ category: 'layout' })] });
     expect((await review(cwd, [dir, '--ingest', file])).code).toBe(0);
-    expect((await stored(dir))?.findings).toHaveLength(3);
+    expect((await stored(dir))?.findings.map((f) => [f.route, f.category, f.alsoOn])).toEqual([
+      ['/pricing', 'visual', ['/about']],
+      ['/pricing', 'layout', undefined],
+    ]);
   });
 
   it('names the file and the path of each problem, and writes nothing', async () => {

@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
+import { joinAcrossPages, namesRoute, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
@@ -95,19 +96,12 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
-/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
-function namesRoute(text: string, route: string): boolean {
-  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // the host of a written address is no part of a route
-  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
-}
-
 /**
  * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
- * not write it down. A finding names a page by its route, or in its detail when it is one fault on two pages.
+ * not write it down. A finding names a page by its route or `alsoOn`, or in its detail when it is one fault on two pages.
  */
 function unwritten(file: string, answer: ReviewAnswer): string[] {
-  const named = (route: string): boolean => answer.findings.some((f) => f.route === route || (route.length > 1 && namesRoute(f.detail, route)));
+  const named = (route: string): boolean => answer.findings.some((f) => f.route === route || f.alsoOn?.includes(route) === true || (route.length > 1 && namesRoute(f.detail, route)));
   const questions = new Map<string, number[]>();
   for (const a of answer.answers ?? []) {
     if (a.found && !named(a.route)) questions.set(a.route, [...(questions.get(a.route) ?? []), a.question]);
@@ -124,9 +118,8 @@ const counts = (files: readonly string[]): string => [...new Set(files)].map((fi
  * What holds for the files together and for none of them alone: no more findings than a review holds, and each question of
  * the visual pass answered once. `found` is each file with its findings left after the drop. The error names the files.
  */
-function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>): string[] {
+function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>, total: number): string[] {
   const problems: string[] = [];
-  const total = found.reduce((sum, f) => sum + f.findings, 0);
   if (total > MAX_REVIEW_FINDINGS) {
     const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
     problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each})`);
@@ -165,10 +158,11 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
 
 /**
  * The answer of `--ingest`, from one file or several (D443). Each file is checked on its own, and its errors name it when
- * there are several. Then what repeats a code check or an earlier file is dropped (`dropRepeats`), and the whole is checked
- * once: a verdict for every invariant, the limits over all. Two findings that stay alike are told apart by a number.
+ * there are several. Then what repeats a code check or an earlier file is dropped (`dropRepeats`), what names one fault on
+ * several pages is joined (`joinAcrossPages`), and the whole is checked once: a verdict for every invariant, the limits
+ * over all. Two findings that stay alike are told apart by a number.
  */
-export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { dropped?: Dropped[]; warnings?: string[] } {
+export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { dropped?: Dropped[]; joins?: Join[]; warnings?: string[] } {
   const several = parts.length > 1;
   const checked = parts.map((part) => ({ name: several ? `${basename(part.file)} ` : '', result: checkPart(part, ctx, several) }));
   const errors = checked.flatMap(({ name, result }) => (result.ok ? [] : result.errors.map((e) => (name === '' ? e : `${name.trim()}: ${e}`))));
@@ -177,18 +171,19 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
   const { kept, dropped } = dropRepeats(good.map(({ file, answer }) => ({ name: file, findings: answer.findings })), ctx.codeFindings, ctx.context.widths);
-  const findings = numbered(kept.flat());
+  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat());
+  const findings = numbered(onePerFault);
   if (!several) {
     const { answer, updates } = good[0] as (typeof good)[number];
-    return { ok: true, answer: { ...answer, findings }, updates, dropped, warnings };
+    return { ok: true, answer: { ...answer, findings }, updates, dropped, joins, warnings };
   }
 
-  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })));
+  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length);
   if (over.length > 0) return { ok: false, errors: over };
 
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
   // was asked of each file above
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), findings), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  return whole.ok ? { ...whole, dropped, warnings } : whole;
+  return whole.ok ? { ...whole, dropped, joins, warnings } : whole;
 }

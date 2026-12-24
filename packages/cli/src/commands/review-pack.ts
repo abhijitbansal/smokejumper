@@ -672,6 +672,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '',
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
+    '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
     '- A blank area of a frame, a video or a box that loads later is no finding unless the page text or a second picture supports it.',

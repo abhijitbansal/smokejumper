@@ -27,6 +27,7 @@ export function visualPassText({ job, of, pages, widths, answer }: VisualText): 
     ? '`viewport` (a whole number, optional: the width in pixels where you saw it; leave it out when it shows at both widths)'
     : '`viewport` (a whole number, optional: the width in pixels where you saw it)';
   const bothWidths = two ? ' A problem seen at both widths is one finding: leave `viewport` out and name both widths in `detail`.' : '';
+  const bothPages = pages > 1 ? ' A fault that both pages of this job have is one finding: write one as `route` and the other in `alsoOn` (a list of routes).' : '';
   return `# Visual pass, job ${job} of ${of}
 
 You look at pictures of web pages the way a careful manual tester does. Work from the pictures only. Do not open the site, page text, reports or any other file, and do not search for one, except \`answer.json\` as said below.
@@ -71,7 +72,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 
 ## Rules
 
-- One finding per problem.${bothWidths} Name the element and quote its visible text in \`detail\`, and name the picture file in \`evidence\`.
+- One finding per problem.${bothWidths}${bothPages} Name the element and quote its visible text in \`detail\`, and name the picture file in \`evidence\`.
 - Every finding has a \`loss\`: what a visitor cannot do, misreads, misses or mistrusts because of it, in one short clause.
 - Two findings of one page must not share a \`title\`: name the element in the \`title\` to tell them apart.
 - Report what is plainly out of place even when the loss is small, with severity \`low\`: a block about 10 px or more off the line its neighbours share, ${leftOver}a field with no visible label. Use \`medium\` or \`high\` only when the loss stops or misleads a visitor.

@@ -27,8 +27,8 @@ async function answered(findings: number) {
 describe('review --ingest says what it attached (D441)', () => {
   it.each([
     [0, 'attached 0 findings\n'],
-    [1, 'attached 1 finding\n'],
-    [21, 'attached 21 findings\n'],
+    [1, 'attached 1 finding (1 low)\n'],
+    [21, 'attached 21 findings (21 low)\n'],
   ])('for %i findings, on stderr, so stdout stays the path alone', async (n, line) => {
     const { cwd, dir, file } = await answered(n);
     expect(await review(cwd, [dir, '--ingest', file])).toEqual({ code: 0, stderr: line, stdout: `${join(dir, 'report.html')}\n` });

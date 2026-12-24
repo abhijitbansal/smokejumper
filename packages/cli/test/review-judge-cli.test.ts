@@ -315,7 +315,7 @@ describe('review with invariants to judge (D236)', () => {
     it('says how many findings and verdicts it attached, and after a judge-only pack the verdicts alone (D441)', async () => {
       const { cwd, dir } = await judged();
       const full = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
-      expect(full.printed).toBe('attached 1 finding, 2 verdicts\n');
+      expect(full.printed).toBe('attached 1 finding (1 low), 2 verdicts\n');
       await review(cwd, [dir, '--judge-only']);
       const again = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)), 'second.json')]);
       expect(again.printed).toBe('attached 2 verdicts\n');
@@ -431,7 +431,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(twice.code).toBe(2);
       expect(twice.stderr).toContain('a second verdict for spec pricing invariant 0');
       const merged = await review(cwd, [dir, '--ingest', first, '--ingest', await writeAnswer(dir, answerWith([both[1]]), 'rest.json')]);
-      expect(merged.printed).toBe('attached 1 finding, 2 verdicts\n');
+      expect(merged.printed).toBe('attached 1 finding (1 low), 2 verdicts\n');
     });
 
     it('a full-pack ingest replaces the whole review, judgments included', async () => {

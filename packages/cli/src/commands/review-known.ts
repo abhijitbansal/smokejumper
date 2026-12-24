@@ -2,6 +2,7 @@ import { REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown 
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
 import { readReport } from './run-files';
+import { namesOneFault } from './review-join';
 import { scanRuns } from './run-ref';
 import { siteValue } from './review-paths';
 
@@ -50,9 +51,10 @@ function reportedOn(review: NonNullable<Report['review']>, address: string, ref:
   const offered = review.coverage?.offered.find((o) => o.urls.some(samePage));
   if (offered === undefined) return undefined;
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
-  const own = review.findings
-    .filter((f) => f.route === offered.route && (f.url === undefined ? offered.urls.length === 1 : samePage(f.url)))
-    .map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
+  // a route of `alsoOn` has no URL of its own, so it counts only when the review saw one page of it
+  const single = offered.urls.length === 1;
+  const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : samePage(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
+  const own = review.findings.filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
   const carried = (review.known ?? []).filter((k) => k.gone !== true && samePage(k.url)).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   return [...own, ...carried];
 }
@@ -161,14 +163,28 @@ export function markGone(known: readonly StoredReviewKnown[], gone: Gone | undef
   return known.map((k) => ((gone ?? []).some((entry) => isGoneEntry(k, entry)) ? { ...k, gone: true } : k));
 }
 
-type Said = Pick<StoredReviewKnown, 'route' | 'title' | 'category'>;
+type Said = Pick<StoredReviewKnown, 'route' | 'title' | 'category'> & { alsoOn?: readonly string[] | undefined };
 
-/** One problem said twice: the same route, title and category. */
-const problemKey = (of: Said): string => `${of.category} ${titleKey(of.route, of.title)}`;
+/** One problem said twice on one page: the same route, title and category. */
+const problemKey = (of: Said, route = of.route): string => `${of.category} ${titleKey(route, of.title)}`;
+const problemKeys = (of: Said): string[] => [of.route, ...(of.alsoOn ?? [])].map((route) => problemKey(of, route));
 
-/** The known entries that the findings of an answer do not say again: one that is reported anew is not also "not checked". */
+/**
+ * The finding says the entry again: on a page it names, or on any other page when its title says enough to be the same
+ * fault there (the header of every page).
+ */
+const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean =>
+  problemKeys(finding).includes(problemKey(entry)) || (namesOneFault(finding.title, finding.category) && problemKey(finding, entry.route) === problemKey(entry));
+
+/** How many findings of an answer an earlier review reported too. */
+export const alreadyKnown = (findings: readonly Said[], known: readonly StoredReviewKnown[]): number => findings.filter((f) => known.some((k) => saysAgain(f, k))).length;
+
+/**
+ * The known entries that the findings of an answer do not say again: one that is reported anew is not also "not checked".
+ * An entry of a page that no finding names stays: that page was not looked at.
+ */
 export function notReportedAgain(known: readonly StoredReviewKnown[], findings: readonly Said[]): StoredReviewKnown[] {
-  const said = new Set(findings.map(problemKey));
+  const said = new Set(findings.flatMap(problemKeys));
   return known.filter((k) => !said.has(problemKey(k)));
 }
 
@@ -179,14 +195,9 @@ const SEVERITY_RANK = { low: 0, medium: 1, high: 2 } as const;
  * the known list, and what they were rated must not leave with them. `raised` names each that changed.
  */
 export function keptSeverity<T extends Said & Pick<StoredReviewKnown, 'severity'>>(findings: readonly T[], known: readonly StoredReviewKnown[]): { findings: T[]; raised: Array<{ finding: T; run: string }> } {
-  const worst = new Map<string, StoredReviewKnown>();
-  for (const k of known) {
-    const has = worst.get(problemKey(k));
-    if (has === undefined || SEVERITY_RANK[k.severity] > SEVERITY_RANK[has.severity]) worst.set(problemKey(k), k);
-  }
   const raised: Array<{ finding: T; run: string }> = [];
   const next = findings.map((f) => {
-    const k = worst.get(problemKey(f));
+    const k = known.filter((entry) => saysAgain(f, entry)).reduce<StoredReviewKnown | undefined>((top, entry) => (top === undefined || SEVERITY_RANK[entry.severity] > SEVERITY_RANK[top.severity] ? entry : top), undefined);
     if (k === undefined || SEVERITY_RANK[k.severity] <= SEVERITY_RANK[f.severity]) return f;
     const finding = { ...f, severity: k.severity };
     raised.push({ finding, run: k.run });
