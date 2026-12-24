@@ -9,7 +9,7 @@ Manual checks for the accuracy release that tests and headless browsers could no
 
 **From the review cycle:** the second load of a slow page never visits a sign-out or delete address, scan time limits of 10 s and 5 s, secrets in more address parts are hidden, and an ignore entry saved with 0.4.0 still applies.
 
-**Already covered:** the unit and browser tests, `eval` on both practice apps, and crawls of ten public sites without sign-in. So this list holds only what needs your app, your sign-in, a real phone or your eyes.
+**Already covered:** the unit and browser tests, `eval` on both practice apps, and crawls of fourteen public sites without sign-in. So this list holds only what needs your app, your sign-in, a real phone or your eyes.
 
 ### Start here: the branch build
 
@@ -46,6 +46,16 @@ Manual checks for the accuracy release that tests and headless browsers could no
   2. Crawl from it and search the report for that value
   - You should see: The value is not in the report.
 
+### Your own journeys
+
+- [ ] Run the journeys you already have `regression`
+  1. Use a project with accepted specs from 0.4.0
+  2. Run `npx smokejumper run`
+  - You should see: Each journey ends as it did before. A form or a wizard moves on by exactly one step per click.
+- [ ] Read a step that says it was not pressed
+  1. Open the report of a run whose step ends with `so it was not pressed`
+  - You should see: The picture shows the thing it names over the button. If the button was free, send the report back. None in your runs: skip this.
+
 ### The AI review
 
 - [ ] Ask your agent for a review
@@ -54,6 +64,10 @@ Manual checks for the accuracy release that tests and headless browsers could no
 - [ ] Read the three suggestions on the Overview
   1. Open the report after the review
   - You should see: They stand under the fix list, are marked as advisory, and are worth your time.
+- [ ] Read a finding that names several pages
+  1. After a review, look in the Review tab for a finding that says "Also on"
+  2. Open two of the pages it names
+  - You should see: The same fault is on each of them, and nothing you read about one page is missing. None in your report: skip this.
 
 ### The report on real screens
 
@@ -74,7 +88,7 @@ Manual checks for the accuracy release that tests and headless browsers could no
 - [ ] Read the Tested section on the site
   1. Run `cd <repo>/site`, `npm run build`, then `npm run preview`
   2. Open the address it prints and go to Tested
-  - You should see: You are happy to have these ten site names, both scores and the limits in public. It goes live when you merge.
+  - You should see: You are happy to have these fifteen site names (one refused), the score, the results of the five new sites and the limits in public. It goes live when you merge.
 - [ ] Read the 0.5.0 block of the README
   1. Open `<repo>/README.md`, section "What changed"
   - You should see: The words fit what a user will notice.

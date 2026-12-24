@@ -17,7 +17,7 @@
       "title": "Try 0.5.0 on your own app before merging",
       "label": "Manual checks",
       "key": "smokejumper-v0-5",
-      "intro": "**What's in this branch.** Fewer false alarms: one wide element is one problem, the accessibility scan causes no console errors of its own, a carousel with arrows is not clipped text, and a slow page fails only when it is slow twice. A new `layout` check gives tips about covered and spilled content. Crawls skip links that act and obey `robots.txt` on a site that is not yours. A click that opens a new tab is followed, and steps prefer a control over plain text. The AI review has a visual pass, shorter packs and several answer files. The report names the element and the amount on each card, groups equal findings, and has a phone layout for the Review tab.\n\n**From the review cycle:** the second load of a slow page never visits a sign-out or delete address, scan time limits of 10 s and 5 s, secrets in more address parts are hidden, and an ignore entry saved with 0.4.0 still applies.\n\n**Already covered:** the unit and browser tests, `eval` on both practice apps, and crawls of ten public sites without sign-in. So this list holds only what needs your app, your sign-in, a real phone or your eyes.",
+      "intro": "**What's in this branch.** Fewer false alarms: one wide element is one problem, the accessibility scan causes no console errors of its own, a carousel with arrows is not clipped text, and a slow page fails only when it is slow twice. A new `layout` check gives tips about covered and spilled content. Crawls skip links that act and obey `robots.txt` on a site that is not yours. A click that opens a new tab is followed, and steps prefer a control over plain text. The AI review has a visual pass, shorter packs and several answer files. The report names the element and the amount on each card, groups equal findings, and has a phone layout for the Review tab.\n\n**From the review cycle:** the second load of a slow page never visits a sign-out or delete address, scan time limits of 10 s and 5 s, secrets in more address parts are hidden, and an ignore entry saved with 0.4.0 still applies.\n\n**Already covered:** the unit and browser tests, `eval` on both practice apps, and crawls of fourteen public sites without sign-in. So this list holds only what needs your app, your sign-in, a real phone or your eyes.",
       "groups": [
         {
           "title": "Start here: the branch build",
@@ -97,6 +97,29 @@
           ]
         },
         {
+          "title": "Your own journeys",
+          "items": [
+            {
+              "text": "Run the journeys you already have",
+              "steps": [
+                "Use a project with accepted specs from 0.4.0",
+                "Run `npx smokejumper run`"
+              ],
+              "expect": "Each journey ends as it did before. A form or a wizard moves on by exactly one step per click.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Read a step that says it was not pressed",
+              "steps": [
+                "Open the report of a run whose step ends with `so it was not pressed`"
+              ],
+              "expect": "The picture shows the thing it names over the button. If the button was free, send the report back. None in your runs: skip this."
+            }
+          ]
+        },
+        {
           "title": "The AI review",
           "items": [
             {
@@ -112,6 +135,14 @@
                 "Open the report after the review"
               ],
               "expect": "They stand under the fix list, are marked as advisory, and are worth your time."
+            },
+            {
+              "text": "Read a finding that names several pages",
+              "steps": [
+                "After a review, look in the Review tab for a finding that says \"Also on\"",
+                "Open two of the pages it names"
+              ],
+              "expect": "The same fault is on each of them, and nothing you read about one page is missing. None in your report: skip this."
             }
           ]
         },
@@ -158,7 +189,7 @@
                 "Run `cd <repo>/site`, `npm run build`, then `npm run preview`",
                 "Open the address it prints and go to Tested"
               ],
-              "expect": "You are happy to have these ten site names, both scores and the limits in public. It goes live when you merge."
+              "expect": "You are happy to have these fifteen site names (one refused), the score, the results of the five new sites and the limits in public. It goes live when you merge."
             },
             {
               "text": "Read the 0.5.0 block of the README",
