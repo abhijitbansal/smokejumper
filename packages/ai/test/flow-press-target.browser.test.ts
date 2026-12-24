@@ -94,6 +94,10 @@ const ROUTES = {
   '/slow-script': respond.html('<!doctype html><html lang="en"><title>t</title><script src="/late.js"></script><h1>Arrived</h1>'),
   '/late.js': respond.delay(3000, respond.html('')),
   '/leaves-later': page(`<button onclick="act('next'); setTimeout(() => { location.href = '/slow'; }, 150)">Next</button>`),
+  // a covered box under its label; the page leaves for one that never comes while the label is looked at
+  '/label-leaves': page(`<style>#box { opacity: 0; position: absolute; }</style><label style="position: relative; padding: 20px"><input id="box" type="checkbox" onclick="act('box')"><b style="position: relative; background: #fff">Terms</b></label>
+    <div style="position: fixed; inset: 0"></div>${script(`let looks = 0; const ask = document.elementFromPoint.bind(document); document.elementFromPoint = (x, y) => { if ((looks += 1) === 2) location.href = '/never'; return ask(x, y); };`)}`),
+  '/never': () => undefined,
   '/no-answer-body': page('<a href="/no-content" onclick="act(\'next\')">Next</a>'),
   '/no-content': respond.status(204),
 };
@@ -122,9 +126,11 @@ describe('a press lands on the element its step names', () => {
     expectation?: string;
     screen?: BrowserContextOptions;
     actionMs?: number;
+    /** the page is still being left at the end, and says nothing of what acted */
+    leaving?: boolean;
   }
 
-  async function run(url: string, step: string, { actions, expectation = '', screen = {}, actionMs = QUICK.actionMs }: Extra = {}) {
+  async function run(url: string, step: string, { actions, expectation = '', screen = {}, actionMs = QUICK.actionMs, leaving = false }: Extra = {}) {
     const { spec } = parseSpec(
       `---\nroute: /shop\nurl: ${url}\npurpose: p\nflows:\n  - id: f\n    steps: ['${step}']\n${expectation ? `    expect: '${expectation}'\n` : ''}status: approved\n---\n`,
       '/r/specs/shop.md',
@@ -138,7 +144,7 @@ describe('a press lands on the element its step names', () => {
       const executor = createFlowExecutor({ cacheDir: await makeTempDir('sj-target-'), client: model, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, actionMs } });
       const result = await executor.run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: server.url, setPhase: () => undefined, runDir: '/unused' });
       const read = (frame: (typeof first)['mainFrame'] extends () => infer F ? F : never) => frame.evaluate(() => (sessionStorage.getItem('acted') ?? '').split(';').filter(Boolean));
-      const acted = await read(first.mainFrame());
+      const acted = leaving ? [] : await read(first.mainFrame());
       const elsewhere = first.frames().find((frame) => frame.url().startsWith(other.url));
       return { result, step: result.steps[0], acted: elsewhere === undefined ? acted : [...acted, ...(await read(elsewhere))], warnings: executor.warnings() };
     } finally {
@@ -259,6 +265,12 @@ describe('a press lands on the element its step names', () => {
     expect(acted).toEqual([name]);
     expect(result).toMatchObject({ ...PASSED, expect: { status: 'passed' } });
     expect(warnings).toEqual([]);
+  });
+
+  it('and on nothing when the page is left while the label of a box is looked at', async () => {
+    const { result, step } = await run('/label-leaves', 'Click "Terms"', { leaving: true });
+    expect(step?.error).toBe('Timeout 1500ms exceeded: the page gave no answer about the label of the box, so it was not pressed');
+    expect(result).toMatchObject({ status: 'failed', attempts: 2 });
   });
 
   it('once, for a link that the server answers with no page', async () => {

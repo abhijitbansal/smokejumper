@@ -84,6 +84,8 @@ export async function labelToClick(el: PwLocator, ms: number): Promise<ElementHa
 }
 
 const POLL_MS = 100;
+/** milliseconds the last question about a label has at least, however little is left of the limit */
+const ANSWER_MS = 500;
 /** milliseconds a box is watched for a change after the click on its label: a framework can set it a moment later */
 const CHECKED_MS = 2000;
 
@@ -124,7 +126,11 @@ export async function clickByLabel(label: ElementHandle, way: Omit<Press, 'aim'>
   const left = (): number => Math.max(1, deadline - Date.now());
   const input = (await el.elementHandle({ timeout: left() })) as ElementHandle<HTMLInputElement>;
   // a page that is being left gives no answer, and the question has no limit of its own
-  const find = (): Promise<{ x: number; y: number } | null> => inTime(left(), label.evaluate(freePoint, { input, acts: ACTS }), halted);
+  const find = (): Promise<{ x: number; y: number } | null> =>
+    inTime(left() + ANSWER_MS, label.evaluate(freePoint, { input, acts: ACTS }), halted).catch((e: unknown) => {
+      if (!(e instanceof Error && e.name === 'TimeoutError')) throw e;
+      throw new Error(`Timeout ${way.ms}ms exceeded: the page gave no answer about the label of the box, so it was not pressed`, { cause: e });
+    });
   // a cover can still be on its way out
   let position = await find();
   while (position === null) {

@@ -187,8 +187,9 @@ export async function pressOnce(press: Press): Promise<boolean> {
   try {
     // nothing waits between the last look, the stop read in `sending`, and the press
     press.sending();
-    // the button never stays down, whatever ends the wait
-    await inTime(press.loadMs, page.mouse.down().finally(() => page.mouse.up()), halted);
+    // both at once, as a click of Playwright: a timer of the page hardly has the time to bring something
+    // under the pointer between them, and the button never stays down
+    await inTime(press.loadMs, Promise.all([page.mouse.down(), page.mouse.up()]), halted);
     // a page that does not say was left, or is busy with the press: in doubt it was made
     const hit = await inTime(VERDICT_MS, guards.hit(), halted).catch(() => 'element' as const);
     if (hit !== 'element' && halted() === null) {

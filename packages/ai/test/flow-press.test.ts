@@ -235,6 +235,15 @@ describe('the one press of a step', () => {
     expect(seen.ups).toBe(1);
   });
 
+  it('lets the button up with no wait for the page, whose timers could bring something under the pointer meanwhile', async () => {
+    const { press, seen } = fakePress({ down: () => new Promise((resolve) => void setTimeout(resolve, 1000)) });
+    const done = pressOnce(press);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(seen).toMatchObject({ presses: [1], ups: 1 });
+    await vi.advanceTimersByTimeAsync(600);
+    await done;
+  });
+
   it('fails, with the press on record, when the page does not take it within the time of a page load', async () => {
     const { press, seen } = fakePress({ down: never });
     const failed = expect(pressOnce(press)).rejects.toThrow('the page gave no answer in 30000ms');
