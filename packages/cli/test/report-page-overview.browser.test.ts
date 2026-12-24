@@ -545,16 +545,17 @@ describe('the first screen of the reference reports', () => {
 // D449 adds lines under the verdict, and the reference reports hold neither a failed rule nor a draft count, so both are added here.
 describe('the first screen when the verdict is explained', () => {
   const NAMES = ['buggy-shop', 'catch-all', 'buggy-shop-pass'] as const;
-  type Name = (typeof NAMES)[number] | 'two-long';
+  type Name = (typeof NAMES)[number] | 'two-long' | 'five';
+  const OTHERS = ['The total is the sum of the lines', 'A price is never negative', 'The badge counts the items'];
   // two failed statements, each as long as the first screen shows one
   const LONG = ['Each line of the cart shows its quantity, its unit price and its total', 'A removed item is gone from the cart, the badge and the stored session'] as const;
   let browser: Browser;
   const servers = new Map<Name, TestServer>();
   beforeAll(async () => {
     browser = await connectBrowser();
-    for (const name of [...NAMES, 'two-long'] as const) {
-      const { report, extras } = referenceReport(name === 'two-long' ? 'buggy-shop' : name);
-      const statements = name === 'two-long' ? LONG : ['The total is the sum of the lines'];
+    for (const name of [...NAMES, 'two-long', 'five'] as const) {
+      const { report, extras } = referenceReport(name === 'two-long' || name === 'five' ? 'buggy-shop' : name);
+      const statements = name === 'two-long' ? LONG : name === 'five' ? [...LONG, ...OTHERS] : [OTHERS[0]!];
       const explained: Report = {
         ...report,
         judgments: [...report.judgments, ...statements.map((invariant) => ({ specId: 'checkout', route: '/checkout', invariant, verdict: 'fail' as const, reason: 'r', evidence: {} }))],
@@ -617,6 +618,28 @@ describe('the first screen when the verdict is explained', () => {
         const name = (await overview.getByText(statement).filter({ visible: true }).boundingBox())!;
         expect(name.y > fix.y, statement).toBe(phone);
       }
+    } finally {
+      await context.close();
+    }
+  });
+
+  it.each([[1280, 800, false], [390, 844, true]] as const)('at %i wide a closed fold beside the two names holds the others, and the first fix stays on the first screen', async (width, height, phone) => {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get('five')!.url}/report.html`);
+      const fix = (await page.locator('[data-fix]').first().boundingBox())!;
+      expect(fix.y + fix.height, 'the first fix is on the first screen').toBeLessThanOrEqual(height);
+      const fold = page.locator('#overview [data-part="more-rules"]').filter({ visible: true });
+      expect(await fold.count()).toBe(1); // the page holds it twice, and one is shown
+      // measured before the click, which may scroll the page
+      expect((await fold.boundingBox())!.y > fix.y).toBe(phone);
+      const overview = page.locator('#overview');
+      for (const statement of OTHERS) expect(await overview.innerText(), 'closed').not.toContain(statement);
+      await fold.locator('summary').click();
+      const shown = await overview.innerText();
+      for (const statement of OTHERS) expect(shown.split(statement), statement).toHaveLength(2);
     } finally {
       await context.close();
     }

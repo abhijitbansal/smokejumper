@@ -6,6 +6,7 @@ import type { Report } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import { failedRules, namedRules } from '../failed-rules';
 import { COPY } from './copy';
+import { visible } from './shown';
 
 const countOf = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0);
 const line = (name: string, text: string): string => `<p class="cause" data-field="${name}">${e(text)}</p>`;
@@ -36,25 +37,37 @@ export function draftsLine(report: Report): string {
 /** The failed statements named on the Overview: few and short. */
 const NAMED_RULES = { most: 2, chars: 70 };
 
-const failedOf = (report: Report) => failedRules([...report.judgments, ...(report.review?.judgments ?? [])]);
-const namesOf = (failed: ReturnType<typeof failedOf>): string => (failed.length === 0 ? '' : `: ${namedRules(failed, NAMED_RULES, (text) => text)}`);
+type Failed = ReturnType<typeof failedRules>;
+const failedOf = (report: Report): Failed => failedRules([...report.judgments, ...(report.review?.judgments ?? [])]);
+const namesOf = (failed: Failed): string => `: ${namedRules(failed.slice(0, NAMED_RULES.most), NAMED_RULES, (text) => text)}`;
+
+/** The statements past those named, whole and closed: they are there to open, never a number alone (D473). */
+function otherRules(failed: Failed): string {
+  const rest = failed.slice(NAMED_RULES.most);
+  if (rest.length === 0) return '';
+  const items = rest.map((r) => `<li>${e(`“${visible(r.statement)}” (${visible(r.route)})`)}</li>`).join('');
+  return `<details class="cause" data-part="more-rules"><summary>${e(COPY.verdict.moreRules(rest.length))}</summary><ul>${items}</ul></details>`;
+}
 
 /**
  * The spec rules judged as failed, by the judge of the run or by an agent after it: each rule once, or the count of the
- * summary where that is larger. The first few are named (D473). On a phone the style sheet hides the names here and shows
- * those of `judgedNames` instead: they would push the first fix off the first screen.
+ * summary where that is larger. The first few are named and the others stand in a fold (D473). On a phone the style sheet
+ * hides the names here and shows those of `judgedNames` instead: they would push the first fix off the first screen.
  */
 export function judgmentsLine(report: Report): string {
   const failed = failedOf(report);
   const rules = Math.max(failed.length, countOf(report.summary.judgments?.fail));
   if (rules === 0) return '';
-  const names = failed.length === 0 ? '' : `<span data-part="rule-names">${e(namesOf(failed))}</span>`;
-  return `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(COPY.verdict.ruleFails(rules))}${names}</p>`;
+  const names = failed.length === 0 ? e(`; ${COPY.verdict.rulesNotListed}`) : `<span data-part="rule-names">${e(namesOf(failed))}</span>`;
+  const line = `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(COPY.verdict.ruleFails(rules))}${names}</p>`;
+  const others = otherRules(failed);
+  // the fold follows the last name on its line: a line of its own would push the first fix down
+  return others === '' ? line : `<div class="cause rules">${line} ${others}</div>`;
 }
 
 /** The same names, to stand below the list of fixes: hidden except on a phone, so they are never shown or read aloud twice. */
 export function judgedNames(report: Report): string {
   const failed = failedOf(report);
   if (failed.length === 0) return '';
-  return `<p class="cause" data-part="judged-names"><b>${e(COPY.ai.badge)}</b> ${e(`${COPY.verdict.failedNamed}${namesOf(failed)}`)}</p>`;
+  return `<p class="cause" data-part="judged-names"><b>${e(COPY.ai.badge)}</b> ${e(`${COPY.verdict.failedNamed}${namesOf(failed)}`)}</p>${otherRules(failed)}`;
 }

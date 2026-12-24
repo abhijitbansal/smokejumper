@@ -185,6 +185,10 @@ export const COPY = {
     ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,
     /** follows the AI mark, before the names that a phone shows below the list of fixes (D473) */
     failedNamed: 'judged as failed',
+    /** opens the statements past those named */
+    moreRules: (n: number) => `and ${n} more`,
+    /** where the summary counts failures and the report holds none of them */
+    rulesNotListed: 'the report does not list them',
   },
 
   overview: {

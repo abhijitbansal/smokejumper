@@ -115,7 +115,7 @@ describe('the failed rule verdicts beside the verdict', () => {
 
   it('takes the count of the summary when it is the larger one', () => {
     const r = report([], { summary: { ...summaryOf(), judgments: { pass: 0, fail: 3, unsure: 0, skipped: 0 } } });
-    expect(lineOf(r, 'judgments')).toBe('AI judged 3 spec rules as failed (advisory)');
+    expect(lineOf(r, 'judgments')).toBe('AI judged 3 spec rules as failed (advisory); the report does not list them');
   });
 
   it('stands on a failed run too', () => {

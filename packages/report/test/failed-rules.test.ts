@@ -65,19 +65,31 @@ describe('the failed statements on the first screen', () => {
     expect(firstScreen(judged([verdict('paid\u202eton')]))).toBe('AI judged 1 spec rule as failed (advisory): “paid\\u{202E}ton” (/cart)');
   });
 
-  it('names two, so that the first fix stays near', () => {
-    const r = judged(Array.from({ length: 5 }, (_, i) => verdict(`Rule ${i + 1}`)));
-    expect(firstScreen(r)).toBe('AI judged 5 spec rules as failed (advisory): “Rule 1” (/cart), “Rule 2” (/cart) and 3 more');
+  const fold = (html: string): string => /<details class="cause" data-part="more-rules">[\s\S]*?<\/details>/.exec(tab(html, 'overview'))?.[0] ?? '';
+
+  it('names two, so that the first fix stays near, and holds every other in a closed fold beside them', () => {
+    const r = judged(Array.from({ length: 4 }, (_, i) => verdict(`Rule ${i + 1}`)).concat(verdict(`<i>${'y'.repeat(100)}`, { route: '/bag' })));
+    const html = renderHtml(r);
+    expect(firstScreen(r)).toBe('AI judged 5 spec rules as failed (advisory): “Rule 1” (/cart), “Rule 2” (/cart)');
+    // the whole statement, for the fold has room for it
+    expect(textOf(fold(html))).toBe(`and 3 more “Rule 3” (/cart) “Rule 4” (/cart) “<i>${'y'.repeat(100)}” (/bag)`);
+    expect(fold(html)).not.toContain('<i>');
+    expect(tab(html, 'overview')).toContain(`</p> ${fold(html)}`); // right beside the names
+    expect(fold(html)).not.toContain(' open');
+  });
+
+  it('has no fold where two names say them all', () => {
+    expect(fold(renderHtml(judged([verdict('a'), verdict('b')])))).toBe('');
   });
 
   it('cuts a long statement shorter than the summary does', () => {
     expect(firstScreen(judged([verdict('x'.repeat(200))]))).toBe(`AI judged 1 spec rule as failed (advisory): “${'x'.repeat(69)}…” (/cart)`);
   });
 
-  it('gives the count alone when the report counts failures and lists none', () => {
+  it('says so when the report counts failures and lists none: a number never stands alone', () => {
     const base = report([], {});
     const r = { ...base, summary: { ...base.summary, judgments: { pass: 0, fail: 2, unsure: 0, skipped: 0 } } };
-    expect(firstScreen(r)).toBe('AI judged 2 spec rules as failed (advisory)');
+    expect(firstScreen(r)).toBe('AI judged 2 spec rules as failed (advisory); the report does not list them');
     expect(tab(renderHtml(r), 'overview')).not.toContain('judged-names');
   });
 
@@ -90,6 +102,12 @@ describe('the failed statements on the first screen', () => {
     expect(textOf(namesBelow(overview))).toBe('AI judged as failed: “paid\\u{202E}ton <b>” (/cart)');
     expect(overview).toContain('data-fix'); // control: there is a first fix to stand below
     expect(overview.indexOf(namesBelow(overview))).toBeGreaterThan(overview.indexOf('data-fix'));
+  });
+
+  it('holds the fold of the others with them, so that a phone can open it too', () => {
+    const overview = tab(renderHtml(judged(['a', 'b', 'c'].map((s) => verdict(s)), { findings: [finding()] })), 'overview');
+    const below = overview.slice(overview.indexOf('data-part="judged-names"'));
+    expect(textOf(/<details class="cause" data-part="more-rules">[\s\S]*?<\/details>/.exec(below)?.[0] ?? '')).toBe('and 1 more “c” (/cart)');
   });
 
   it('holds them on a page with nothing to fix as well', () => {
