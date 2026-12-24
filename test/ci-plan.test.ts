@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { browserTestFiles, changedPaths, dependentsOf, FULL_REASON, outputsOf, planFor, shardsOf, type Times } from '../scripts/ci-plan.ts';
+import { browserTestFiles, changedPaths, dependentsOf, FULL_REASON, outputsOf, planFor, planOfRun, shardsOf, type Times } from '../scripts/ci-plan.ts';
 import { collectWorkspace } from './boundaries';
 import { makeTempDir } from './helpers/tmp';
 
@@ -73,6 +73,26 @@ describe('planFor picks the jobs of a pull request from its changed paths', () =
   });
 });
 
+describe('planOfRun picks the jobs of one run of the workflow', () => {
+  const texts = () => ['docs/cli.md'];
+
+  it('reads the changed paths of a pull request into main', () => {
+    expect(planOfRun('pull_request', 'main', texts).mode).toBe('texts');
+  });
+
+  // its base may be red: moved to main later, the pull request would bring the code of that base with the green check of a text
+  it('runs everything for a pull request into another branch, whatever it changes', () => {
+    expect(planOfRun('pull_request', 'feat/stacked', texts)).toMatchObject({ mode: 'full', reason: FULL_REASON.stacked, code: true, evaluate: true });
+  });
+
+  it.each([
+    ['a push to main', 'push', ''],
+    ['a pull request whose base is not known', 'pull_request', undefined],
+  ])('runs everything for %s', (_name, event, base) => {
+    expect(planOfRun(event, base, texts)).toMatchObject({ mode: 'full', code: true, evaluate: true });
+  });
+});
+
 describe('the package graph of the plan', () => {
   // the graph is read from the package files, so a new edge can never be missing here
   it('is the one of the package files', () => {
@@ -133,7 +153,7 @@ describe('shardsOf splits the browser tests by measured time', () => {
     const onDisk = ['packages', 'test'].flatMap((top) =>
       readdirSync(join(root, top), { recursive: true, encoding: 'utf8' })
         .map((name) => `${top}/${name.split(sep).join('/')}`)
-        .filter((name) => name.endsWith('.browser.test.ts') && !/\/(node_modules|dist|fixtures)\//.test(name)),
+        .filter((name) => name.endsWith('.browser.test.ts') && !/\/(node_modules|dist)\/|\/test\/fixtures\//.test(name)),
     );
     expect(files).toEqual(onDisk.sort());
     expect(files.length).toBeGreaterThan(100);
@@ -154,6 +174,10 @@ describe('shardsOf splits the browser tests by measured time', () => {
 describe('outputsOf tells the workflow what to run', () => {
   const texts = planFor(['README.md']);
   const code = planFor(['packages/checks/src/a11y.ts']);
+
+  it('refuses a change of code for which it found no browser test file, instead of leaving them out', () => {
+    expect(() => outputsOf(planFor(['packages/core/src/run-dir.ts']), [], false)).toThrow('no browser test file');
+  });
 
   it('only the unit tests for texts', () => {
     expect(outputsOf(texts, [], false)).toEqual({ run: ['unit'], nodes: ['24'], shards: [] });

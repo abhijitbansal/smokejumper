@@ -53,6 +53,25 @@ describe('ci workflow', () => {
     expect(Object.keys(plan?.outputs ?? {}).sort()).toEqual(['nodes', 'run', 'shards']);
   });
 
+  it.each([
+    ['unit', 'unit'],
+    ['oldest', 'unit'],
+  ])('splits the unit tests of the job %s into as many parts as it starts, so none is left out', (name, project) => {
+    const job = ci.jobs[name] as CiJob & { strategy: { matrix: { shard: number[] } } };
+    const command = job.steps.at(-1)?.run ?? '';
+    const parts = Number(/^pnpm exec vitest run --project (\w+) --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(command)?.[2]);
+    expect(command).toContain(`--project ${project} `);
+    expect(job.strategy.matrix.shard).toEqual(Array.from({ length: parts }, (_, i) => i + 1));
+  });
+
+  it('runs in each job what its name says', () => {
+    const runs = Object.fromEntries(Object.entries(ci.jobs).map(([name, job]) => [name, job.steps.flatMap((step) => step.run ?? [])]));
+    expect(runs.plan).toEqual(['node scripts/ci-plan.ts']);
+    expect(runs.types).toEqual(expect.arrayContaining(['pnpm typecheck', 'pnpm build']));
+    expect(runs.browser?.at(-1)).toBe('echo "$FILES" | xargs pnpm exec vitest run --project browser');
+    expect(runs.eval).toContain('pnpm eval');
+  });
+
   it('hides no failure: no step or job may fail unseen, none is conditional, and each job has a time limit', () => {
     for (const [name, job] of Object.entries(ci.jobs)) {
       expect(job['timeout-minutes'], name).toBeLessThanOrEqual(15);

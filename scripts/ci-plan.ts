@@ -24,7 +24,7 @@ const PACKAGES = Object.keys(DEPENDS_ON).sort();
 const TEXT_FOLDERS = ['docs/', 'skills/', 'commands/', 'site/', '.changeset/', '.agents/'];
 const TEXT_FILES = new Set(['README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'LICENSE']);
 
-export const FULL_REASON = { unknown: 'the changed paths are not known', push: 'a push to main runs everything' } as const;
+export const FULL_REASON = { unknown: 'the changed paths are not known', push: 'a push to main runs everything', stacked: 'the base is not main: moved to main later, it would bring the code of that base unchecked' } as const;
 
 /** The conditional jobs of `ci.yml`. `unit` is not one of them: it always runs. */
 export type Job = 'unit' | 'oldest' | 'types' | 'browser' | 'eval';
@@ -74,6 +74,15 @@ export function planFor(paths: readonly string[] | null): Plan {
   return { mode: 'packages', reason: `the changed packages and what depends on them: ${names.join(', ')}`, packages: names, code: true, evaluate: true };
 }
 
+/**
+ * The plan of one run. Only a pull request into `main` is judged by its own paths: one stacked on another branch keeps its
+ * check when GitHub moves it to `main`, and then it brings everything of that branch with it.
+ */
+export function planOfRun(event: string | undefined, base: string | undefined, paths: () => readonly string[] | null): Plan {
+  if (event !== 'pull_request') return fullPlan(FULL_REASON.push);
+  return base === 'main' ? planFor(paths()) : fullPlan(FULL_REASON.stacked);
+}
+
 /** Seconds per browser test file, measured in CI (`scripts/ci-times.ts` writes the table). */
 export type Times = Readonly<Record<string, number>>;
 
@@ -82,7 +91,7 @@ export function browserTestFiles(root: string, packages: readonly string[] | nul
   const folders = [...(packages ?? PACKAGES).map((name) => `packages/${name}/test`), 'test'];
   return folders
     .flatMap((folder) => readdirSync(join(root, folder), { recursive: true, encoding: 'utf8' }).map((name) => `${folder}/${name.split(sep).join('/')}`))
-    .filter((file) => file.endsWith('.browser.test.ts') && !/\/(?:node_modules|dist|fixtures)\//.test(file))
+    .filter((file) => file.endsWith('.browser.test.ts') && !/\/(?:node_modules|dist)\/|\/test\/fixtures\//.test(file))
     .sort();
 }
 
@@ -116,6 +125,7 @@ export interface Outputs {
 export function outputsOf(plan: Plan, shards: readonly string[][], push: boolean): Outputs {
   // the names go through a shell variable into a command line, so nothing but a plain path may pass
   for (const file of shards.flat()) if (!/^[A-Za-z0-9._/-]+$/.test(file)) throw new Error(`a test file with a name CI cannot pass on: ${JSON.stringify(file)}`);
+  if (plan.code && shards.length === 0) throw new Error('a change of code, and no browser test file was found');
   const run: Job[] = ['unit'];
   if (plan.code) run.push('oldest', 'types');
   if (shards.length > 0) run.push('browser');
@@ -145,7 +155,7 @@ export function changedPaths(root: string): string[] | null {
 function main(): void {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const push = process.env.GITHUB_EVENT_NAME !== 'pull_request';
-  const plan = push ? fullPlan(FULL_REASON.push) : planFor(changedPaths(root));
+  const plan = planOfRun(process.env.GITHUB_EVENT_NAME, process.env.GITHUB_BASE_REF, () => changedPaths(root));
   const times = JSON.parse(readFileSync(join(root, 'test', 'browser-times.json'), 'utf8')) as Times;
   const files = plan.code ? browserTestFiles(root, plan.packages) : [];
   const outputs = outputsOf(plan, shardsOf(files, times, SHARDS), push);

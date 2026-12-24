@@ -5,7 +5,7 @@ import { browserTestFiles, planFor } from './ci-plan.ts';
 
 /**
  * The tests a change needs, on this computer: every unit test, and the browser tests that CI would pick for the branch as it
- * stands, with what is not committed yet. CI picks by the same rule and also runs the eval, which this names and does not run.
+ * stands against the `origin/main` last fetched, with what is not committed yet. CI picks by the same rule and also runs the eval, which this names and does not run.
  */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
