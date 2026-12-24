@@ -64,7 +64,7 @@ const TEXTS = ['detail', 'evidence', 'loss', 'suggestion'] as const;
 function theirsIn(field: (typeof TEXTS)[number], lead: ReviewFinding, others: readonly ReviewFinding[]): Array<{ text: string; routes: string[] }> {
   const said = new Map<string, { text: string; routes: string[] }>();
   for (const { route, [field]: text } of others) {
-    if (text === undefined || textKey(text) === textKey(lead[field] ?? '')) continue;
+    if (!text || textKey(text) === textKey(lead[field] ?? '')) continue;
     const entry = said.get(textKey(text)) ?? { text, routes: [] };
     entry.routes.push(route);
     said.set(textKey(text), entry);

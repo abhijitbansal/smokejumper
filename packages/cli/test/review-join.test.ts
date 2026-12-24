@@ -157,6 +157,17 @@ describe('a joined finding loses nothing', () => {
     expect(found).toMatchObject([{ route: '/a', loss: 'On /b: No message is sent.', suggestion: 'On /b: Post the form.' }]);
   });
 
+  // `suggestion` may be empty in an answer: there is nothing of it to put under a page
+  it.each([
+    ['neither has another', {}, ''],
+    ['the kept one has one', { suggestion: 'Add a label.' }, 'Add a label.'],
+  ])('puts no page over an empty suggestion when %s', (_name, kept, suggestion) => {
+    const [only] = merged([said({ severity: 'high', ...kept }), said({ route: '/b', suggestion: '' })]);
+
+    expect(only?.alsoOn).toEqual(['/b']);
+    expect(only?.suggestion ?? '').toBe(suggestion);
+  });
+
   it('says one text once for all the pages that have it', () => {
     const found = merged([said({ severity: 'high' }), said({ route: '/b', detail: 'A magnifier only.' }), said({ route: '/c', detail: 'A magnifier only.' })]);
 
@@ -253,6 +264,15 @@ describe('what the detail of a joined finding names', () => {
 
     expect(only?.alsoOn).toEqual(routes.slice(1));
     expect(only?.detail).toBe(`The footer says "© 2019". Also on: ${routes.slice(1, 11).join(', ')} and 19 more.`);
+  });
+
+  // real findings name their own pictures, so the 500 characters of `evidence` end a join long before the pages end
+  it('joins as many pages as the evidence holds, and leaves the others as they were', () => {
+    const own = routes.map((route) => finding({ route, evidence: `screenshots/${route.slice(1).replace('/', '-')}@375.png` }));
+    const found = merged(own, routes);
+
+    expect(found[0]?.alsoOn).toEqual(routes.slice(1, 8));
+    expect(found.slice(1)).toEqual(own.slice(8));
   });
 
   it('keeps two findings whose details leave no room to name the other page', () => {
