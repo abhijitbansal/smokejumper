@@ -66,7 +66,14 @@ function budgetOf(ctx: PageCtx): Map<FindingGroup, number> {
   return counts;
 }
 
-export const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ctx).get(g) ?? Math.min(g.members.length, MEMBERS_PER_CARD);
+const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ctx).get(g) ?? Math.min(g.members.length, MEMBERS_PER_CARD);
+
+/**
+ * The members a card renders, in the order it renders them: one of each `groupKey` first, so that past the cap no fault of
+ * the card is without a picture. What writes the blocks and what marks the other members as past them both read this list,
+ * so the script never looks for a block that is not there.
+ */
+export const renderedMembers = (ctx: PageCtx, g: FindingGroup): Finding[] => proofOrder(g.members).slice(0, renderedOf(ctx, g));
 
 /**
  * `body` of each rendered member, the first shown and the others hidden. A group of one has nothing to swap, so its markup
@@ -74,9 +81,7 @@ export const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ct
  */
 export function perMember(ctx: PageCtx, g: FindingGroup, body: (m: Finding) => string, attrs = ''): string {
   if (g.members.length < 2) return body(g.first);
-  // one of each group key first: past the cap a member has no picture, and no fault of the card should have none
-  return proofOrder(g.members)
-    .slice(0, renderedOf(ctx, g))
+  return renderedMembers(ctx, g)
     .map((m, i) => {
       const inner = body(m);
       return inner === '' ? '' : `<div data-of="${e(m.id)}"${attrs}${i === 0 ? '' : ' hidden'}>${inner}</div>`;
@@ -176,9 +181,11 @@ export function beyondBlock(ctx: PageCtx, g: FindingGroup): string {
   if (g.members.length <= renderedOf(ctx, g)) return '';
   const words = COPY.findings;
   const line = (label: string, fill: string): string => `<p data-optional><b>${e(label)}</b> <code data-fill="${fill}"></code></p>`;
-  // a message that every page shares is on the card already
+  // a place or a message that every member shares is on the card already
+  const place = whereOf(ctx, g, g.first);
+  const where = g.members.every((m) => whereOf(ctx, g, m) === place) ? '' : `<p data-field="where"><b>${e(words.where)}</b> <code data-fill="route"></code> <span class="muted" data-fill="sizes"></span></p>`;
   const why = g.members.every((m) => m.message === g.first.message) ? '' : `<p data-field="why"><b>${e(words.why)}</b> <span data-fill="message"></span></p>`;
-  return `<div data-beyond hidden><p data-field="where"><b>${e(words.where)}</b> <code data-fill="route"></code> <span class="muted" data-fill="sizes"></span></p>`
+  return `<div data-beyond hidden>${where}`
     + why + line(words.address, 'url') + line(COPY.a11y.element, 'selector')
     + `<p class="muted">${e(words.beyond)} <code data-fill="id"></code>.</p></div>`;
 }

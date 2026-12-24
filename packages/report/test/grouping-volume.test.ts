@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Finding } from '@smokejumper/core';
 import { groupFindings } from '../src/groups';
 import { COPY } from '../src/html/copy';
+import { findingRows, renderFindings } from '../src/html/tab-findings';
 import { renderNetwork } from '../src/html/tab-network';
 import { renderHtml, renderMarkdown } from '../src/index';
 import { finding, report, textOf } from './helpers';
@@ -122,13 +123,36 @@ describe('every count of the readable formats is of cards', () => {
 });
 
 describe('the places of a card', () => {
-  it('show the proof of each group key before a second proof of one, so no fault is left without its own', () => {
+  /** 25 places of one fault and, last in the report, one of another: more than the card renders. */
+  const overTheCap = (): Finding[] => {
     const many = 'c'.repeat(64);
     const often = Array.from({ length: 25 }, (_, i) => at('<a class="more">', { groupKey: many, selector: `#again${i}`, gating: true, severity: 'critical' }));
-    const other = at('<a class="more">', { selector: '#the-other-fault', gating: true, severity: 'critical' });
-    const html = renderHtml(report([...often, other]), {});
-    expect(html).toContain(`<div data-of="${other.id}"`);
-    expect(html).toContain(`<div data-of="${often[0]!.id}"`);
+    return [...often, at('<a class="more">', { selector: '#the-other-fault', gating: true, severity: 'critical' })];
+  };
+
+  it('show the proof of each group key before a second proof of one, so no fault is left without its own', () => {
+    const findings = overTheCap();
+    const html = renderHtml(report(findings), {});
+    expect(html).toContain(`<div data-of="${findings.at(-1)!.id}"`);
+    expect(html).toContain(`<div data-of="${findings[0]!.id}"`);
+  });
+
+  // the script shows a member's block where it has one and writes its words where it is marked as past the cards' blocks
+  it('mark as past the rendered ones exactly those that have no block, whatever order the blocks are chosen in', () => {
+    const r = report(overTheCap());
+    const members = findingRows(ctxOf(r))[0]!.members!;
+    const card = renderFindings(ctxOf(r));
+    const without = members.filter((m) => !card.includes(`<div data-of="${m.id}" data-slot="proof"`)).map((m) => m.id);
+    expect(without).toHaveLength(6); // control: the card is over the cap
+    expect(members.filter((m) => m.far !== undefined).map((m) => m.id)).toEqual(without);
+  });
+
+  // the card writes a place that every member shares once, above the block of an element past the rendered ones
+  it('say a shared place once, also for an element past the rendered ones', () => {
+    const card = renderFindings(ctxOf(report(overTheCap())));
+    const beyond = /<div data-beyond hidden>[\s\S]*?<\/div>/.exec(card)![0];
+    expect(beyond).toContain('data-fill="selector"'); // control: the block is there and names the element
+    expect(card.split('data-field="where"')).toHaveLength(2);
   });
 
   it('are named in summary.md by the message where a finding names no element', () => {
