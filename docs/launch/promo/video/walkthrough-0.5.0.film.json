@@ -1,0 +1,221 @@
+{
+  "version": 2,
+  "mode": "pro",
+  "look": "poster",
+  "format": "16:9",
+  "seed": 15,
+  "voice": {
+    "name": "af_heart"
+  },
+  "music": {
+    "bed": "pulse",
+    "bpm": 104
+  },
+  "sound": "on",
+  "generatedBy": {
+    "model": "claude-opus-5-6",
+    "agent": "Claude Code"
+  },
+  "shots": [
+    {
+      "id": "half",
+      "show": "statement",
+      "kicker": "smokejumper 0.4.0",
+      "say": "We tested our own tool. About *half* its alarms were false."
+    },
+    {
+      "id": "what",
+      "show": "statement",
+      "kicker": "smokejumper",
+      "say": "Smokejumper is a QA agent for *web apps*. So a false alarm costs you time.",
+      "cut": "cover"
+    },
+    {
+      "id": "sites",
+      "show": "media",
+      "src": "assets/sites.png",
+      "treatment": "none",
+      "say": "So we tested on real sites. Nine we learned from. And five it had never seen. We only read their pages.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      }
+    },
+    {
+      "id": "drop",
+      "show": "chart",
+      "type": "bar",
+      "title": "Must fix, nine sites",
+      "data": [
+        {
+          "label": "0.4.0",
+          "value": 49
+        },
+        {
+          "label": "0.5.0",
+          "value": 15
+        }
+      ],
+      "highlight": "0.5.0",
+      "say": "On the nine sites, zero point four said forty nine things must be fixed. Zero point five says fifteen.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      }
+    },
+    {
+      "id": "none",
+      "show": "statement",
+      "kicker": "Of those 15",
+      "say": "And how many of those are false? *None*.",
+      "cut": "punch"
+    },
+    {
+      "id": "whole",
+      "show": "statement",
+      "kicker": "The whole list",
+      "say": "The whole list had two thousand nine hundred and forty rows. Now it has *eight hundred and five*.",
+      "text": "It had 2,940 rows. Now it has *805*.",
+      "cut": "cover"
+    },
+    {
+      "id": "why",
+      "show": "list",
+      "title": "Why it is quieter",
+      "style": "points",
+      "items": [
+        "One wide box, one problem",
+        "Slow twice, not slow once",
+        "Refused is not broken"
+      ],
+      "say": "One box that is too wide is one problem, not one for each thing in it. A page must be slow twice to fail. And a site that refuses us is not checked, not broken.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      }
+    },
+    {
+      "id": "new",
+      "show": "statement",
+      "kicker": "NEW IN 0.5.0",
+      "say": "Now, what is *new*?",
+      "cut": "flood"
+    },
+    {
+      "id": "first",
+      "show": "media",
+      "src": "assets/new-first.png",
+      "treatment": "none",
+      "say": "The report starts with the worst problem. It names the place, and what to change.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      }
+    },
+    {
+      "id": "colour",
+      "show": "media",
+      "src": "assets/new-colour.png",
+      "treatment": "none",
+      "say": "This text is too dark to read. So the card names a colour that works.",
+      "cut": "cover"
+    },
+    {
+      "id": "cover",
+      "show": "media",
+      "src": "assets/new-cover.png",
+      "treatment": "none",
+      "say": "And here, a cookie banner sits on the button Start a project. You get a tip, and the run does not fail for it.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      }
+    },
+    {
+      "id": "eyes",
+      "show": "statement",
+      "kicker": "NEW IN 0.5.0",
+      "say": "Your coding agent now looks at the *whole page*.",
+      "cut": "punch"
+    },
+    {
+      "id": "ai",
+      "show": "media",
+      "src": "assets/new-ai.png",
+      "treatment": "none",
+      "say": "Its three best tips are on the first tab. Here, a shop page with no way to buy.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      }
+    },
+    {
+      "id": "journeys",
+      "show": "list",
+      "title": "Journeys that hold",
+      "style": "points",
+      "items": [
+        "One press per step",
+        "It follows a new tab",
+        "It says what is in the way"
+      ],
+      "say": "Each step presses a button once. When a click opens a new tab, it goes there. And when something is in the way, it says what.",
+      "cut": {
+        "type": "slide",
+        "direction": "right"
+      }
+    },
+    {
+      "id": "safe",
+      "show": "list",
+      "title": "Safer on other people's sites",
+      "style": "points",
+      "items": [
+        "No add to cart, no delete",
+        "It obeys robots.txt",
+        "Three refusals, and it stops"
+      ],
+      "say": "A crawl skips links that act, like add to cart. It obeys the robots file. And after three refusals, it stops.",
+      "cut": "cover"
+    },
+    {
+      "id": "score",
+      "show": "statement",
+      "kicker": "Two AI reviewers",
+      "say": "Our score is *seventy one* of a hundred. We wanted eighty.",
+      "text": "Our score is *71* of 100. We wanted 80.",
+      "cut": "flood"
+    },
+    {
+      "id": "weak",
+      "show": "list",
+      "title": "On the five new sites",
+      "style": "points",
+      "items": [
+        "2 of 85 alarms were false",
+        "One fault filled 28 rows"
+      ],
+      "say": "On the five new sites, two of eighty five alarms were false. And one fault filled twenty eight rows. That is still our weak spot.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      }
+    },
+    {
+      "id": "ask",
+      "show": "statement",
+      "kicker": "So",
+      "say": "Fewer alarms. And the next fix is *clear*.",
+      "cut": "punch"
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "title": "smokejumper 0.5.0",
+      "ask": "npm i -D smokejumper",
+      "mark": "smokejumper",
+      "say": "Smokejumper. Zero point five.",
+      "cut": "cover"
+    }
+  ]
+}
