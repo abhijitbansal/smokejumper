@@ -27,7 +27,7 @@ Read from all 73 `ci` runs that existed (136 jobs, 134 of them with a log, 2026-
 | `auth-login`, a window closed without a sign-in | 1 job | Playwright 1.64.1 sometimes never answers a close right after a navigation | fixed here |
 | `origin-guard`, `window.open` to another origin | 2 jobs | it waited for a browser event that a popup without a page does not always send | fixed here |
 | `flow-executor`, a page that drifts off the app between two steps | 1 job, on this branch | the page left 150 ms after the click, and a busy computer looked later than that | fixed here |
-| `flow-executor-guard`, a stop that lands while the model is asked | 1 job of the 14 last runs, on this branch | **not known.** The times suggest that the guard did not hear of the sign-out tab within 8 s, and that the flow then ran a second time. Not proven | open: the test now also counts the sign-out requests that reach the server, so its next failure says whether one got past the guard |
+| `flow-executor-guard`, a stop that lands while the model is asked | 1 of the 18 runs since its time limit went from 10 s to 3 s, on this branch; none in the logs read before | **not known,** nor whether the shorter limit has a part in it. The times suggest that the guard did not hear of the sign-out tab within 8 s, and that the flow then ran a second time. Not proven | open: the test now also counts the sign-out requests that reach the server, so its next failure says whether one got past the guard (seen failing with a sign-out let through on purpose). Noted for part B |
 | `golden` (`impact`), one case | once, on a Mac | `git commit` starts a repack in the background that races the next git command | fixed here for all tests |
 | `duplicate-requests`, clean polling | 5 jobs | timing | fixed in 0.3.0; no failure since 2026-12-21 |
 | `plan-ingest`, more than 200 flows | 5 jobs | slower than its time limit on Linux | fixed in 0.3.0 |
@@ -45,7 +45,7 @@ No test failed again and again on Node 22 only. A test that failed a single time
 | What | Before | After |
 | --- | --- | --- |
 | A pull request that changes everything | 20.8 to 32.9 minutes, median 28.2 | 5.0 to 6.0 minutes, ten green runs in a row of one commit (run 51672175499, attempts 1 to 10; from the start of the run to its end) |
-| A pull request that changes only texts | the same | about two minutes: 1 minute 55 seconds in the one run measured (51655642424, while two other runs were going) |
+| A pull request that changes only texts | the same | 1.5 to 2.0 minutes, the longest 1 minute 57 seconds: ten green runs in a row (run 51655642424, attempts 1 to 10) |
 | The longest job | `verify-node22`, median 28.1 minutes | `eval`, 4.3 to 4.6 minutes; the browser parts take 2.9 to 4.2 |
 
 ### Does it still catch a fault?
