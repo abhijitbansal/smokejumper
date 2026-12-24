@@ -44,9 +44,10 @@ const STOP = new Set(['a', 'an', 'the', 'is', 'are', 'of', 'on', 'in', 'at', 'to
 /** A quoted name of a picture file is the evidence, not text of the page. */
 const PICTURE_FILE = /\.(?:png|jpe?g|svg|webp|gif)$|screenshots\//;
 
-const normal = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+// a text that is one full stop or one exclamation mark keeps it: two buttons of one sign each are two
+const normal = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(?<=.)[.!]+$/, '');
 
-export function kindOf(title: string): Kind | undefined {
+function kindOf(title: string): Kind | undefined {
   const found = KINDS.filter(([, words]) => title.toLowerCase().match(words) !== null);
   return found.length === 1 ? found[0]?.[0] : undefined;
 }
@@ -59,22 +60,22 @@ export function wordsOf(title: string): Set<string> {
 }
 
 /**
- * A text in double, curly, single or back quotes. A single quote opens only after no letter and closes only before none,
- * so the apostrophe of "page's" and "isn't" neither opens nor closes one.
+ * A text in double, curly, low, single or back quotes, guillemets or corner brackets. A single quote opens only after no
+ * letter and closes only before none, so the apostrophe of "page's" and "isn't" neither opens nor closes one. The low
+ * quote stands before the curly one, whose opening mark closes it.
  */
-const QUOTED = /"([^"]{2,200})"|“([^”]{2,200})”|`([^`\n]{2,200})`|‘((?:[^’\n]|’(?=\p{L})){2,200}?)’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=\p{L})){2,200}?)'(?![\p{L}\p{N}])/gu;
+const QUOTED =
+  /"([^"]{1,200})"|„([^“”"]{1,200})[“”"]|“([^”]{1,200})”|«([^»]{1,200})»|「([^」]{1,200})」|`([^`\n]{1,200})`|‘((?:[^’\n]|’(?=\p{L})){1,200}?)’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=\p{L})){1,200}?)'(?![\p{L}\p{N}])/gu;
 
-export const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normal(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
-/** The words of a text beside what it quotes. */
-export const outsideQuotes = (text: string): string => text.replace(QUOTED, ' ');
+const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normal(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
 const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`;
 export const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
 const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
-export const within = (small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
+const within =(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && within(a, b);
 
 /** The two name parts of a page, and none in common. */
-export function namedApart(a: ReviewFinding, b: ReviewFinding): boolean {
+function namedApart(a: ReviewFinding, b: ReviewFinding): boolean {
   if (!sameSet(regionsOf(a.title), regionsOf(b.title))) return true;
   const [one, other] = [regionsOf(a.detail), regionsOf(b.detail)];
   return one.size > 0 && other.size > 0 && ![...one].some((r) => other.has(r));

@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
-import { joinAcrossPages, namesRoute, type Join } from './review-join';
+import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
@@ -96,6 +96,13 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
+/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
+function namesRoute(text: string, route: string): boolean {
+  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // the host of a written address is no part of a route
+  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
+}
+
 /**
  * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
  * not write it down. A finding names a page by its route or `alsoOn`, or in its detail when it is one fault on two pages.
@@ -171,7 +178,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
   const { kept, dropped } = dropRepeats(good.map(({ file, answer }) => ({ name: file, findings: answer.findings })), ctx.codeFindings, ctx.context.widths);
-  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat(), ctx.context.routes);
+  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat());
   const findings = numbered(onePerFault);
   if (!several) {
     const { answer, updates } = good[0] as (typeof good)[number];
@@ -183,7 +190,8 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
-  // was asked of each file above
-  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), findings), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  return whole.ok ? { ...whole, dropped, joins, warnings } : whole;
+  // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
+  const unpaged = findings.map(({ alsoOn: _checked, ...finding }) => finding);
+  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
+  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, dropped, joins, warnings } : whole;
 }

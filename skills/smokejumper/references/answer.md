@@ -65,7 +65,7 @@ An answer:
 | `suggestion` | no | up to 500 characters |
 | `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of a picture job's answer (`visual-answer-1.json` and so on) needs it; in `answer.json` it is optional |
 
-Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. The attach drops a finding an earlier file already has and says which, joins findings that name one fault on several routes (same category and title, or the same quoted text and kind of fault) and says which; two it keeps that are alike get a number behind the later title.
+Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. The attach drops a finding an earlier file already has and says which, joins findings of several routes that have the same category, title and quoted texts and says which; two it keeps that are alike get a number behind the later title.
 
 ### Each verdict in `judgments`
 

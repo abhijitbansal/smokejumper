@@ -1,13 +1,10 @@
 /**
  * One fault filed once per page is one finding: the header, the footer, a notice or a product template shows it on every
- * page. A join loses nothing: every page of its members stays named and every detail that says something else stays
- * written, and findings that do not fit in one stay as they were. The result does not depend on the order. Pure.
+ * page. Findings of different routes are one only when category, title and quoted texts are equal, so the join is a
+ * grouping by one key. It loses nothing its members said, and names only their own routes. Pure.
  */
-import type { ReviewFinding } from '@smokejumper/core';
-import { detailKey, oneFault, quotedApart } from './review-join-match';
-import { MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
-
-export { namesOneFault } from './review-join-match';
+import { reviewFindingSchema, type ReviewFinding } from '@smokejumper/core';
+import { MAX_DETAIL, quotesOf, sentence, SEVERITY_RANK, wordsOf } from './review-repeats';
 
 export interface Join {
   /** the finding that stands for the group, as the report holds it */
@@ -16,160 +13,139 @@ export interface Join {
   joined: number;
 }
 
-/** How many of the other pages the detail of a finding names; `alsoOn` holds them all. */
+/** How many of the other pages a text of a finding names; `alsoOn` holds them all. */
 const MAX_PAGES_SAID = 10;
 
-const inText = (route: string): RegExp => {
-  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // a slash alone is also a separator of words ("Home / Bags"): it is the start page only where it is spoken of as one
-  if (route === '/') return /(?:\b(?:on|both)\s+|`)\/(?=$|[.,;:)`]|\s+and\b)/;
-  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`);
-};
+/** A title with fewer content words ("Typo in heading") fits two faults as well as one. */
+const MIN_TITLE_WORDS = 3;
 
-/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
-export function namesRoute(text: string, route: string): boolean {
-  // the host of a written address is no part of a route
-  return inText(route).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
+/** Categories whose fault is the words themselves. */
+const OF_THE_WORDS: ReadonlySet<ReviewFinding['category']> = new Set(['wording', 'content', 'consistency']);
+
+/** A title that says enough to name one fault on whatever page it is read, with no quoted text beside it. */
+export const namesOneFault = (title: string, category: ReviewFinding['category']): boolean => !OF_THE_WORDS.has(category) && wordsOf(title).size >= MIN_TITLE_WORDS;
+
+/** A title as it is compared: without case, quote marks, the punctuation behind a word and articles. */
+const titleKey = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/["“”„‘’'`«»「」]/g, '')
+    .replace(/[.,;:!?…]+(?=\s|$)/g, '')
+    .split(/\s+/)
+    .filter((word) => !/^(?:|a|an|the)$/.test(word))
+    .join(' ');
+
+/** A text as it is compared: without case, spacing and the full stop at its end. */
+const textKey = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+
+/** What findings of two routes must share to be one. */
+function keyOf(finding: ReviewFinding): string {
+  const quotes = [...quotesOf(finding)].sort();
+  // with no quoted text a title of the words does not say which words: then only the same detail does
+  const words = OF_THE_WORDS.has(finding.category) && quotes.length === 0 ? textKey(finding.detail) : '';
+  // the report holds one width or none, and it must hold on every page of the finding
+  return JSON.stringify([finding.category, titleKey(finding.title), quotes, finding.viewport ?? null, words]);
 }
 
 /** The pages of a list, the first ten by name and the rest by count. */
-export function pagesSaid(routes: readonly string[], shown = Math.min(routes.length, MAX_PAGES_SAID)): string {
-  const more = routes.length - shown;
-  return `${routes.slice(0, shown).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+export function pagesSaid(routes: readonly string[]): string {
+  const more = routes.length - MAX_PAGES_SAID;
+  return `${routes.slice(0, MAX_PAGES_SAID).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
-/** The routes of the findings beside `route`, each once, in the order they stand. */
-export const otherRoutes = (route: string, findings: readonly ReviewFinding[]): string[] => [...new Set(findings.flatMap((f) => [f.route, ...(f.alsoOn ?? [])]))].filter((r) => r !== route);
-
 const byName = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
-/** The order the join works in: by what the findings say, never by where they stood. */
+/** The order of the members of a group: by what the findings say, never by where they stood. */
 const byContent = (a: ReviewFinding, b: ReviewFinding): number =>
   SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || byName(a.route, b.route) || a.title.localeCompare(b.title) || JSON.stringify(a).localeCompare(JSON.stringify(b));
 
-/**
- * The details beside the first, each once, under the pages that have it. Where the findings are not of one width, the
- * finding of the report has none, so each page seen at one width says so.
- */
-function detailsBeside(lead: ReviewFinding, rest: readonly ReviewFinding[], oneWidth: boolean): string {
-  const width = (f: ReviewFinding): string => (oneWidth || f.viewport === undefined ? '' : ` at ${f.viewport} px`);
-  const said = new Map<string, { routes: string[]; width: string; text: string }>();
-  for (const member of [...rest].sort((a, b) => byName(a.route, b.route))) {
-    const same = detailKey(member.detail) === detailKey(lead.detail);
-    if (same && width(member) === '') continue;
-    const text = same ? 'the same.' : sentence(member.detail);
-    const key = `${width(member)}\n${same ? '' : detailKey(member.detail)}`;
-    const entry = said.get(key);
-    if (entry === undefined) said.set(key, { routes: [member.route], width: width(member), text });
-    else entry.routes.push(member.route);
+const TEXTS = ['detail', 'evidence', 'loss', 'suggestion'] as const;
+
+/** What `others` say in `field` that `lead` does not, each text once with the pages that have it. */
+function theirsIn(field: (typeof TEXTS)[number], lead: ReviewFinding, others: readonly ReviewFinding[]): Array<{ text: string; routes: string[] }> {
+  const said = new Map<string, { text: string; routes: string[] }>();
+  for (const { route, [field]: text } of others) {
+    if (text === undefined || textKey(text) === textKey(lead[field] ?? '')) continue;
+    const entry = said.get(textKey(text)) ?? { text, routes: [] };
+    entry.routes.push(route);
+    said.set(textKey(text), entry);
   }
-  const seen = width(lead) === '' ? '' : ` Seen on ${lead.route}${width(lead)}.`;
-  return `${seen}${[...said.values()].map((e) => ` On ${pagesSaid(e.routes)}${e.width}: ${e.text}`).join('')}`;
+  return [...said.values()];
 }
 
-/** The findings of a group as one: the first of the worst rating, with what every member says of the pages and widths. */
-function standFor(group: readonly ReviewFinding[], routes: readonly string[]): ReviewFinding {
-  const [lead, ...rest] = group as [ReviewFinding, ...ReviewFinding[]];
-  const { alsoOn: _own, ...finding } = { ...lead };
-  const texts = group.map((f) => `${f.detail}\n${f.evidence}`);
-  const named = routes.filter((route) => texts.some((text) => namesRoute(text, route)));
-  const pages = [...new Set([...otherRoutes(lead.route, group), ...named])].filter((route) => route !== lead.route).sort(byName);
-  const loss = finding.loss ?? group.find((f) => f.loss !== undefined)?.loss;
-  const suggestion = finding.suggestion ?? group.find((f) => f.suggestion !== undefined)?.suggestion;
-  const oneWidth = group.every((f) => f.viewport === lead.viewport);
-  if (!oneWidth) delete finding.viewport;
-  const beside = detailsBeside(lead, rest, oneWidth);
-  const detail = beside === '' ? finding.detail : `${sentence(finding.detail)}${beside}`;
-  return { ...finding, detail, ...(loss === undefined ? {} : { loss }), ...(suggestion === undefined ? {} : { suggestion }), ...(pages.length === 0 ? {} : { alsoOn: pages }) };
-}
-
-const unsaidPages = (finding: ReviewFinding): string[] => (finding.alsoOn ?? []).filter((route) => !namesRoute(finding.detail, route));
 const counted = (n: number): string => `Also on ${n} more ${n === 1 ? 'page' : 'pages'}.`;
 
-/** The finding with the unsaid pages in its detail, by name or else by count; `undefined` when neither fits. */
-function withPagesSaid(finding: ReviewFinding): ReviewFinding | undefined {
-  const unsaid = unsaidPages(finding);
-  if (unsaid.length === 0) return finding.detail.length <= MAX_DETAIL ? finding : undefined;
-  const names = Array.from({ length: Math.min(unsaid.length, MAX_PAGES_SAID) }, (_, i) => `Also on: ${pagesSaid(unsaid, Math.min(unsaid.length, MAX_PAGES_SAID) - i)}.`);
-  for (const said of [...names, counted(unsaid.length)]) {
-    const detail = `${sentence(finding.detail)} ${said}`;
-    if (detail.length <= MAX_DETAIL) return { ...finding, detail };
-  }
-  return undefined;
-}
+/** The routes of the findings beside that of the first, each once. */
+const otherPages = (members: readonly ReviewFinding[]): string[] =>
+  [...new Set(members.flatMap((f) => [f.route, ...(f.alsoOn ?? [])]))].filter((route) => route !== members[0]?.route).sort(byName);
 
-/** The finding with its own route and doubles taken out of `alsoOn`. */
-function tidied(finding: ReviewFinding): ReviewFinding {
-  const { alsoOn: _own, ...rest } = { ...finding };
-  const pages = otherRoutes(finding.route, [finding]);
-  return pages.length === 0 ? rest : { ...rest, alsoOn: pages };
+/**
+ * The findings as one, the first of them leading: what the others say in a field stands behind what it says there, under
+ * their pages, and the pages no part of the detail names follow it. `undefined` when that does not fit the schema.
+ */
+function asOne(members: readonly ReviewFinding[]): ReviewFinding | undefined {
+  const [lead, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
+  const { alsoOn: _own, ...finding } = { ...lead };
+  const pages = otherPages(members);
+  if (pages.length > 0) Object.assign(finding, { alsoOn: pages });
+  const named = new Set<string>();
+  for (const field of TEXTS) {
+    const theirs = theirsIn(field, lead, others);
+    if (theirs.length === 0) continue;
+    const own = lead[field] === undefined || lead[field] === '' ? [] : [lead[field]];
+    const parts = [...own, ...theirs.map((t) => `On ${pagesSaid(t.routes)}: ${t.text}`)];
+    finding[field] = parts.map((part, i) => (i === parts.length - 1 ? part : sentence(part))).join(' ');
+    if (field === 'detail') for (const route of theirs.flatMap((t) => t.routes)) named.add(route);
+  }
+  const unsaid = pages.filter((route) => !named.has(route));
+  const details = unsaid.length === 0 ? [finding.detail] : [`Also on: ${pagesSaid(unsaid)}.`, counted(unsaid.length)].map((said) => `${sentence(finding.detail)} ${said}`);
+  return details.map((detail) => ({ ...finding, detail })).find((made) => reviewFindingSchema.safeParse(made).success);
 }
 
 /**
- * A finding the reviewer itself wrote with more pages than its detail names. A reader of the detail alone must learn
- * there are more, so where there is no room for that the end of the detail gives way.
+ * A finding by itself, its own `alsoOn` said in its detail. A reader of the detail alone must learn there are more pages,
+ * so where there is no room for that the end of the detail gives way.
  */
-function saidInDetail(finding: ReviewFinding): ReviewFinding {
-  const said = withPagesSaid(finding);
+function alone(finding: ReviewFinding): ReviewFinding {
+  const said = asOne([finding]);
   if (said !== undefined) return said;
-  const count = ` ${counted(unsaidPages(finding).length)}`;
-  const kept = finding.detail.slice(0, MAX_DETAIL - count.length - 1);
-  return { ...finding, detail: `${kept.slice(0, kept.lastIndexOf(' ') > 0 ? kept.lastIndexOf(' ') : kept.length)}…${count}` };
+  const pages = otherPages([finding]);
+  const count = ` ${counted(pages.length)}`;
+  // the schema counts characters, so the cut does too: none is left in half
+  const kept = [...finding.detail].slice(0, MAX_DETAIL - count.length - 1).join('');
+  const space = kept.lastIndexOf(' ');
+  return { ...finding, alsoOn: pages, detail: `${kept.slice(0, space > 0 ? space : kept.length)}…${count}` };
 }
 
-/** A finding that matches two which quote different texts fits neither for sure. */
-function unsure(finding: ReviewFinding, all: readonly ReviewFinding[]): boolean {
-  const matches = all.filter((other) => oneFault(finding, other));
-  return matches.some((a, i) => matches.slice(i + 1).some((b) => quotedApart(a, b)));
-}
-
-type Fits = (a: ReviewFinding, b: ReviewFinding) => boolean;
-
-/** Each group added to the first earlier one all of whose members fit all of its own. */
-function merged(groups: readonly ReviewFinding[][], fits: Fits): ReviewFinding[][] {
-  const out: ReviewFinding[][] = [];
-  for (const group of groups) {
-    const into = out.find((members) => members.every((member) => group.every((next) => fits(member, next))));
-    if (into === undefined) out.push([...group]);
-    else into.push(...group);
-  }
-  return out;
-}
-
-/** The groups of findings that all match each other: those of one category first, then across visual and layout. */
-function grouped(findings: readonly ReviewFinding[]): ReviewFinding[][] {
-  const ordered = [...findings].sort(byContent);
-  const alone = new Set(ordered.filter((finding) => unsure(finding, findings)));
-  const sure = ordered.filter((finding) => !alone.has(finding)).map((finding) => [finding]);
-  const byCategory = merged(sure, (a, b) => a.category === b.category && oneFault(a, b));
-  return [...merged(byCategory, oneFault), ...[...alone].map((finding) => [finding])];
-}
-
-/** A group as the joined finding of as many members as fit in one detail; the others are tried among themselves. */
-function packed(group: readonly ReviewFinding[], routes: readonly string[]): Array<{ finding: ReviewFinding; members: ReviewFinding[] }> {
-  const [first, ...rest] = group as [ReviewFinding, ...ReviewFinding[]];
+/** A group as one finding of as many members as fit in one; the others stay as they were. */
+function folded(group: readonly ReviewFinding[]): Array<{ finding: ReviewFinding; members: ReviewFinding[] }> {
+  const [first, ...rest] = [...group].sort(byContent) as [ReviewFinding, ...ReviewFinding[]];
+  // two of one page under one key: the reader meant two, and which of them another page has is not known
+  const onePageEach = new Set(group.map((f) => f.route)).size === group.length;
   const members = [first];
-  const left: ReviewFinding[] = [];
-  let finding = saidInDetail(tidied(first));
+  const apart: ReviewFinding[] = [];
+  let finding = alone(first);
   for (const next of rest) {
-    const together = withPagesSaid(standFor([...members, next], routes));
-    if (together === undefined) left.push(next);
+    const together = onePageEach ? asOne([...members, next]) : undefined;
+    if (together === undefined) apart.push(next);
     else {
       members.push(next);
       finding = together;
     }
   }
-  return [{ finding, members }, ...(left.length === 0 ? [] : packed(left, routes))];
+  return [{ finding, members }, ...apart.map((left) => ({ finding: alone(left), members: [left] }))];
 }
 
-/**
- * The findings with those of one fault on several pages joined, in the order of the first of each, and what was joined.
- * `routes` are the pages of the run: a page a joined detail names is one of its pages.
- */
-export function joinAcrossPages(findings: readonly ReviewFinding[], routes: readonly string[]): { findings: ReviewFinding[]; joins: Join[] } {
+/** The findings with those of one fault on several pages joined, in the order of the first of each, and what was joined. */
+export function joinAcrossPages(findings: readonly ReviewFinding[]): { findings: ReviewFinding[]; joins: Join[] } {
+  const groups = new Map<string, ReviewFinding[]>();
+  for (const finding of findings) {
+    const key = keyOf(finding);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [finding]);
+    else group.push(finding);
+  }
   const place = new Map(findings.map((finding, i) => [finding, i]));
   const firstPlace = (members: readonly ReviewFinding[]): number => Math.min(...members.map((m) => place.get(m) as number));
-  const out = grouped(findings)
-    .flatMap((group) => packed(group, routes))
-    .sort((a, b) => firstPlace(a.members) - firstPlace(b.members));
+  const out = [...groups.values()].flatMap(folded).sort((a, b) => firstPlace(a.members) - firstPlace(b.members));
   return { findings: out.map((o) => o.finding), joins: out.filter((o) => o.members.length > 1).map((o) => ({ into: o.finding, joined: o.members.length })) };
 }
