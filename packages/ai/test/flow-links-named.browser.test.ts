@@ -26,7 +26,8 @@ const OPEN: [what: string, html: string][] = [
   ['one has an aria-label that says more than its words', `${link('aria-label="Open Ann"', 'Open')}${link('', 'Open Ann')}`],
   ['a title names a picture, and the other link has another name', `${link('title="Open Ann"', PICTURE)}${link('', 'Open all')}`],
   ['an aria-label names a picture, and the other link has another name', `${link('aria-label="Open Ann"', PICTURE)}${link('', 'Open all')}`],
-  ['each has a title that says its own words again', `${link('title="Open Ann"', 'Open Ann')}${link('title="Open Bob"', 'Open Bob')}`],
+  ['the pictures in them are labelled each in its own words', `${link('', '<svg aria-label="Open Ann" width="20" height="20"></svg>')}${link('', '<svg aria-label="Open Bob" width="20" height="20"></svg>')}`],
+  ['each has a title that says its own words again',`${link('title="Open Ann"', 'Open Ann')}${link('title="Open Bob"', 'Open Bob')}`],
 ];
 
 describe('two links of one name and one address, one of them with an attribute that names it', () => {

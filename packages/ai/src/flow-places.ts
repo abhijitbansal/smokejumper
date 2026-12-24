@@ -101,14 +101,18 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const written = words(at.textContent) || alts.join('');
         // the link's own name: its label, else what is written in it, else its title
         const own = words(at.getAttribute('aria-label')) || written || words(at.getAttribute('title'));
-        /** Whether the attribute only says the link's name. A label says it by saying what is written, or by being all there is. */
-        const again = (name: string, value: string): boolean => {
-          if (name === 'aria-label') return written === '' || words(value) === written;
-          return (name === 'alt' || name === 'title') && own !== '' && words(value) === own;
+        /**
+         * Whether the attribute only says the link's name: the `alt` of a picture in it, or the link's own `title` or label.
+         * A label or title of something inside the link names a part of it. A label says the name by saying what is written,
+         * or by being all there is.
+         */
+        const again = ({ name, value, ownerElement }: Attr): boolean => {
+          if (name === 'aria-label') return ownerElement === at && (written === '' || words(value) === written);
+          return (name === 'alt' || (name === 'title' && ownerElement === at)) && own !== '' && words(value) === own;
         };
-        const idle = (name: string, value: string): boolean => (name === 'alt' && words(value) === '') || again(name, value);
-        const data = JSON.stringify(attributes.filter(({ name, value }) => tells(name) && !idle(name, value)).map(({ name, value }) => `${name}=${value}`).sort());
-        const saidAgain = attributes.some(({ name, value }) => again(name, value));
+        const idle = (attribute: Attr): boolean => (attribute.name === 'alt' && words(attribute.value) === '') || again(attribute);
+        const data = JSON.stringify(attributes.filter((attribute) => tells(attribute.name) && !idle(attribute)).map(({ name, value }) => `${name}=${value}`).sort());
+        const saidAgain = attributes.some(again);
         return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data, own, saidAgain };
       }),
     { selector: control, handled: HANDLED, untelling: UNTELLING, apart: TOLD_APART },
