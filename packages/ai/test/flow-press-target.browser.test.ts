@@ -211,6 +211,13 @@ describe('a press lands on the element its step names', () => {
     expect(result).toMatchObject(PASSED);
   });
 
+  it('and without waiting for the limit of the step, for a button in a shadow root', async () => {
+    const start = Date.now();
+    const { acted } = await run('/slotted-text', 'Click "Next"', { actionMs: 15_000 });
+    expect(acted).toEqual(['host']);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
   it('once, for a link over two lines, and not between them', async () => {
     const { result, acted } = await run('/two-lines', 'Click "Next page"');
     expect(acted).toEqual(['next']);
