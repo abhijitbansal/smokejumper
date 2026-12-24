@@ -9,6 +9,7 @@ import { escapeHtml as e } from '../escape';
 import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
 import { coverageFacts } from '../review-coverage';
 import { coverageLine } from './compare-coverage';
+import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { draftJourneys, draftsLine, journeysLine, judgmentsLine } from './overview-explain';
@@ -24,13 +25,17 @@ const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 
 /** The routes the run could not or did not check, as the verdict counts them: nothing below zero. */
 const checkedRoutes = (routes: number, notChecked: number): number => Math.max(0, routes - notChecked);
 
-/** The sentence of a failed run: the problems to fix and the routes that could not be checked, each only when there is one. */
-function failSentence(ctx: PageCtx): string {
-  const problems = ctx.groups.filter((g) => g.gating && g.status !== 'suppressed' && g.first.source !== 'page').length;
-  const { total, unit } = uncheckedFacts(ctx.report);
-  if (problems > 0 && total > 0) return COPY.verdict.failAndUnchecked(problems, total, unit);
+/**
+ * The sentence of a failed run: the problems to fix and the routes that could not be checked, each only when there is one. A
+ * page that did not load is a route that could not be checked, not a problem. `behind` follows the problems. `summary.md` says
+ * the same sentence, so that one run has one number.
+ */
+export function failSentence(report: Report, groups: readonly FindingGroup[], behind = ''): string {
+  const problems = groups.filter((g) => g.gating && g.status !== 'suppressed' && g.first.source !== 'page').length;
+  const { total, unit } = uncheckedFacts(report);
+  if (problems > 0 && total > 0) return COPY.verdict.failAndUnchecked(problems, total, unit, behind);
   if (total > 0) return COPY.verdict.uncheckedOnly(total, unit);
-  return COPY.verdict.mustFixOnly(problems);
+  return `${COPY.verdict.mustFixOnly(problems)}${behind}`;
 }
 
 /**
@@ -93,7 +98,7 @@ function verdictBlock(ctx: PageCtx): string {
   const v = verdictOf(report);
   const counts = countRun(report);
   const incomplete = v.cls === 'incomplete' ? incompleteView(report, counts) : undefined;
-  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(ctx) : passSentence(ctx, counts.routes));
+  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(report, ctx.groups) : passSentence(ctx, counts.routes));
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
   const drafts = v.cls === 'pass' ? draftsLine(report) : v.cls === 'incomplete' ? journeysLine(report) : '';
   const explained = `${drafts}${judgmentsLine(report)}`;

@@ -10,6 +10,8 @@ import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { draftJourneys } from './html/overview-explain';
+import { failSentence } from './html/overview-health';
+import { shownReport } from './html/shown';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
@@ -354,13 +356,16 @@ function verdictOf(s: Report['summary']): Verdict {
 }
 
 /**
- * What fails the run, in the words and the count of the page (cards), with the findings behind them in brackets. A report whose
- * gating findings are in no Must fix card (a hand-edited one) says the findings only.
+ * What fails the run, in the sentence of the page (`failSentence`), with the findings behind the problems in brackets. A
+ * report whose gating findings are in no Must fix card (a hand-edited one) says the findings only.
  */
 function failing(report: Report): string {
   const { gating } = report.summary;
-  const { must } = cardCounts(report);
-  return must === 0 ? plural(gating, 'gating finding') : `${COPY.verdict.mustFixOnly(must)} (${plural(gating, 'finding')})`;
+  if (cardCounts(report).must === 0) return plural(gating, 'gating finding');
+  const shown = shownReport(report);
+  const unchecked = shown.findings.filter((f) => f.source === 'page' && f.gating && f.status !== 'suppressed').length;
+  const behind = gating > unchecked ? ` (${plural(gating - unchecked, 'finding')})` : '';
+  return failSentence(shown, groupFindings(shown.findings), behind);
 }
 
 /**

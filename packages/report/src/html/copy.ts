@@ -165,8 +165,9 @@ export const COPY = {
     incompleteRefused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. What it refused was not checked.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
-    failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
-      `${plural(problems, 'problem')} must be fixed; ${plural(unchecked, unit)} could not be checked`,
+    /** `behind` stands after the problems, as the findings behind them do in `summary.md` */
+    failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route', behind = '') =>
+      `${plural(problems, 'problem')} must be fixed${behind}; ${plural(unchecked, unit)} could not be checked`,
     mustFixOnly: (problems: number) => `${plural(problems, 'problem')} must be fixed`,
     uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
     passWithSuggestions: (suggestions: number, routes: number) =>

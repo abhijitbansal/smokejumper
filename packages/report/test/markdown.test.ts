@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { type Report } from '@smokejumper/core';
 import { COMMENT_MARKER } from '../src/github';
+import { renderHtml } from '../src/index';
 import { renderMarkdown } from '../src/markdown';
-import { finding, report } from './helpers';
+import { finding, report, tab, textOf } from './helpers';
 import { TRUNCATED, make, flow, judgment, impact, findingRows } from './markdown-shared';
 
 /** A failing run of changed files, with a failed flow, a failed judgment, the impact, a new route and a warning. */
@@ -120,6 +121,19 @@ describe('renderMarkdown', () => {
     const md = renderMarkdown(report([make(1), make(2)]));
     expect(md.split('\n')[1]).toBe('## smokejumper: FAIL');
     expect(md).toContain('\n**2 problems must be fixed (2 findings).** Crawl of http://​localhost:3100: 1 route at 1 screen size = 1 check, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
+  });
+
+  // the page says a route that could not be checked beside the problems, not among them: one run must have one number
+  it('counts a page that did not load as the verdict sentence of report.html does', () => {
+    const down = make(3, { source: 'page', route: '/down', selector: undefined, message: 'Page did not load', details: { kind: 'unreachable' } });
+    const r = report([make(1), make(2), down]);
+    expect(renderMarkdown(r)).toContain('\n**2 problems must be fixed (2 findings); 1 route could not be checked.** Crawl of ');
+    expect(textOf(tab(renderHtml(r), 'overview'))).toContain('2 problems must be fixed; 1 route could not be checked');
+  });
+
+  it('says only the routes that could not be checked when that is all that fails', () => {
+    const down = make(1, { source: 'page', route: '/down', selector: undefined, message: 'Page did not load', details: { kind: 'unreachable' } });
+    expect(renderMarkdown(report([down]))).toContain('\n**1 route could not be checked.** Crawl of ');
   });
 
   it('headlines PASS when nothing gates, and still lists new findings that do not gate', () => {
