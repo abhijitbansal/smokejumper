@@ -31,6 +31,7 @@
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, comparing runs, CI run (planned, unreleased), how a crawl finds pages, what is written on disk; design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package, with the 0.5.0 note. |
+| [ci/README.md](ci/README.md) | How long our own CI takes, before and after 0.6.0, and the tests that sometimes failed. |
 | [going-public.md](going-public.md) | Branch protection on `main`, and the owner's steps to make the repository public, in order. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building, numbered D1 onward (binding). |
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |

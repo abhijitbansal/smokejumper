@@ -25,6 +25,7 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - `eval` scores `perf` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: perf` items of its manifest; a perf finding need not gate to count.
 - `eval` scores `security` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: security` items of its manifest; a security finding never gates.
 - `eval` scores `layout` in its own section, on both fixtures: recall 100 percent and 0 false positives against the `check: layout` items of their manifests; a layout finding never gates.
+- **CI runs only what a pull request needs, and everything when in doubt (D524).** `scripts/ci-plan.ts` picks the jobs, `verify` is the one required check, and `main` runs everything on both Node versions: after a merge, look at that run, and fix a failure there at once. Never add a retry, a longer limit or `continue-on-error` to get a green run. A new job goes into the `needs` of `verify`. No test is removed before the owner has said yes to a list that names the other test which catches the same fault.
 - Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. At most five browser-heavy commands at a time.
 
 ## Commands
@@ -32,6 +33,7 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 install`
 - `npx -y pnpm@12.23.0 typecheck`
 - `npx -y pnpm@12.23.0 test`
+- `npx -y pnpm@12.23.0 test:changed`: every unit test, and the browser tests your branch needs (CI picks by the same rule). Use it while you work; run `eval` beside it after a change of code.
 - `npx -y pnpm@12.23.0 build`
 - `npx -y pnpm@12.23.0 eval`
 - `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.

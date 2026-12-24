@@ -16,7 +16,7 @@ Read it back with `gh api repos/abhijitbansal/smokejumper/branches/main/protecti
 | Linear history | required | Squash or rebase only. |
 | Force pushes, deletion | blocked | |
 | Admins included | no | The owner cannot approve their own pull request, so they merge it with `gh pr merge <n> --squash --admin`. |
-| Required status checks | `verify` (the `ci` job) | A pull request merges only when typecheck, tests, build and the fixture eval pass on Linux. |
+| Required status checks | `verify` (the last job of `ci`) | A pull request merges only when every job that its changes need has passed on Linux: the unit tests always, and typecheck, build, browser tests and the fixture eval for a change of code ([CONTRIBUTING.md](../CONTRIBUTING.md#continuous-integration)). |
 
 Three limits to know:
 
