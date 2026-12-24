@@ -47,7 +47,8 @@ import {
   type SpecTarget,
   type ReportMeta,
 } from '@smokejumper/core';
-import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
+import { chosenRun, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
+import { renderHtml } from '../report-page';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
