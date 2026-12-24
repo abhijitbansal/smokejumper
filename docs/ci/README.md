@@ -27,6 +27,7 @@ Read from all 73 `ci` runs that existed (136 jobs, 134 of them with a log, 2026-
 | `auth-login`, a window closed without a sign-in | 1 job | Playwright 1.64.1 sometimes never answers a close right after a navigation | fixed here |
 | `origin-guard`, `window.open` to another origin | 2 jobs | it waited for a browser event that a popup without a page does not always send | fixed here |
 | `flow-executor`, a page that drifts off the app between two steps | 1 job, on this branch | the page left 150 ms after the click, and a busy computer looked later than that | fixed here |
+| `flow-executor-guard`, a stop that lands while the model is asked | 1 job of the 14 last runs, on this branch | **not known.** The times suggest that the guard did not hear of the sign-out tab within 8 s, and that the flow then ran a second time. Not proven | open: the test now also counts the sign-out requests that reach the server, so its next failure says whether one got past the guard |
 | `golden` (`impact`), one case | once, on a Mac | `git commit` starts a repack in the background that races the next git command | fixed here for all tests |
 | `duplicate-requests`, clean polling | 5 jobs | timing | fixed in 0.3.0; no failure since 2026-12-21 |
 | `plan-ingest`, more than 200 flows | 5 jobs | slower than its time limit on Linux | fixed in 0.3.0 |
@@ -43,7 +44,7 @@ No test failed again and again on Node 22 only. A test that failed a single time
 
 | What | Before | After |
 | --- | --- | --- |
-| A pull request that changes everything | 20.8 to 32.9 minutes, median 28.2 | 5.1 to 5.8 minutes (runs 51653210464, 51654129609, 51655610373; from the start of the run to its end) |
+| A pull request that changes everything | 20.8 to 32.9 minutes, median 28.2 | 5.0 to 6.0 minutes, ten green runs in a row of one commit (run 51672175499, attempts 1 to 10; from the start of the run to its end) |
 | A pull request that changes only texts | the same | about two minutes: 1 minute 55 seconds in the one run measured (51655642424, while two other runs were going) |
 | The longest job | `verify-node22`, median 28.1 minutes | `eval`, 4.3 to 4.6 minutes; the browser parts take 2.9 to 4.2 |
 
