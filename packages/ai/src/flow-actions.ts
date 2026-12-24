@@ -455,7 +455,8 @@ async function answering(scope: ActionScope, alternatives: Action[], whole: bool
   for (const alt of alternatives) {
     const named = targetOf(alt);
     if (named === undefined) return { found: alt, several };
-    const target = whole ? wholeName(named) : named;
+    // a list found by the whole text of an option of it is named whole, though no name of its own is asked
+    const target = whole ? (wholeName(named) ?? (alt.kind === 'select' && 'css' in named ? named : null)) : named;
     if (target === null) continue;
     const found = (whole ? { ...alt, target } : alt) as Action;
     const count = await visibleCount(scope.page, target);
