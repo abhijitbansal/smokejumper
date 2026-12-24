@@ -62,7 +62,8 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
   /** The press is over, or is not made: the guard is never armed again. */
   let over = false;
 
-  const twins = (): number => [...((target?.getRootNode() as ParentNode | undefined)?.querySelectorAll(target!.localName) ?? [])].filter((e) => e.isEqualNode(target)).length;
+  const twinsIn = (root: ParentNode): number =>
+    [...root.querySelectorAll('*')].reduce((sum, e) => sum + Number(e.localName === target?.localName && e.isEqualNode(target)) + (e.shadowRoot ? twinsIn(e.shadowRoot) : 0), 0);
   /** No other element of the page was like the target when the guard was armed: one that is like it later is the same, drawn anew. */
   let alone = false;
   const isTarget = (e: Element): boolean => e === target || (alone && target?.isConnected === false && e.isEqualNode(target));
@@ -117,7 +118,7 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
       if (over || (element !== null && !element.isConnected)) return 'gone';
       const seen = element === null || point === null ? 'element' : look(point);
       if (typeof seen === 'object' && !anyway) return seen;
-      alone = twins() === 1;
+      alone = target !== null && twinsIn(document) === 1;
       for (const type of EVENTS) window.addEventListener(type, onPress, true);
       return 'armed';
     },

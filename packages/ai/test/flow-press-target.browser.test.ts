@@ -73,6 +73,15 @@ const ROUTES = {
   '/swapped-once-looked-at': page(`${NEXT}${onceLookedAt(`document.querySelector('main').innerHTML = '<button id="next" onclick="act(\\'delete\\')">Next</button>'`)}`),
   // two rows with the same button: the second moves to where the first was
   '/row-gone-once-looked-at': page(`${['a', 'b'].map((row) => `<div id="${row}"><button onclick="act(this.parentElement.id)">Remove</button></div>`).join('')}${onceLookedAt(`document.querySelector('#a')?.remove()`)}`),
+  '/shadow-row-gone-once-looked-at': page(`${script(`for (const row of ['a', 'b']) {
+    const host = document.createElement('x-row'); host.id = row; host.style.display = 'block'; document.querySelector('main').append(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = '<button>Remove</button>'; host.shadowRoot.querySelector('button').onclick = () => act(row);
+  }
+  const ask = ShadowRoot.prototype.elementsFromPoint;
+  ShadowRoot.prototype.elementsFromPoint = function (x, y) { const answer = ask.call(this, x, y); queueMicrotask(() => { document.querySelector('#a')?.remove(); }); return answer; };`)}`),
+  '/shadow-redrawn-once-looked-at': page(`<x-row id="row"></x-row>${script(`const root = document.querySelector('#row').attachShadow({ mode: 'open' }); root.innerHTML = '<button onclick="act(\\'next\\')">Next</button>';
+  const ask = ShadowRoot.prototype.elementsFromPoint;
+  ShadowRoot.prototype.elementsFromPoint = function (x, y) { const answer = ask.call(this, x, y); queueMicrotask(() => { const next = root.querySelector('button'); next.replaceWith(next.cloneNode(true)); }); return answer; };`)}`),
   '/redrawn-on-move': page(`<div id="all">${NEXT}</div>${script(`addEventListener('mousemove', () => { const next = document.querySelector('#next'); next.replaceWith(next.cloneNode(true)); });`)}`),
   ...Object.fromEntries(DELAYS.map((ms) => [`/hovered-${ms}`, page(hovered(ms))])),
 
@@ -185,6 +194,7 @@ describe('a press lands on the element its step names', () => {
     ['each move of the pointer covers it for a moment', '/cover-goes'],
     ['each move of the pointer draws it anew', '/redrawn-on-move'],
     ['it is drawn anew in the moment before the press', '/redrawn-once-looked-at'],
+    ['it is drawn anew in a shadow root in the moment before the press', '/shadow-redrawn-once-looked-at'],
   ])('and on nothing else when %s', async (_what, url) => {
     const { result, acted } = await run(url, 'Click "Next"', { actionMs: 5000 });
     expect(acted).toEqual(['next']);
@@ -212,6 +222,12 @@ describe('a press lands on the element its step names', () => {
     expect(step?.error).toMatch(why);
     // nothing was pressed, so the flow may be tried again
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+
+  it('and on nothing when its row goes and the same button of a row with its own shadow root takes its place', async () => {
+    const { step, acted } = await run('/shadow-row-gone-once-looked-at', 'do it', { actions: [{ kind: 'click', target: { css: '#a button' } }] });
+    expect(acted).toEqual([]);
+    expect(step?.error).toMatch(/, so it was not pressed$/);
   });
 
   it('and on nothing when a frame that moved on to another document comes up over it', async () => {
