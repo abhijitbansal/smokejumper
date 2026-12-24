@@ -237,7 +237,7 @@ function httpHref(runUrl: string): string {
 
 /** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
 function rowTarget(group: FindingGroup): string | RawCell {
-  // a row that joins several problems of one component names each element of them (D472)
+  // a row that joins several problems of one card names each place of them (D472)
   if (new Set(group.members.map((m) => m.groupKey)).size > 1) return placesCell(group);
   const more = moreAlike(group.members);
   return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
@@ -246,12 +246,14 @@ function rowTarget(group: FindingGroup): string | RawCell {
 /** The most elements one row of the comment lists, so that long rows do not push later ones out of it; the full report lists all. */
 const PLACES_PER_ROW = 10;
 
+/** A finding that names no element and no request, as a speed tip may, is named by what it says. */
 function placesCell(group: FindingGroup): RawCell {
-  const places = [...new Set(group.members.map(target))];
+  const places = [...new Set(group.members.map((m) => target(m) || m.message))];
+  const word = group.members.every((m) => m.selector !== undefined) ? 'element' : 'place';
   const shown = places.slice(0, PLACES_PER_ROW).map(cell);
   const hidden = places.length - shown.length;
-  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more element')} in the full report`);
-  return { raw: `<details><summary>${plural(places.length, 'element')}</summary>${shown.join('<br>')}</details>` };
+  if (hidden > 0) shown.push(`…and ${plural(hidden, `more ${word}`)} in the full report`);
+  return { raw: `<details><summary>${plural(places.length, word)}</summary>${shown.join('<br>')}</details>` };
 }
 
 function target(f: Finding): string {

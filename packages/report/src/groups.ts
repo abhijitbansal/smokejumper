@@ -1,4 +1,5 @@
 import { boxShape, type Finding, type Severity } from '@smokejumper/core';
+import { levelOf } from './classify';
 import { componentOf } from './component';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
@@ -31,32 +32,96 @@ const listInto = <K>(map: Map<K, Finding[]>, key: K, findings: readonly Finding[
   else map.set(key, [...findings]);
 };
 
-/**
- * Groups findings by `groupKey`, in the order each group first appears, then joins the accessibility groups of one rule and
- * one component (D472): one fix, whatever the ids of its instances. Only groups of one status are joined, so that an ignored
- * or a known one is not listed as a new one. A finding without a `groupKey` (a report written before it existed) is a group
- * of its own.
- */
-export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
+function groupOf(members: Finding[]): FindingGroup {
+  const first = members[0] as Finding;
+  return {
+    first,
+    members,
+    routes: [...new Set(members.map((m) => m.route))],
+    gating: members.some((m) => m.gating),
+    status: statusOf(members),
+    severity: members.reduce<Severity>((best, m) => (SEVERITY_RANK[m.severity] < SEVERITY_RANK[best] ? m.severity : best), first.severity),
+    viewports: [...new Set(members.flatMap((m) => m.viewports))].sort((a, b) => a - b),
+  };
+}
+
+/** The findings of each `groupKey`; a finding without one (a report written before it existed) is a list of its own. */
+function keyed(findings: readonly Finding[]): Map<string, Finding[]> {
   const byKey = new Map<string, Finding[]>();
   findings.forEach((f, index) => listInto(byKey, f.groupKey ?? `none:${index}`, [f]));
+  return byKey;
+}
+
+/** One group for each `groupKey`, for a view that counts occurrences and not fixes, as the Network tab counts calls. */
+export function groupByKey(findings: readonly Finding[]): FindingGroup[] {
+  return [...keyed(findings).values()].map(groupOf);
+}
+
+/** The groups of one component (D472) joined: one fix, whatever the ids of its instances. */
+function joinComponents(findings: readonly Finding[]): FindingGroup[] {
   const byCause = new Map<string, Finding[]>();
-  for (const [key, members] of byKey) {
+  for (const [key, members] of keyed(findings)) {
     const component = componentOf(members[0] as Finding);
     listInto(byCause, component === null ? key : `${statusOf(members)} ${component}`, members);
   }
-  return [...byCause.values()].map((members): FindingGroup => {
-    const first = members[0] as Finding;
-    return {
-      first,
-      members,
-      routes: [...new Set(members.map((m) => m.route))],
-      gating: members.some((m) => m.gating),
-      status: statusOf(members),
-      severity: members.reduce<Severity>((best, m) => (SEVERITY_RANK[m.severity] < SEVERITY_RANK[best] ? m.severity : best), first.severity),
-      viewports: [...new Set(members.flatMap((m) => m.viewports))].sort((a, b) => a - b),
-    };
+  return [...byCause.values()].map(groupOf);
+}
+
+/** The colour pair of a contrast finding as one word, or null when it holds none. */
+function colourPair(f: Finding): string | null {
+  const { fg, bg } = (f.details?.contrast ?? {}) as { fg?: unknown; bg?: unknown };
+  return f.details?.ruleId === 'color-contrast' && typeof fg === 'string' && typeof bg === 'string' ? `${fg} on ${bg}` : null;
+}
+
+/**
+ * What a group shares with another of one card: the colour pair of a contrast fault, else a page on which both hold a finding
+ * of one rule. Only the checks whose findings of one rule have one kind of fix are joined: accessibility, layout and the speed
+ * tips, which never fail a run. The status and the level are in every key, so no card hides a problem under another's level and
+ * an ignored or a known one is not listed as a new one.
+ */
+function cardKeys(g: FindingGroup): string[] {
+  const { source, details } = g.first;
+  const rule = details?.ruleId;
+  if (typeof rule !== 'string' || !(source === 'a11y' || source === 'layout' || (source === 'perf' && !g.gating))) return [];
+  const same = [g.status, levelOf(g), source, rule];
+  const pair = source === 'a11y' ? colourPair(g.first) : null;
+  if (pair !== null) return [JSON.stringify([...same, 'pair', pair])];
+  return g.members.filter((m) => m.status === g.status).map((m) => JSON.stringify([...same, 'page', m.route]));
+}
+
+/** The groups that share a key, directly or through others, as one; in the order in which the first of each appears. */
+function joinByKeys(groups: readonly FindingGroup[], keysOf: (g: FindingGroup) => readonly string[]): FindingGroup[] {
+  const parent = groups.map((_, i) => i);
+  const rootOf = (i: number): number => {
+    let at = i;
+    while (parent[at] !== at) at = parent[at] as number;
+    parent[i] = at;
+    return at;
+  };
+  const owner = new Map<string, number>();
+  groups.forEach((g, i) => {
+    for (const key of keysOf(g)) {
+      const other = owner.get(key);
+      if (other === undefined) {
+        owner.set(key, i);
+        continue;
+      }
+      const [a, b] = [rootOf(i), rootOf(other)];
+      parent[Math.max(a, b)] = Math.min(a, b);
+    }
   });
+  const joined = new Map<number, Finding[]>();
+  groups.forEach((g, i) => listInto(joined, rootOf(i), g.members));
+  return [...joined.values()].map(groupOf);
+}
+
+/**
+ * The cards of the readable formats, in the order each first appears: the findings of one `groupKey`, then the groups of one
+ * component (D472), then those of one rule on one page (and of one contrast colour pair). `report.json` keeps every finding and
+ * every `groupKey`; every count of the readable formats is of these cards.
+ */
+export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
+  return joinByKeys(joinComponents(findings), cardKeys);
 }
 
 /** The members on `route`, one for each element they name; a finding that names no element stands for itself. */
