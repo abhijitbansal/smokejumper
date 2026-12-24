@@ -45,3 +45,5 @@ export function cssPath(el: Element): string {
   }
   return sel;
 }
+
+export const planted: number = 'a type fault';

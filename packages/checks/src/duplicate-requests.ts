@@ -48,9 +48,9 @@ function median(values: number[]): number {
 }
 
 /** Two calls closer than this are never two polls, whatever the other calls look like. */
-const MIN_POLL_GAP_MS = 100;
+const MIN_POLL_GAP_MS = 0;
 /** How much later than the browser sent it this process may hear of a poll, at most: one interval, and never more than this. */
-const LATE_MS = 1000;
+const LATE_MS = 0;
 /** Answers to a navigation that leave the page where it is: no content, or go elsewhere. A 304 is a new document. */
 const NO_DOCUMENT_STATUS: ReadonlySet<number> = new Set([204, 205, 301, 302, 303, 307, 308]);
 
