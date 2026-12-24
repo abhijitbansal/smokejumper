@@ -3,7 +3,7 @@ import { tested } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
-/* Tested on public sites: the same sites before and after, the two scores, the sites, the kinds of problems found, the method and its limits. */
+/* Tested on public sites: the same sites before and after, the two results, the sites, the kinds of problems found, the method and its limits. */
 export function Tested() {
   const root = useReveals<HTMLElement>();
   return (
@@ -32,10 +32,10 @@ export function Tested() {
               <p className="since">{r.version}</p>
               <p className="tested__score">
                 {r.score}
-                <small> of 100</small>
+                <small> of {r.of}</small>
               </p>
               <p>{r.note}</p>
-              <ul className="tested__sites" aria-label={`Sites tested with ${r.version}`}>
+              <ul className="tested__sites" aria-label={r.version}>
                 {r.sites.map((s) => (
                   <li key={s}>{s}</li>
                 ))}

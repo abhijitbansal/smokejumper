@@ -426,48 +426,61 @@ export const slash = {
 /* ---------------------------------------------------------------- tested on public sites */
 
 /*
- * Two rounds of the same method, each on five public sites that need no sign-in. The scores are the settled
- * scores of two independent reviewers. The sites are named as tested, never with a list of their faults:
- * named examples come only from the shops and demo apps that are made for testing.
+ * The score is the settled one of two independent reviewers, on nine public sites that need no sign-in. Five more
+ * sites were judged for truth only. The sites are named as tested, never with a list of their faults: named examples
+ * come only from the shops and demo apps that are made for testing.
  */
 export const tested = {
   id: 'tested',
   kicker: 'Tested on real sites',
-  title: { a: 'Scored on ten ', em: 'public', b: ' sites.' } satisfies Head,
-  body: 'We ran smokejumper on public sites, and two independent reviewers checked its reports against what they had seen themselves. Here is what got better, and the score as it came out.',
-  sameLabel: 'The same five sites, 0.4.0 and then 0.5.0',
+  title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
+  body: 'We ran smokejumper on public sites, and two independent reviewers checked its reports against what they had seen themselves. Here is what got better, and the results as they came out.',
+  sameLabel: 'The same nine sites, 0.4.0 and then 0.5.0',
   same: [
-    { from: '21', to: '10', body: 'problems that must be fixed. 10 of the 21 were true; of the 10, 9 are true and 1 is a repeat.' },
-    { from: '1,653', to: '389', body: 'problems in the whole list. Most repeats of one problem are now one row.' },
+    { from: '49', to: '15', body: 'problems that must be fixed. About half of the 49 were false alarms. None of the 15 was.' },
+    { from: '2,940', to: '805', body: 'problems in the whole list. Most repeats of one problem are now one row.' },
   ],
-  roundsLabel: 'The score, on different sites each time',
+  roundsLabel: 'The results of 0.5.0',
   rounds: [
     {
-      version: '0.4.0',
-      score: '55',
-      note: 'Most of what it lost was false alarms and one problem listed many times.',
-      sites: ['react.dev', 'fluent2.microsoft.design', 'material.angular.dev', 'demo.realworld.show', 'academybugs.com'],
+      version: 'Nine sites we improved it on',
+      score: '71',
+      of: '100',
+      note: 'The overall score, or 64 when a repeated fault counts once. It flatters the tool, because we fixed what we found on these sites.',
+      sites: [
+        'react.dev',
+        'fluent2.microsoft.design',
+        'material.angular.dev',
+        'demo.realworld.show',
+        'academybugs.com',
+        'web.dev',
+        'carbondesignsystem.com',
+        'vuejs.org',
+        'with-bugs.practicesoftwaretesting.com',
+      ],
     },
     {
-      version: '0.5.0',
-      score: '53',
-      note: 'No higher than before. One site refused the crawler, and without that site the score is 63.',
-      sites: ['web.dev', 'carbondesignsystem.com', 'primer.style', 'vuejs.org', 'with-bugs.practicesoftwaretesting.com'],
+      version: 'Five sites it had never seen',
+      score: '36',
+      of: '85',
+      note: '“Must fix” rows that were real. 47 were true but trivial, 45 of them on one page of deliberate samples, and 2 were false. 28 of the 36 were one fault of the practice shop, listed again and again.',
+      sites: ['alphagov.github.io/accessibility-tool-audit', 'www.bosch.com', 'www.nhs.uk', 'docs.astro.build', 'automationexercise.com'],
     },
   ],
   foundLabel: 'What it found',
   found: [
-    { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb. Confirmed with a touch swipe.' },
+    { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
     { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
-    { title: 'What a person would see', body: 'On the page it saw of a practice shop with planted bugs, it named all 9 published ones that show there: 3 by code, 6 only by the AI review, such as misspelled words and a Home link that opens the contact page.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two reviewers had listed 144 and 161 problems on the nine sites. The reports named about two in three of them.' },
   ],
-  howLabel: 'How the score is made',
+  howLabel: 'How we judged',
   how: [
-    { title: 'Rules first', body: 'The scoring rules were written before the first run. The second round added one, on which pages get test steps, before a report was read.' },
+    { title: 'Rules first', body: 'The rules were set before the reports were read, and the labels were sealed before anything was added up.' },
     { title: 'Blind lists', body: 'Each reviewer wrote down the problems they saw in screenshots before opening a report. What smokejumper missed counts against it.' },
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
-  limits: 'Limits: ten sites without sign-in, at most 12 crawled pages each. The second practice shop was one page to the crawler, and one site let only part of the crawl in. The reviewers were Claude models, not people. The scores come from different sites, and counting rules move the second one between 48 and 56. The sites are not partners of smokejumper and took no part in this.',
+  limits:
+    'Limits: sites without sign-in, 12 crawled pages each. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named about 36, and the AI review none. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */
