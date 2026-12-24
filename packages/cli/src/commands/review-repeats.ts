@@ -44,7 +44,8 @@ const STOP = new Set(['a', 'an', 'the', 'is', 'are', 'of', 'on', 'in', 'at', 'to
 /** A quoted name of a picture file is the evidence, not text of the page. */
 const PICTURE_FILE = /\.(?:png|jpe?g|svg|webp|gif)$|screenshots\//;
 
-const normal = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '');
+// a text that is one full stop or one exclamation mark keeps it: two buttons of one sign each are two
+const normal = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(?<=.)[.!]+$/, '');
 
 function kindOf(title: string): Kind | undefined {
   const found = KINDS.filter(([, words]) => title.toLowerCase().match(words) !== null);
@@ -52,17 +53,25 @@ function kindOf(title: string): Kind | undefined {
 }
 
 /** The content words of a title, the words of its kind as the one kind: `covers the price` and `hides the price` are alike. */
-function wordsOf(title: string): Set<string> {
+export function wordsOf(title: string): Set<string> {
   let text = title.toLowerCase();
   for (const [kind, words] of KINDS) text = text.replace(words, ` ${kind.replace('-', '')} `);
   return new Set((text.match(/[\p{L}\p{N}$€£%]+/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
 }
 
-const quotesIn = (text: string): string[] => [...text.matchAll(/"([^"]{2,200})"|“([^”]{2,200})”/g)].map((m) => normal((m[1] ?? m[2]) as string)).filter((q) => !PICTURE_FILE.test(q));
+/**
+ * A text in double, curly, low, single or back quotes, guillemets or corner brackets. A single quote opens only after no
+ * letter and closes only before none, so the apostrophe of "page's" and "isn't" neither opens nor closes one. The low
+ * quote stands before the curly one, whose opening mark closes it.
+ */
+const QUOTED =
+  /"([^"]{1,200})"|„([^“”"]{1,200})[“”"]|“([^”]{1,200})”|«([^»]{1,200})»|「([^」]{1,200})」|`([^`\n]{1,200})`|‘((?:[^’\n]|’(?=\p{L})){1,200}?)’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=\p{L})){1,200}?)'(?![\p{L}\p{N}])/gu;
+
+const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normal(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
 const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`;
-const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
+export const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
 const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
-const within = (small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
+const within =(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && within(a, b);
 
 /** The two name parts of a page, and none in common. */
@@ -228,7 +237,7 @@ function saysOneThing(f: ReviewFinding, kind: Kind): boolean {
   return KINDS.every(([other, words]) => other === kind || detail.match(words) === null);
 }
 
-const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;
+export const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;
 
 /**
  * The code check that already reports `f`, at every width the finding speaks of: only when the finding says nothing more
@@ -236,7 +245,8 @@ const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 } as co
  */
 function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: readonly number[]): CodeFinding | undefined {
   const kind = kindOf(f.title);
-  if (kind === undefined || !saysOneThing(f, kind)) return undefined;
+  // a finding of several pages says more than one check of one page does
+  if (kind === undefined || !saysOneThing(f, kind) || (f.alsoOn ?? []).some((route) => route !== f.route)) return undefined;
   const seenAt = f.viewport === undefined ? widths : [f.viewport];
   return code.find(
     (c) =>
@@ -253,9 +263,9 @@ function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: re
 const listed = (words: ReadonlyArray<string | number>): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /** The longest detail a finding may hold (`reviewAnswerSchema`). */
-const MAX_DETAIL = 1000;
+export const MAX_DETAIL = 1000;
 
-const sentence = (text: string): string => (/[.!?]["”')]?$/.test(text) ? text : `${text}.`);
+export const sentence = (text: string): string => (/[.!?]["”')]?$/.test(text) ? text : `${text}.`);
 
 /** What the repeats of a finding said of its fault that it did not: their details, and their titles when those say more. */
 function alsoReported(kept: ReviewFinding, repeats: readonly ReviewFinding[]): string[] {
@@ -282,6 +292,8 @@ function withRepeats(kept: ReviewFinding, repeats: readonly ReviewFinding[], wid
   const suggestion = all.find((f) => f.suggestion !== undefined)?.suggestion;
   if (loss !== undefined) finding.loss = loss;
   if (suggestion !== undefined) finding.suggestion = suggestion;
+  const pages = [...new Set(all.flatMap((f) => f.alsoOn ?? []))].filter((route) => route !== kept.route);
+  if (pages.length > 0) finding.alsoOn = pages;
 
   let seen = '';
   if (kept.viewport !== undefined && repeats.some((f) => f.viewport !== kept.viewport)) {
@@ -305,6 +317,7 @@ function takenWords(before: ReturnType<typeof withRepeats>, after: ReturnType<ty
     ...(after.seen === before.seen || after.seen === '' ? [] : [`the widths ${after.seen}, named in its detail`]),
     ...(is.loss === was.loss ? [] : ['its loss']),
     ...(is.suggestion === was.suggestion ? [] : ['its suggestion']),
+    ...((is.alsoOn?.length ?? 0) === (was.alsoOn?.length ?? 0) ? [] : ['its other pages']),
     ...(after.added === before.added ? [] : ['its detail']),
   ];
 }

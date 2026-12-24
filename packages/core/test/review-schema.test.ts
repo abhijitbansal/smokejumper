@@ -370,6 +370,16 @@ describe('validateReviewAnswer', () => {
     });
   });
 
+  // a page the reviewer was never shown must not count as one that has the fault
+  it('refuses in alsoOn a route of the run that the pack does not hold, and takes it when the pack holds no route', () => {
+    const answer = { reviewer: {}, findings: [{ ...minimalFinding, route: '/pricing', alsoOn: ['/about'] }] };
+    const held = (routes: string[]) => ({ ...ctx, pack: { routes: routes.map((route) => ({ route, urls: [] })), widths: [375] } });
+    expect(validateReviewAnswer(answer, held(['/pricing']))).toEqual({ ok: false, errors: ['findings[0].alsoOn[0]: "/about" is not a route of the pack'] });
+    expect(validateReviewAnswer(answer, held(['/pricing', '/about'])).ok).toBe(true);
+    // a pack of invariants only holds no route
+    expect(validateReviewAnswer(answer, held([])).ok).toBe(true);
+  });
+
   it('takes one answer per page and question when no viewport is named, and refuses a second', () => {
     const page = { route: '/pricing', question: 1, found: false };
     const answer = { reviewer: {}, findings: [], answers: [page, { ...page, route: '/about' }, { ...page, question: 2 }, { ...page, found: true }] };

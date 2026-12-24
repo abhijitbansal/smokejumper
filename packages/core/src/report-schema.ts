@@ -141,6 +141,7 @@ const pageResult = z.object({
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),
   innerScroller: z.literal(true).optional(),
+  slicesEnd: z.object({ at: z.number().int().positive(), of: z.number().int().positive() }).optional(),
   snapshot: reportName.optional(),
   trace: reportName.optional(),
   requestLog: reportName.optional(),

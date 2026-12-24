@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { scrollThrough } from '../src/page-slices';
+import { scrollThrough, takeSlices } from '../src/page-slices';
 import type { PagePassState } from '../src/page-pass-state';
 
 /**
@@ -12,6 +12,11 @@ function hangingPage(): { st: PagePassState; calls: () => number; closed: () => 
   const page = {
     evaluate: () => (++calls === 2 ? new Promise<never>(() => undefined) : Promise.resolve([0, 0])),
     close: async () => void (closed = true),
+    // the scroll watches the requests for pages of frames while it runs
+    on: () => page,
+    off: () => page,
+    mainFrame: () => null,
+    frames: () => [],
   };
   const st = { page, readMs: 60_000, warnings: [], stalled: false } as unknown as PagePassState;
   return { st, calls: () => calls, closed: () => closed };
@@ -32,6 +37,49 @@ describe('scrollThrough, the scroll before the full-page picture', () => {
     // the scroll, the read that hung, and the way back
     expect(calls()).toBe(3);
     expect(closed()).toBe(false);
+    expect(st.warnings).toEqual([]);
+  });
+
+  it('still waits for the frames of the scrolled part when a read used up the 3 s', async () => {
+    const { st } = hangingPage();
+    const main = { parentFrame: () => null };
+    let waited = 0;
+    const element = { evaluate: async () => true };
+    const frame = { parentFrame: () => main, frameElement: async () => element, waitForLoadState: async () => void (waited += 1) };
+    Object.assign(st.page, { mainFrame: () => main, frames: () => [main, frame] });
+
+    const done = scrollThrough(st);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+
+    expect(waited).toBe(1);
+  });
+});
+
+describe('the slices and the time the run has left', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** Each picture takes `ms` of the faked time. */
+  function slowPage(ms: number, msLeft: number): PagePassState {
+    const page = { screenshot: async () => void vi.advanceTimersByTime(ms) };
+    const input = { width: 1440, key: 'test@1440', runDir: '/run', perf: { deadline: Date.now() + msLeft } };
+    return { page, input, warnings: [] } as unknown as PagePassState;
+  }
+
+  it('starts no slice with less than the 15 s one may take, says so and says where the slices end', async () => {
+    const st = slowPage(8000, 30_000);
+
+    const taken = await takeSlices(st, { width: 1440, height: 6000 }, 6000);
+
+    expect(taken).toEqual({ parts: ['screenshots/test@1440-part1.png', 'screenshots/test@1440-part2.png'], end: { at: 2800, of: 6000 } });
+    expect(st.warnings).toEqual(['full-page slices stopped after 2: under 15 s of the run is left']);
+  });
+
+  it('takes every slice with time to spare', async () => {
+    const st = slowPage(8000, 600_000);
+
+    expect((await takeSlices(st, { width: 1440, height: 6000 }, 6000)).parts).toHaveLength(5);
     expect(st.warnings).toEqual([]);
   });
 });

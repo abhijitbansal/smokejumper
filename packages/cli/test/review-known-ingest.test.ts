@@ -74,7 +74,7 @@ describe('review --ingest keeps what the pack listed as known', () => {
     const { cwd, dir } = await afterReview(['Pricing is misspelled', 'The total is cut off']);
     const r = await attach(cwd, dir, { findings: [finding('A new fault')] });
     expect(r).toMatchObject({ code: 0 });
-    expect(r.stderr).toContain('attached 1 finding; 2 reported by an earlier review, not checked again\n');
+    expect(r.stderr).toContain('attached 1 finding (1 low); 2 reported by an earlier review, not checked again\n');
     const { review: saved } = await stored(dir);
     expect(saved?.findings.map((f) => f.title)).toEqual(['A new fault']);
     expect(saved?.known).toEqual([entry('Pricing is misspelled'), entry('The total is cut off')]);
@@ -136,6 +136,22 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect(saved).not.toHaveProperty('known');
   });
 
+  it('names one that another page had, and leaves the finding and the list as they are', async () => {
+    const two = (id: string, mode: 'crawl' | 'run'): Report => ({ ...runOf(id, mode), pages: [...runOf(id, mode).pages, pg('/about', 1440)] });
+    const p = await project(two(THIRD, 'run'), THIRD);
+    const first = await folder(p.runsDir, two(FIRST, 'crawl'));
+    const said = { ...finding('The footer logo has no text', 'medium'), category: 'ux' };
+    expect(await attach(p.cwd, first, { findings: [said] })).toMatchObject({ code: 0 });
+
+    const r = await attach(p.cwd, p.dir, { findings: [{ ...said, route: '/about', severity: 'low' }] });
+
+    expect(r.stderr).toContain(`"The footer logo has no text" (/about): the review of \`${FIRST}\` reported this title on /pricing\n`);
+    expect(r.stderr).toContain('attached 1 finding (1 low); 1 reported by an earlier review, not checked again\n');
+    const { review: saved } = await stored(p.dir);
+    expect(saved?.findings.map((f) => f.severity)).toEqual(['low']);
+    expect(saved?.known?.map((k) => k.route)).toEqual(['/pricing']);
+  });
+
   it('warns how many known findings are too long to keep', async () => {
     const { cwd, dir } = await afterReview();
     expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
@@ -184,6 +200,30 @@ describe('review --ingest keeps what the pack listed as known', () => {
     const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
     expect(md).toContain(`\`${FIRST}\``);
     expect(md).not.toContain('Fixed since');
+  });
+});
+
+describe('a fault an earlier review reported on several pages', () => {
+  const twoPages = (id: string, mode: 'crawl' | 'run' = 'run'): Report => {
+    const base = report([pg('/pricing', 1440), pg('/about', 1440)]);
+    return { ...base, run: { ...base.run, id, mode } };
+  };
+
+  it('is listed as known under every page it named', async () => {
+    const { cwd, runsDir } = await project(twoPages(THIRD), THIRD);
+    const first = await folder(runsDir, twoPages(FIRST, 'crawl'));
+    const shared = { ...finding('The footer logo has no name', 'medium'), route: '/about', alsoOn: ['/pricing'] };
+    expect(await attach(cwd, first, { findings: [shared] })).toMatchObject({ code: 0 });
+
+    const dir = join(runsDir, THIRD);
+    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ route: string; known?: { findings: Array<{ title: string }> } }> };
+    expect(pack.routes.map((r) => [r.route, r.known?.findings.map((f) => f.title)])).toEqual(
+      expect.arrayContaining([
+        ['/pricing', ['The footer logo has no name']],
+        ['/about', ['The footer logo has no name']],
+      ]),
+    );
   });
 });
 

@@ -61,7 +61,7 @@ describe('review --ingest drops a repeat and says which', () => {
     expect(r.titles).toEqual(['The notice covers the price']);
     expect(r.stderr).toBe(
       'dropped visual-answer-1.json findings[0] "The notice covers the price" (/pricing): repeats answer.json findings[0] "The notice covers the price" (same route, title and category); the kept one takes its detail\n' +
-        'attached 1 finding (2 in the files, 1 dropped as a repeat)\n',
+        'attached 1 finding (1 medium; 2 in the files, 1 dropped as a repeat)\n',
     );
   });
 
@@ -76,8 +76,36 @@ describe('review --ingest drops a repeat and says which', () => {
     expect(r.findings?.[0]?.detail).toBe('A notice lies over "$12 / month". Also reported: Cookie notice hides the price. The notice hides "$12 / month" on the phone.');
   });
 
+  it('joins the same fault of another route, and says so with the count of what is left', async () => {
+    const r = await ingest({ 'answer.json': [finding()], 'visual-answer-1.json': [finding({ route: '/about', severity: 'high' })] });
+    expect(r.code).toBe(0);
+    expect(r.findings?.map((f) => [f.route, f.alsoOn, f.severity])).toEqual([['/about', ['/pricing'], 'high']]);
+    expect(r.stderr).toBe(
+      'joined 2 findings into "The notice covers the price" (/about): also on /pricing\n' + 'attached 1 finding (1 high; 2 in the files, 1 joined into another)\n',
+    );
+  });
+
+  it('says the join also with --quiet', async () => {
+    const r = await ingest({ 'answer.json': [finding(), finding({ route: '/about' })] }, [], ['--quiet']);
+    expect(r.stderr).toBe('joined 2 findings into "The notice covers the price" (/about): also on /pricing\n');
+  });
+
+  it('asks in pack.md and in a picture job for one finding of a fault that several pages share', async () => {
+    const p = await project(run());
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+    const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
+    expect(await read('pack.md')).toContain(
+      '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
+    );
+    expect(await read('visual-1.md')).toContain('A fault that both pages of this job have is one finding: write one as `route` and the other in `alsoOn` (a list of routes).');
+  });
+
+  it('counts the findings by severity, the worst first', async () => {
+    const r = await ingest({ 'answer.json': [finding({ severity: 'low' }), finding({ route: '/about', title: 'A second fault', severity: 'high' }), finding({ title: 'A third fault', severity: 'low' })] });
+    expect(r.stderr).toBe('attached 3 findings (1 high, 2 low)\n');
+  });
+
   it.each<[string, Partial<ReviewFinding>]>([
-    ['another route', { route: '/about' }],
     ['another quoted text under the same title', { detail: 'A notice lies over "$99 / year".' }],
     ['another width under the same title, with no quoted text in common', { viewport: 1440, detail: 'The notice is in the way.' }],
     ['another kind of fault of the same text', { title: 'The price has low contrast', detail: '"$12 / month" is faint.' }],
@@ -87,7 +115,7 @@ describe('review --ingest drops a repeat and says which', () => {
     expect(r.code).toBe(0);
     expect(r.titles).toHaveLength(2);
     expect(r.stderr).not.toContain('dropped');
-    expect(r.stderr).toContain('attached 2 findings\n');
+    expect(r.stderr).toContain('attached 2 findings (2 medium)\n');
   });
 
   it('numbers the later of two it keeps that have one title', async () => {
@@ -98,7 +126,7 @@ describe('review --ingest drops a repeat and says which', () => {
   it('keeps two alike findings of one file: nothing of one reader is dropped', async () => {
     const r = await ingest({ 'answer.json': [finding(), finding()] });
     expect(r.titles).toEqual(['The notice covers the price', 'The notice covers the price (2)']);
-    expect(r.stderr).toBe('attached 2 findings\n');
+    expect(r.stderr).toBe('attached 2 findings (2 medium)\n');
   });
 
   it('says what it dropped also with --quiet', async () => {

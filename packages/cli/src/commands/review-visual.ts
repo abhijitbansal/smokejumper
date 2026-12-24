@@ -1,4 +1,4 @@
-import { realpath, stat } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { FULL_PAGE_MAX_HEIGHT, pngHeight, type Report } from '@smokejumper/core';
 import type { CodeFindingLine } from './review-findings';
@@ -6,8 +6,9 @@ import { renderCodeFinding, splitShared } from './review-findings';
 import { notShown } from './review-judge';
 import { knownLines, type KnownFindings } from './review-known';
 import type { ReviewPack } from './review-pack';
-import { checkNamedPath, resolvesOutsideRun, siteValue } from './review-paths';
+import { fileOfRun, siteValue, wholePicture, type WholePicture } from './review-paths';
 import { visualPassText } from './review-visual-text';
+import { CUT_NOTE } from './review-cut';
 
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
 const ROUTES_PER_JOB = 2;
@@ -26,6 +27,12 @@ interface VisualWidth {
   /** relative to the run folder: the first screen, then the slices */
   screen: string;
   parts: string[];
+  /** the page in one picture, when the run saved one that holds more than the screen; `pack.md` names it, no job does */
+  full?: WholePicture;
+  /** the page's text, for one question only: whether an area that looks empty is */
+  text?: string;
+  /** the run cut `text`, so what is not in it may still be on the page */
+  textCut?: true;
   /** the slices are of a box that scrolls inside the page, each the whole window */
   isBoxed: boolean;
   /** how much of the page these pictures do not show, in one line */
@@ -46,49 +53,71 @@ export interface VisualJob {
   pages: VisualPage[];
 }
 
+/** As many slices as a page pass takes at most. */
+const MOST_SLICES = 10;
+
 /** Height of a picture of the run; `undefined` when it is not a file of the run or cannot be read. */
 async function heightOf(runDir: string, realRunDir: string, file: string | undefined): Promise<number | undefined> {
-  const named = checkNamedPath(file, 'screenshot');
-  if (named === undefined || !('path' in named) || (await resolvesOutsideRun(realRunDir, runDir, named.path))) return undefined;
-  const path = join(runDir, named.path);
-  const isFile = await stat(path).then((s) => s.isFile(), () => false);
-  const height = isFile ? await pngHeight(path) : undefined;
+  const path = await fileOfRun(runDir, realRunDir, file, 'screenshot');
+  const height = path === undefined ? undefined : await pngHeight(join(runDir, path));
   // no picture of a run is higher than the whole-page one: a header that says so is not believed
   return height === undefined || height > FULL_PAGE_MAX_HEIGHT ? undefined : height;
 }
 
+/** The slices are numbered from 1 with none left out: one that was left out is a part of the page nobody was shown. */
+const inTurn = (parts: readonly string[]): boolean => parts.every((file, i) => file.endsWith(`-part${i + 1}.png`));
+
+/**
+ * A report is input: the end it claims for the slices is quoted only when the pictures bear it out. The slices reach
+ * exactly that far (those of a box overlap, so theirs reach at least that far), and the full picture of the document is
+ * as high as the page it claims, or stops at its limit below a higher one.
+ */
+function bearsOut(end: { at: number; of: number }, sum: number | undefined, full: number | undefined, isBoxed: boolean): boolean {
+  if (sum === undefined) return false;
+  if (isBoxed) return end.at <= sum;
+  return end.at === sum && (full === undefined || (full < FULL_PAGE_MAX_HEIGHT ? end.of === full : end.of >= full));
+}
+
 /** What the pictures of one width leave out of the page, from the heights of the files themselves. */
-async function belowLine(runDir: string, page: Report['pages'][number] | undefined, screen: string, parts: string[]): Promise<string> {
-  const realRunDir = await realpath(runDir).catch(() => resolve(runDir));
+async function belowLine(runDir: string, realRunDir: string, page: Report['pages'][number] | undefined, screen: string, parts: string[]): Promise<string> {
   const height = (file: string | undefined): Promise<number | undefined> => heightOf(runDir, realRunDir, file);
   const shownBy = await Promise.all((parts.length > 0 ? parts : [screen]).map(height));
   const shown = shownBy.some((h) => h === undefined) ? undefined : (shownBy as number[]).reduce((sum, h) => sum + h, 0);
+  if (!inTurn(parts)) return notShown({}, 'slices');
   // the full picture is of the document, so for a box that scrolls inside the page it says nothing of how long the box is
-  const of = page?.innerScroller === true ? undefined : await height(page?.screenshotFull);
+  const isBoxed = page?.innerScroller === true;
+  const of = isBoxed ? undefined : await height(page?.screenshotFull);
+  // slices that stop short of the page: the capture recorded where, and how high the page or the box is
+  const end = page?.slicesEnd;
+  if (parts.length > 0 && end !== undefined && end.at < end.of) return notShown(bearsOut(end, shown, of, isBoxed) ? { shown: end.at, of: end.of } : {});
   return notShown({ ...(shown === undefined ? {} : { shown }), ...(of === undefined ? {} : { of }) }, parts.length > 0 ? 'slices' : 'screen');
 }
 
 /**
- * The pictures of one URL of a route at one width: the first screen and, when the run saved them, the slices. Only the three
- * names the run gives the slices of this screenshot count: a report is input, and a list of another page's pictures, or of
+ * The pictures of one URL of a route at one width: the first screen and, when the run saved them, the slices and the full
+ * picture. Only the names the run gives the slices of this screenshot count: a report is input, and a list of another page's pictures, or of
  * thousands, is not one the agent is told to open.
  */
-async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['routes'][number], width: number): Promise<VisualWidth[]> {
+async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['routes'][number], width: number, cut: ReadonlySet<string>): Promise<VisualWidth[]> {
   const page = report.pages.find((p) => p.kind === 'page' && p.route === route.route && p.url === route.url && p.viewport === width);
   const screen = route.screenshots[String(width)];
   if (screen === undefined) return [];
   const listed = new Set(page?.screenshotParts);
-  const parts = [1, 2, 3].map((n) => screen.replace(/\.png$/, `-part${n}.png`)).filter((file) => listed.has(file));
-  const below = await belowLine(pack.runDir, page, screen, parts);
-  return [{ width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0, below }];
+  const parts = Array.from({ length: MOST_SLICES }, (_, i) => screen.replace(/\.png$/, `-part${i + 1}.png`)).filter((file) => listed.has(file));
+  const realRunDir = await realpath(pack.runDir).catch(() => resolve(pack.runDir));
+  const below = await belowLine(pack.runDir, realRunDir, page, screen, parts);
+  // the full picture of a page that scrolls inside a box is its first screen again
+  const full = page?.innerScroller === true ? undefined : await wholePicture(pack.runDir, realRunDir, page?.screenshotFull);
+  const text = await fileOfRun(pack.runDir, realRunDir, page?.snapshot, 'snapshot');
+  return [{ width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0, below, ...(full === undefined ? {} : { full }), ...(text === undefined ? {} : { text }), ...(text !== undefined && cut.has(text) ? { textCut: true as const } : {}) }];
 }
 
 /** The pictures of each route of the pack at its URL, at every width of the pack; a route without one is left out. */
-export async function pagePictures(report: Report, pack: ReviewPack): Promise<VisualPage[]> {
+export async function pagePictures(report: Report, pack: ReviewPack, cut: ReadonlySet<string> = new Set()): Promise<VisualPage[]> {
   const pages: VisualPage[] = [];
   for (const route of pack.routes) {
     const at: VisualWidth[] = [];
-    for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width)));
+    for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width, cut)));
     if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings, ...(route.known === undefined ? {} : { known: route.known }) });
   }
   return pages;
@@ -123,6 +152,7 @@ function pageLines(page: VisualPage, own: readonly CodeFindingLine[], hasShared:
     const note = at.isBoxed ? ' (this page scrolls inside a box: each part is the whole window, so what stands around the box is in every part and is not a repeat)' : '';
     lines.push(`- ${at.width} px${note}:`, `  - screen: ${at.screen}`);
     at.parts.forEach((file, i) => lines.push(`  - part${i + 1}: ${file}`));
+    if (at.text !== undefined) lines.push(`  - page text, only to check an area you would call empty: ${at.text}${at.textCut ? ` ${CUT_NOTE}` : ''}`);
     lines.push(`  - ${at.below}`);
   }
   if (own.length > 0) lines.push('- Already reported by the code checks (leave these out):', ...own.map(renderCodeFinding));

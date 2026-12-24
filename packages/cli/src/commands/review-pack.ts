@@ -8,7 +8,7 @@ import { codeFindingLines, renderCodeFinding, splitShared, type CodeFindingLine 
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
-import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
+import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 
@@ -51,6 +51,8 @@ export interface ReviewPack {
   notReviewable: Array<{ route: string; reason: string }>;
   /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
+  /** the start page came on top of `--max-pages`, so `routes` holds one more than the limit. Additive; absent when it did not. */
+  startPageOnTop?: true;
   /** `leftOutRoutes.length` */
   omittedRoutes: number;
   /** with `--tag` (D334): the tags, and the routes of the run they left out, which are also the last entries of `leftOutRoutes`. Additive; absent without `--tag`. */
@@ -433,6 +435,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     routes: kept,
     notReviewable,
     leftOutRoutes: leftOut,
+    ...(kept.length > opts.maxPages ? { startPageOnTop: true as const } : {}),
     omittedRoutes: leftOut.length,
     ...(taggedRoutes === undefined ? {} : { tagFilter: { tags: [...(opts.tags ?? [])], leftOut: leftOutByTag } }),
     invariants: judge.invariants,
@@ -523,14 +526,17 @@ function leftOutParagraph(pack: ReviewPack): string[] {
 /** The screenshots of a route by width, each with the slices of its page when the run saved them. */
 function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualPage | undefined): string[] {
   const abs = (rel: string): string => join(pack.runDir, rel);
-  const sliced = new Map((pictures?.widths ?? []).filter((at) => at.parts.length > 0).map((at) => [String(at.width), at]));
+  const byWidth = new Map((pictures?.widths ?? []).map((at) => [String(at.width), at]));
+  const sliced = new Map([...byWidth].filter(([, at]) => at.parts.length > 0));
   return [
     `- Screenshots (${sliced.size > 0 ? 'first viewport, then the slices of the page' : 'first viewport only'}):`,
     ...Object.entries(route.screenshots).flatMap(([width, file]) => {
       const at = sliced.get(width);
       const screen = `  - ${width} px: ${abs(file)}`;
       // the slices stand beside the screenshot: their names are enough, and the folder is not said three times more
-      return at === undefined ? [screen] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, `    - ${at.below}`];
+      const full = byWidth.get(width)?.full;
+      const whole = full === undefined ? [] : [`    - ${wholeLabel(full.top)}, in the same folder: ${basename(full.file)}`];
+      return at === undefined ? [screen, ...whole] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, ...whole, `    - ${at.below}`];
     }),
   ];
 }
@@ -569,8 +575,8 @@ function visualLines(pack: ReviewPack, jobs: NonNullable<ReviewPack['visualJobs'
   const first = `\`${join(pack.runDir, jobs[0]?.job ?? '')}\``;
   const one = jobs.length === 1;
   const where = one
-    ? `1 job of pictures only: ${first}. It asks its questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it; it says where its answer goes.`
-    : `${jobs.length} jobs of pictures only, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures alone. Do each as its own job, by another agent or in a fresh context, so that the page text does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
+    ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
+    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
   return ['## Separate jobs: the visual pass', '', `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
@@ -672,9 +678,10 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '',
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
+    '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- A blank area of a frame, a video or a box that loads later is no finding unless the page text or a second picture supports it.',
+    '- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Before you write the answer',
@@ -695,7 +702,7 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
   const out: string[] = [];
   out.push(
     ...attachLines(pack),
-    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
+    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''}${pack.startPageOnTop ? `: ${pack.routes.length - 1} by --max-pages, and the start page on top` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
     '',

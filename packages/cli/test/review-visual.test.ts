@@ -78,20 +78,22 @@ describe('the visual pass of review', () => {
         `  - part1: ${at('pricing@375-part1.png')}`,
         `  - part2: ${at('pricing@375-part2.png')}`,
         `  - part3: ${at('pricing@375-part3.png')}`,
+        '  - page text, only to check an area you would call empty: snapshots/pricing@375.yml',
         '  - There may be more of the page below the last slice.',
         '- 1440 px:',
         `  - screen: ${at('pricing@1440.png')}`,
         `  - part1: ${at('pricing@1440-part1.png')}`,
         `  - part2: ${at('pricing@1440-part2.png')}`,
+        '  - page text, only to check an area you would call empty: snapshots/pricing@1440.yml',
         '  - There may be more of the page below the last slice.',
       ].join('\n'),
     );
     // a run without slices lists the first screens only
     const none = '  - There may be more of the page below the screen.';
-    expect(md).toContain(['### `/about`', '', '- 375 px:', `  - screen: ${at('about@375.png')}`, none, '- 1440 px:', `  - screen: ${at('about@1440.png')}`, none].join('\n'));
+    const text = (file: string) => `  - page text, only to check an area you would call empty: snapshots/${file}`;
+    expect(md).toContain(['### `/about`', '', '- 375 px:', `  - screen: ${at('about@375.png')}`, text('about@375.yml'), none, '- 1440 px:', `  - screen: ${at('about@1440.png')}`, text('about@1440.yml'), none].join('\n'));
     expect(md).not.toContain('768');
-    // a picture is all it points at: no page text and no report
-    expect(md).not.toContain('snapshots');
+    // it points at pictures and, for an area that looks empty only, at page text: no report
     expect(md).not.toContain('report.json');
     // the paths are relative to the run folder, said once, so no folder name of this machine is in the file (it goes into a zip)
     expect(md).toContain('Every path below is relative to the run folder: the folder above the one that holds this file.');
@@ -297,11 +299,14 @@ describe('review --ingest with several answer files', () => {
     expect((await stored(dir))?.findings.map((f) => f.title)).toEqual([title, `${'x'.repeat(116)} (2)`]);
   });
 
-  it('takes the same title on two routes, and on one route in two categories', async () => {
+  it('takes one title on one route in two categories, and joins it over two routes', async () => {
     const { cwd, dir } = await packed();
     const file = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [finding(), finding({ route: '/about' }), finding({ category: 'layout' })] });
     expect((await review(cwd, [dir, '--ingest', file])).code).toBe(0);
-    expect((await stored(dir))?.findings).toHaveLength(3);
+    expect((await stored(dir))?.findings.map((f) => [f.route, f.category, f.alsoOn])).toEqual([
+      ['/about', 'visual', ['/pricing']],
+      ['/pricing', 'layout', undefined],
+    ]);
   });
 
   it('names the file and the path of each problem, and writes nothing', async () => {

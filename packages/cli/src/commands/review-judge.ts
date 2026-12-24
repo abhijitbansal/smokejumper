@@ -1,10 +1,11 @@
-import { join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { FULL_PAGE_MAX_HEIGHT, judgeNarrowPath, redactText, type JudgeInput, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
 import { knownOfPack } from './review-known';
-import { checkNamedPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
+import { checkNamedPath, OUTSIDE_PATH, siteValue, wholeLabel, wholePicture, type PathProblem } from './review-paths';
 import { readRunFile } from './run-files';
 
 /** One spec whose invariants an agent judges: what the pack holds, frozen at pack time (the ingest reads this, not the spec file). */
@@ -18,6 +19,10 @@ export interface JudgeEntry {
   notes: string;
   /** absolute, after the path checks */
   screenshot: string;
+  /** The full picture of the pass of `screenshot`, absolute, when the run saved one of the page. Additive in `pack.json`. */
+  screenshotFull?: string;
+  /** how far down the page `screenshotFull` goes, when it stops short of its end */
+  screenshotFullTop?: number;
   /** absolute, after the path checks */
   snapshot: string;
   /** The width of `screenshot`; only beside `narrow`, so an entry with one picture is as before (D444). */
@@ -26,7 +31,7 @@ export interface JudgeEntry {
    * The same page at the narrowest width of the run, absolute, after the path checks. Additive in `pack.json`. `slices` are
    * of that page from its top, with the heights of `JudgeInput` (D474).
    */
-  narrow?: { viewport: number; screenshot: string; slices?: { screenshots: string[]; shown?: number; of?: number } };
+  narrow?: { viewport: number; screenshot: string; screenshotFull?: string; screenshotFullTop?: number; slices?: { screenshots: string[]; shown?: number; of?: number } };
   /** The pictures and the text are of the page as the run first loaded it, before any flow (D474). Additive in `pack.json`. */
   firstVisit?: true;
   /**
@@ -102,15 +107,43 @@ const checked = (file: string, kind: 'screenshot' | 'snapshot', own: string): { 
   checkNamedPath(file, kind, own) ?? { problem: OUTSIDE_PATH };
 
 /**
+ * The full picture of the page pass whose first screen `screenshot` is; a picture the judge took itself has none, and that
+ * of a page that scrolls inside a box is its first screen again.
+ */
+function wholeOf(report: Report, runDir: string, screenshot: string): { screenshotFull?: string } {
+  const page = report.pages.find((p) => p.screenshot === screenshot);
+  const full = checkNamedPath(page?.innerScroller === true ? undefined : page?.screenshotFull, 'screenshot');
+  return full !== undefined && 'path' in full ? { screenshotFull: join(runDir, full.path) } : {};
+}
+
+/** `of` with its full picture only when that is a file of the run, and with how far it goes when it is cut. */
+async function withWhole<T extends { screenshotFull?: string; screenshotFullTop?: number }>(of: T, runDir: string, realRunDir: string): Promise<T> {
+  const { screenshotFull, screenshotFullTop: _top, ...rest } = of;
+  const whole = screenshotFull === undefined ? undefined : await wholePicture(runDir, realRunDir, relative(runDir, screenshotFull).split(sep).join('/'));
+  return (whole === undefined ? rest : { ...rest, screenshotFull, ...(whole.top === undefined ? {} : { screenshotFullTop: whole.top }) }) as T;
+}
+
+/** The entries with their full pictures checked against the files of the run, which `buildJudgeSection` does not read. */
+export async function judgedPictures(entries: readonly JudgeEntry[], runDir: string): Promise<JudgeEntry[]> {
+  const realRunDir = await realpath(runDir).catch(() => resolve(runDir));
+  return Promise.all(
+    entries.map(async (entry) => {
+      const wide = await withWhole(entry, runDir, realRunDir);
+      return wide.narrow === undefined ? wide : { ...wide, narrow: await withWhole(wide.narrow, runDir, realRunDir) };
+    }),
+  );
+}
+
+/**
  * The second picture of an entry, when the report names one the pack may name (D444). One that fails the path checks is
  * left out: the spec is judged from the wide picture, and the pack claims no other.
  */
-function narrowOf(input: JudgeInput, runDir: string): Pick<JudgeEntry, 'viewport' | 'narrow'> {
+function narrowOf(report: Report, input: JudgeInput, runDir: string): Pick<JudgeEntry, 'viewport' | 'narrow'> {
   if (input.narrow === undefined) return {};
   const shot = checked(input.narrow.screenshot, 'screenshot', judgeNarrowPath(input.specId));
   if ('problem' in shot) return {};
   const slices = slicesOf(input.narrow.slices, runDir);
-  return { viewport: input.viewport, narrow: { viewport: input.narrow.viewport, screenshot: join(runDir, shot.path), ...(slices === undefined ? {} : { slices }) } };
+  return { viewport: input.viewport, narrow: { viewport: input.narrow.viewport, screenshot: join(runDir, shot.path), ...wholeOf(report, runDir, shot.path), ...(slices === undefined ? {} : { slices }) } };
 }
 
 /** The slices the pack may name. With one left out, the heights of the report are of pictures the agent cannot open, so none is said. */
@@ -171,8 +204,9 @@ export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] 
         invariants: spec.frontmatter.invariants.map(redactText),
         notes: capNotes(redactText(spec.body)),
         screenshot: join(runDir, shot.path),
+        ...wholeOf(report, runDir, shot.path),
         snapshot: join(runDir, text.path),
-        ...narrowOf(input, runDir),
+        ...narrowOf(report, input, runDir),
         ...(input.firstVisit ? { firstVisit: true as const } : {}),
         ...(flowsNotRun.length === 0 ? {} : { flowsNotRun }),
       });
@@ -213,7 +247,8 @@ export function notShown(seen: { shown?: number; of?: number }, pictures: 'slice
   const { shown, of } = seen;
   const [subject, last] = pictures === 'slices' ? ['The slices show', 'the last slice'] : ['The screen shows', 'the screen'];
   if (shown === undefined || of === undefined) return `There may be more of the page below ${last}.`;
-  if (of >= FULL_PAGE_MAX_HEIGHT && shown < of) return `${subject} the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
+  // a height of exactly the cut is read off a full-page picture, so the page is at least that high; more was measured
+  if (of === FULL_PAGE_MAX_HEIGHT && shown < of) return `${subject} the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
   return shown >= of ? `${subject} the whole page.` : `${subject} the top ${shown} px of a page ${of} px high: the last ${of - shown} px are not shown.`;
 }
 
@@ -224,8 +259,14 @@ const bothWidths = (entries: JudgeEntry[]): string[] => {
 
 function screenshotLines(entry: JudgeEntry): string[] {
   const { narrow } = entry;
-  if (narrow === undefined) return [`- Screenshot: ${entry.screenshot}`];
+  const whole = (of: { screenshotFull?: string; screenshotFullTop?: number }, width?: number): string[] => {
+    if (of.screenshotFull === undefined) return [];
+    const label = wholeLabel(of.screenshotFullTop);
+    return [`- ${label.charAt(0).toUpperCase()}${label.slice(1)}${width === undefined ? '' : `, ${width} px wide`}: ${of.screenshotFull}`];
+  };
+  if (narrow === undefined) return [`- Screenshot: ${entry.screenshot}`, ...whole(entry)];
   const both = [`- Screenshot, ${entry.viewport} px wide: ${entry.screenshot}`, `- Screenshot of the same page, ${narrow.viewport} px wide: ${narrow.screenshot}`];
+  both.push(...whole(entry, entry.viewport), ...whole(narrow, narrow.viewport));
   if (narrow.slices === undefined) return both;
   return [...both, `- Slices of the ${narrow.viewport} px page, from the top: ${narrow.slices.screenshots.join(', ')}`, `- ${notShown(narrow.slices)}`];
 }

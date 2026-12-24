@@ -320,7 +320,8 @@ export interface JudgeInput {
     screenshot: string;
     /**
      * The slices of the whole page that the page pass took at this width (D442): `shown` is the height in px they show
-     * together and `of` the height of the page (at most `FULL_PAGE_MAX_HEIGHT`). `of` is absent for a box that scrolls
+     * together and `of` the height of the page (`FULL_PAGE_MAX_HEIGHT` where only the full picture tells it: at least
+     * that high). `of` is absent for a box that scrolls
      * inside the page, and both are when a picture could not be read.
      */
     slices?: { screenshots: string[]; shown?: number; of?: number };
@@ -436,10 +437,12 @@ export interface PageResult {
   screenshot?: string;
   /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
   screenshotFull?: string;
-  /** The first slices of the page from the top, `screenshots/<key>-part<n>.png` (at most three), relative to the run directory; `kind: 'page'` only (D442). */
+  /** The slices of the page from the top to its end or to the limit of the width (12,000 or 7,000 px), `screenshots/<key>-part<n>.png`, relative to the run directory; `kind: 'page'` only (D442). */
   screenshotParts?: string[];
-  /** `screenshotParts` are of a box that scrolls inside the page (an app shell), each as high as the window (D442). */
+  /** A box scrolls inside the page (an app shell): `screenshotFull` is its first screen, and `screenshotParts`, where taken, are of the box, each as high as the window (D442). */
   innerScroller?: true;
+  /** Where `screenshotParts` stop short of the page: the px they reach, and the height of the page (of the box, with `innerScroller`). */
+  slicesEnd?: { at: number; of: number };
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;

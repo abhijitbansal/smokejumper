@@ -31,9 +31,27 @@ describe('the rules of a plan pack', () => {
     expect(lines).toContain('- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.');
   });
 
+  it('say that a Select of a drop-down list names the list', async () => {
+    const { md } = await packOf([planned('/a')]);
+    expect(md).toContain('In a drop-down list name the list: `Select <option> from <field label>`; `Select <option>` alone is for a radio button.');
+  });
+
   it('say at which width flows run', async () => {
     const { lines } = await packOf([planned('/a')]);
     expect(lines).toContain('- A run plays each flow once, at the widest width of the config (1440 px). The page checks run at 375 and 1440 px.');
+  });
+
+  it.each([
+    ['two widths', [1440, 375], '- An invariant is judged at 1440 px and at 375 px too: write only what holds at both.'],
+    ['three widths, the widest and the narrowest of them', [768, 1440, 390], '- An invariant is judged at 1440 px and at 390 px too: write only what holds at both.'],
+  ])('say that a rule must hold on the phone picture too, with %s', async (_what, widths, line) => {
+    const { lines } = await packOf([planned('/a')], { widths });
+    expect(lines).toContain(line);
+  });
+
+  it('say nothing of a second width for a config with one', async () => {
+    const { md } = await packOf([planned('/a')], { widths: [1440] });
+    expect(md).not.toContain('An invariant is judged at');
   });
 
   it('say nothing of widths when the pack has none', async () => {

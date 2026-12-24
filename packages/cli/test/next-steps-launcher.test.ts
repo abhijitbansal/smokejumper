@@ -1,5 +1,5 @@
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { launcherPrefix, prefixFor } from '../src/next-steps/launcher';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -63,5 +63,34 @@ describe('launcherPrefix', () => {
     await writeFile(entry, '// cli');
     expect(await launcherPrefix({ env: { PATH: join(dir, 'empty') }, entryFile: entry })).toBe(NPX);
     expect(await launcherPrefix({ env: {}, entryFile: entry })).toBe(NPX);
+  });
+});
+
+describe('the prefix of a tool installed in the project', () => {
+  const NPM = 'npm/11.5.1 npx/11.5.1 node/v24.7.0';
+  /** A project folder with the file at `entry` in it; the run starts in `from`. */
+  async function installed(entry: string, from = '.', userAgent: string | undefined = NPM): Promise<string> {
+    const root = await makeTempDir('sj-launch-');
+    await mkdir(join(root, dirname(entry)), { recursive: true });
+    await mkdir(join(root, from), { recursive: true });
+    await writeFile(join(root, entry), '// cli');
+    return launcherPrefix({ env: userAgent === undefined ? { PATH: '/nowhere' } : { npm_config_user_agent: userAgent }, entryFile: join(root, entry), cwd: join(root, from) });
+  }
+
+  it.each([
+    ['npm installed it', 'node_modules/smokejumper/dist/cli.js', '.', NPM],
+    ['pnpm installed it', 'node_modules/.pnpm/smokejumper@0.5.0/node_modules/smokejumper/dist/cli.js', '.', NPM],
+    ['the run starts in a folder of the project', 'node_modules/smokejumper/dist/cli.js', 'packages/web', NPM],
+    ['node runs the installed file', 'node_modules/smokejumper/dist/cli.js', '.', undefined],
+  ])('is npx --no-install, which never downloads, when %s', async (_what, entry, from, userAgent) => {
+    expect(await installed(entry, from, userAgent)).toBe('npx --no-install smokejumper');
+  });
+
+  it.each([
+    ['the npx cache holds the file', 'cache/_npx/1a2b/node_modules/smokejumper/dist/cli.js', '.'],
+    ['a global install holds it', 'lib/node_modules/smokejumper/dist/cli.js', 'work'],
+    ['the file is a checkout of the tool', 'packages/cli/dist/cli.js', '.'],
+  ])('stays npx smokejumper when %s', async (_what, entry, from) => {
+    expect(await installed(entry, from)).toBe(NPX);
   });
 });

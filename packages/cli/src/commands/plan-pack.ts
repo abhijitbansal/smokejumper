@@ -192,7 +192,7 @@ const RULES = [
   `- \`summary\` (optional): what the page shows and does, in a few sentences, 1 to ${MAX_SUMMARY_CHARS} characters. It is saved in the spec for the next reader; leave it out when the page gives you too little to say.`,
   '- `criticality` (optional): `high`, `normal` or `low`, how much it matters when this page breaks. Leave it out when you cannot tell; a spec without it reads as `normal`.',
   `- \`tags\` (optional): at most ${MAX_TAGS} short labels that group the routes of this site, such as \`billing\` or \`account\`. Each is lowercase letters, digits and hyphens, 1 to 32 characters, starting with a letter or a digit, and none is repeated. Leave it out when no label fits.`,
-  '- Write each step in one of these forms where you can, with the exact visible text from the page text file: `Click <button or link text>`, `Fill <field label> with <value>`, `Select <option>` or `Select <option> from <field label>`, `Check <checkbox label>`, `Uncheck <checkbox label>`, `Press Enter` (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space, Backspace) and `Go to /<path>`. Put a name in double quotes when it contains "with", "as", "into", "in" or "from". Write `expect` as `shows "<exact visible text>"` or `URL contains /<path>`, joined with "and" when both apply.',
+  '- Write each step in one of these forms where you can, with the exact visible text from the page text file: `Click <button or link text>`, `Fill <field label> with <value>`, `Select <option>` or `Select <option> from <field label>`, `Check <checkbox label>`, `Uncheck <checkbox label>`, `Press Enter` (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space, Backspace) and `Go to /<path>`. In a drop-down list name the list: `Select <option> from <field label>`; `Select <option>` alone is for a radio button. Put a name in double quotes when it contains "with", "as", "into", "in" or "from". Write `expect` as `shows "<exact visible text>"` or `URL contains /<path>`, joined with "and" when both apply.',
   '- A `URL contains` path is compared by whole segments with the path and query of the address: `/x` also matches `/x/42`, `/x.html` and `/x/index.html` but not `/x-error`, and a `#` part of the address counts only when the path you write has one (`/docs#install`).',
   '- A code such as `\\u{200B}` in a page text file stands for a hidden character of the page. Never put one into a step or an `expect`: the page does not show it, so a run would not find that text. Use other visible words.',
   '- Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real people or change account security settings. Leave a flow out rather than guess at one.',
@@ -217,6 +217,8 @@ function runLines(widths: readonly number[] | undefined): string[] {
   if (widths !== undefined && widths.length > 0) {
     const ascending = [...widths].sort((a, b) => a - b);
     lines.push(`- A run plays each flow once, at the widest width of the config (${ascending.at(-1)} px). The page checks run at ${listed(ascending.map(String))} px.`);
+    // the review of a run judges an invariant on the pictures of both widths (D444)
+    if (ascending.length > 1) lines.push(`- An invariant is judged at ${ascending.at(-1)} px and at ${ascending[0]} px too: write only what holds at both.`);
   }
   return lines;
 }

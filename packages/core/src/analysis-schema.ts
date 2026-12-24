@@ -8,8 +8,15 @@ export const MAX_ANOMALY_CITES = 10;
 /** The most characters of the `route` of an anomaly: a longer route of a run cannot be named by an answer. */
 export const MAX_ANOMALY_ROUTE_CHARS = 500;
 
+/** A field an anomaly cannot do without: absent, empty or blank, the error says what belongs there. */
+const said = (what: string, max: number) => {
+  const missing = `missing: ${what}`;
+  return z.string({ error: (issue) => (issue.input === undefined ? missing : undefined) }).regex(/\S/, missing).max(max);
+};
+
 /**
- * An anomaly as the answer file writes it: closed, so a misspelt key is an error the writer can fix. `cites` is what it
+ * An anomaly as the answer file writes it: closed, so a misspelt key is an error the writer can fix. What happens
+ * (`evidence`), why (`cause`) and what to do (`suggestion`) are three answers, and each is asked for. `cites` is what it
  * stands on: a flag id of the pack (`F3`) or a file the pack names, relative to the run directory.
  */
 export const anomalySchema = z
@@ -20,8 +27,9 @@ export const anomalySchema = z
     severity: z.enum(REVIEW_LEVELS),
     confidence: z.enum(REVIEW_LEVELS),
     title: z.string().min(1).max(120),
-    evidence: z.string().min(1).max(1000),
-    suggestion: z.string().min(1).max(500),
+    evidence: said('say what happens (the requests and the numbers)', 1000),
+    cause: said('say why it happens', 500),
+    suggestion: said('say what to do about it', 500),
     cites: z.array(z.string().min(1).max(500)).min(1).max(MAX_ANOMALY_CITES),
   })
   .strict();
@@ -50,7 +58,12 @@ export const analysisAnswerSchema = z
   })
   .strict();
 
+/** The answer of a pack that was written before an anomaly named its cause (0.5.0 and before): the same, but for that. */
+const uncausedAnswerSchema = analysisAnswerSchema.extend({ anomalies: z.array(anomalySchema.partial({ cause: true })).max(MAX_ANOMALIES) });
+
 export type Anomaly = z.infer<typeof anomalySchema>;
+/** An anomaly as `validateAnalysisAnswer` returns it: without a cause only when the context says the pack asked for none. */
+export type ReadAnomaly = Omit<Anomaly, 'cause'> & { cause?: string | undefined };
 export type StoredAnomaly = z.infer<typeof storedAnomalySchema>;
 export type AnalysisAnswer = z.infer<typeof analysisAnswerSchema>;
 
@@ -62,9 +75,11 @@ export interface AnalysisAnswerContext {
   routes: string[];
   widths: number[];
   citable: string[];
+  /** the pack of the run was written before answers named a cause: an anomaly without one is taken */
+  causeOptional?: boolean;
 }
 
-export type AnalysisAnswerResult = { ok: true; answer: AnalysisAnswer } | { ok: false; errors: string[] };
+export type AnalysisAnswerResult = { ok: true; answer: Omit<AnalysisAnswer, 'anomalies'> & { anomalies: ReadAnomaly[] } } | { ok: false; errors: string[] };
 
 const FLAG_ID = /^F\d+$/;
 
@@ -97,7 +112,7 @@ const citesHint = (citable: string[]): string => {
  */
 export function validateAnalysisAnswer(raw: unknown, ctx: AnalysisAnswerContext): AnalysisAnswerResult {
   const found: Found[] = [];
-  const parsed = analysisAnswerSchema.safeParse(raw);
+  const parsed = (ctx.causeOptional === true ? uncausedAnswerSchema : analysisAnswerSchema).safeParse(raw);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const index = anomalyIndex(issue.path);

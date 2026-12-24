@@ -1,6 +1,6 @@
 /**
  * What `plan --ingest` can tell about a flow from the page text of its pack, before any run takes a step: a `Click` that
- * names no element or several, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
+ * names no element or several, a `Select` of a drop-down list that does not name the list, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
  * stays accepted, and the run decides. Steps and sentences are parsed by the rules the run uses (`@smokejumper/ai`), and
  * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled, but
  * that plain links to one address count as one (`flow-places.ts` in `@smokejumper/ai`), unless the step deletes or signs
@@ -21,6 +21,8 @@ interface Node {
   text?: string;
   /** a link's address, as the page wrote it */
   url?: string;
+  /** the element this one stands directly in */
+  parent?: Node;
 }
 
 const NODE = /^\s*- (.*)$/;
@@ -68,6 +70,8 @@ function nodesOf(snapshot: string): Node[] {
     }
     const node = nodeOf(item);
     if (node === null) continue;
+    const parent = open.at(-1)?.node;
+    if (parent !== undefined) node.parent = parent;
     nodes.push(node);
     open.push({ indent, node });
   }
@@ -197,6 +201,40 @@ function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean, pageURL:
   return `${said}nothing on the page as the pack has it is named "${click.name}"`;
 }
 
+/** The choice a `Select` step names with no list; `null` for any other step. */
+function choiceAlone(step: string): string | null {
+  const alternatives = parseStepRule(step) ?? [];
+  if (alternatives.some((alt) => alt.kind === 'select')) return null;
+  const option = alternatives.find((alt) => alt.kind === 'click' && 'role' in alt.target && alt.target.role === 'option');
+  return option !== undefined && 'target' in option && option.target !== undefined && 'name' in option.target ? squeezed(option.target.name) : null;
+}
+
+/** The `combobox` whose closed list holds `node`, groups and all; none for a choice that stands in an open `listbox`. */
+function closedListOf(node: Node): Node | undefined {
+  for (let held = node.parent; held !== undefined && held.role !== 'listbox'; held = held.parent) if (held.role === 'combobox') return held;
+  return undefined;
+}
+
+/**
+ * A choice of a drop-down list shows only in the list: a run cannot click it, so a `Select` must name the list. Said only
+ * when the page text holds every choice of that name in the closed list of a `combobox` and no radio button has the name;
+ * the choices of an open list stand in a `listbox` and are clicked.
+ */
+function selectWarnings(flow: Flow, nodes: readonly Node[]): string[] {
+  return flow.steps.flatMap((step) => {
+    const choice = choiceAlone(step);
+    if (choice === null) return [];
+    const named = (role: string): Node[] => nodes.filter((n) => n.role === role && n.name?.toLowerCase() === choice.toLowerCase());
+    const held = named('option').map(closedListOf);
+    if (named('radio').length > 0 || held.length === 0 || held.includes(undefined)) return [];
+    const lists = new Set(held.map((list) => list?.name));
+    const list = lists.size === 1 ? [...lists][0] : undefined;
+    const of = list === undefined ? 'a drop-down list' : `the drop-down list "${redactText(list)}"`;
+    const from = list === undefined ? '<the name of the list>' : redactText(list);
+    return [`"${step}": "${choice}" is a choice of ${of}, which a run cannot take by the choice alone: write Select "${choice}" from "${from}"`];
+  });
+}
+
 function expectWarning(flow: Flow, nodes: readonly Node[], url: string, baseURL: string): string | null {
   const assertions = flow.expect === undefined ? null : parseExpectRule(flow.expect);
   if (assertions === null) return null;
@@ -224,7 +262,7 @@ export async function flowWarnings(planDir: string, route: PlanPackRoute, flows:
   if (snapshot === null) return [];
   const nodes = nodesOf(snapshot);
   return flows.flatMap((flow) =>
-    [clickWarning(flow, nodes, route.textCut === true, route.url), expectWarning(flow, nodes, route.url, baseURL)]
+    [clickWarning(flow, nodes, route.textCut === true, route.url), ...selectWarnings(flow, nodes), expectWarning(flow, nodes, route.url, baseURL)]
       .filter((warning) => warning !== null)
       .map((warning) => `warning: ${plainLine(redactText(route.route))}, flow ${plainLine(flow.id)}: ${plainLine(warning)}\n`),
   );

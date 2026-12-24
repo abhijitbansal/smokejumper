@@ -1,9 +1,11 @@
 import { realpath } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 
 /** What a hint says when it cannot tell how the tool was started: it works from a project install, from the npx cache and from a global install. */
 export const NPX_PREFIX = 'npx smokejumper';
 const BARE_PREFIX = 'smokejumper';
+/** For a tool installed in the project: `npx` then runs that one and never downloads another. */
+const NO_INSTALL_PREFIX = 'npx --no-install smokejumper';
 
 /**
  * The words a person types before a command. A package manager that starts the tool (`npx`, `npm exec`, `pnpm exec`, `yarn`, `bun`)
@@ -33,16 +35,27 @@ async function firstOnPath(pathVariable: string | undefined): Promise<string | n
   return null;
 }
 
+/** Whether `running` is in the `node_modules` of `cwd` or of a folder above it: an install `npx` finds from `cwd`. */
+function isInProject(running: string, cwd: string): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (running.startsWith(join(dir, 'node_modules') + sep)) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
 /**
  * How the person ran the tool, as the prefix of a hint's commands. `entryFile` is the file this process runs (the io's `entryFile`).
  * It is `smokejumper` only when no package manager started the tool and the first `smokejumper` on the path is that same file
- * (a global install, or a `node_modules/.bin` on the path). Everything else, and every case where the answer is unknown (no entry
- * file, no path, Windows), is `npx smokejumper`, the text `init` always printed.
+ * (a global install, or a `node_modules/.bin` on the path). Else, a file installed in the project of `cwd` is run with
+ * `npx --no-install`. Everything else, and every case where the answer is unknown (no entry file, Windows), is
+ * `npx smokejumper`, the text `init` always printed.
  */
-export async function launcherPrefix(input: { env: Readonly<Record<string, string | undefined>>; entryFile?: string; platform?: NodeJS.Platform }): Promise<string> {
+export async function launcherPrefix(input: { env: Readonly<Record<string, string | undefined>>; entryFile?: string; cwd?: string; platform?: NodeJS.Platform }): Promise<string> {
   const userAgent = input.env['npm_config_user_agent'];
   const { entryFile } = input;
-  if (entryFile === undefined || input.platform === 'win32' || (userAgent !== undefined && userAgent !== '')) return prefixFor({ userAgent, typedAsIs: false });
-  const [onPath, running] = await Promise.all([firstOnPath(input.env['PATH']), realOrNull(entryFile)]);
-  return prefixFor({ userAgent, typedAsIs: onPath !== null && onPath === running });
+  if (entryFile === undefined || input.platform === 'win32') return prefixFor({ userAgent, typedAsIs: false });
+  const byManager = userAgent !== undefined && userAgent !== '';
+  const [onPath, running, cwd] = await Promise.all([byManager ? null : firstOnPath(input.env['PATH']), realOrNull(entryFile), input.cwd === undefined ? null : realOrNull(input.cwd)]);
+  const prefix = prefixFor({ userAgent, typedAsIs: onPath !== null && onPath === running });
+  return prefix === NPX_PREFIX && running !== null && cwd !== null && isInProject(running, cwd) ? NO_INSTALL_PREFIX : prefix;
 }

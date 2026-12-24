@@ -137,14 +137,110 @@ describe('the full-page picture and its slices', () => {
     expect(existsSync(join(runDir, 'screenshots/test@1440-part1.png'))).toBe(false);
   });
 
-  it('cuts the top of the page into three slices of 1,400 px, in order', async () => {
+  const partsOf = (key: string, n: number): string[] => Array.from({ length: n }, (_v, i) => `screenshots/${key}-part${i + 1}.png`);
+
+  it('cuts the page into slices of 1,400 px down to its end, in order', async () => {
     const { result, runDir } = await pass(page(`${block(1400, '#f00')}${block(1400, '#0f0')}${block(1400, '#00f')}${block(800, '#000')}`));
-    const parts = [1, 2, 3].map((n) => `screenshots/test@1440-part${n}.png`);
+    const parts = partsOf('test@1440', 4);
     expect(result.page.screenshotParts).toEqual(parts);
-    expect(parts.map((p) => pngSize(join(runDir, p)))).toEqual([{ width: 1440, height: 1400 }, { width: 1440, height: 1400 }, { width: 1440, height: 1400 }]);
-    expect(parts.map((p) => topLeft(join(runDir, p)))).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
-    expect(existsSync(join(runDir, 'screenshots/test@1440-part4.png'))).toBe(false);
+    expect(parts.map((p) => pngSize(join(runDir, p)))).toEqual([1400, 1400, 1400, 800].map((height) => ({ width: 1440, height })));
+    expect(parts.map((p) => topLeft(join(runDir, p)))).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]]);
+    expect(existsSync(join(runDir, 'screenshots/test@1440-part5.png'))).toBe(false);
+    expect(result.page.slicesEnd).toBeUndefined();
     expect(result.warnings).toEqual([]);
+  });
+
+  // a phone is scrolled far, so its slices go as far as the whole-page picture; a wide page costs more per slice
+  it.each([
+    [375, 10, 1200, 12_000],
+    [767, 10, 1200, 12_000],
+    [768, 5, 1400, 7_000],
+    [1440, 5, 1400, 7_000],
+  ])('at %i px ends the slices of a longer page at its limit, and says where and how high the page is', async (width, count, last, at) => {
+    const { result, runDir } = await pass(page(block(15_000)), { width, key: `test@${width}` });
+    expect(result.page.screenshotParts).toEqual(partsOf(`test@${width}`, count));
+    expect(pngSize(join(runDir, `screenshots/test@${width}-part${count}.png`)).height).toBe(last);
+    // a pack quotes the end only when the pictures add up to it
+    expect((result.page.screenshotParts ?? []).reduce((sum, part) => sum + pngSize(join(runDir, part)).height, 0)).toBe(at);
+    expect(result.page.slicesEnd).toEqual({ at, of: 15_000 });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it.each([
+    [375, 12_000, 10],
+    [1440, 7_000, 5],
+  ])('at %i px says nothing of an end for a page of exactly %i px', async (width, height, count) => {
+    const { result } = await pass(page(block(height)), { width, key: `test@${width}` });
+    expect(result.page.screenshotParts).toHaveLength(count);
+    expect(result.page.slicesEnd).toBeUndefined();
+  });
+
+  /** A lazy frame far enough down that only the scroll asks for it, whose page answers after `delayMs`. */
+  const framed = (delayMs: number): Record<string, RouteHandler> => ({
+    ...page(`${block(5600)}<iframe loading="lazy" src="/frame" style="display:block;border:0;width:100%;height:200px"></iframe>${block(1000)}`),
+    '/frame': (_req, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(html(block(200, '#f00')));
+      }, delayMs);
+    },
+  });
+
+  // 1.5 s is longer than the scroll and the first slices take, and 1.5 s inside the wait for frames
+  it('has a frame further down drawn before its slice is taken', async () => {
+    const { result, runDir } = await pass(framed(1500));
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual([255, 0, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('takes the slices all the same when a frame does not answer within the wait', async () => {
+    const { result, runDir } = await pass(framed(30_000));
+    expect(result.page.screenshotParts).toEqual(partsOf('test@1440', 5));
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual([255, 255, 255]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  // The page turns red 2 s after it last scrolled. A wait for a frame is 3 s with the scroll standing still, so the pictures
+  // taken after one are red; with no wait they follow the way back to the top at once and are white.
+  const RED_LATER = `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => document.querySelectorAll('div').forEach((box) => (box.style.background = '#f00')), 2000); })</script>`;
+  const lazyFrame = (style: string) => `<iframe loading="lazy" src="/frame" style="${style}"></iframe>`;
+  const silent: Record<string, RouteHandler> = { '/frame': () => undefined };
+
+  it.each([
+    ['is not displayed', page(`${block(3000)}${lazyFrame('display:none')}${RED_LATER}`)],
+    ['is hidden', page(`${block(8000)}${lazyFrame('visibility:hidden')}${RED_LATER}`)],
+    ['stands below the screens that are scrolled', page(`${block(25_000)}${lazyFrame('display:block')}${RED_LATER}`)],
+  ])('waits for no frame that %s', async (_name, routes) => {
+    const { result, runDir } = await pass({ ...routes, ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).not.toEqual([255, 0, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  /** A frame a script puts into the page at the first scroll, so it is asked for while the frames are watched. */
+  const ADDED = (style: string) =>
+    `<script>addEventListener('scroll', () => { const frame = document.createElement('iframe'); frame.src = '/frame'; frame.style.cssText = '${style};width:300px;height:200px'; document.body.append(frame); }, { once: true })</script>`;
+
+  it.each([
+    ['stands left of the page', 'position:absolute;left:-9999px;top:0'],
+    ['stands above the page', 'position:absolute;left:0;top:-9999px'],
+    ['is fully see-through', 'position:absolute;left:0;top:0;opacity:0'],
+  ])('waits for no frame that %s', async (_name, style) => {
+    const { result, runDir } = await pass({ ...page(`${block(3000)}${ADDED(style)}${RED_LATER}`), ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).not.toEqual([255, 0, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  // positive control for the three above: the same frame on the page is waited for
+  it('waits for a frame a script adds on the page', async () => {
+    const { runDir } = await pass({ ...page(`${block(3000)}${ADDED('position:absolute;left:0;top:0')}${RED_LATER}`), ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part2.png'))).toEqual([255, 0, 0]);
+  });
+
+  it('waits for no frame at a width that gets no slices', async () => {
+    const framedPage = page(`${block(3000)}${lazyFrame('display:block')}${RED_LATER}`);
+    const { result, runDir } = await pass({ ...framedPage, ...silent }, { width: 768, key: 'test@768', runWidths: [375, 768, 1440] });
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(topLeft(join(runDir, 'screenshots/test@768-full.png'))).not.toEqual([255, 0, 0]);
   });
 
   it.each([
@@ -217,10 +313,23 @@ describe('the full-page picture and its slices', () => {
     expect(result.warnings).toEqual([]);
     expect(result.page.innerScroller).toBe(true);
     const parts = (result.page.screenshotParts ?? []).map((p) => join(runDir, p));
-    expect(parts.map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
-    expect(parts.map(pngSize)).toEqual([{ width: 1440, height: 900 }, { width: 1440, height: 900 }, { width: 1440, height: 900 }]);
+    expect(parts.slice(0, 3).map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+    // as many pictures as a wide document gets, each as high as the window
+    expect(parts.map(pngSize)).toEqual(Array.from({ length: 5 }, () => ({ width: 1440, height: 900 })));
+    expect(result.page.slicesEnd).toEqual({ at: 4500, of: 8710 });
     expect(asked(server)).toContain('/foot.gif');
     expect(left).toBe(0);
+  });
+
+  // a reader of the report must know that the full-page picture of such a page is its first screen
+  it.each<[string, () => Partial<PagePassInput>]>([
+    ['at a width that gets no slices', () => ({ width: 768, key: 'test@768', runWidths: [375, 768, 1440] })],
+    ['when too little of the run is left to slice it', () => ({ perf: perf(29_000) })],
+  ])('marks a page that scrolls inside a box %s', async (_name, over) => {
+    const { result } = await pass(shell(), over());
+    expect(result.page.screenshotFull).toBeDefined();
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(result.page.innerScroller).toBe(true);
   });
 
   /** A box of `width` px and 900 px high that holds `content` px, and `below` px of page under it. */
@@ -244,12 +353,12 @@ describe('the full-page picture and its slices', () => {
   });
 
   it.each([
-    [375, ['screenshots/test@375-part1.png', 'screenshots/test@375-part2.png', 'screenshots/test@375-part3.png']],
+    [375, 6],
     [768, undefined],
-    [1440, ['screenshots/test@1440-part1.png', 'screenshots/test@1440-part2.png', 'screenshots/test@1440-part3.png']],
-  ])('saves slices at the narrowest and the widest width of the run only: %i px', async (width, parts) => {
+    [1440, 5],
+  ])('saves slices at the narrowest and the widest width of the run only: %i px', async (width, count) => {
     const { result, server } = await pass({ ...page(`${block(6000)}${lazy('/foot.gif')}`), '/foot.gif': gif() }, { width, key: `test@${width}`, runWidths: [375, 768, 1440] });
-    expect(result.page.screenshotParts).toEqual(parts);
+    expect(result.page.screenshotParts).toEqual(count === undefined ? undefined : partsOf(`test@${width}`, count));
     // positive control: the page of every width is scrolled for its full-page picture
     expect(asked(server)).toContain('/foot.gif');
     expect(result.page.screenshotFull).toBe(`screenshots/test@${width}-full.png`);
@@ -298,7 +407,7 @@ describe('the full-page picture and its slices', () => {
   it('scrolls and slices with more of the run left (positive control)', async () => {
     const { result, server } = await pass(longPage(), { perf: perf(600_000) });
     expect(asked(server)).toContain('/foot.gif');
-    expect(result.page.screenshotParts).toHaveLength(3);
+    expect(result.page.screenshotParts).toHaveLength(5);
     expect(result.warnings).toEqual([]);
   });
 
@@ -319,7 +428,7 @@ describe('the full-page picture and its slices', () => {
       };
     });
   };
-  const pictures = (runDir: string): string[] => ['-full', '-part1', '-part2', '-part3'].filter((n) => existsSync(join(runDir, `screenshots/test@1440${n}.png`)));
+  const pictures = (runDir: string): string[] => ['-full', '-part1', '-part2', '-part3', '-part4', '-part5'].filter((n) => existsSync(join(runDir, `screenshots/test@1440${n}.png`)));
 
   it.each([
     ['another path, while it is scrolled', page(`${block(6000)}<script>addEventListener('scroll', () => history.pushState({}, '', '/moved'))</script>`), undefined, 'to /moved'],

@@ -455,9 +455,11 @@ describe('flow pass', () => {
       try {
         const { outcome } = await runAt(site, [375, 1440], { captureJudgeInputs: true }, true);
         const slices = outcome.judgeInputs[0]?.narrow?.slices;
-        expect(slices?.screenshots).toEqual(['screenshots/shop@375-part1.png', 'screenshots/shop@375-part2.png', 'screenshots/shop@375-part3.png']);
-        expect(slices?.shown).toBe(3600);
-        expect(slices?.of).toBeGreaterThan(3600);
+        // to the end of the page: the slices together are as high as the page, which is past the three of 0.5.0
+        expect(slices?.screenshots).toEqual([1, 2, 3, 4, 5].map((n) => `screenshots/shop@375-part${n}.png`));
+        expect(slices?.shown).toBe(slices?.of);
+        expect(slices?.of).toBeGreaterThan(4800);
+        expect(slices?.of).toBeLessThanOrEqual(6000);
       } finally {
         await site.close();
       }
