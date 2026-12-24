@@ -8,6 +8,7 @@ import { escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
+import { lossesOf } from './fix-order';
 import { criticalityChip, levelChip, panel } from './parts';
 import { THEME } from './theme';
 import { moreLikeIt, thingOf } from './thing';
@@ -29,16 +30,16 @@ function groupCriticality(ctx: PageCtx, g: FindingGroup): Criticality {
 }
 
 /**
- * Severity first (it is what the check measured), then the owner's word for the route (criticality), then the group that stands
- * on more routes, then the id so the order never moves between two renders (D336).
+ * What the visitor loses first (`fix-order.ts`), then the group that stands on more routes, then severity (what the check
+ * measured), then the owner's word for the route (criticality), then the id so the order never moves between two renders.
  */
-function byFixOrder(ctx: PageCtx, a: FindingGroup, b: FindingGroup): number {
-  return (
+function byFixOrder(ctx: PageCtx, lossOf: (g: FindingGroup) => number): (a: FindingGroup, b: FindingGroup) => number {
+  return (a, b) =>
+    lossOf(a) - lossOf(b) ||
+    b.routes.length - a.routes.length ||
     SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
     CRITICALITY_RANK[groupCriticality(ctx, a)] - CRITICALITY_RANK[groupCriticality(ctx, b)] ||
-    b.routes.length - a.routes.length ||
-    (a.first.id < b.first.id ? -1 : a.first.id > b.first.id ? 1 : 0)
-  );
+    (a.first.id < b.first.id ? -1 : a.first.id > b.first.id ? 1 : 0);
 }
 
 /** The URLs of the group's first route only: another route of the group is said by `seenOn`, never as a URL of this one. */
@@ -88,7 +89,8 @@ function cardsOf(sorted: readonly FindingGroup[]): Card[] {
       continue;
     }
     const into = card.group;
-    card.group = { ...into, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
+    const severity = SEVERITY_RANK[g.severity] < SEVERITY_RANK[into.severity] ? g.severity : into.severity;
+    card.group = { ...into, severity, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
     card.groups.push(g);
   }
   return cards;
@@ -140,7 +142,10 @@ export function fixList(ctx: PageCtx): string {
   const must = live.filter((g) => groupLevel(g) === 'must');
   const suggest = live.filter((g) => groupLevel(g) === 'should');
   const suggestions = must.length === 0;
-  const cards = cardsOf((suggestions ? suggest : must).sort((a, b) => byFixOrder(ctx, a, b)));
+  const listed = suggestions ? suggest : must;
+  const inOrder = byFixOrder(ctx, lossesOf(listed));
+  // a card of several groups stands on their routes together, so the cards are put in order once more
+  const cards = cardsOf(listed.sort(inOrder)).sort((a, b) => inOrder(a.group, b.group));
   if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
   const shown = cards.slice(0, THEME.layout.fixesShown);
   // every count on the page is of groups: a card of three counts three
