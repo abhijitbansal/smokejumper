@@ -119,7 +119,7 @@ describe('compareLines: what was checked', () => {
 
 describe('compareText: the end of the compare line of a run', () => {
   const extras = (compared: ComparedRun): CompareExtras => ({ runs: [compared], selected: null, history: [], historyCut: false, trends: [], trendsTotal: 0 });
-  const BASE = '0 new, 0 fixed, 0 still there since then-ref';
+  const BASE = '0 new findings, 0 fixed, 0 still there since then-ref';
 
   it('ends with the counts of what was checked less and judged more softly', () => {
     const changes = [LESS, change('step', 'less', { count: 2, flow: 'pay' }), SOFT];

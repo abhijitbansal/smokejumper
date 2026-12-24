@@ -41,7 +41,7 @@ function names(got: Surfaces, message: string, why: string): void {
 
 describe('a failing problem that was accepted in the baseline', () => {
   const run = () => surfaces(passing(reportOf(NOW, cartWith(boom)), accepted), failed());
-  const SENTENCE = 'Passes now, but 1 problem that failed the earlier run was accepted in the baseline.';
+  const SENTENCE = 'Passes now, but 1 finding that failed the earlier run was accepted in the baseline.';
 
   it('makes the headline although nothing is less or softer', async () => {
     const got = await run();
@@ -51,20 +51,22 @@ describe('a failing problem that was accepted in the baseline', () => {
     expect(got.overview).toContain(SENTENCE);
     expect(got.terminal.split('\n')[1]).toBe(SENTENCE);
     expect(got.markdown).toContain(`**${SENTENCE}**`);
+    // the list under it counts what a comparison counts, in the same word as the sentence
+    expect(got.markdown).toContain('Not fixed, and not failing now: 1 finding that failed the earlier run.');
   });
 
   it('is named, and counted at the end of the closing line', async () => {
     const got = await run();
 
     names(got, 'TypeError boom', 'accepted in the baseline');
-    expect(got.closing.endsWith('; accepted in the baseline: 1 problem that failed then')).toBe(true);
+    expect(got.closing.endsWith('; accepted in the baseline: 1 finding that failed then')).toBe(true);
     expect(got.run.fixed.total).toBe(0);
   });
 
   it('is not followed by a result sentence that says nothing changed', async () => {
     const got = await run();
 
-    expect(got.page).toContain('Nothing is new, fixed, slower or faster since then. 1 problem that failed the earlier run does not fail this one, and is not fixed.');
+    expect(got.page).toContain('Nothing is new, fixed, slower or faster since then. 1 finding that failed the earlier run does not fail this one, and is not fixed.');
   });
 });
 
@@ -72,10 +74,10 @@ describe('a failing problem that is ignored now', () => {
   it('makes the headline, is named once and is not in the list of the other ignored ones', async () => {
     const got = await surfaces(passing(reportOf(NOW, cartWith(boom)), ignored), failed());
 
-    for (const said of ALL(got)) expect(said).toContain('1 problem that failed the earlier run is ignored now.');
+    for (const said of ALL(got)) expect(said).toContain('1 finding that failed the earlier run is ignored now.');
     names(got, 'TypeError boom', 'ignored now');
     expect(got.run.coverage?.ignoredNow.total).toBe(0);
-    expect(got.closing.endsWith('; ignored now: 1 problem that failed then')).toBe(true);
+    expect(got.closing.endsWith('; ignored now: 1 finding that failed then')).toBe(true);
   });
 
   it('a warning that is ignored now is a list and no headline (near miss)', async () => {
@@ -96,11 +98,11 @@ describe('a failing problem that was not looked for', () => {
 
     for (const said of [got.warn, got.terminal, got.markdown]) {
       expect(said).toContain('1 route was left out by exclude.');
-      expect(said).toContain('1 problem that failed the earlier run was not looked for.');
+      expect(said).toContain('1 finding that failed the earlier run was not looked for.');
     }
     expect(got.overview).toContain('Passes now, but it checked less');
     names(got, 'TypeError boom', 'its page was left out');
-    expect(got.closing.endsWith('; not checked: 1 problem that failed then')).toBe(true);
+    expect(got.closing.endsWith('; not checked: 1 finding that failed then')).toBe(true);
   });
 
   it('by a check that is off', async () => {
@@ -122,7 +124,7 @@ describe('a failing problem that was not looked for', () => {
     const got = await surfaces(green(at('/cart'), { asked: [cart('the page shows')], flows: [paid('the page shows', 'passed')] }), then);
 
     expect(got.run.coverage?.changes).toEqual([]);
-    for (const said of ALL(got)) expect(said).toContain('Passes now, but 1 problem that failed the earlier run was not looked for.');
+    for (const said of ALL(got)) expect(said).toContain('Passes now, but 1 finding that failed the earlier run was not looked for.');
     names(got, 'flow pay: the total is not 30', 'its spec no longer asks for it');
   });
 });
@@ -133,10 +135,10 @@ describe('a spec that went back to draft', () => {
     const now = passing(reportOf(NOW, cartWith(boom), asked('draft')), () => ({ gating: false }));
     const got = await surfaces(now, failed(asked('approved')));
 
-    expect(got.warn).toContain('The spec of /cart went from approved to draft. 1 problem that failed the earlier run no longer fails the run.');
+    expect(got.warn).toContain('The spec of /cart went from approved to draft. 1 finding that failed the earlier run no longer fails the run.');
     expect(got.warn.match(/draft/g)).toHaveLength(1);
     names(got, 'TypeError boom', 'its spec is a draft now');
-    expect(got.closing.endsWith('; no longer failing: 1 problem that failed then')).toBe(true);
+    expect(got.closing.endsWith('; no longer failing: 1 finding that failed then')).toBe(true);
   });
 });
 
@@ -149,15 +151,15 @@ describe('several reasons at once', () => {
   it('are one sentence with a count of each', async () => {
     const got = await both();
 
-    for (const said of ALL(got)) expect(said).toContain('2 problems that failed the earlier run no longer fail: 1 accepted in the baseline, 1 ignored now.');
-    expect(got.closing.endsWith('; no longer failing, not fixed: 2 problems that failed then')).toBe(true);
+    for (const said of ALL(got)) expect(said).toContain('2 findings that failed the earlier run no longer fail: 1 accepted in the baseline, 1 ignored now.');
+    expect(got.closing.endsWith('; no longer failing, not fixed: 2 findings that failed then')).toBe(true);
     names(got, 'TypeError boom', 'ignored now');
     names(got, 'bang', 'accepted in the baseline');
   });
 });
 
 describe('runs that get no headline', () => {
-  const SENTENCE = '1 problem that failed the earlier run was not looked for.';
+  const SENTENCE = '1 finding that failed the earlier run was not looked for.';
 
   it.each([
     ['a run narrowed to some specs', green(at('/a'), { asked: [spec('cart', '/cart', { run: 'not-chosen' }), spec('home', '/a')] })],
@@ -171,7 +173,7 @@ describe('runs that get no headline', () => {
       expect(said).toContain(SENTENCE);
       expect(said).not.toContain('Passes now');
     }
-    expect(got.closing.endsWith('; not checked: 1 problem that failed then')).toBe(true);
+    expect(got.closing.endsWith('; not checked: 1 finding that failed then')).toBe(true);
   });
 });
 
@@ -186,7 +188,7 @@ describe('many such problems', () => {
     expect(got.terminal.match(/ is wide /g)).toHaveLength(20);
     expect(got.markdown.match(/ is wide /g)).toHaveLength(20);
     for (const said of [got.page, got.terminal, got.markdown]) expect(said).toContain('and 5 more');
-    expect(got.warn).toContain('25 problems that failed the earlier run were accepted in the baseline.');
+    expect(got.warn).toContain('25 findings that failed the earlier run were accepted in the baseline.');
   });
 });
 

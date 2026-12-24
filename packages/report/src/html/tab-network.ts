@@ -9,7 +9,7 @@
  */
 import type { Finding } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
+import { groupByKey, seenOn, type FindingGroup } from '../groups';
 import { requestRaw, requestReason } from '../request-reason';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
@@ -62,8 +62,9 @@ const detail = (f: Finding, key: string): number | null => {
   return isNumber(value) ? value : null;
 };
 
-/** The groups of the perf findings of one rule that are not ignored. */
-const groupsOf = (ctx: PageCtx, rule: string): FindingGroup[] => ctx.groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed' && g.first.details?.ruleId === rule);
+/** The groups of the perf findings of one rule that are not ignored, one for each `groupKey`: a row is a call or a page, not a card. */
+const groupsOf = (ctx: PageCtx, rule: string): FindingGroup[] =>
+  groupByKey(ctx.report.findings).filter((g) => g.first.source === 'perf' && g.status !== 'suppressed' && g.first.details?.ruleId === rule);
 
 /** What a finding of the three rules says: the times or sizes of the check against the run's own limit. A finding that holds no number says what the check wrote. */
 function findingText(ctx: PageCtx, kind: Exclude<NetRowKind, 'failed'>, f: Finding): string {

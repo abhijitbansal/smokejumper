@@ -35,11 +35,11 @@ function sizesNote({ added, removed, resized }: SizesChanged): string {
 type NoteSentence = 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
 
 export const COMPARE_COPY = {
-  /** The number in the tab strip, short so that all eight tabs fit at 1280 px: what it counts is new problems, against the run the picker shows. */
+  /** The number in the tab strip, short so that all eight tabs fit at 1280 px: what it counts is new findings, against the run the picker shows. */
   tabCount: (n: number) => `${n} new`,
   /** The same count in full, for a screen reader (the name of the tab after its label). */
-  tabName: (n: number) => plural(n, 'new problem'),
-  hint: 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
+  tabName: (n: number) => plural(n, 'new finding'),
+  hint: 'Findings that are new, fixed or still there since an earlier run, and pages that got slower or faster. A finding here is counted once, on however many routes it is; one problem of the header can hold several.',
   /** The command that compares any two runs; the page names it where it explains why a comparison is missing and under the picker. */
   command: 'smokejumper compare',
   /** The command that names the other run: `--with` takes any run of the runs folder. */
@@ -89,29 +89,29 @@ export const COMPARE_COPY = {
   /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
   result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
     const parts: string[] = [];
-    if (c.fresh > 0) parts.push(plural(c.fresh, 'new problem'));
-    if (c.gating > 0) parts.push(`${plural(c.gating, 'problem')} that now ${c.gating === 1 ? 'fails' : 'fail'} the run`);
-    if (c.fixed > 0) parts.push(`${plural(c.fixed, 'problem')} fixed`);
+    if (c.fresh > 0) parts.push(plural(c.fresh, 'new finding'));
+    if (c.gating > 0) parts.push(`${plural(c.gating, 'finding')} that now ${c.gating === 1 ? 'fails' : 'fail'} the run`);
+    if (c.fixed > 0) parts.push(`${plural(c.fixed, 'finding')} fixed`);
     if (c.slower > 0) parts.push(`${plural(c.slower, 'page')} slower`);
     if (c.faster > 0) parts.push(`${plural(c.faster, 'page')} faster`);
     return parts.length === 0 ? 'Nothing is new, fixed, slower or faster since then.' : `Since then: ${parts.join(', ')}.`;
   },
   /** Follows the result sentence, so that "nothing is new or fixed" never stands alone when a failing problem went another way (D423). */
-  notFixed: (n: number) => `${plural(n, 'problem')} that failed the earlier run ${n === 1 ? 'does' : 'do'} not fail this one, and ${n === 1 ? 'is' : 'are'} not fixed.`,
+  notFixed: (n: number) => `${plural(n, 'finding')} that failed the earlier run ${n === 1 ? 'does' : 'do'} not fail this one, and ${n === 1 ? 'is' : 'are'} not fixed.`,
   lists: {
     heading: 'What changed',
     headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}): a change in how problems are matched can show as fixed and new at once`,
     gating: (n: number) => `Fail the run now, and did not then (${n})`,
-    fresh: (n: number) => `New problems (${n})`,
-    fixed: (n: number) => `Fixed problems (${n})`,
+    fresh: (n: number) => `New findings (${n})`,
+    fixed: (n: number) => `Fixed findings (${n})`,
     slower: (n: number) => `Pages that got slower (${n})`,
     faster: (n: number) => `Pages that got faster (${n})`,
     /** The one sentence that closes the lists: what was looked for and is empty (an empty list has no heading of its own). */
     nothingElse: (empty: readonly ('gating' | 'fresh' | 'fixed' | 'slower' | 'faster')[]): string => {
       const parts: string[] = [];
-      if (empty.includes('gating')) parts.push('no problem that fails the run only now');
-      if (empty.includes('fresh')) parts.push('no new problem');
-      if (empty.includes('fixed')) parts.push('no problem fixed');
+      if (empty.includes('gating')) parts.push('no finding that fails the run only now');
+      if (empty.includes('fresh')) parts.push('no new finding');
+      if (empty.includes('fixed')) parts.push('no finding fixed');
       const slower = empty.includes('slower');
       const faster = empty.includes('faster');
       if (slower && faster) parts.push('no page slower or faster');
@@ -147,7 +147,7 @@ export const COMPARE_COPY = {
     rules: (n: number) => `${plural(n, 'rule')} that ${n === 1 ? 'was' : 'were'} on in the earlier run ${n === 1 ? 'is' : 'are'} off in this run`,
     cut: (n: number) => `A list was cut by its own limit in one of the runs on ${plural(n, 'route')}, so a problem there can be missing`,
     problems: (n: number) =>
-      `${plural(n, 'problem')} of the earlier run cannot be called fixed, because this run did not look for ${n === 1 ? 'it' : 'them'}`,
+      `${plural(n, 'finding')} of the earlier run cannot be called fixed, because this run did not look for ${n === 1 ? 'it' : 'them'}`,
   },
   config: {
     heading: 'Settings that differ',
@@ -162,7 +162,7 @@ export const COMPARE_COPY = {
     heading: 'What changed in what was checked',
     see: 'See what changed in what was checked',
     seeShort: 'See what changed',
-    softened: (n: number) => `Problems that no longer fail the run (${n})`,
+    softened: (n: number) => `Findings that no longer fail the run (${n})`,
     ignoredNow: (n: number) => `Ignored now (${n})`,
     specs: (n: number) => `Specs that differ (${n})`,
     notStored: 'The text of this spec is too long for a report to hold, so its lines do not show.',

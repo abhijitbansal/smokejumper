@@ -3,11 +3,14 @@
  * by kind and by route. The lists name no more than the page has room for; the full list is on Findings.
  */
 import type { Finding, Report } from '@smokejumper/core';
-import { CATEGORIES, categoryOf, criticalityOf, isBrowserKey, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
+import { routeCounts } from '../card-counts';
+import { CATEGORIES,categoryOf, criticalityOf, isBrowserKey, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
+import { cardDetails } from './copy-a11y';
+import { lossOf } from './fix-order';
 import { criticalityChip, levelChip, panel } from './parts';
 import { THEME } from './theme';
 import { moreLikeIt, thingOf } from './thing';
@@ -29,16 +32,16 @@ function groupCriticality(ctx: PageCtx, g: FindingGroup): Criticality {
 }
 
 /**
- * Severity first (it is what the check measured), then the owner's word for the route (criticality), then the group that stands
- * on more routes, then the id so the order never moves between two renders (D336).
+ * What the visitor loses first (`fix-order.ts`), then the group that stands on more routes, then severity (what the check
+ * measured), then the owner's word for the route (criticality), then the id so the order never moves between two renders.
  */
-function byFixOrder(ctx: PageCtx, a: FindingGroup, b: FindingGroup): number {
-  return (
+function byFixOrder(ctx: PageCtx): (a: FindingGroup, b: FindingGroup) => number {
+  return (a, b) =>
+    lossOf(a) - lossOf(b) ||
+    b.routes.length - a.routes.length ||
     SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
     CRITICALITY_RANK[groupCriticality(ctx, a)] - CRITICALITY_RANK[groupCriticality(ctx, b)] ||
-    b.routes.length - a.routes.length ||
-    (a.first.id < b.first.id ? -1 : a.first.id > b.first.id ? 1 : 0)
-  );
+    (a.first.id < b.first.id ? -1 : a.first.id > b.first.id ? 1 : 0);
 }
 
 /** The URLs of the group's first route only: another route of the group is said by `seenOn`, never as a URL of this one. */
@@ -74,21 +77,39 @@ function sameAs(g: FindingGroup): string | null {
   return `${titleFor(g)}\u0000${thing?.full ?? ''}`;
 }
 
-/** The groups as cards, in their order: a later group that reads like an earlier one joins it (D447). */
+/**
+ * Failed requests of one other host, on one page, with one status or one failure, are one fix: a host that refuses its images
+ * would else fill the list by itself. The method is part of what failed, so a GET and a POST stay apart. Null for any other
+ * group, for a request to the page's own host (two endpoints of the app are often two faults) and where an address is none.
+ */
+function sameHost(g: FindingGroup): string | null {
+  const { source, request, url } = g.first;
+  if (source !== 'failed-requests' || request === undefined || !URL.canParse(request.url) || !URL.canParse(url)) return null;
+  const { host } = new URL(request.url);
+  if (host === new URL(url).host) return null;
+  const said = request.status ?? request.failure ?? '';
+  return ['host', titleFor(g), host, request.method, said, ...[...g.routes].sort()].join('\u0000');
+}
+
+/**
+ * The groups as cards, in their order: a later group that reads like the first of an earlier card, or failed like it, joins
+ * that card (D447). Only the first group of a card is compared with, so a card never grows through its later ones.
+ */
 function cardsOf(sorted: readonly FindingGroup[]): Card[] {
   const cards: Card[] = [];
-  const byWords = new Map<string, Card>();
+  const byKey = new Map<string, Card>();
   for (const g of sorted) {
-    const words = sameAs(g);
-    const card = words === null ? undefined : byWords.get(words);
+    const keys = [sameAs(g), sameHost(g)].filter((key): key is string => key !== null);
+    const card = keys.map((key) => byKey.get(key)).find((found) => found !== undefined);
     if (card === undefined) {
       const own = { group: g, groups: [g] };
       cards.push(own);
-      if (words !== null) byWords.set(words, own);
+      for (const key of keys) byKey.set(key, own);
       continue;
     }
     const into = card.group;
-    card.group = { ...into, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
+    const severity = SEVERITY_RANK[g.severity] < SEVERITY_RANK[into.severity] ? g.severity : into.severity;
+    card.group = { ...into, severity, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
     card.groups.push(g);
   }
   return cards;
@@ -109,13 +130,21 @@ function fixItem(ctx: PageCtx, card: Card): string {
   const g = card.group;
   const f = g.first;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
-  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g), cardDetails(g.members, f)))}</p></li>`;
 }
 
-/** A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. */
+/**
+ * A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. Where
+ * they name different things, as the files of one dead host do, each link says which.
+ */
 function standsFor({ groups }: Card): string {
   if (groups.length < 2) return '';
-  const items = groups.map((g, i) => `<li><a href="#finding-${e(g.first.id)}">${e(COPY.overview.problemOn(i + 1))} <code>${e(g.first.route)}</code></a></li>`);
+  const things = groups.map((g) => thingOf(g.first));
+  const differ = new Set(things.map((thing) => thing?.full)).size > 1;
+  const items = groups.map((g, i) => {
+    const which = differ ? ` ${e(things[i]?.shown ?? '')}` : '';
+    return `<li><a href="#finding-${e(g.first.id)}">${e(COPY.overview.problemOn(i + 1))} <code>${e(g.first.route)}</code>${which}</a></li>`;
+  });
   return `<details class="also"><summary>${e(COPY.overview.standsFor(groups.length))}</summary><ul>${items.join('')}</ul></details>`;
 }
 
@@ -130,7 +159,9 @@ function named({ groups }: Card): string {
   const here = elementsOn(members, f.route);
   const onPage = here.length > 1 ? COPY.findings.moreHere(moreElementsOn(members, f.route), here.every((m) => m.selector !== undefined)) : moreLikeIt(f);
   const alike = moreAlike(members, f.route);
-  const more = alike > 0 ? COPY.findings.moreAlike(alike) : onPage;
+  // cards of one host that failed alike name one address and count the others
+  const others = f.source === 'failed-requests' ? new Set(groups.map((g) => thingOf(g.first)?.full)).size - 1 : 0;
+  const more = others > 0 ? COPY.overview.moreFromHost(others) : alike > 0 ? COPY.findings.moreAlike(alike) : onPage;
   return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 
@@ -140,7 +171,10 @@ export function fixList(ctx: PageCtx): string {
   const must = live.filter((g) => groupLevel(g) === 'must');
   const suggest = live.filter((g) => groupLevel(g) === 'should');
   const suggestions = must.length === 0;
-  const cards = cardsOf((suggestions ? suggest : must).sort((a, b) => byFixOrder(ctx, a, b)));
+  const listed = suggestions ? suggest : must;
+  const inOrder = byFixOrder(ctx);
+  // a card of several groups stands on their routes together, so the cards are put in order once more
+  const cards = cardsOf(listed.sort(inOrder)).sort((a, b) => inOrder(a.group, b.group));
   if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
   const shown = cards.slice(0, THEME.layout.fixesShown);
   // every count on the page is of groups: a card of three counts three
@@ -182,23 +216,12 @@ export const routeQuery = (route: string): string =>encodeURIComponent(route.rep
 
 /**
  * The routes with the most problems, most first, a more critical route before a less critical one on a tie. A problem counts
- * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (the group's).
+ * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (`routeCounts`).
  */
 function routeTable(ctx: PageCtx): string {
-  const counts = new Map<string, { must: number; should: number; look: number; total: number }>();
-  for (const group of ctx.groups) {
-    const level = levelOf(group);
-    if (level === 'ignored') continue;
-    for (const route of new Set(group.members.filter((m) => m.status !== 'suppressed').map((m) => m.route))) {
-      const entry = counts.get(route) ?? { must: 0, should: 0, look: 0, total: 0 };
-      entry[level]++;
-      entry.total++;
-      counts.set(route, entry);
-    }
-  }
-  const listed = [...counts.entries()]
-    .map(([route, c], index) => ({ route, c, index, criticality: criticalityOf(route, ctx.extras.specs) }))
-    .sort((a, b) => b.c.total - a.c.total || CRITICALITY_RANK[a.criticality] - CRITICALITY_RANK[b.criticality] || a.index - b.index)
+  const listed = [...routeCounts(ctx.groups).entries()]
+    .map(([route, c], index) => ({ route, c, index, total: c.must + c.should + c.look, criticality: criticalityOf(route, ctx.extras.specs) }))
+    .sort((a, b) => b.total - a.total || CRITICALITY_RANK[a.criticality] - CRITICALITY_RANK[b.criticality] || a.index - b.index)
     .slice(0, OVERVIEW_ROUTES);
   const rows = listed
     .map(

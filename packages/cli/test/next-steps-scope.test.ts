@@ -96,7 +96,7 @@ describe('a command that can call a model is not offered after --no-model withou
 
     expect(lines(failing, { given })).toEqual([
       `2 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN_REF}`,
-      '2 problems are new, fixed or failing only now: npx smokejumper compare',
+      '2 findings are new, fixed or failing only now: npx smokejumper compare',
     ]);
   });
 });

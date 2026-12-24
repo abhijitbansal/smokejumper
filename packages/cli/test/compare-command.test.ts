@@ -32,9 +32,9 @@ describe('smokejumper compare: the latest run with the run the report would pick
     expect(r.stderr).toBe('');
     const lines = r.stdout.trimEnd().split('\n');
     expect(lines[0]).toBe(`compare: ${refOf(9)} (now) with ${refOf(5)} (then), the previous run of the group`);
-    expect(lines).toContain('new: 1 problem');
+    expect(lines).toContain('new: 1 finding');
     expect(lines).toContain('fixed: none');
-    expect(lines).toContain('still there: 1 problem');
+    expect(lines).toContain('still there: 1 finding');
     expect(lines.at(-1)).toBe(`report: ${join(dirs.get(9) as string, 'report.html')}`);
     expect(await readFile(join(dirs.get(9) as string, 'report.html'), 'utf8')).not.toBe(PLACEHOLDER);
   });
@@ -48,7 +48,7 @@ describe('smokejumper compare: the latest run with the run the report would pick
     const text = await compare(cwd, []);
     const json = JSON.parse((await compare(cwd, ['--json'])).stdout) as { comparison: ComparedRun };
     expect([json.comparison.still, json.comparison.nowIgnored]).toEqual([1, 1]);
-    expect(text.stdout.split('\n')).toEqual(expect.arrayContaining(['still there: 1 problem', 'ignored now: 1 problem']));
+    expect(text.stdout.split('\n')).toEqual(expect.arrayContaining(['still there: 1 finding', 'ignored now: 1 finding']));
   });
 
   it('writes the choice to compare.json in the newer run and touches no other run', async () => {
@@ -75,7 +75,7 @@ describe('smokejumper compare: the latest run with the run the report would pick
     const { cwd } = await writeDays(DAYS);
     const r = await compare(cwd, []);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('new: 1 problem');
+    expect(r.stdout).toContain('new: 1 finding');
   });
 });
 
@@ -86,9 +86,9 @@ describe('smokejumper compare [run] --with <run>', () => {
     expect(r.code).toBe(0);
     const lines = r.stdout.trimEnd().split('\n');
     expect(lines[0]).toBe(`compare: ${refOf(9)} (now) with ${refOf(3)} (then), the run you chose`);
-    expect(lines).toContain('new: 1 problem');
-    expect(lines).toContain('fixed: 1 problem');
-    expect(lines).toContain('still there: 1 problem');
+    expect(lines).toContain('new: 1 finding');
+    expect(lines).toContain('fixed: 1 finding');
+    expect(lines).toContain('still there: 1 finding');
     expect(JSON.parse(await readFile(join(dirs.get(9) as string, CHOICE_FILE), 'utf8'))).toMatchObject({ with: refOf(3) });
   });
 

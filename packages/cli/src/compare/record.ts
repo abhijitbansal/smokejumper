@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
 import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
-import { levelOf, pageKindOf, type Level } from '@smokejumper/report';
+import { cardCounts, levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
 
@@ -157,8 +157,9 @@ export interface RunRec {
   /** `summary.pages` */
   pageCount: number;
   /**
-   * The Must fix and Should fix of the page header, in problems: the findings of one group key are one problem, at the level of
-   * `levelOfGroup`. The closing box of the terminal counts findings (`fixCounts`); the comparison counts problems everywhere.
+   * The Must fix and Should fix of the page header of this run, in its cards (`cardCounts`), computed from the report each time:
+   * no count is stored. The closing box of the terminal shows the same two numbers. The new and fixed lists of a comparison
+   * match by group key, as two runs have no card in common to match.
    */
   must: number;
   should: number;
@@ -479,7 +480,7 @@ export function recordOf(report: Report): RunRec {
   const runOrigin = originOf(run.baseURL);
   const failed = failedFlows(report);
   const findings = report.findings.map((f) => findingRec(f, runOrigin, failed));
-  const counts = problemCounts(findings);
+  const counts = cardCounts(report);
   return {
     runId: run.id,
     ref: safe(refOf(report)),
@@ -512,21 +513,6 @@ export function recordOf(report: Report): RunRec {
     excluded: excludedOf(report),
     asked: askedOf(report),
   };
-}
-
-/**
- * The Must fix and Should fix of the page header: problems, as the Findings tab counts them (one for each group key, on any number of
- * routes), each at the level of `levelOfGroup`. A problem that is only suppressed is neither.
- */
-export function problemCounts(findings: readonly FindingRec[]): { must: number; should: number } {
-  const groups = new Map<string, FindingRec[]>();
-  for (const f of findings) {
-    const list = groups.get(f.groupKey);
-    if (list === undefined) groups.set(f.groupKey, [f]);
-    else list.push(f);
-  }
-  const levels = [...groups.values()].map(levelOfGroup);
-  return { must: levels.filter((l) => l === 'must').length, should: levels.filter((l) => l === 'should').length };
 }
 
 /** The level of a group of findings of one problem, as the page reads a group: any gating member, the best severity, `new` before `baseline` before `suppressed`. */

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Finding } from '@smokejumper/core';
-import { renderHtml } from '@smokejumper/report';
+import { COPY, renderHtml, renderMarkdown } from '@smokejumper/report';
 import { readRunPages } from '../src/analyze/read-run';
 import { buildCompareExtras, scanFor } from '../src/compare/extras';
 import { historyOf } from '../src/compare/history';
@@ -81,5 +81,44 @@ describe('finding F18: the page, the table of earlier runs and history count pro
     const mixed = [...onRoutes(5, ['/a'], { gating: true }), ...onRoutes(5, ['/b'], { gating: false, severity: 'medium', id: 'f00000000099', fingerprint: 'x'.padEnd(64, 'a') })];
     const w = await world([], mixed);
     expect(recordOf(w.report)).toMatchObject({ must: 1, should: 0 });
+  });
+});
+
+/**
+ * One card holds two group keys of one rule, each found on two pages: 4 findings, 2 group keys and 1 card at each level, so a
+ * view that counts anything but cards shows another number.
+ */
+const cardOf = (rule: string, tag: string, first: number, over: Partial<Finding> = {}): Finding[] =>
+  [first, first + 1].flatMap((n) => onRoutes(n, ['/a', '/b'], { source: 'a11y', selector: `#e${n}`, details: { ruleId: rule, html: `<${tag} class="x">` }, ...over }));
+
+describe('one run, one number: the header, the table of earlier runs, the Routes tab, summary.md and the comment count cards', () => {
+  const findings = [...cardOf('link-name', 'a', 10), ...cardOf('image-alt', 'img', 20, { gating: false, severity: 'medium' })];
+  let w: Awaited<ReturnType<typeof world>>;
+  beforeAll(async () => {
+    w = await world([], findings);
+  });
+  const page = (): string => renderHtml(w.report, { compare: w.extras });
+
+  it('the header says one Must fix and one Should fix', () => {
+    expect(page()).toContain('data-stat="must">1 Must fix<');
+    expect(page()).toContain('data-stat="should">1 Should fix<');
+  });
+
+  it('the row "This run" of the table of earlier runs, the history points and the record say the same', () => {
+    expect(numbers(page(), /<tr data-current="1">.*?<td class="n">(\d+)<\/td><td class="n">(\d+)<\/td>/s)).toEqual([1, 1]);
+    expect(historyOf(recordOf(w.report), []).points.map((p) => [p.must, p.should])).toEqual([[1, 1]]);
+  });
+
+  it('each row of the Routes tab counts the cards that have a finding on the route', () => {
+    const rows = [...page().matchAll(/<article data-route-row.*?<\/article>/gs)].map((m) => m[0]);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row).toContain(COPY.routes.items(1, 1, 0));
+  });
+
+  it('summary.md and the pull request comment open with the problems, the findings in brackets, and have one row for each card', () => {
+    // the frame of the fixture states 5 gating findings whatever its list holds: set it to the 4 that gate here
+    const md = renderMarkdown({ ...w.report, summary: { ...w.report.summary, gating: 4 } });
+    expect(md).toContain('**1 problem must be fixed (4 findings).**');
+    expect(md.split('\n').filter((line) => /^\| (Must fix|Should fix) /.test(line))).toHaveLength(2);
   });
 });

@@ -423,6 +423,8 @@ h2{margin-top:12px}
 #overview [data-verdict="pass"]{color:var(--sj-pass)}
 #overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
 #overview .cause,#overview .covered{margin:6px 0 0;color:var(--muted)}
+#overview .rules>p{display:inline;margin:0}
+#overview .rules>details{display:inline-block;margin:0;vertical-align:top}
 #overview [data-part="dirty"],#overview [data-part="not-compared"]{margin-left:12px;font-weight:600;color:var(--ink)}
 #overview .signals,#overview .ai-rows,#overview .limits{list-style:none;margin:10px 0 0;padding:0}
 #overview .signals li,#overview .ai-rows li,#overview .limits li{padding:7px 0;border-bottom:1px solid var(--hair)}
@@ -431,7 +433,7 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
 #overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
 /* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
-#overview [data-part="judged-names"]{display:none}
+#overview [data-part="judged-names"],#overview [data-part="judged-names"]+[data-part="more-rules"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
 #overview [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #overview [data-part="all-clear"] p{margin:20px 0 0;font-size:20px;font-weight:700;color:var(--sj-pass)}
@@ -506,8 +508,9 @@ h1{font-size:22px}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
-#overview [data-field="judgments"] [data-part="rule-names"]{display:none}
+#overview [data-field="judgments"] [data-part="rule-names"],#overview [data-field="judgments"]+[data-part="more-rules"]{display:none}
 #overview [data-part="judged-names"]{display:block;margin-top:12px}
+#overview [data-part="judged-names"]+[data-part="more-rules"]{display:block}
 }
 ${COMPARE_CSS}
 @media print{

@@ -94,7 +94,7 @@ describe('a comparison of runs at other screen sizes (D411)', () => {
     const lines = io.stdout().split('\n');
     expect(noteIn(lines)).toContain('new in this run: 16-inch MacBook Pro (1728 px); not used in this run: 1440 px');
     expect(lines).toContain('fixed: none');
-    expect(lines.find((line) => line.startsWith('not checked in this run: '))).toContain('not checked in this run: 1 problem');
+    expect(lines.find((line) => line.startsWith('not checked in this run: '))).toContain('not checked in this run: 1 finding');
   });
 
   it('writes the sizes in words in the terminal', () => {

@@ -119,7 +119,7 @@ describe('review --ingest', () => {
       expect(after).toContain(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}\n\n`);
       // the counts above the line are the run's own and unchanged
       const head = summary.split('\n\n').slice(0, 2).join('\n\n');
-      expect(head).toMatch(/^<!-- smokejumper:report -->\n## smokejumper: FAIL\n\n\*\*5 gating findings\.\*\* .*7 findings \(5 new, 1 baseline, 1 suppressed\)/);
+      expect(head).toMatch(/^<!-- smokejumper:report -->\n## smokejumper: FAIL\n\n\*\*1 problem must be fixed \(5 findings\)\.\*\* .*7 findings \(5 new, 1 baseline, 1 suppressed\)/);
       expect(after.startsWith(`${head}\n\n${REVIEW_START}\n`)).toBe(true);
       expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '')).toBe(summary);
     });

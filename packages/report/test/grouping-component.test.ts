@@ -96,12 +96,12 @@ describe('the ids that Ignore everywhere takes', () => {
   });
 });
 
-/** Two findings of two groupKeys that differ only by what the case says. */
+/** Two findings of two groupKeys, on two pages (on one page their rule alone would join them), that differ only by what the case says. */
 const pair = (first: Partial<Finding>, second: Partial<Finding>): number => {
-  const one = (id: string, html: string, over: Partial<Finding>): Finding =>
-    finding({ id, groupKey: id.repeat(5), source: 'a11y', selector: `#${id}`, ...over, details: { ruleId: 'label', html, ...over.details } });
+  const one = (id: string, route: string, html: string, over: Partial<Finding>): Finding =>
+    finding({ id, route, groupKey: id.repeat(5), source: 'a11y', selector: `#${id}`, ...over, details: { ruleId: 'label', html, ...over.details } });
   const html = '<input type="text" class="facet-box wide" id="x">';
-  return groupFindings([one('aaaaaaaaaaaa', html, first), one('bbbbbbbbbbbb', html, second)]).length;
+  return groupFindings([one('aaaaaaaaaaaa', '/a', html, first), one('bbbbbbbbbbbb', '/b', html, second)]).length;
 };
 const built = (html: string, ruleId = 'label'): Partial<Finding> => ({ details: { ruleId, html } });
 

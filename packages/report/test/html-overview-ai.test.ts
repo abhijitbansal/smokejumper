@@ -1,10 +1,10 @@
 /** The Overview shows the three strongest suggestions of the AI review under the fix list, marked as AI and advisory (D448). */
 import { describe, expect, it } from 'vitest';
-import type { Report, ReviewFinding } from '@smokejumper/core';
+import type { Finding, Report, ReviewFinding } from '@smokejumper/core';
 import { COPY } from '../src/html/copy';
 import { CSS } from '../src/html/css';
 import { aiSuggestions } from '../src/html/tab-overview';
-import { dataValues, report, textOf } from './helpers';
+import { dataValues, finding, report, textOf } from './helpers';
 import { ctxOf, mustFix, overviewOf, partsOf, T } from './html-overview-shared';
 
 const item = (title: string, severity: ReviewFinding['severity'], confidence: ReviewFinding['confidence'] = 'medium', route = '/a'): ReviewFinding => ({
@@ -50,6 +50,45 @@ describe('the AI suggestions on the Overview', () => {
   it('stand right under the fix list', () => {
     const parts = partsOf(overviewOf(reviewed([item('x', 'medium')]))).filter((part) => part !== 'hint');
     expect(parts.slice(parts.indexOf('fix-list'), parts.indexOf('fix-list') + 2)).toEqual(['fix-list', 'ai-findings']);
+  });
+
+  /** The order of the fix list and the AI block, for a run of these findings. */
+  const orderOf = (runFindings: Finding[], findings: ReviewFinding[]): string[] => {
+    const r = report(runFindings, { review: { reviewer: {}, ingestedAt: T, kind: 'pages', findings } });
+    return partsOf(overviewOf(r)).filter((part) => part === 'fix-list' || part === 'ai-findings');
+  };
+  const shouldFix = finding({ id: 'suggest00001', gating: false, severity: 'high' });
+  const passing = (findings: ReviewFinding[]): Report => report([shouldFix], { review: { reviewer: {}, ingestedAt: T, kind: 'pages', findings } });
+
+  it.each<[string, ReviewFinding]>([
+    ['a suggestion of high importance, however sure', item('x', 'high', 'low')],
+    ['one of medium importance that the model is sure of', item('x', 'medium', 'high')],
+  ])('stand before the Should fix list when nothing must be fixed: %s', (_label, strong) => {
+    expect(orderOf([shouldFix], [strong])).toEqual(['ai-findings', 'fix-list']);
+  });
+
+  it.each<[string, ReviewFinding]>([
+    ['of medium importance and medium confidence', item('x', 'medium', 'medium')],
+    ['of medium importance and low confidence', item('x', 'medium', 'low')],
+  ])('stay under the Should fix list when the only one is %s', (_label, weaker) => {
+    expect(orderOf([shouldFix], [weaker])).toEqual(['fix-list', 'ai-findings']);
+  });
+
+  it('stay under the list when something must be fixed, however strong', () => {
+    expect(orderOf([mustFix(), shouldFix], [item('x', 'high', 'high')])).toEqual(['fix-list', 'ai-findings']);
+  });
+
+  it('stay under the all-clear when there is no Should fix suggestion to stand before', () => {
+    const parts = partsOf(overviewOf(report([], { review: { reviewer: {}, ingestedAt: T, kind: 'pages', findings: [item('x', 'high')] } })));
+    expect(parts.indexOf('all-clear')).toBeLessThan(parts.indexOf('ai-findings'));
+  });
+
+  it('are only the strong ones when they stand first, three at most, and stand once', () => {
+    const html = overviewOf(passing([item('one', 'high'), item('two', 'medium', 'medium'), item('three', 'medium', 'high'), item('four', 'high'), item('five', 'high')]));
+    const block = aiSuggestions(ctxOf(passing([item('one', 'high'), item('two', 'medium', 'medium'), item('three', 'medium', 'high')])));
+    expect(titles(block)).toEqual(['one', 'three']);
+    expect(dataValues(html, 'ai-item')).toHaveLength(3);
+    expect(partsOf(html).filter((part) => part === 'ai-findings')).toHaveLength(1);
   });
 
   it.each<[string, Report]>([

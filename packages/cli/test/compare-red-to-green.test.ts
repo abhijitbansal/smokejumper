@@ -70,9 +70,9 @@ const reduced = (id: string, told: Told = {}): Report => passed(at('/'), { run: 
 
 const PASSES_LESS = 'Passes now, but it checked less than the earlier run.';
 const PASSES_SOFTER = 'Passes now, but it judged more softly than the earlier run.';
-const NOT_LOOKED = '1 problem that failed the earlier run was not looked for.';
-const NOT_FAILING = '1 problem that failed the earlier run no longer fails the run.';
-const LOST = '; not checked: 1 problem that failed then';
+const NOT_LOOKED = '1 finding that failed the earlier run was not looked for.';
+const NOT_FAILING = '1 finding that failed the earlier run no longer fails the run.';
+const LOST = '; not checked: 1 finding that failed then';
 const ANOTHER_RUN = `Run ${OLDER} failed and also checked 1 route that this run does not.`;
 
 interface Row {
@@ -102,7 +102,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     row(green(at('/'), { asked: [home] }), failed(shop(boom), asked()), [PASSES_LESS, `1 route was left out because its spec was deleted. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`),
   'the spec back to draft': () =>
     row(silenced(green(shop(boom), asked({ status: 'draft' })), 'new'), failed(shop(boom), asked()), [PASSES_SOFTER, `The spec of /cart went from approved to draft. ${NOT_FAILING}`],
-      '; judged more softly: 1 spec status; no longer failing: 1 problem that failed then'),
+      '; judged more softly: 1 spec status; no longer failing: 1 finding that failed then'),
   // the move itself takes nothing away; what failed on the old route is still named (L8)
   'the route of the spec moved': () =>
     row(green(at('/', '/basket'), { asked: [spec('cart', '/basket'), home] }), failed(shop(boom), asked()), [`Passes now, but ${NOT_LOOKED}`, ''], LOST),
@@ -110,7 +110,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     row(green(at('/'), { asked: [spec('cart', '/basket'), home] }), failed(shop(boom), asked()), [PASSES_LESS, `1 route is no longer checked. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`),
   // the run opens the address of the spec, so the page that failed was not opened again
   'the url of the spec points to a healthy page': () =>
-    row(green([...at('/'), { ...cartPage(), path: '/cart?empty=1' }], asked({ url: '/cart?empty=1' })), failed(shop(boom), asked({ url: '/cart' })), ['Passes now, but 1 problem that failed the earlier run was not looked for.', ''], LOST, {
+    row(green([...at('/'), { ...cartPage(), path: '/cart?empty=1' }], asked({ url: '/cart?empty=1' })), failed(shop(boom), asked({ url: '/cart' })), ['Passes now, but 1 finding that failed the earlier run was not looked for.', ''], LOST, {
       said: { page: 'Taken out: address: /cart', terminal: '- address: /cart' },
     }),
   'the sign-in of the spec removed': () =>
@@ -136,7 +136,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     const paths = (...items: string[]): Told => ({ settings: [list('loginPaths', ...items)] });
     const login: Raw = { checkId: 'page', target: 'x', message: 'Page was x', details: { kind: 'redirected-to-login' } };
     return row(green(shop(), paths()), failed(shop(login), paths('/login')), [PASSES_SOFTER, `1 path was taken out of loginPaths. ${NOT_FAILING}`],
-      '; judged more softly: 1 setting; no longer failing: 1 problem that failed then');
+      '; judged more softly: 1 setting; no longer failing: 1 finding that failed then');
   },
   'a step of the flow removed': () =>
     row(flowGreen({ ...PAY, steps: ['click Buy'] }), flowFailed('step'), [PASSES_LESS, `The flow pay lost 1 step. ${NOT_LOOKED}`], `; checked less: 1 step${LOST}`),
@@ -157,24 +157,24 @@ const RED_TO_GREEN: Record<string, () => Row> = {
       ['Passes, but it judged more softly than the earlier run.', 'The LCP budget of /cart was removed.'], '; judged more softly: 1 budget'),
   'an ignore entry of the spec': () =>
     row(silenced(green(shop(boom), asked({ ignores: [{ check: 'console', pattern: 'boom' }] })), 'suppressed'), failed(shop(boom), asked()),
-      [PASSES_SOFTER, `1 ignore entry was added for /cart. ${NOT_FAILING}`], '; judged more softly: 1 ignore entry; ignored now: 1 problem that failed then'),
+      [PASSES_SOFTER, `1 ignore entry was added for /cart. ${NOT_FAILING}`], '; judged more softly: 1 ignore entry; ignored now: 1 finding that failed then'),
   'an ignore rule of the config': () => {
     const rules = (...items: string[]): Told => ({ settings: [list('ignore', ...items)] });
     return row(silenced(green(shop(boom), rules(JSON.stringify({ check: 'console', match: 'boom', reason: 'known' }))), 'suppressed'), failed(shop(boom), rules()),
-      [PASSES_SOFTER, `1 ignore rule was added to the config. ${NOT_FAILING}`], '; judged more softly: 1 setting; ignored now: 1 problem that failed then');
+      [PASSES_SOFTER, `1 ignore rule was added to the config. ${NOT_FAILING}`], '; judged more softly: 1 setting; ignored now: 1 finding that failed then');
   },
   'an entry of ignore.json': () =>
-    row(silenced(green(shop(boom)), 'suppressed'), failed(), ['Passes now, but 1 problem that failed the earlier run is ignored now.', ''], '; ignored now: 1 problem that failed then'),
+    row(silenced(green(shop(boom)), 'suppressed'), failed(), ['Passes now, but 1 finding that failed the earlier run is ignored now.', ''], '; ignored now: 1 finding that failed then'),
   'the baseline accepts it': () =>
-    row(silenced(green(shop(boom)), 'baseline'), failed(), ['Passes now, but 1 problem that failed the earlier run was accepted in the baseline.', ''],
-      '; accepted in the baseline: 1 problem that failed then'),
+    row(silenced(green(shop(boom)), 'baseline'), failed(), ['Passes now, but 1 finding that failed the earlier run was accepted in the baseline.', ''],
+      '; accepted in the baseline: 1 finding that failed then'),
   'the check turned off': () =>
     row(green(shop(), { checks: ALL_CHECKS.filter((c) => c !== 'console') }), failed(), [PASSES_LESS, `1 check was turned off. ${NOT_LOOKED}`], `; checked less: 1 check${LOST}`),
   'the gate turned off': () => {
     const gate = (on: boolean): Told => ({ settings: [setting('checks.a11y.gate', on)] });
     const a11y: Raw = { checkId: 'a11y', target: 'h1', message: 'h1 has no name' };
     return row(silenced(green(shop(a11y), gate(false)), 'new'), failed(shop(a11y), gate(true)), [PASSES_SOFTER, `checks.a11y.gate went from true to false. ${NOT_FAILING}`],
-      '; judged more softly: 1 setting; no longer failing: 1 problem that failed then');
+      '; judged more softly: 1 setting; no longer failing: 1 finding that failed then');
   },
   'fewer screen sizes': () =>
     row(green(shop()), failed([...shop(), { route: '/cart', w: 1440, raws: [boom] }]), [PASSES_LESS, `1 screen size was left out. ${NOT_LOOKED}`], `; checked less: 1 screen size${LOST}`),

@@ -1,5 +1,6 @@
 import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
+import { cardCounts } from './card-counts';
 import { levelOf } from './classify';
 import { lostNote } from './coverage-lost';
 import { changeGroups, coverageHeadline, softenedWords } from './coverage-words';
@@ -8,6 +9,9 @@ import { COMMENT_MARKER } from './github';
 import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
+import { draftJourneys } from './html/overview-explain';
+import { failSentence } from './html/overview-health';
+import { shownReport } from './html/shown';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
@@ -237,7 +241,7 @@ function httpHref(runUrl: string): string {
 
 /** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
 function rowTarget(group: FindingGroup): string | RawCell {
-  // a row that joins several problems of one component names each element of them (D472)
+  // a row that joins several problems of one card names each place of them (D472)
   if (new Set(group.members.map((m) => m.groupKey)).size > 1) return placesCell(group);
   const more = moreAlike(group.members);
   return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
@@ -246,12 +250,14 @@ function rowTarget(group: FindingGroup): string | RawCell {
 /** The most elements one row of the comment lists, so that long rows do not push later ones out of it; the full report lists all. */
 const PLACES_PER_ROW = 10;
 
+/** A finding that names no element and no request, as a speed tip may, is named by what it says. */
 function placesCell(group: FindingGroup): RawCell {
-  const places = [...new Set(group.members.map(target))];
+  const places = [...new Set(group.members.map((m) => target(m) || m.message))];
+  const word = group.members.every((m) => m.selector !== undefined) ? 'element' : 'place';
   const shown = places.slice(0, PLACES_PER_ROW).map(cell);
   const hidden = places.length - shown.length;
-  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more element')} in the full report`);
-  return { raw: `<details><summary>${plural(places.length, 'element')}</summary>${shown.join('<br>')}</details>` };
+  if (hidden > 0) shown.push(`…and ${plural(hidden, `more ${word}`)} in the full report`);
+  return { raw: `<details><summary>${plural(places.length, word)}</summary>${shown.join('<br>')}</details>` };
 }
 
 function target(f: Finding): string {
@@ -349,18 +355,40 @@ function verdictOf(s: Report['summary']): Verdict {
   return s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
 }
 
-/** The bold sentence that opens the summary, by the verdict and the cause. */
+/**
+ * What fails the run, in the sentence of the page (`failSentence`), with the findings behind the problems in brackets. A
+ * report whose gating findings are in no Must fix card (a hand-edited one) says the findings only.
+ */
+function failing(report: Report): string {
+  const { gating } = report.summary;
+  if (cardCounts(report).must === 0) return plural(gating, 'gating finding');
+  const shown = shownReport(report);
+  const unchecked = shown.findings.filter((f) => f.source === 'page' && f.gating && f.status !== 'suppressed').length;
+  const behind = gating > unchecked ? ` (${plural(gating - unchecked, 'finding')})` : '';
+  return failSentence(shown, groupFindings(shown.findings), behind);
+}
+
+/**
+ * The bold sentence that opens the summary, by the verdict and the cause. An incomplete run says after it that journeys of
+ * draft specs failed: its sentence is about why it is incomplete.
+ */
 function leadSentence(report: Report, verdict: Verdict): string {
+  const journeys = verdict === 'INCOMPLETE' ? draftJourneys(report) : null;
+  return journeys === null ? verdictSentence(report, verdict) : `${verdictSentence(report, verdict)} ${journeys}`;
+}
+
+function verdictSentence(report: Report, verdict: Verdict): string {
   const s = report.summary;
   if (s.exitCode === 2) {
-    const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
+    const found = s.gating > 0 ? failing(report) : 'No gating findings';
     // The message goes in the lead: the warnings table is cut at maxRows and the crash warning is last.
     const why = crashMessage(report);
     return `**${found}, but the run stopped early after an error${why === null ? ' (see the warnings)' : `: ${cell(why)}`}.**`;
   }
-  if (verdict === 'FAIL') return `**${plural(s.gating, 'gating finding')}.**`;
+  if (verdict === 'FAIL') return `**${failing(report)}.**`;
   if (verdict === 'INCOMPLETE') return `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
-  return '**No gating findings.**';
+  const failed = draftJourneys(report);
+  return failed === null ? '**No gating findings.**' : `**Passed. ${failed}**`;
 }
 
 /** Every failing problem the data names that is not fixed and does not fail now, with its id and why (D423). */
@@ -371,7 +399,7 @@ function addLostBlocks({ blocks }: Sections, coverage: CoverageDiff): void {
   if (note !== null) blocks.push([escapeMarkdown(note)]);
   const listed = rows.map((p) => `- ${[p.level, p.source, p.route, p.message, p.id ?? '-', softenedWords(p.because)].map(cell).join(' · ')}`);
   if (total > rows.length) listed.push(`- …and ${total - rows.length} more.`);
-  blocks.push([`Not fixed, and not failing now: ${plural(total, 'problem')} that failed the earlier run.`], listed);
+  blocks.push([`Not fixed, and not failing now: ${plural(total, 'finding')} that failed the earlier run.`], listed);
 }
 
 /** The headline of the comparison and up to 5 of its changes, then the failing problems that went; no headline when nothing is less, softer or gone. */

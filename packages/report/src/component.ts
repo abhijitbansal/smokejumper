@@ -8,14 +8,46 @@ import type { Finding } from '@smokejumper/core';
 const OPENING_TAG = /^<([a-z][a-z0-9-]*)(?=[\s/>])/i;
 const ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/y;
 
-/** The attributes of the opening tag of `html` that are written whole, with the tag; null when it starts with no tag. */
-function openingTag(html: string): { tag: string; attributes: Map<string, string> } | null {
+/** How a tag ends; a cut one does not. */
+const TAG_END = /\s*\/?>/y;
+
+/** The attributes of the opening tag of `html` that are written whole, with the tag; null when it starts with no tag. `whole`: the tag is not cut. */
+export function openingTag(html: string): { tag: string; attributes: Map<string, string>; whole: boolean } | null {
   const tag = OPENING_TAG.exec(html);
   if (tag === null) return null;
   const attributes = new Map<string, string>();
-  ATTRIBUTE.lastIndex = tag[0].length;
-  for (let m = ATTRIBUTE.exec(html); m !== null; m = ATTRIBUTE.exec(html)) attributes.set((m[1] as string).toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
-  return { tag: (tag[1] as string).toLowerCase(), attributes };
+  let end = tag[0].length;
+  ATTRIBUTE.lastIndex = end;
+  for (let m = ATTRIBUTE.exec(html); m !== null; m = ATTRIBUTE.exec(html)) {
+    attributes.set((m[1] as string).toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
+    end = ATTRIBUTE.lastIndex;
+  }
+  TAG_END.lastIndex = end;
+  return { tag: (tag[1] as string).toLowerCase(), attributes, whole: TAG_END.test(html) };
+}
+
+/** A class a style tool generated, known by its prefix: all after the prefix is its hash. */
+const GENERATED_CLASS = /^(css|sc|jsx|jss|emotion|svelte)-.+$/;
+/** The hash a CSS module puts after `__`: letters and digits with no separator, so `nav__item-1` keeps its word. */
+const MODULE_HASH = /__(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{5,}$/;
+
+/** A class without what differs from one instance to the next: its generated part and its numbers. */
+const plainClass = (name: string): string => name.replace(GENERATED_CLASS, '$1-*').replace(MODULE_HASH, '__*').replace(/\d+/g, '*');
+
+/**
+ * How an element is built, as far as two cards of one rule are compared: its tag, type, role and classes, without numbers and
+ * generated parts. Null when the finding does not show it: no HTML, a tag that is cut, whose classes may be past the cut, or
+ * an element with no class and no role, of which the tag alone says nothing.
+ */
+export function shapeOf(f: Finding): string | null {
+  const html = f.details?.html;
+  const read = typeof html === 'string' ? openingTag(html) : null;
+  if (read === null || !read.whole) return null;
+  const { tag, attributes } = read;
+  const classes = [...new Set((attributes.get('class') ?? '').split(/\s+/).filter(Boolean).map(plainClass))].sort();
+  const role = attributes.get('role') ?? '';
+  if (classes.length === 0 && role === '') return null;
+  return JSON.stringify([tag, attributes.get('type') ?? '', role, classes]);
 }
 
 /** The syntax of utility classes: a variant, an arbitrary value, a fraction, a negative or an important one. */

@@ -39,9 +39,17 @@ describe('two groups with the same title, element and amount', () => {
     expect(dataValues(html, 'criticality')).toEqual(['high']);
   });
 
-  it('stand where the most severe of them stands', () => {
-    const findings = [scroll('low', { severity: 'medium' }), mustFix({ id: 'mid', severity: 'high', selector: '.other' }), scroll('top', { severity: 'critical' })];
+  it('stand where the most severe of them stands, among cards of as many routes', () => {
+    const wide = { severity: 'high' as const, selector: '.other', groupKey: 'm'.repeat(64) };
+    const findings = [scroll('low', { severity: 'medium' }), scroll('mid', wide), scroll('mid2', wide), scroll('top', { severity: 'critical' })];
     expect(cardsOf(findings)).toEqual(['top', 'mid']);
+  });
+
+  it('take the best severity of them, whichever stands on more routes', () => {
+    const wide = { severity: 'medium' as const, groupKey: 'w'.repeat(64) };
+    const other = { severity: 'high' as const, selector: '.other', groupKey: 'm'.repeat(64) };
+    const findings = [scroll('few', wide), scroll('few2', wide), scroll('mid', other), scroll('mid2', other), scroll('mid3', other), scroll('top', { severity: 'critical' })];
+    expect(cardsOf(findings)).toEqual(['few', 'mid']);
   });
 });
 
