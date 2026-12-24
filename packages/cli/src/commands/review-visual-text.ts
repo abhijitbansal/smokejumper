@@ -74,6 +74,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 
 - One finding per problem.${bothWidths}${bothPages} Name the element and quote its visible text in \`detail\`, and name the picture file in \`evidence\`.
 - Every finding has a \`loss\`: what a visitor cannot do, misreads, misses or mistrusts because of it, in one short clause.
+- A \`title\` names the element and what is wrong with it, and never the page or its route: the same fault on another page gets the same words.
 - Two findings of one page must not share a \`title\`: name the element in the \`title\` to tell them apart.
 - Report what is plainly out of place even when the loss is small, with severity \`low\`: a block about 10 px or more off the line its neighbours share, ${leftOver}a field with no visible label. Use \`medium\` or \`high\` only when the loss stops or misleads a visitor.
 - Leave out taste, and what is normal on the web: code that scrolls sideways, ${contents}a tab row that scrolls, a card or link known by its place, differences under about 8 px.

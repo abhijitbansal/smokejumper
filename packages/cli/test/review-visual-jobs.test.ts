@@ -57,6 +57,14 @@ describe('the picture jobs of review', () => {
     }
   });
 
+  // the ingest joins one fault of two pages by its title: two jobs must word it alike
+  it('asks a title that names the element and what is wrong and never the page', async () => {
+    const { read } = await packed();
+    for (const n of [1, 3]) {
+      expect(await read(`visual-${n}.md`), `job ${n}`).toContain('- A `title` names the element and what is wrong with it, and never the page or its route: the same fault on another page gets the same words.\n');
+    }
+  });
+
   it('records the jobs, their answer files and their routes in pack.json', async () => {
     const { read } = await packed();
     const pack = JSON.parse(await read('pack.json')) as { visualJobs: unknown };
