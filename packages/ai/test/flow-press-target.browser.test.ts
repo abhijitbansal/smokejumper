@@ -53,6 +53,8 @@ const ROUTES = {
   '/hidden-once-looked-at': page(`${NEXT}${onceLookedAt(`document.querySelector('#next').style.display = 'none'`)}`),
   '/redrawn-once-looked-at': page(`${NEXT}${onceLookedAt(`const next = document.querySelector('#next'); next.replaceWith(next.cloneNode(true))`)}`),
   '/swapped-once-looked-at': page(`${NEXT}${onceLookedAt(`document.querySelector('main').innerHTML = '<button id="next" onclick="act(\\'delete\\')">Next</button>'`)}`),
+  // two rows with the same button: the second moves to where the first was
+  '/row-gone-once-looked-at': page(`${['a', 'b'].map((row) => `<div id="${row}"><button onclick="act(this.parentElement.id)">Remove</button></div>`).join('')}${onceLookedAt(`document.querySelector('#a')?.remove()`)}`),
   '/redrawn-on-move': page(`<div id="all">${NEXT}</div>${script(`addEventListener('mousemove', () => { const next = document.querySelector('#next'); next.replaceWith(next.cloneNode(true)); });`)}`),
   ...Object.fromEntries(DELAYS.map((ms) => [`/hovered-${ms}`, page(hovered(ms))])),
 
@@ -180,6 +182,12 @@ describe('a press lands on the element its step names', () => {
     expect(step?.error).toMatch(why);
     // nothing was pressed, so the flow may be tried again
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+
+  it('and on nothing when its row goes and the same button of the next row takes its place', async () => {
+    const { step, acted } = await run('/row-gone-once-looked-at', 'do it', { actions: [{ kind: 'click', target: { css: '#a button' } }] });
+    expect(acted).toEqual([]);
+    expect(step?.error).toMatch(/, so it was not pressed$/);
   });
 
   it.each([

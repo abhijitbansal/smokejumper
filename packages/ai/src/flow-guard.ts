@@ -58,8 +58,10 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
   let point = at;
   let hit: Hit | null = null;
 
-  /** The element, or the same one drawn anew: the step names one element of the page, so an equal one in its place is it. */
-  const isTarget = (e: Element): boolean => e === target || (target?.isConnected === false && e.isEqualNode(target));
+  const twins = (): number => [...((target?.getRootNode() as ParentNode | undefined)?.querySelectorAll(target!.localName) ?? [])].filter((e) => e.isEqualNode(target)).length;
+  /** No other element of the page was like the target when the guard was armed: one that is like it later is the same, drawn anew. */
+  let alone = false;
+  const isTarget = (e: Element): boolean => e === target || (alone && target?.isConnected === false && e.isEqualNode(target));
   /** `path` is what was hit and all that holds it, from the inside out. */
   const judge = (path: Element[]): Hit => {
     // the label takes the press for its box, unless what was hit does its own thing on a click
@@ -110,6 +112,7 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
       if (element !== null && !element.isConnected) return 'gone';
       const seen = element === null || point === null ? 'element' : look(point);
       if (typeof seen === 'object' && !anyway) return seen;
+      alone = twins() === 1;
       for (const type of EVENTS) window.addEventListener(type, onPress, true);
       return 'armed';
     },
