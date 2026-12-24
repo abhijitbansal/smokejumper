@@ -82,10 +82,49 @@ export const respond = {
   },
 };
 
+/** Codes of a computer without IPv6: there `localhost` is 127.0.0.1 alone. */
+const NO_IPV6 = ['EADDRNOTAVAIL', 'EAFNOSUPPORT'];
+
+const listen = (server: Server, port: number, host: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve((server.address() as AddressInfo).port);
+    });
+  });
+
+const closeServer = (server: Server): Promise<void> =>
+  new Promise((resolve) => {
+    server.closeAllConnections();
+    server.close(() => resolve());
+  });
+
+/**
+ * Listens on one port of both addresses of `localhost`. With 127.0.0.1 alone, the browser server of Playwright, which
+ * listens on `[::1]`, could hold the same number there and answer `http://localhost:<port>` in place of the test's page.
+ * Port 0 is any port that is free on both; a port asked for that is taken on either is an error.
+ */
+async function listenOnLocalhost(make: () => Server, port: number): Promise<{ servers: Server[]; port: number }> {
+  for (;;) {
+    const [v4, v6] = [make(), make()];
+    const taken = await listen(v4, port, '127.0.0.1');
+    try {
+      await listen(v6, taken, '::1');
+      return { servers: [v4, v6], port: taken };
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? '';
+      if (NO_IPV6.includes(code)) return { servers: [v4], port: taken };
+      await closeServer(v4);
+      if (code !== 'EADDRINUSE' || port !== 0) throw e;
+    }
+  }
+}
+
 export async function startServer(opts: ServerOptions = {}): Promise<TestServer> {
   const requests: TestServer['requests'] = [];
   const routes = opts.routes ?? {};
-  const server: Server = createServer(async (req, res) => {
+  const answer = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
     const url = req.url ?? '/';
     requests.push({ method, url, headers: req.headers });
@@ -117,17 +156,12 @@ export async function startServer(opts: ServerOptions = {}): Promise<TestServer>
     }
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('not found');
-  });
-  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
-  const port = (server.address() as AddressInfo).port;
+  };
+  const { servers, port } = await listenOnLocalhost(() => createServer(answer), opts.port ?? 0);
   return {
     url: `http://127.0.0.1:${port}`,
     port,
     requests,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: async () => void (await Promise.all(servers.map(closeServer))),
   };
 }
