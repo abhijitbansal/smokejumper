@@ -99,6 +99,13 @@ const ROUTES = {
   '/scroller': page(`<div style="height: 200px; width: 300px; overflow: auto"><div style="position: sticky; top: 0; height: 90px; background: #ccc" onclick="act('head')">Head</div>${LONG}${NEXT}${LONG}</div>`),
   '/two-lines': page(`<p style="line-height: 60px; width: 420px" onclick="if (event.target === this) act('between')">Some words that stand before <a href="#x" onclick="act('next')">Next<br>page</a></p>`),
 
+  // one control in another
+  '/row-with-delete': page(`<div id="row" role="button" tabindex="0" onclick="act('row')" style="width: 300px; text-align: center">Open <button onclick="event.stopPropagation(); act('delete')" style="width: 200px">Delete</button></div>`),
+  '/plain-wrapper': page(`<div data-testid="next">Step 1 ${NEXT.replace('id="next"', 'style="display: block; width: 100%; height: 90px"')}</div>`),
+  '/label-of-field': page(`<label id="mail" onclick="act('mail')" style="display: block">Mail <input style="display: block; width: 100%; height: 90px"></label>`),
+  '/icon-component': page(`<x-icon id="host" role="button" aria-label="Close" onclick="act('host')"></x-icon>${script(`document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<button><svg width="20" height="20"></svg></button>';`)}`),
+  '/menu-item-link': page(`<div id="item" role="menuitem" tabindex="0" onclick="act('item')"><a href="#x" style="display: block">Next</a></div>`),
+
   // frames
   '/framed': page(`<iframe src="/in-frame" ${FRAME}></iframe>`),
   '/in-frame': page(`${LONG}${NEXT}${LONG}`),
@@ -247,6 +254,23 @@ describe('a press lands on the element its step names', () => {
   it('once, on a page that handles each press itself and lets nothing else hear it', async () => {
     const { result, acted } = await run('/handles-presses', 'Click "Next"');
     expect(acted).toEqual(['next']);
+    expect(result).toMatchObject(PASSED);
+  });
+
+  it('and not on another control inside it', async () => {
+    const { step, acted } = await run('/row-with-delete', 'do it', { actions: [{ kind: 'click', target: { css: '#row' } }] });
+    expect(acted).toEqual([]);
+    expect(step?.error).toMatch(/covered by <button.*, so it was not pressed$/);
+  });
+
+  it.each([
+    ['a plain element around one button', '/plain-wrapper', { testId: 'next' }, 'next'],
+    ['a label around its own field', '/label-of-field', { css: '#mail' }, 'mail'],
+    ['a component whose own shadow root draws the button', '/icon-component', { role: 'button', name: 'Close' }, 'host'],
+    ['a menu item around the link of the same words', '/menu-item-link', { css: '#item' }, 'item'],
+  ])('once, for %s', async (_what, url, target, name) => {
+    const { result, acted } = await run(url, 'do it', { actions: [{ kind: 'click', target }] });
+    expect(acted).toEqual([name]);
     expect(result).toMatchObject(PASSED);
   });
 
