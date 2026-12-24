@@ -34,18 +34,19 @@ function failSentence(ctx: PageCtx): string {
 }
 
 /**
- * The sentence of a passed run: the failed journeys of draft specs first, so that "Passed" never stands alone beside them;
- * then how many suggestions on how many routes, or, with neither, that the run is clean.
+ * The sentence of a passed run: that journeys of draft specs failed, so that "Passed" never stands alone beside them; else
+ * how many suggestions on how many routes, or that the run is clean. It is one of the three: the header and the list count
+ * the suggestions too, and the first screen has no room for two sentences (D364).
  */
 function passSentence(ctx: PageCtx, routes: number): string {
+  const failed = draftJourneys(ctx.report);
+  if (failed !== null) return failed;
   const suggestions = ctx.groups.filter((g) => {
     const level = levelOf({ gating: false, severity: g.severity, status: g.status });
     return !g.gating && (level === 'should' || level === 'look');
   });
-  const failed = draftJourneys(ctx.report);
-  if (suggestions.length === 0) return failed ?? COPY.verdict.passClean(routes);
-  const counted = COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
-  return failed === null ? counted : `${failed} ${counted}`;
+  if (suggestions.length === 0) return COPY.verdict.passClean(routes);
+  return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
 }
 
 /** The sentence and the line under it of an incomplete run (exit 3, or exit 2 after a crash): the crash that stopped it, or the cause the report records. */

@@ -177,10 +177,9 @@ export const COPY = {
         ? '1 journey failed; it is a draft, so it does not count yet.'
         : `${journeys} journeys failed; they are drafts, so they do not count yet.`,
     /** Why a run of draft specs passes (D449). `all`: the specs counted are every spec that ran. */
-    passForDrafts: (specs: number, all: boolean, findings: number, journeys: number) => {
+    passForDrafts: (specs: number, all: boolean, findings: number) => {
       const who = specs === 1 ? `${all ? 'the' : '1'} spec is a draft` : `${all ? 'the ' : ''}${specs} specs are drafts`;
-      const what = [findings > 0 ? plural(findings, 'finding') : '', journeys > 0 ? plural(journeys, 'failed journey') : ''].filter((part) => part !== '').join(' and ');
-      return `PASS because ${who}: ${what} would fail an approved spec`;
+      return `PASS because ${who}: ${plural(findings, 'finding')} would fail an approved spec`;
     },
     /** follows the AI mark, on one line of a phone's first screen (D364) */
     ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,

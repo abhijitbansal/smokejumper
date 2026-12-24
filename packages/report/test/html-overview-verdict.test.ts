@@ -26,9 +26,7 @@ function drafted(failures: unknown, asked: AskedSpec[] = []): Report {
 describe('why a run of draft specs passes', () => {
   it('says what would fail an approved spec, when every spec that ran is a draft', () => {
     const asked = [spec('a', 'draft'), spec('b', 'draft'), spec('c', 'draft'), spec('d', 'draft'), spec('old', 'approved', 'excluded')];
-    expect(lineOf(drafted({ specs: 4, findings: 9, journeys: 2 }, asked), 'drafts')).toBe(
-      'PASS because the 4 specs are drafts: 9 findings and 2 failed journeys would fail an approved spec',
-    );
+    expect(lineOf(drafted({ specs: 4, findings: 9, journeys: 2 }, asked), 'drafts')).toBe('PASS because the 4 specs are drafts: 9 findings would fail an approved spec');
   });
 
   it('counts the draft specs without "the" when an approved spec ran too', () => {
@@ -36,8 +34,8 @@ describe('why a run of draft specs passes', () => {
     expect(lineOf(drafted({ specs: 2, findings: 1, journeys: 0 }, asked), 'drafts')).toBe('PASS because 2 specs are drafts: 1 finding would fail an approved spec');
   });
 
-  it('speaks of one spec and of journeys alone', () => {
-    expect(lineOf(drafted({ specs: 1, findings: 0, journeys: 1 }), 'drafts')).toBe('PASS because 1 spec is a draft: 1 failed journey would fail an approved spec');
+  it('speaks of one spec', () => {
+    expect(lineOf(drafted({ specs: 1, findings: 1, journeys: 1 }), 'drafts')).toBe('PASS because 1 spec is a draft: 1 finding would fail an approved spec');
   });
 
   it.each<[string, unknown]>([
@@ -67,10 +65,17 @@ describe('a run that passed though journeys of draft specs failed', () => {
     expect(leadOf(journeys(n))).toContain(`**Passed. ${sentence}** Crawl of `);
   });
 
-  it('counts the suggestions after it, and never says that every check passed', () => {
+  // the count of suggestions stands in the header and on the list, and the first screen has no room to say it twice (D364)
+  it('is the whole sentence, with suggestions or without, and never says that every check passed', () => {
     const r = journeys(2, [finding({ gating: false, severity: 'high' })]);
-    expect(sentenceOf(r)).toBe('2 journeys failed; they are drafts, so they do not count yet. Nothing must be fixed. 1 suggestion on 1 route.');
+    expect(sentenceOf(r)).toBe('2 journeys failed; they are drafts, so they do not count yet.');
     expect(healthBlock(ctxOf(journeys(2)))).not.toContain('every check passed');
+  });
+
+  it('is not said a second time in the line about the draft specs, which keeps the findings', () => {
+    const both = report([], { summary: { ...summaryOf(), exitCode: 0, gating: 0, draftFailures: { specs: 2, findings: 9, journeys: 2 } } });
+    expect(lineOf(both, 'drafts')).toBe('PASS because 2 specs are drafts: 9 findings would fail an approved spec');
+    expect(lineOf(journeys(2), 'drafts')).toBeNull();
   });
 
   it.each<[string, Report]>([

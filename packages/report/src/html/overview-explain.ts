@@ -22,13 +22,15 @@ export function draftJourneys(report: Report): string | null {
   return failed === 0 ? null : COPY.verdict.draftJourneys(failed);
 }
 
-/** On a run that passed: what would fail it if its draft specs were approved. Empty when the report counts none. */
+/**
+ * On a run that passed: the findings that would fail it if its draft specs were approved. Empty when the report counts none.
+ * Failed journeys are not repeated here: the verdict sentence says them (`draftJourneys`).
+ */
 export function draftsLine(report: Report): string {
   const failures = report.summary.draftFailures;
-  const specs = countOf(failures?.specs);
-  const [findings, journeys] = [countOf(failures?.findings), countOf(failures?.journeys)];
-  if (specs === 0 || findings + journeys === 0) return '';
-  return line('drafts', COPY.verdict.passForDrafts(specs, areAllOfTheRun(report, specs), findings, journeys));
+  const [specs, findings] = [countOf(failures?.specs), countOf(failures?.findings)];
+  if (specs === 0 || findings === 0) return '';
+  return line('drafts', COPY.verdict.passForDrafts(specs, areAllOfTheRun(report, specs), findings));
 }
 
 /** The failed statements named on the Overview: few and short. */
