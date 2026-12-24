@@ -46,6 +46,8 @@ async function slicesOf(seen: PageResult, runDir: string): Promise<NonNullable<J
   if (screenshots === undefined || screenshots.length === 0) return undefined;
   const heights = await Promise.all(screenshots.map((part) => pngHeight(join(runDir, part))));
   if (heights.some((height) => height === undefined)) return { screenshots };
+  // slices that stop short of the page: the capture recorded where, and how high the page or the box is
+  if (seen.slicesEnd !== undefined) return { screenshots, shown: seen.slicesEnd.at, of: seen.slicesEnd.of };
   const shown = (heights as number[]).reduce((sum, height) => sum + height, 0);
   // the full picture is of the document, so for a box that scrolls inside the page it says nothing of how long the box is
   const of = seen.innerScroller || seen.screenshotFull === undefined ? undefined : await pngHeight(join(runDir, seen.screenshotFull));

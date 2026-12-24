@@ -284,6 +284,16 @@ describe('the pack with an invariants section', () => {
     expect(md).toContain('an invariant passes only when it holds in both');
   });
 
+  it('names the whole page of each width beside its pictures, where the run saved one', () => {
+    const base = pagesReport();
+    const wide = { ...(base.pages[0] as Report['pages'][number]), screenshotFull: 'screenshots/cart@1440-full.png' };
+    const narrow = { ...wide, viewport: 375, screenshot: 'screenshots/cart@375.png', screenshotFull: 'screenshots/cart@375-full.png' };
+    const judged = input('cart', { screenshot: 'screenshots/cart@1440.png', narrow: { viewport: 375, screenshot: 'screenshots/cart@375.png' } });
+    const pack = buildReviewPack({ ...base, pages: [wide, narrow], judgeInputs: [judged] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain(`- Whole page, 1440 px wide: ${join(RUN_DIR, 'screenshots/cart@1440-full.png')}\n- Whole page, 375 px wide: ${join(RUN_DIR, 'screenshots/cart@375-full.png')}\n`);
+  });
+
   it('claims no second picture for an entry with one', () => {
     const pack = packOf();
     expect(pack.invariants[0]).not.toHaveProperty('narrow');

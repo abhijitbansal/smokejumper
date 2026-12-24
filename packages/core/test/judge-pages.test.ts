@@ -65,6 +65,14 @@ describe('the judge input made from the page passes', () => {
     expect(made.inputs[0]?.narrow?.slices).toEqual({ screenshots: PARTS, shown: 3600 });
   });
 
+  it.each([
+    ['a page', {}],
+    ['a box that scrolls inside the page', { innerScroller: true as const }],
+  ])('says where the slices of %s stop and how high it is, as the capture recorded it', async (_name, over) => {
+    const made = await inputs({ pages: [page(375, { ...SLICED, ...over, slicesEnd: { at: 12_000, of: 15_000 } }), page(1440)], runDir: await runFolder(HEIGHTS) });
+    expect(made.inputs[0]?.narrow?.slices).toEqual({ screenshots: PARTS, shown: 12_000, of: 15_000 });
+  });
+
   it('lists the slices without sizes when a picture of them cannot be read', async () => {
     const made = await inputs({ pages: [page(375, SLICED), page(1440)] });
     expect(made.inputs[0]?.narrow?.slices).toEqual({ screenshots: PARTS });

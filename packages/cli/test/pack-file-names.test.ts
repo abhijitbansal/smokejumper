@@ -58,7 +58,9 @@ describe('the review pack names only files whose names the tool could have writt
     ['screenshots/a@375-part1.png', true],
     ['screenshots/a-1b2c@1440-part3.png', true],
     ['screenshots/a@375-part0.png', false],
-    ['screenshots/a@375-part4.png', false],
+    ['screenshots/a@375-part10.png', true],
+    ['screenshots/a@375-part11.png', false],
+    ['screenshots/a@375-part01.png', false],
     ['screenshots/a@375-part1-full.png', false],
     [`screenshots/a@375-part1 ${HOSTILE}.png`, false],
   ])('takes %s as a slice name: %s', (file, usable) => {

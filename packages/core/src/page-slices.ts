@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { ElementHandle } from 'playwright';
+import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
 
 /** The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all. */
@@ -7,8 +8,10 @@ const SCROLL_MAX_STEPS = 15;
 const SCROLL_STEP_MS = 100;
 const SCROLL_TIMEOUT_MS = 3000;
 
-/** The slices of a long page (the first screens of it, at a size a model can read). */
-const SLICE_COUNT = 3;
+/** The tallest page a full-page picture and its slices show; the rest is cut off. */
+export const FULL_PAGE_MAX_HEIGHT = 12_000;
+
+/** The slices of a long page: the page from the top down, at a size a model can read. */
 const NARROW_WIDTH = 768;
 const NARROW_SLICE_HEIGHT = 1200;
 const WIDE_SLICE_HEIGHT = 1400;
@@ -76,8 +79,8 @@ const reachOf = (st: PagePassState, box: Scroller): Promise<number[]> =>
 
 /**
  * Scrolls down screen by screen so that lazy pictures and content that appears on scroll are there for the pictures, waits
- * for the pictures it passed, and goes back to the top, also when a step fails. The caps are Node's: a page that grows as it
- * is scrolled has no end. Each read is bounded by what is left of the 3 s and by the read limit; a page that gives no answer
+ * for the pictures and frames it passed (`watchFrames`), and goes back to the top, also when a step fails. The caps are Node's: a page that grows as it
+ * is scrolled has no end. Each read is bounded by what is left of the 3 s and by the read limit (the frames have a limit of their own); a page that gives no answer
  * within the read limit is closed, as by any other read.
  */
 export async function scrollThrough(st: PagePassState, box: Scroller = null): Promise<void> {
@@ -89,6 +92,7 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null): Pr
     cut = left < st.readMs;
     return bounded(work, cut ? left : st.readMs);
   };
+  const frames = watchFrames(st.page);
   try {
     let reached = 0;
     for (let step = 1; step <= SCROLL_MAX_STEPS && Date.now() < until; step++) {
@@ -99,11 +103,13 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null): Pr
       if (!(reached < Number(at[1]))) break;
     }
     while (Date.now() < until && (await pendingPictures(st, box, reached, read)) > 0) await wait(SCROLL_STEP_MS);
+    await frames.drawn();
   } catch (e) {
     if (e instanceof ReadTimeout) {
       if (!cut) await stall(st, 'the scroll before the full-page picture');
     } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
   } finally {
+    frames.stop();
     await backToTop(st, box);
   }
 }
@@ -136,10 +142,25 @@ async function pendingPictures(st: PagePassState, box: Scroller, reached: number
   return Number(found[0]);
 }
 
-/** The slices of a run go to `screenshots/<key>-part<n>.png`; this takes them in turn until `take` returns false or throws. */
+/** The slices of a pass and, when they stop short of the page, the px they reach and the height of the page or the box. */
+export interface Slices {
+  parts: string[];
+  end?: { at: number; of: number };
+}
+
+const sliceHeightOf = (st: PagePassState): number => (st.input.width < NARROW_WIDTH ? NARROW_SLICE_HEIGHT : WIDE_SLICE_HEIGHT);
+
+const withEnd = (parts: string[], at: number, of: number): Slices => (parts.length > 0 && at < of ? { parts, end: { at, of } } : { parts });
+
+/**
+ * The slices of a run go to `screenshots/<key>-part<n>.png`; this takes them in turn until `take` returns false or throws,
+ * and at most as many as reach `FULL_PAGE_MAX_HEIGHT` (10 of 1,200 px, 9 of 1,400 px), a box's like a page's: the count
+ * bounds the time of the pass and the pictures an agent is asked to read.
+ */
 async function slices(st: PagePassState, take: (n: number, path: string) => Promise<boolean>): Promise<string[]> {
   const parts: string[] = [];
-  for (let n = 1; n <= SLICE_COUNT; n++) {
+  const most = Math.ceil(FULL_PAGE_MAX_HEIGHT / sliceHeightOf(st));
+  for (let n = 1; n <= most; n++) {
     const rel = `screenshots/${st.input.key}-part${n}.png`;
     try {
       if (!(await take(n, join(st.input.runDir, rel)))) break;
@@ -153,12 +174,13 @@ async function slices(st: PagePassState, take: (n: number, path: string) => Prom
 }
 
 /**
- * The first slices of the page from the top, as high as the width of the pass asks, and relative to the run folder. No
- * slice is empty: a short page gives fewer. A slice that fails ends the list with a warning; the ones before it stay.
+ * The slices of the page from the top, as high as the width of the pass asks, and relative to the run folder. No slice is
+ * empty: a short page gives fewer. A slice that fails ends the list with a warning; the ones before it stay. `doc` is what
+ * is pictured of a page `pageHeight` px high.
  */
-export async function takeSlices(st: PagePassState, doc: { width: number; height: number }): Promise<string[]> {
-  const sliceHeight = st.input.width < NARROW_WIDTH ? NARROW_SLICE_HEIGHT : WIDE_SLICE_HEIGHT;
-  return slices(st, async (n, path) => {
+export async function takeSlices(st: PagePassState, doc: { width: number; height: number }, pageHeight: number): Promise<Slices> {
+  const sliceHeight = sliceHeightOf(st);
+  const parts = await slices(st, async (n, path) => {
     const y = (n - 1) * sliceHeight;
     if (y >= doc.height) return false;
     await st.page.screenshot({
@@ -170,23 +192,28 @@ export async function takeSlices(st: PagePassState, doc: { width: number; height
     });
     return true;
   });
+  return withEnd(parts, Math.min(parts.length * sliceHeight, doc.height), pageHeight);
 }
 
 /** The slices of a box that scrolls inside the page: the window as it stands, one height of the box apart, and back to the top. */
-export async function takeScrollerSlices(st: PagePassState, box: NonNullable<Scroller>): Promise<string[]> {
+export async function takeScrollerSlices(st: PagePassState, box: NonNullable<Scroller>): Promise<Slices> {
+  // how far down the box the pictures taken so far reach, and how high the box's content is
+  let reached = 0;
+  let of = 0;
   const parts = await slices(st, async (n, path) => {
-    const [top, height] = await bounded(
+    const [top, height, shown] = await bounded(
       box.evaluate((node, step) => {
         node.scrollTo({ top: step * node.clientHeight, behavior: 'instant' });
-        return [step * node.clientHeight, node.scrollHeight];
+        return [step * node.clientHeight, node.scrollHeight, node.clientHeight];
       }, n - 1),
       st.readMs,
-    ) as [number, number];
+    ) as [number, number, number];
     if (top >= height) return false;
     await wait(SCROLL_STEP_MS);
     await st.page.screenshot({ path, scale: 'css', timeout: SLICE_TIMEOUT_MS });
+    [reached, of] = [Math.min(top + shown, height), height];
     return true;
   });
   await backToTop(st, box);
-  return parts;
+  return withEnd(parts, reached, of);
 }

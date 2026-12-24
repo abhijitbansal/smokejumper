@@ -12,6 +12,9 @@ function hangingPage(): { st: PagePassState; calls: () => number; closed: () => 
   const page = {
     evaluate: () => (++calls === 2 ? new Promise<never>(() => undefined) : Promise.resolve([0, 0])),
     close: async () => void (closed = true),
+    // the scroll watches the requests for pages of frames while it runs
+    on: () => page,
+    off: () => page,
   };
   const st = { page, readMs: 60_000, warnings: [], stalled: false } as unknown as PagePassState;
   return { st, calls: () => calls, closed: () => closed };

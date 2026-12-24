@@ -19,10 +19,10 @@ export type RunFileKind = 'screenshot' | 'snapshot' | 'requestLog';
 /**
  * The only names the tool writes for them: the folder of the kind, then the slug of the route with its URL hashes
  * (`routeSlug`, `pageKey`, `keyFor`: lowercase letters, digits and `-`), `@<width>` and `-flows`, `-full` (a whole page)
- * or `-part1` to `-part3` (its slices); or `<spec id>-judge` for what the judge saw, with `-judge-narrow` for its second picture.
+ * or `-part1` to `-part10` (its slices); or `<spec id>-judge` for what the judge saw, with `-judge-narrow` for its second picture.
  */
 const TOOL_FILE_NAMES: Record<RunFileKind, RegExp> = {
-  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:(?:-flows)?(?:-full)?|-part[1-3])|-judge(?:-narrow)?)\.png$/,
+  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:(?:-flows)?(?:-full)?|-part(?:[1-9]|10))|-judge(?:-narrow)?)\.png$/,
   snapshot: /^snapshots\/[a-z0-9-]+(?:@\d+(?:-flows)?|-judge)\.yml$/,
   requestLog: /^requests\/[a-z0-9-]+@\d+(?:-flows)?\.json$/,
 };
@@ -102,13 +102,14 @@ export async function withoutLinkedFiles(report: Report, runDir: string): Promis
   for (const page of report.pages) {
     const where = `${page.route} at ${page.viewport}`;
     const screenshot = await safe(where, page.screenshot);
+    const screenshotFull = await safe(where, page.screenshotFull);
     const snapshot = await safe(where, page.snapshot);
     const screenshotParts: string[] = [];
     for (const part of page.screenshotParts ?? []) {
-      // a slice that is linked out is simply not listed: no pack line has to say why one slice of three is missing
+      // a slice that is linked out is simply not listed: no pack line has to say why one slice is missing
       if ((await safe(where, part)) === part) screenshotParts.push(part);
     }
-    pages.push({ ...page, ...(screenshot === undefined ? {} : { screenshot }), ...(snapshot === undefined ? {} : { snapshot }), ...(page.screenshotParts === undefined ? {} : { screenshotParts }) });
+    pages.push({ ...page, ...(screenshot === undefined ? {} : { screenshot }), ...(screenshotFull === undefined ? {} : { screenshotFull }), ...(snapshot === undefined ? {} : { snapshot }), ...(page.screenshotParts === undefined ? {} : { screenshotParts }) });
   }
   const judgeInputs = [];
   for (const input of report.judgeInputs ?? []) {

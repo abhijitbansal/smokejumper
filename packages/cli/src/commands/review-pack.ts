@@ -523,14 +523,17 @@ function leftOutParagraph(pack: ReviewPack): string[] {
 /** The screenshots of a route by width, each with the slices of its page when the run saved them. */
 function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualPage | undefined): string[] {
   const abs = (rel: string): string => join(pack.runDir, rel);
-  const sliced = new Map((pictures?.widths ?? []).filter((at) => at.parts.length > 0).map((at) => [String(at.width), at]));
+  const byWidth = new Map((pictures?.widths ?? []).map((at) => [String(at.width), at]));
+  const sliced = new Map([...byWidth].filter(([, at]) => at.parts.length > 0));
   return [
     `- Screenshots (${sliced.size > 0 ? 'first viewport, then the slices of the page' : 'first viewport only'}):`,
     ...Object.entries(route.screenshots).flatMap(([width, file]) => {
       const at = sliced.get(width);
       const screen = `  - ${width} px: ${abs(file)}`;
       // the slices stand beside the screenshot: their names are enough, and the folder is not said three times more
-      return at === undefined ? [screen] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, `    - ${at.below}`];
+      const full = byWidth.get(width)?.full;
+      const whole = full === undefined ? [] : [`    - whole page, in the same folder: ${basename(full)}`];
+      return at === undefined ? [screen, ...whole] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, ...whole, `    - ${at.below}`];
     }),
   ];
 }
@@ -675,7 +678,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- A blank area of a frame, a video or a box that loads later is no finding unless the page text or a second picture supports it.',
+    '- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Before you write the answer',

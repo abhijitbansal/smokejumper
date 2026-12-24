@@ -125,7 +125,7 @@ describe('pack.md names the slices of a page', () => {
   it('under the screen of their width, with what they do not show', async () => {
     const { md, dir } = await packed(long(), [], files);
     expect(section(md, '/long')).toContain(
-      [`  - 375 px: ${join(dir, stem)}.png`, '    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png', '    - The slices show the top 2400 px of a page 5000 px high: the last 2600 px are not shown.'].join('\n'),
+      [`  - 375 px: ${join(dir, stem)}.png`, '    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png', '    - whole page, in the same folder: long@375-full.png', '    - The slices show the top 2400 px of a page 5000 px high: the last 2600 px are not shown.'].join('\n'),
     );
     expect(md).toContain('Where a route lists slices, they show the page further down.');
   });
@@ -160,7 +160,7 @@ describe('pack.md ends the job with a last step of sorting', () => {
     'Join small faults of one kind into one finding that lists every place: join them, do not leave one out.',
     'Drop what is only taste, and what is inside a third party\'s content, such as an advert or an embedded player.',
     'A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.',
-    'A blank area of a frame, a video or a box that loads later is no finding unless the page text or a second picture supports it.',
+    'One that may still be loading (a frame, a video, a box that loads later) is not reported.',
   ])('%s', async (line) => {
     expect((await packed(routes(['/a']))).md).toContain(line);
   });
