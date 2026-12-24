@@ -117,12 +117,40 @@ describe('the page that a press asks for', () => {
   });
 
   it('is not taken for there by a new place in the old page', async () => {
-    const { ask, shown, come, pass, outcome } = waiting();
+    const { ask, shown, come, pass, outcome, state } = waiting();
     ask();
     come();
     shown();
     await pass(1000);
     expect(outcome()).toBe('waiting');
+    await pass(LOAD_MS);
+    expect(outcome()).toBe(false);
+    expect(state.stops).toBe(1);
+  });
+
+  it('is said to have come once, not again for the next press', async () => {
+    const { ask, shown, loaded, come, pass, outcome } = waiting();
+    ask().answer();
+    shown();
+    loaded();
+    come();
+    await pass(50);
+    expect(outcome()).toBe(true);
+    come();
+    await pass(200);
+    expect(outcome()).toBe(false);
+  });
+
+  it('is there once it is loaded, when it began a download before that', async () => {
+    const { ask, shown, loaded, come, pass, outcome } = waiting();
+    ask().answer();
+    shown();
+    come();
+    const download = ask();
+    loaded();
+    download.fail();
+    await pass(50);
+    expect(outcome()).toBe(true);
   });
 
   it('is none when only a frame of the page is sent elsewhere', async () => {

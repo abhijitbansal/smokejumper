@@ -64,7 +64,7 @@ export function watchArrival(page: Page, loadMs: number, halted: () => Error | n
     came = true;
     loaded = false;
   };
-  const onLoad = (): void => void (loaded = asked === null);
+  const onLoad = (): void => void (loaded = true);
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailed);
