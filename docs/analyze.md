@@ -137,6 +137,7 @@ The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.
       "confidence": "high",
       "title": "One price call per product",
       "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1728 px).",
+      "cause": "The list holds no prices, so each row asks for its own after the list arrives.",
       "suggestion": "Return the prices with the product list, or add one endpoint that takes the ids of the page.",
       "cites": ["F3", "requests/products@1728.json"]
     }
@@ -156,8 +157,9 @@ Every object is closed: a key the schema does not name is an error, so a misspel
 | `severity` | yes | `high`, `medium` or `low`. |
 | `confidence` | yes | `high`, `medium` or `low`. |
 | `title` | yes | 1 to 120 characters. |
-| `evidence` | yes | 1 to 1000 characters. |
-| `suggestion` | yes | 1 to 500 characters. |
+| `evidence` | yes | What happens: the requests and the numbers. 1 to 1000 characters, not blank. |
+| `cause` | yes | Why it happens. 1 to 500 characters, not blank. |
+| `suggestion` | yes | What to do about it. 1 to 500 characters, not blank. |
 | `cites` | yes | 1 to 10 entries of 1 to 500 characters each. |
 
 The limits apply to the text after it was redacted (user info in a URL and the value of a sensitive query parameter are replaced before the answer is checked and stored).
@@ -187,7 +189,9 @@ error: <run dir>/analysis/answer.json is not a valid analysis answer:
   anomalies[2].bogus: unknown key
 ```
 
-A wrong value of a field, such as a `kind` that is not one of the seven, is `anomalies[<i>].kind: <what is wrong>`.
+A wrong value of a field, such as a `kind` that is not one of the seven, is `anomalies[<i>].kind: <what is wrong>`. An anomaly with no `evidence`, `cause` or `suggestion`, or a blank one, says which of the three is missing: `anomalies[0].cause: missing: say why it happens`.
+
+**What is stored, and what is dropped.** `report.json` keeps the `cause` behind the `evidence` (`... Why: <cause>`), so every reader of the report has both. An anomaly that only says again what a code check of the run says is not stored, and the ingest names it, also with `--quiet`: `dropped anomalies[1] "<title>" (<route>): repeats the code check duplicate-requests: <its message>`. The match is narrow: the same route (and width, when the anomaly names one), a title that says one fault (a repeated request, a failed request, a slow call, no cache header, no compression), and a text that names the request of the finding and no other. A `regression`, `n-plus-one`, `waterfall` or `purpose-mismatch` says more than a check does and is never dropped, and nor is a title of two clauses. When in doubt the anomaly stays. The flags of the pack are not code findings: an anomaly may, and should, explain them.
 
 Other refusals, each one line on stderr and exit 2:
 

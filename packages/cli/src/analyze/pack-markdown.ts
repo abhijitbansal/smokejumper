@@ -77,6 +77,7 @@ const EXAMPLE_ANSWER = `{
       "confidence": "high",
       "title": "One price call per product",
       "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1440 px).",
+      "cause": "The list holds no prices, so each row asks for its own after the list arrives.",
       "suggestion": "Return the prices with the product list, or add one endpoint that takes the ids of the page.",
       "cites": ["F3", "requests/products@1440.json"]
     }
@@ -172,12 +173,14 @@ function introLines(pack: AnalysisPack, detail: Detail): string[] {
     '',
     ...answerRouteLines(pack, detail),
     '- `kind` is one of ' + ANOMALY_KINDS.join(', ') + '. `severity` and `confidence` are high, medium or low.',
-    '- `title` is 1 to 120 characters, `evidence` 1 to 1000, `suggestion` 1 to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
+    '- Three answers, all asked for: `evidence` is what happens (1 to 1000 characters), `cause` why it happens and `suggestion` what to do about it (1 to 500 each). An anomaly without one of them is refused.',
+    '- `title` is 1 to 120 characters. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     '- `cites` lists what the claim stands on: a flag id from "Flagged items", or a file path from this pack written relative to the run directory, such as `requests/pricing@1440.json`. 1 to 10 cites.',
     '',
     '## Rules',
     '',
     '- No cite, no anomaly.',
+    '- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest drops an anomaly that says no more.',
     '- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.',
     '- Open the request log before you claim a pattern: the numbers here are summaries.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent an anomaly to have something to report.',

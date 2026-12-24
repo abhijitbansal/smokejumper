@@ -1,3 +1,4 @@
+import { validateAnalysisAnswer } from '@smokejumper/core';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -206,11 +207,20 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(md).toContain('`cites` lists what the claim stands on: a flag id from "Flagged items", or a file path from this pack written relative to the run directory, such as `requests/pricing@1440.json`');
   });
 
+  it('asks for what happens, why and what to do as three answers, and its example is an answer', () => {
+    const md = markdown(statsOf([page({ route: '/products', viewport: 1440 })]));
+    const from = md.indexOf('\x60\x60\x60json') + 7;
+    const example: unknown = JSON.parse(md.slice(from, md.indexOf('\x60\x60\x60', from)));
+    expect(validateAnalysisAnswer(example, { routes: ['/products'], widths: [1440], citable: ['F3', 'requests/products@1440.json'] })).toMatchObject({ ok: true });
+    expect(md).toContain('- Three answers, all asked for: \x60evidence\x60 is what happens (1 to 1000 characters), \x60cause\x60 why it happens and \x60suggestion\x60 what to do about it (1 to 500 each). An anomaly without one of them is refused.');
+  });
+
   it('gives the rules of an answer', () => {
     const lines = markdown(statsOf([page()])).split('\n');
     const section = lines.slice(lines.indexOf('## Rules'), lines.indexOf('## Attach the answer')).filter((line) => line.startsWith('- '));
-    expect(section).toHaveLength(6);
+    expect(section).toHaveLength(7);
     expect(section.join('\n')).toContain('No cite, no anomaly');
+    expect(section).toContain('- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest drops an anomaly that says no more.');
     expect(section).toContain('- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.');
     expect(section.join('\n')).toContain('`confidence: "low"`');
     expect(section.join('\n')).toContain('empty `anomalies` list is a valid answer');

@@ -1,10 +1,11 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
+import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Anomaly, type Finding, type Report, type StoredAnomaly } from '@smokejumper/core';
 import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
 import { loadSpecs } from '@smokejumper/spec';
 import { buildStats, renderFlagTable } from '../analyze/flags';
+import { codeRepeatOf } from '../analyze/repeats';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readJourneyLogs, readRunPages } from '../analyze/read-run';
 import { scanFor } from '../compare/extras';
@@ -18,6 +19,8 @@ import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
+import { sentence } from './review-repeats';
+import { siteValue } from './review-paths';
 import { analysisStatsOf, comparedPagesOf, comparedRunOf, defaultCompare, type ScanCompare } from './run-scan';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { withShareCopies } from './share-copy';
@@ -194,6 +197,29 @@ async function readSummary(dir: string, io: Io): Promise<{ summary: string | nul
   }
 }
 
+/** An anomaly that only says again what a code check says, and the line that says so (`codeRepeatOf`). */
+function withoutCodeRepeats(anomalies: readonly Anomaly[], findings: readonly Finding[]): { kept: Anomaly[]; dropped: string[] } {
+  const kept: Anomaly[] = [];
+  const dropped: string[] = [];
+  anomalies.forEach((anomaly, i) => {
+    const check = codeRepeatOf(anomaly, findings);
+    if (check === undefined) kept.push(anomaly);
+    else dropped.push(`dropped anomalies[${i}] "${plainLine(anomaly.title)}" (${plainLine(anomaly.route)}): repeats the code check ${check.source}: ${siteValue(check.message)}`);
+  });
+  return { kept, dropped };
+}
+
+/** An anomaly as report.json holds it: why it happens stands behind what happens, so every reader of the report has it. */
+const withCause = ({ cause, evidence, ...anomaly }: Anomaly) => ({ ...anomaly, evidence: `${sentence(evidence)} Why: ${cause}` });
+
+/** The dropped ones are lost to the report, so they are named even with `--quiet`; the count of the attached ones is not. */
+function sayAttached(io: Io, attached: number, dropped: readonly string[], options: AnalyzeOptions): void {
+  for (const line of dropped) io.err(`${line}\n`);
+  if (options.quiet === true) return;
+  const rest = dropped.length === 0 ? '' : ` (${attached + dropped.length} in the file, ${dropped.length} dropped as ${dropped.length === 1 ? 'a repeat' : 'repeats'} of a code check)`;
+  io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}${rest}\n`);
+}
+
 /**
  * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
  * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
@@ -213,12 +239,13 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
     const more = checked.errors.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid analysis answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
+  const { kept, dropped } = withoutCodeRepeats(checked.answer.anomalies, report.findings);
   const analysis = {
     reviewer: checked.answer.reviewer,
     ingestedAt: new Date().toISOString(),
     // pack.json is input too (a downloaded artifact, a hand edit): its text is redacted like the answer's
     compare: pack.compare === null ? null : redactText(pack.compare),
-    anomalies: bySeverity(checked.answer.anomalies),
+    anomalies: bySeverity(kept.map(withCause)),
   };
   const next = { ...raw, analysis };
   const files: Array<readonly [string, string]> = [];
@@ -232,8 +259,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
-  const attached = analysis.anomalies.length;
-  if (options.quiet !== true) io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}\n`);
+  sayAttached(io, analysis.anomalies.length, dropped, options);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }

@@ -24,7 +24,7 @@ const packOf = async (dir: string) => ({
 });
 
 async function ingestCiting(p: { cwd: string; dir: string }, ...cites: string[]) {
-  const anomaly = { route: '/a', viewport: 1440, kind: 'waterfall', severity: 'low', confidence: 'high', title: 'The order waits for the cart', evidence: 'In the journey the order call starts after the cart call ends.', suggestion: 'Send both at once.', cites };
+  const anomaly = { route: '/a', viewport: 1440, kind: 'waterfall', severity: 'low', confidence: 'high', title: 'The order waits for the cart', evidence: 'In the journey the order call starts after the cart call ends.', cause: 'The page waits for the cart before it orders.', suggestion: 'Send both at once.', cites };
   const file = join(p.dir, 'analysis', 'answer.json');
   await mkdir(join(p.dir, 'analysis'), { recursive: true });
   await writeFile(file, JSON.stringify({ reviewer: {}, anomalies: [anomaly] }));

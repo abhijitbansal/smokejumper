@@ -8,8 +8,15 @@ export const MAX_ANOMALY_CITES = 10;
 /** The most characters of the `route` of an anomaly: a longer route of a run cannot be named by an answer. */
 export const MAX_ANOMALY_ROUTE_CHARS = 500;
 
+/** A field an anomaly cannot do without: absent, empty or blank, the error says what belongs there. */
+const said = (what: string, max: number) => {
+  const missing = `missing: ${what}`;
+  return z.string({ error: (issue) => (issue.input === undefined ? missing : undefined) }).regex(/\S/, missing).max(max);
+};
+
 /**
- * An anomaly as the answer file writes it: closed, so a misspelt key is an error the writer can fix. `cites` is what it
+ * An anomaly as the answer file writes it: closed, so a misspelt key is an error the writer can fix. What happens
+ * (`evidence`), why (`cause`) and what to do (`suggestion`) are three answers, and each is asked for. `cites` is what it
  * stands on: a flag id of the pack (`F3`) or a file the pack names, relative to the run directory.
  */
 export const anomalySchema = z
@@ -20,8 +27,9 @@ export const anomalySchema = z
     severity: z.enum(REVIEW_LEVELS),
     confidence: z.enum(REVIEW_LEVELS),
     title: z.string().min(1).max(120),
-    evidence: z.string().min(1).max(1000),
-    suggestion: z.string().min(1).max(500),
+    evidence: said('say what happens (the requests and the numbers)', 1000),
+    cause: said('say why it happens', 500),
+    suggestion: said('say what to do about it', 500),
     cites: z.array(z.string().min(1).max(500)).min(1).max(MAX_ANOMALY_CITES),
   })
   .strict();

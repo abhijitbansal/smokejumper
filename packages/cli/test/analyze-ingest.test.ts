@@ -11,6 +11,7 @@ import { configYaml } from './helpers';
 import { richReport } from './report-fixture';
 import { heldReport, redactedReport } from './share-copy-helpers';
 import { withoutAttachedLine } from './attached-line';
+import { gatingFinding } from './review-shared';
 
 /** An anomaly the pack of `twoRuns` can back: /a at 1440, citing flag F1 and the request log of that page. */
 const GOOD = {
@@ -21,9 +22,13 @@ const GOOD = {
   confidence: 'high',
   title: 'One request per plan',
   evidence: 'GET /api/extra is called once for each plan card.',
+  cause: 'Each card asks for its own plan.',
   suggestion: 'Fetch the plans in one call.',
   cites: ['F1', 'requests/a@1440.json'],
 };
+/** `GOOD` as report.json holds it: why it happens stands behind what happens. */
+const { cause: _cause, ...ASKED } = GOOD;
+const STORED = { ...ASKED, evidence: 'GET /api/extra is called once for each plan card. Why: Each card asks for its own plan.' };
 const answerOf = (...anomalies: Array<Record<string, unknown>>) => ({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, anomalies });
 const GOOD_FINDING = {
   route: '/a',
@@ -82,8 +87,33 @@ describe('analyze --ingest attaches an answer', () => {
     expect(rest.summary.exitCode).toBe(1);
     expect(Object.keys(analysis)).toEqual(['reviewer', 'ingestedAt', 'compare', 'anomalies']);
     expect(analysis.compare).toBe('pr-42/20261213-100000-a1b1');
-    expect(analysis.anomalies).toEqual([GOOD]);
+    expect(analysis.anomalies).toEqual([STORED]);
     expect(await read(dir, 'junit.xml')).toBe(junit);
+  });
+
+  it('refuses an anomaly without a cause, says what is missing and writes nothing', async () => {
+    const p = await ingestProject();
+    const r = await ingest(p, ASKED);
+    expect(r.code).toBe(2);
+    expect(r.printed).toContain('anomalies[0].cause: missing: say why it happens');
+    expect(await read(p.dir, 'report.json')).toBe(p.original);
+  });
+
+  it('drops an anomaly that only repeats a code check, says which, and counts it', async () => {
+    const p = await ingestProject();
+    const report = JSON.parse(p.original) as Report;
+    const check = { ...gatingFinding(), source: 'duplicate-requests', route: '/a', url: 'http://localhost:3100/a', viewports: [1440], gating: false, status: 'new', message: 'GET /api/extra was requested 2 times within 90 ms', request: { method: 'GET', url: 'http://localhost:3100/api/extra' } };
+    await writeFile(join(p.dir, 'report.json'), JSON.stringify({ ...report, findings: [...report.findings, check] }));
+    const repeat = { ...GOOD, kind: 'cache-miss', title: 'The extra call is made twice', evidence: 'GET /api/extra is sent twice.' };
+
+    const r = await ingest(p, GOOD, repeat);
+
+    expect(r.code).toBe(0);
+    expect(r.printed).toBe(
+      'dropped anomalies[1] "The extra call is made twice" (/a): repeats the code check duplicate-requests: `GET /api/extra was requested 2 times within 90 ms`\n' +
+        'attached 1 anomaly (2 in the file, 1 dropped as a repeat of a code check)\n',
+    );
+    expect((await reportOf(p.dir)).analysis.anomalies).toEqual([STORED]);
   });
 
   it('says on stderr how many anomalies it attached (D441)', async () => {

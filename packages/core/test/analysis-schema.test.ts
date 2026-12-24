@@ -9,6 +9,7 @@ const GOOD = {
   confidence: 'high',
   title: 'One request per plan',
   evidence: 'GET /api/plans is called 3 times with 2 different queries (F2).',
+  cause: 'The page asks for each plan on its own.',
   suggestion: 'Fetch all plans in one request.',
   cites: ['F2', 'requests/pricing@1440.json'],
 };
@@ -96,6 +97,15 @@ describe('validateAnalysisAnswer', () => {
     expect(suggestion[0]).toMatch(/^anomalies\[0\]\.suggestion: /);
   });
 
+  it.each([
+    ['evidence', 'anomalies[0].evidence: missing: say what happens (the requests and the numbers)'],
+    ['cause', 'anomalies[0].cause: missing: say why it happens'],
+    ['suggestion', 'anomalies[0].suggestion: missing: say what to do about it'],
+  ])('names what is missing when an anomaly has no %s, an empty one or one of blanks only', (key, line) => {
+    const without = Object.fromEntries(Object.entries(GOOD).filter(([k]) => k !== key));
+    for (const anomaly of [without, { ...GOOD, [key]: '' }, { ...GOOD, [key]: ' \n\t ' }]) expect(errorsOf(answer(anomaly))).toEqual([line]);
+  });
+
   it.each(['regression', 'n-plus-one', 'waterfall', 'over-fetch', 'purpose-mismatch', 'cache-miss', 'other'])('accepts the kind %s', (kind) => {
     expect(validateAnalysisAnswer(answer({ ...GOOD, kind }), CTX).ok).toBe(true);
   });
@@ -105,6 +115,7 @@ describe('validateAnalysisAnswer', () => {
     ['title', 'anomalies[0].title', (n: number) => ({ ...GOOD, title: 'x'.repeat(n) }), 120, 121],
     ['evidence', 'anomalies[0].evidence', (n: number) => ({ ...GOOD, evidence: 'x'.repeat(n) }), 1000, 1001],
     ['suggestion', 'anomalies[0].suggestion', (n: number) => ({ ...GOOD, suggestion: 'x'.repeat(n) }), 500, 501],
+    ['cause', 'anomalies[0].cause', (n: number) => ({ ...GOOD, cause: 'x'.repeat(n) }), 500, 501],
     ['cites', 'anomalies[0].cites', (n: number) => ({ ...GOOD, cites: cites(n) }), 10, 11],
     ['a cite', 'anomalies[0].cites[0]', (n: number) => ({ ...GOOD, cites: ['F'.repeat(n)] }), 500, 501],
     ['route', 'anomalies[0].route', (n: number) => ({ ...GOOD, route: '/'.repeat(n) }), 500, 501],
@@ -160,14 +171,14 @@ describe('validateAnalysisAnswer', () => {
 });
 
 describe('analysisAnswerJsonSchema', () => {
-  it('closes the root and the anomaly, and requires cites and suggestion', () => {
+  it('closes the root and the anomaly, and requires cites, cause and suggestion', () => {
     const schema = analysisAnswerJsonSchema() as {
       additionalProperties?: unknown;
       properties: { anomalies: { items: { additionalProperties?: unknown; required: string[] } } };
     };
     expect(schema.additionalProperties).toBe(false);
     expect(schema.properties.anomalies.items.additionalProperties).toBe(false);
-    expect(schema.properties.anomalies.items.required).toEqual(expect.arrayContaining(['cites', 'suggestion']));
+    expect(schema.properties.anomalies.items.required).toEqual(expect.arrayContaining(['cites', 'cause', 'suggestion']));
   });
 });
 
@@ -188,15 +199,18 @@ const minimalReport = (): Report => ({
   warnings: [],
 });
 
+// as report.json holds one: the cause stands behind the evidence, not in a key of its own
+const { cause: _cause, ...STORED } = GOOD;
+
 describe('ReportSchema and report.analysis', () => {
-  const analysis = { reviewer: {}, ingestedAt: '2026-12-13T10:20:00.000Z', compare: null, anomalies: [GOOD] };
+  const analysis = { reviewer: {}, ingestedAt: '2026-12-13T10:20:00.000Z', compare: null, anomalies: [STORED] };
 
   it('keeps report.analysis', () => {
     expect(ReportSchema.parse({ ...minimalReport(), analysis }).analysis).toEqual(analysis);
   });
 
   it('drops a key a newer writer added to a stored anomaly and takes text of any length', () => {
-    const parsed = ReportSchema.parse({ ...minimalReport(), analysis: { ...analysis, anomalies: [{ ...GOOD, later: true, title: 'x'.repeat(500) }] } });
+    const parsed = ReportSchema.parse({ ...minimalReport(), analysis: { ...analysis, anomalies: [{ ...STORED, later: true, title: 'x'.repeat(500) }] } });
     const anomaly = parsed.analysis?.anomalies[0];
     expect(anomaly).toBeDefined();
     expect(anomaly && 'later' in anomaly).toBe(false);

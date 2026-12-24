@@ -400,6 +400,7 @@ describe('analyze --print records what the code counted (D318)', () => {
       confidence: 'high',
       title: 'One request per plan',
       evidence: 'GET /api/extra is called once for each plan card.',
+      cause: 'Each card asks for its own plan.',
       suggestion: 'Fetch the plans in one call.',
       cites: ['F1', 'requests/a@1440.json'],
     };
@@ -407,7 +408,7 @@ describe('analyze --print records what the code counted (D318)', () => {
     expect((await analyze(cwd, [newer, '--ingest', answer])).code).toBe(0);
     expect(await readReportOf(newer)).toMatchObject({
       analysisStats: { passes: 2, flags: 1, items: [{ id: 'F1', kind: 'endpoint-new' }], comparedWith: OLDER_REF },
-      analysis: { anomalies: [anomaly] },
+      analysis: { anomalies: [{ title: anomaly.title, evidence: `${anomaly.evidence} Why: ${anomaly.cause}` }] },
     });
     // the page drawn again still lists what the scan flagged
     expect(await readFile(join(newer, 'report.html'), 'utf8')).toContain('data-part="scan-item" data-kind="endpoint-new"');
