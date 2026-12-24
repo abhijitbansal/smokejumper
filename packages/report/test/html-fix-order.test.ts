@@ -114,6 +114,13 @@ describe('the failed requests of one host, page and status', () => {
     );
   });
 
+  // two paths of the app's own server are often two faults, and one card would let the second pass for the first
+  it('keeps two endpoints of the app itself apart, though they failed alike on one page', () => {
+    const own = ['cart', 'user'].map((id) => image(id, 'localhost:3100'));
+    expect(own[0]!.url).toContain('http://localhost:3100/'); // control: the host of the page
+    expect(dataValues(fixList(ctxOf(report(own))), 'fix')).toEqual(['cart', 'user']);
+  });
+
   it.each<[string, Finding]>([
     ['another host', image('x', 'img.example.test')],
     ['another method', image('x', 'cdn.example.test', { request: { method: 'POST', url: 'http://cdn.example.test/x.png', status: 403 } })],

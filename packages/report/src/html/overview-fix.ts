@@ -78,15 +78,17 @@ function sameAs(g: FindingGroup): string | null {
 }
 
 /**
- * Failed requests of one host, on one page, with one status or one failure, are one fix: a host that refuses its images would
- * else fill the list by itself. The method is part of what failed, so a GET and a POST stay apart. Null for any other group
- * and for an address that is none.
+ * Failed requests of one other host, on one page, with one status or one failure, are one fix: a host that refuses its images
+ * would else fill the list by itself. The method is part of what failed, so a GET and a POST stay apart. Null for any other
+ * group, for a request to the page's own host (two endpoints of the app are often two faults) and where an address is none.
  */
 function sameHost(g: FindingGroup): string | null {
-  const { source, request } = g.first;
-  if (source !== 'failed-requests' || request === undefined || !URL.canParse(request.url)) return null;
+  const { source, request, url } = g.first;
+  if (source !== 'failed-requests' || request === undefined || !URL.canParse(request.url) || !URL.canParse(url)) return null;
+  const { host } = new URL(request.url);
+  if (host === new URL(url).host) return null;
   const said = request.status ?? request.failure ?? '';
-  return ['host', titleFor(g), new URL(request.url).host, request.method, said, ...[...g.routes].sort()].join('\u0000');
+  return ['host', titleFor(g), host, request.method, said, ...[...g.routes].sort()].join('\u0000');
 }
 
 /**

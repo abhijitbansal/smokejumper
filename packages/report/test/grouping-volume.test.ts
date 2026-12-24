@@ -31,6 +31,7 @@ const at = (html: string, over: Partial<Finding> & { rule?: string } = {}): Find
 describe('findings of one rule are one card', () => {
   it.each<[string, () => Finding[]]>([
     ['on one page, elements of one shape', () => [at('<a class="more" href="/a">'), at('<a href="/b" class="more">'), at('<a class="more" href="/c">')]],
+    ['on one page, elements of one role and no class', () => [at('<div role="tab" id="a">'), at('<div role="tab" id="b">')]],
     ['on one page, class names that differ by numbers only', () => [at('<a class="col-4 m1">'), at('<a class="col-6 m2">')]],
     ['on one page, class names that differ by a generated part only', () => [at('<a class="css-1x9fk sc-bdVaJa">'), at('<a class="css-7qqp sc-hKgILt">')]],
     ['on one page, module classes that differ by their hash only', () => [at('<a class="Card_link__x1y2z">'), at('<a class="Card_link__9ab4c">')]],
@@ -56,18 +57,21 @@ describe('findings of one rule are one card', () => {
   });
 
   it('keeps the order in which each card first appears', () => {
-    const findings = [at('<a>', { rule: 'link-name' }), at('<img>', { rule: 'image-alt' }), at('<a>', { rule: 'link-name' })];
+    const findings = [at('<a class="more">', { rule: 'link-name' }), at('<img class="thumb">', { rule: 'image-alt' }), at('<a class="more">', { rule: 'link-name' })];
     expect(groupFindings(findings).map((g) => g.first.id)).toEqual([findings[0]!.id, findings[1]!.id]);
   });
 });
 
 describe('findings that stay apart', () => {
   it.each<[string, () => Finding[]]>([
-    ['the rules differ', () => [at('<a>', { rule: 'link-name' }), at('<a>', { rule: 'button-name' })]],
-    ['the pages differ', () => [at('<a>', { route: '/a' }), at('<a>', { route: '/b' })]],
+    ['the rules differ', () => [at('<a class="more">', { rule: 'link-name' }), at('<a class="more">', { rule: 'button-name' })]],
+    ['the pages differ', () => [at('<a class="more">', { route: '/a' }), at('<a class="more">', { route: '/b' })]],
     ['the pages of a structure rule differ', () => [at('<p>', { rule: 'region', route: '/a' }), at('<p>', { rule: 'region', route: '/b' })]],
+    // no class and no role is no sign of one component: a header link and a footer link, or two fields that need two labels
+    ['the elements share their tag only', () => [at('<a href="/">'), at('<a href="/x">')]],
+    ['the elements share their tag and type only', () => [at('<input type="text" name="email">', { rule: 'label' }), at('<input type="text" name="street">', { rule: 'label' })]],
     ['the tags differ', () => [at('<a class="x">'), at('<button class="x">')]],
-    ['the types differ', () => [at('<input type="email">', { rule: 'label' }), at('<input type="search">', { rule: 'label' })]],
+    ['the types differ', () => [at('<input type="email" class="field">', { rule: 'label' }), at('<input type="search" class="field">', { rule: 'label' })]],
     ['the roles differ', () => [at('<div role="tab">'), at('<div role="menuitem">')]],
     ['the classes differ', () => [at('<a class="footer-link">'), at('<a class="nav-link">')]],
     ['the classes differ by a word that ends with a number', () => [at('<a class="nav__item-1">'), at('<a class="nav__icon-1">')]],
@@ -77,9 +81,9 @@ describe('findings that stay apart', () => {
     ['two elements spill', () => [one({ source: 'layout', rule: 'spills' }), one({ source: 'layout', rule: 'spills' })]],
     ['the colour pairs differ, on one page', () => [pairOf('#999999'), pairOf('#888888')]],
     ['one contrast finding has no colours', () => [pairOf('#999999'), at('<p>', { rule: 'color-contrast' })]],
-    ['one of them fails the run', () => [at('<a>', { gating: true }), at('<a>')]],
-    ['one is a suggestion and one only worth a look', () => [at('<a>', { severity: 'high' }), at('<a>', { severity: 'info' })]],
-    ['one is in the baseline', () => [at('<a>', { status: 'baseline' }), at('<a>')]],
+    ['one of them fails the run', () => [at('<a class="more">', { gating: true }), at('<a class="more">')]],
+    ['one is a suggestion and one only worth a look', () => [at('<a class="more">', { severity: 'high' }), at('<a class="more">', { severity: 'info' })]],
+    ['one is in the baseline', () => [at('<a class="more">', { status: 'baseline' }), at('<a class="more">')]],
     ['the checks differ', () => [one({ source: 'layout', rule: 'spills' }), one({ source: 'perf', rule: 'spills' })]],
     ['a speed finding fails the run, as a budget does', () => [tip('budget-lcp', { gating: true }), tip('budget-lcp', { gating: true })]],
     ['they name no rule', () => [one({ details: {} }), one({ details: {} })]],
@@ -92,8 +96,8 @@ describe('findings that stay apart', () => {
 
 /** Two cards of two faults each that must be fixed, one of two places that should be, one tip of two places. */
 const mixed = (): Finding[] => [
-  at('<a>', { rule: 'link-name', gating: true, severity: 'critical' }), at('<a>', { rule: 'link-name', gating: true, severity: 'critical' }),
-  at('<img>', { rule: 'image-alt', gating: true, severity: 'critical' }), at('<img>', { rule: 'image-alt', gating: true, severity: 'critical' }),
+  at('<a class="more">', { rule: 'link-name', gating: true, severity: 'critical' }), at('<a class="more">', { rule: 'link-name', gating: true, severity: 'critical' }),
+  at('<img class="thumb">', { rule: 'image-alt', gating: true, severity: 'critical' }), at('<img class="thumb">', { rule: 'image-alt', gating: true, severity: 'critical' }),
   one({ rule: 'region', severity: 'medium' }), one({ rule: 'region', severity: 'medium' }),
   tip('oversized-image'), tip('oversized-image'),
 ];

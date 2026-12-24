@@ -36,7 +36,8 @@ const plainClass = (name: string): string => name.replace(GENERATED_CLASS, '$1-*
 
 /**
  * How an element is built, as far as two cards of one rule are compared: its tag, type, role and classes, without numbers and
- * generated parts. Null when the finding does not show it: no HTML, or a tag that is cut, whose classes may be past the cut.
+ * generated parts. Null when the finding does not show it: no HTML, a tag that is cut, whose classes may be past the cut, or
+ * an element with no class and no role, of which the tag alone says nothing.
  */
 export function shapeOf(f: Finding): string | null {
   const html = f.details?.html;
@@ -44,7 +45,9 @@ export function shapeOf(f: Finding): string | null {
   if (read === null || !read.whole) return null;
   const { tag, attributes } = read;
   const classes = [...new Set((attributes.get('class') ?? '').split(/\s+/).filter(Boolean).map(plainClass))].sort();
-  return JSON.stringify([tag, attributes.get('type') ?? '', attributes.get('role') ?? '', classes]);
+  const role = attributes.get('role') ?? '';
+  if (classes.length === 0 && role === '') return null;
+  return JSON.stringify([tag, attributes.get('type') ?? '', role, classes]);
 }
 
 /** The syntax of utility classes: a variant, an arbitrary value, a fraction, a negative or an important one. */
