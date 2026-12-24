@@ -187,8 +187,8 @@ export const COPY = {
     failedNamed: 'judged as failed',
     /** opens the statements past those named */
     moreRules: (n: number) => `and ${n} more`,
-    /** where the summary counts failures and the report holds none of them */
-    rulesNotListed: 'the report does not list them',
+    /** where the summary counts failures that the report does not hold: all of them (null), or so many */
+    rulesNotListed: (n: number | null) => `the report does not list ${n === null ? 'them' : `${n} of them`}`,
   },
 
   overview: {

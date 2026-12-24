@@ -623,6 +623,11 @@ describe('the first screen when the verdict is explained', () => {
     }
   });
 
+  // the fold adds to the line of the names, and another computer's letters are wider
+  it.each([['1280 in the face of a Linux computer', 1280, 800, 'plain'], ['1280 in a wide fallback face', 1280, 800, 'wide'], ['390 in the face of a Linux computer', 390, 844, 'plain'], ['390 in a wide fallback face', 390, 844, 'wide']] as const)('at %s the fold keeps the first fix on the first screen', async (_label, width, height, face) => {
+    await onFirstScreen('five', width, height, face, '[data-fix]');
+  });
+
   it.each([[1280, 800, false], [390, 844, true]] as const)('at %i wide a closed fold beside the two names holds the others, and the first fix stays on the first screen', async (width, height, phone) => {
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
     try {

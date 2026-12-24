@@ -49,7 +49,6 @@ const STRINGS: Record<string, string> = {
   'verdict.word.pass': 'Passed',
   'verdict.word.incomplete': 'Incomplete',
   'verdict.failedNamed': 'judged as failed',
-  'verdict.rulesNotListed': 'the report does not list them',
 
   'overview.fixTitle': 'Fix these first',
   'overview.fixTitleSuggestions': 'Suggestions',
@@ -484,6 +483,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['verdict.passForDrafts', () => COPY.verdict.passForDrafts(1, false, 1), 'PASS because 1 spec is a draft: 1 finding would fail an approved spec'],
   ['verdict.ruleFails', () => COPY.verdict.ruleFails(2), 'judged 2 spec rules as failed (advisory)'],
   ['verdict.moreRules', () => COPY.verdict.moreRules(3), 'and 3 more'],
+  ['verdict.rulesNotListed', () => COPY.verdict.rulesNotListed(null), 'the report does not list them'],
+  ['verdict.rulesNotListed', () => COPY.verdict.rulesNotListed(2), 'the report does not list 2 of them'],
   ['overview.fixCount', () => COPY.overview.fixCount(3, 3), '3'],
   ['overview.fixCount', () => COPY.overview.fixCount(4, 9), '4 of 9'],
   ['overview.standsFor', () => COPY.overview.standsFor(3), 'stands for 3 problems'],

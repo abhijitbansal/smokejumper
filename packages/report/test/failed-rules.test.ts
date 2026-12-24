@@ -93,6 +93,23 @@ describe('the failed statements on the first screen', () => {
     expect(tab(renderHtml(r), 'overview')).not.toContain('judged-names');
   });
 
+  const runFail = (invariant: string) => ({ specId: 'cart', route: '/cart', invariant, verdict: 'fail' as const, reason: 'r', evidence: {} });
+  /** A run whose judge failed `held`, and whose summary counts `counted` failures. */
+  const counting = (held: string[], counted: number): Report => {
+    const base = report([], { judgments: held.map(runFail) });
+    return { ...base, summary: { ...base.summary, judgments: { pass: 0, fail: counted, unsure: 0, skipped: 0 } } };
+  };
+
+  it('says how many it does not list where the summary counts more than the report holds, so the numbers add up', () => {
+    const r = counting(['a', 'b', 'c'], 5);
+    expect(firstScreen(r)).toBe('AI judged 5 spec rules as failed (advisory): “a” (/cart), “b” (/cart); the report does not list 2 of them');
+    expect(textOf(fold(renderHtml(r)))).toBe('and 1 more “c” (/cart)');
+  });
+
+  it('counts a statement that two specs judged once, and says nothing is missing', () => {
+    expect(firstScreen(counting(['i', 'i'], 2))).toBe('AI judged 1 spec rule as failed (advisory): “i” (/cart)');
+  });
+
   // a phone has no room for them above the first fix, so the page holds them a second time below the list; the style sheet shows
   // one of the two at any width, and a hidden one is not read aloud
   const namesBelow = (overview: string): string => /<p class="cause" data-part="judged-names">[\s\S]*?<\/p>/.exec(overview)?.[0] ?? '';
