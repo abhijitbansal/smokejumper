@@ -304,7 +304,7 @@ describe('review --ingest with several answer files', () => {
     const file = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [finding(), finding({ route: '/about' }), finding({ category: 'layout' })] });
     expect((await review(cwd, [dir, '--ingest', file])).code).toBe(0);
     expect((await stored(dir))?.findings.map((f) => [f.route, f.category, f.alsoOn])).toEqual([
-      ['/pricing', 'visual', ['/about']],
+      ['/about', 'visual', ['/pricing']],
       ['/pricing', 'layout', undefined],
     ]);
   });

@@ -58,7 +58,15 @@ export function wordsOf(title: string): Set<string> {
   return new Set((text.match(/[\p{L}\p{N}$€£%]+/gu) ?? []).filter((w) => !STOP.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
 }
 
-const quotesIn = (text: string): string[] => [...text.matchAll(/"([^"]{2,200})"|“([^”]{2,200})”/g)].map((m) => normal((m[1] ?? m[2]) as string)).filter((q) => !PICTURE_FILE.test(q));
+/**
+ * A text in double, curly, single or back quotes. A single quote opens only after no letter and closes only before none,
+ * so the apostrophe of "page's" and "isn't" neither opens nor closes one.
+ */
+const QUOTED = /"([^"]{2,200})"|“([^”]{2,200})”|`([^`\n]{2,200})`|‘((?:[^’\n]|’(?=\p{L})){2,200}?)’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=\p{L})){2,200}?)'(?![\p{L}\p{N}])/gu;
+
+export const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normal(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
+/** The words of a text beside what it quotes. */
+export const outsideQuotes = (text: string): string => text.replace(QUOTED, ' ');
 const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`;
 export const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
 const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);

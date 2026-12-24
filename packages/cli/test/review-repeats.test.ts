@@ -87,7 +87,7 @@ describe('review --ingest drops a repeat and says which', () => {
 
   it('says the join also with --quiet', async () => {
     const r = await ingest({ 'answer.json': [finding(), finding({ route: '/about' })] }, [], ['--quiet']);
-    expect(r.stderr).toBe('joined 2 findings into "The notice covers the price" (/pricing): also on /about\n');
+    expect(r.stderr).toBe('joined 2 findings into "The notice covers the price" (/about): also on /pricing\n');
   });
 
   it('asks in pack.md and in a picture job for one finding of a fault that several pages share', async () => {
