@@ -204,7 +204,7 @@ describe('createLinkStatusCache', () => {
   it('times out into status null with an error', async () => {
     const r = await createLinkStatusCache(api, { timeoutMs: 300 }).check(`${server.url}/slow`);
     expect(r.status).toBeNull();
-    expect(r.error).toMatch(/timed? ?out|timeout.*300/i);
+    expect(r.error).toContain('Timeout 300ms exceeded');
   });
 
   it('reports a connection error as status null', async () => {

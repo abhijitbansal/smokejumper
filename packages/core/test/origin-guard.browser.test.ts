@@ -161,6 +161,10 @@ describe('guardOrigin', () => {
       .toBe(foreign.url);
     // the popup made the request, so the main page's next step must not fail for it
     expect(marksOfTab.filter((mark) => mark !== null)).toEqual([]);
+    // the guard marks before it aborts, so a request that was let through may still be on its way: a later one of this machine arrives
+    await fetch(`${foreign.url}/later`);
+    await tab.waitForTimeout(1000);
+    expect(hits(foreign, '/later')).toBe(1);
     expect(hits(foreign, '/landing')).toBe(0); // aborted: the foreign server never saw it
     expect(guard.takeBlocked()).toBeNull();
   });

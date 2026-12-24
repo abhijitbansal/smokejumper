@@ -593,7 +593,7 @@ describe('perf check', () => {
 
   // These tests wait on real delays: the slow image of the trigger page takes 2.5 s to answer, and the load time and the
   // request time are the very things under test, so there is nothing to fake. A slow page is loaded twice, so they carry a
-  // 60 s timeout where the default would be tight. The limits sit at least 1 s from every delay and from a fast page's load,
+  // 60 s timeout where the default would be tight. The limits sit at least 1 s from every delay, and the fail limits from a fast page’s load,
   // so a slow CI runner does not move a page over a limit. That a slow request and a load over the fail limit are two high
   // findings that gate is in `perf-second-load.browser.test.ts`.
   describe('slow-load and slow-request', () => {

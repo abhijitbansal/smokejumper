@@ -150,7 +150,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     runDir: await makeTempDir('sj-stall-'),
     key: 'stalls@1440',
     onContext: blockNonLoopback,
-    timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS },
+    timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS },
     ...over,
   });
 
@@ -247,8 +247,9 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       listener: false,
       create: () => ({
         async setup() {},
-        // longer than the bound: it ends only when the pass has probed the page, which it does after `readMs`
+        // longer than two bounds: it ends only when the pass has probed the page twice, which it does after each `readMs`
         async collect(p) {
+          await probed(p);
           await probed(p);
         },
         async evaluate() {
@@ -369,7 +370,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         },
       }),
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 2 * READ_MS } }));
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 2 * READ_MS } }));
     expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 4 s although the page answers']);
     expect(r.page.incomplete).toEqual(['broken-links']);
     // its evaluate would have worked from half a collect
@@ -398,7 +399,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     };
     // `phaseMs` is short so that the old behaviour, which waits for it, ends within the test; the new one never reaches it
     const r = await runPagePass(
-      await input({ url: `${server.url}/poisoned-then.html?on=${on}`, checks: [reads, pureCheck], timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 3 * READ_MS } }),
+      await input({ url: `${server.url}/poisoned-then.html?on=${on}`, checks: [reads, pureCheck], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 3 * READ_MS } }),
     );
     expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toEqual([expect.stringMatching(/\(check a11y, collect\); it was closed/)]);
     expect(r.warnings.filter((w) => w.includes('although the page answers'))).toEqual([]);
@@ -419,7 +420,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         },
       }),
     });
-    const timeouts = { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, phaseMs: 100 * READ_MS, passMs: 2 * READ_MS };
+    const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 100 * READ_MS, passMs: 2 * READ_MS };
     const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs('broken-links'), hangs('vitals')], timeouts }));
     expect(r.warnings).toEqual([
       'check broken-links failed during collect: the page pass did not finish within 4 s although the page answers',
@@ -433,7 +434,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       await blockNonLoopback(context);
       context.tracing.stop = () => new Promise<void>(() => undefined);
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, traceMs: READ_MS } }));
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, traceMs: READ_MS } }));
     expect(r.warnings).toEqual(['the trace could not be closed: no answer within 2 s']);
     expect(r.page.trace).toBeUndefined();
   }, TEST_MS);
@@ -443,7 +444,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       await blockNonLoopback(context);
       context.tracing.stop = () => new Promise<void>(() => undefined);
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [pureCheck], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, logReadMs: LOG_READ_MS, readMs: READ_MS, traceMs: READ_MS } }));
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [pureCheck], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, traceMs: READ_MS } }));
     expect(r.warnings).toEqual(['the trace could not be saved: no answer within 2 s']);
     expect(r.page.trace).toBeUndefined();
     expect(r.findings.map((f) => f.evidence.trace)).toEqual([undefined]);
