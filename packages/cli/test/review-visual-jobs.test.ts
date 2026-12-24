@@ -343,6 +343,14 @@ describe('a picture job names every picture of a long page', () => {
     expect(pack).not.toContain('long@375-full.png');
   });
 
+  // a middle width, or a run with little time left, takes no slices of a box: its full picture is still only the screen
+  it('claims no whole page for a box page that has no slices', async () => {
+    const { job, pack } = await long(0, { innerScroller: true }, 812);
+    expect(pack).toContain('long@375.png');
+    expect(pack).not.toContain('long@375-full.png');
+    expect(job).toContain('  - There may be more of the page below the screen.\n');
+  });
+
   it('names no whole page that is a link out of the run', async () => {
     const outside = await makeTempDir('sj-outside-');
     await writeFile(join(outside, 'mine.png'), png(9000));

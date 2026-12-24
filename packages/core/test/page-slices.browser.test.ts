@@ -322,11 +322,11 @@ describe('the full-page picture and its slices', () => {
   });
 
   // a reader of the report must know that the full-page picture of such a page is its first screen
-  it.each([
-    ['at a width that gets no slices', { width: 768, key: 'test@768', runWidths: [375, 768, 1440] }],
-    ['when too little of the run is left to slice it', { perf: { thresholds: DEFAULT_PERF, widest: true, deadline: Date.now() + 29_000 } }],
+  it.each<[string, () => Partial<PagePassInput>]>([
+    ['at a width that gets no slices', () => ({ width: 768, key: 'test@768', runWidths: [375, 768, 1440] })],
+    ['when too little of the run is left to slice it', () => ({ perf: perf(29_000) })],
   ])('marks a page that scrolls inside a box %s', async (_name, over) => {
-    const { result } = await pass(shell(), over);
+    const { result } = await pass(shell(), over());
     expect(result.page.screenshotFull).toBeDefined();
     expect(result.page.screenshotParts).toBeUndefined();
     expect(result.page.innerScroller).toBe(true);
