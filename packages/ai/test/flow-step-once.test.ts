@@ -37,6 +37,8 @@ interface Element {
   leaves?: boolean;
   /** the element found by the locator is the label of the list */
   isLabel?: boolean;
+  /** a box that is ticked */
+  checked?: boolean;
 }
 
 /** How the load of an address fails. */
@@ -69,10 +71,18 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
       if (element?.fails !== undefined) throw new Error(element.fails);
     };
     const toggle = (what: string) => async () => send(what);
-    const locator = {
+    // what the wait for the element and the press are asked of
+    const handle = {
       isEnabled: async () => true,
-      isChecked: async () => false,
       hover: async () => undefined,
+      evaluate: async () => ({ position: { x: 1, y: 1 } }),
+      click: toggle('click'),
+      check: toggle('check'),
+      uncheck: toggle('uncheck'),
+    };
+    const locator = {
+      isChecked: async () => element?.checked === true,
+      elementHandle: async () => handle,
       filter: () => locator,
       and: () => locator,
       count: async () => (element === undefined ? 0 : 1),
@@ -88,8 +98,6 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
           },
         };
       },
-      click: toggle('click'),
-      check: toggle('check'),
       uncheck: toggle('uncheck'),
       fill: async (value: string) => send(`fill ${value}`),
       selectOption: async (value: string) => {
@@ -286,7 +294,7 @@ describe('a check that leaves its box as it was', () => {
     ['check', 'Check "Gift wrap"'],
     ['uncheck', 'Uncheck "Gift wrap"'],
   ])('passes the step with a warning, and %ss once', async (kind, step) => {
-    const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: `locator.${kind}: ${UNCHANGED}` } });
+    const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: `locator.${kind}: ${UNCHANGED}`, checked: kind === 'uncheck' } });
     const { result, sent, warnings } = await runStep(step, null, fake);
     expect(sent).toEqual([kind]);
     expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
@@ -298,7 +306,7 @@ describe('a check that leaves its box as it was', () => {
     ['uncheck', fill('#name', 'Ann')],
     ['check', { kind: 'wait', ms: 0 }],
   ])('fails the step after a %s when another action follows, and does not make it', async (kind, next) => {
-    const fake = fakePage({ '#terms': { fails: `locator.${kind}: ${UNCHANGED}` }, '#order': {}, '#name': {} });
+    const fake = fakePage({ '#terms': { fails: `locator.${kind}: ${UNCHANGED}`, checked: kind === 'uncheck' }, '#order': {}, '#name': {} });
     const { result, sent, warnings } = await runStep('Accept the terms and order', [{ kind, target: css('#terms') }, next], fake);
     expect(sent).toEqual([kind]);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'cache', error: `the box did not change; ${NOTHING_ELSE('clicked')}` }] });

@@ -3,7 +3,7 @@ import type { Locator as PwLocator, Page, Response as PwResponse } from 'playwri
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
-import { readyForPress } from './flow-ready';
+import { pressOnce, stopLoading, type Press } from './flow-press';
 import type { TabEffect } from './flow-tabs';
 import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
@@ -15,7 +15,12 @@ export interface Timeouts {
   actionMs: number;
   idleMs: number;
   settleMs: number;
+  /** milliseconds a page is waited for, after a `goto` and after a click that asks for one; `LOAD_MS` when not given */
+  loadMs?: number;
 }
+
+/** The limit of a page load. */
+export const LOAD_MS = 30_000;
 
 /** What a step sent, in the words of its error. A fill is not one: the same value typed again does no harm. */
 export type Sent = 'clicked' | 'selected' | 'gone to an address';
@@ -142,7 +147,7 @@ async function resolveOne(scope: ActionScope, t: Locator, ms: number, kind: Acti
 }
 
 /** The element's fingerprint, and whether it is in a link that opens a web address in a new tab. */
-async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolean }> {
+async function readTarget(el: PwLocator, timeout: number): Promise<{ fp: string; opensTab: boolean }> {
   const [raw, opensTab] = await el.evaluate((node): [string, boolean] => {
     const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement>; value?: string };
     const name = e.getAttribute('aria-label') ?? e.labels?.[0]?.textContent ?? (e.textContent ?? '').trim().slice(0, 80) ?? e.value ?? '';
@@ -150,7 +155,7 @@ async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolea
     const target = link?.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
     const opens = link !== null && target.toLowerCase() === '_blank' && /^https?:$/.test(link.protocol) && !link.hasAttribute('download');
     return [[e.tagName.toLowerCase(), e.getAttribute('role') ?? '', name.trim(), e.id, e.getAttribute('data-testid') ?? ''].join('|'), opens];
-  });
+  }, undefined, { timeout });
   return { fp: createHash('sha256').update(raw).digest('hex'), opensTab };
 }
 
@@ -250,7 +255,7 @@ async function load(scope: ActionScope, page: Page, url: string): Promise<void> 
   };
   page.on('response', hear);
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    await page.goto(url, { waitUntil: 'load', timeout: scope.timeouts.loadMs ?? LOAD_MS });
     scope.sent = 'gone to an address';
   } catch (e) {
     if (answered || !NEVER_CONNECTED.test(msg(e))) scope.sent = 'gone to an address';
@@ -297,8 +302,11 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         scope.acted?.('can-open');
         return undefined;
       }
-      const { fp, opensTab } = await readTarget(el);
-      const label = action.kind === 'click' ? await labelToClick(el, actionMs) : null;
+      // one limit for all that is waited for before a press
+      const deadline = Date.now() + actionMs;
+      const left = (): number => Math.max(1, deadline - Date.now());
+      const { fp, opensTab } = await readTarget(el, left());
+      const label = action.kind === 'click' ? await labelToClick(el, left()) : null;
       // reading the element takes turns of the page: a stop that came meanwhile is heard before it is touched
       stopIfHalted();
       // asked again right before the input is sent: from there on the step has pressed something, whatever comes of it
@@ -306,15 +314,13 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         stopIfHalted();
         if (PRESSES.has(action.kind)) scope.sent = 'clicked';
       };
+      const way = { el, ms: actionMs, deadline, loadMs: scope.timeouts.loadMs ?? LOAD_MS, halted, sending, stopLoading: () => stopLoading(page) };
       /** What to warn of a box that the click left as it was. */
       let unchanged: string | undefined;
       if (label !== null) {
-        if (!(await clickByLabel(page, el, label, actionMs, sending))) unchanged = 'the click on the label of the box did not change it';
-      } else if (action.kind === 'click') {
-        await readyForPress(el, actionMs);
-        sending();
-        await el.click({ timeout: actionMs });
-      } else if (action.kind === 'check' || action.kind === 'uncheck') unchanged = await unchangedBox(setBox(el, action.kind === 'check', actionMs, sending));
+        if (!(await clickByLabel(page, label, way))) unchanged = 'the click on the label of the box did not change it';
+      } else if (action.kind === 'click') await pressOnce({ ...way, input: (at, options) => at.click(options) });
+      else if (action.kind === 'check' || action.kind === 'uncheck') unchanged = await setBox(way, action.kind === 'check', stopIfHalted);
       else if (action.kind === 'press') {
         sending();
         await el.press(action.key, { timeout: actionMs });
@@ -327,23 +333,31 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
   }
 }
 
-/** `check` or `uncheck`: what fails before `sending` has pressed nothing. */
-async function setBox(el: PwLocator, wanted: boolean, timeout: number, sending: () => void): Promise<void> {
-  const call = (): Promise<void> => (wanted ? el.check({ timeout }) : el.uncheck({ timeout }));
+/** `check` or `uncheck`; returns what to warn of a box that is not as wanted afterwards. */
+async function setBox(way: Omit<Press, 'aim' | 'input'>, wanted: boolean, stopIfHalted: () => void): Promise<string | undefined> {
+  const { el, deadline } = way;
+  const left = (): number => Math.max(1, deadline - Date.now());
+  const checked = await el.isChecked({ timeout: left() });
   // a box that is so already gets no press, so it is not asked whether it can take one, hidden or covered as it may be
-  if ((await el.isChecked({ timeout })) !== wanted) {
-    // no click clears a radio button: the call says so and sends nothing
-    if (!wanted && (await el.evaluate(isRadio, undefined, { timeout }))) return call();
-    await readyForPress(el, timeout);
+  if (checked === wanted) {
+    stopIfHalted();
+    const mixed = !wanted && (await el.evaluate(boxKind, undefined, { timeout: left() })).mixed;
+    return mixed ? 'the box is neither ticked nor clear, and an uncheck presses nothing on it' : undefined;
   }
-  sending();
-  await call();
+  // no click clears a radio button: the call says so and presses nothing
+  if (!wanted && (await el.evaluate(boxKind, undefined, { timeout: left() })).radio) {
+    await el.uncheck({ timeout: left() });
+    return undefined;
+  }
+  return unchangedBox(pressOnce({ ...way, input: (at, options) => (wanted ? at.check(options) : at.uncheck(options)) }));
 }
 
-/** Whether the element, or the control of the label it is, is a radio button. */
-function isRadio(node: Node): boolean {
-  const control = (node as HTMLLabelElement).control ?? node;
-  return control instanceof HTMLInputElement && control.type === 'radio';
+/** What kind of box the element is, or the box of the label it is in. */
+function boxKind(node: Node): { radio: boolean; mixed: boolean } {
+  const element = node as Element;
+  const control = element.matches('a, input, textarea, button, select, [role="checkbox"], [role="radio"], [role="switch"]') ? element : (element.closest('label')?.control ?? element);
+  const input = control instanceof HTMLInputElement ? control : null;
+  return { radio: input?.type === 'radio', mixed: input?.indeterminate === true || control.getAttribute('aria-checked') === 'mixed' };
 }
 
 /** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */

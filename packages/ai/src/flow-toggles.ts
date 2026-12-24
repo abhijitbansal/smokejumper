@@ -2,7 +2,7 @@
 // that cannot be hit where it is (D471).
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Dialog, ElementHandle, Locator as PwLocator, Page } from 'playwright';
-import { readyForPress } from './flow-ready';
+import { ACTS, pressOnce, type Press } from './flow-press';
 import type { Locator } from './schemas';
 
 /** What a click turns on or off. */
@@ -82,11 +82,6 @@ export async function labelToClick(el: PwLocator, ms: number): Promise<ElementHa
   return label.asElement() as ElementHandle | null;
 }
 
-/** Inside a label, what does, or may do, its own thing on a click instead of the label's. */
-const ACTS = [
-  'a, area[href], button, input, select, textarea, summary, details, label, audio, video, iframe, object, embed, [onclick], [tabindex], [contenteditable]',
-  ...['button', 'link', 'switch', 'checkbox', 'radio', 'tab', 'option', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'combobox', 'slider', 'spinbutton', 'textbox'].map((role) => `[role="${role}"]`),
-].join(', ');
 const POLL_MS = 100;
 /** milliseconds a box is watched for a change after the click on its label: a framework can set it a moment later */
 const CHECKED_MS = 2000;
@@ -121,13 +116,13 @@ function freePoint(label: Node, { input, acts }: { input: Node | null; acts: str
 /**
  * Clicks the label of a box at a point that follows no link, and says whether that is seen to have done something: the
  * box changed or became indeterminate, or a dialog opened. A radio button that was chosen already stays as it was, and a
- * page that left or drew the box anew says nothing about it. `beforeClick` runs right before the one click.
+ * page that left or drew the box anew says nothing about it. `way` is how the one press of the step is made.
  */
-export async function clickByLabel(page: Page, el: PwLocator, label: ElementHandle, ms: number, beforeClick: () => void): Promise<boolean> {
-  const input = (await el.elementHandle({ timeout: ms })) as ElementHandle<HTMLInputElement>;
+export async function clickByLabel(page: Page, label: ElementHandle, way: Omit<Press, 'aim' | 'input'>): Promise<boolean> {
+  const { el, deadline } = way;
+  const input = (await el.elementHandle({ timeout: Math.max(1, deadline - Date.now()) })) as ElementHandle<HTMLInputElement>;
   const find = (): Promise<{ x: number; y: number } | null> => label.evaluate(freePoint, { input, acts: ACTS });
   // a cover can still be on its way out
-  const deadline = Date.now() + ms;
   let position = await find();
   while (position === null) {
     if (Date.now() >= deadline) throw new Error('the box cannot be hit where it is, and no point of its label is free of a link or another control, or of what covers it');
@@ -135,8 +130,6 @@ export async function clickByLabel(page: Page, el: PwLocator, label: ElementHand
     position = await find();
   }
   const before = await input.evaluate((node) => ({ checked: node.checked, indeterminate: node.indeterminate, type: node.type }));
-  // what fails here has clicked nothing
-  await readyForPress(el, ms, { at: label, position }, deadline - ms);
   let asked = false;
   const answer = (dialog: Dialog): void => {
     asked = true;
@@ -145,8 +138,7 @@ export async function clickByLabel(page: Page, el: PwLocator, label: ElementHand
   };
   page.on('dialog', answer);
   try {
-    beforeClick();
-    await label.click({ position, timeout: ms });
+    await pressOnce({ ...way, aim: { at: label, position }, input: (at, options) => at.click(options) });
     if (before.type === 'radio' && before.checked) return true;
     const until = Date.now() + CHECKED_MS;
     for (;;) {

@@ -6,8 +6,15 @@ import type { Page } from 'playwright';
 import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
 
 /** A page with one element; `onRead` runs while the element is read, as a navigation of the page could. */
-function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { page: Page; clicks: string[] } {
+function fakePage(onRead: () => void, onWait: () => void = () => undefined): { page: Page; clicks: string[] } {
   const clicks: string[] = [];
+  // what the wait for the element and the press are asked of; the wait sends nothing
+  const handle = {
+    isEnabled: async () => true,
+    hover: async () => onWait(),
+    evaluate: async () => ({ position: { x: 1, y: 1 } }),
+    click: async () => void clicks.push('click'),
+  };
   const element = {
     filter: () => element,
     count: async () => 1,
@@ -16,10 +23,7 @@ function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { 
       return ['button||Save||', false];
     },
     evaluateHandle: async () => ({ asElement: () => null }),
-    // the wait for the element sends nothing
-    isEnabled: async () => true,
-    hover: async () => onTrial(),
-    click: async () => void clicks.push('click'),
+    elementHandle: async () => handle,
   };
   return { page: { context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
 }
