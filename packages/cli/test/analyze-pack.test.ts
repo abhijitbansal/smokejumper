@@ -220,7 +220,7 @@ describe('renderAnalysisPackMarkdown', () => {
     const section = lines.slice(lines.indexOf('## Rules'), lines.indexOf('## Attach the answer')).filter((line) => line.startsWith('- '));
     expect(section).toHaveLength(7);
     expect(section.join('\n')).toContain('No cite, no anomaly');
-    expect(section).toContain('- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest drops an anomaly that says no more.');
+    expect(section).toContain('- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest names the check an anomaly only repeats.');
     expect(section).toContain('- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.');
     expect(section.join('\n')).toContain('`confidence: "low"`');
     expect(section.join('\n')).toContain('empty `anomalies` list is a valid answer');

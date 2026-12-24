@@ -180,7 +180,7 @@ function introLines(pack: AnalysisPack, detail: Detail): string[] {
     '## Rules',
     '',
     '- No cite, no anomaly.',
-    '- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest drops an anomaly that says no more.',
+    '- Do not say again what a code check of the run says (a repeated call, a failed request, a slow call, a file with no cache header or no compression): it is in the report already, and the ingest names the check an anomaly only repeats.',
     '- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.',
     '- Open the request log before you claim a pattern: the numbers here are summaries.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent an anomaly to have something to report.',

@@ -1,8 +1,7 @@
 /**
- * Which anomaly only says again what a code check of the run says. A code finding is in the report already, with the
- * request and the number, so such an anomaly adds nothing. The match is on what the finding records (its check, its
- * request, its route and widths), never on the words of its message, and it is narrow on purpose: in doubt the anomaly
- * stays, for a dropped one is lost and a doubled one only costs a line.
+ * Which anomaly only says again what a code check of the run says. No anomaly is dropped for it: no reading of its words
+ * proves that it says no more. The ingest names the check, so that a reader of the two sees they are one fault. The match
+ * is on what the finding records (its check, its request, its route and widths) and on a few words of the title.
  */
 import type { Anomaly, Finding } from '@smokejumper/core';
 
@@ -11,7 +10,7 @@ type Fault = 'duplicate' | 'failed' | 'uncached' | 'uncompressed' | 'slow';
 /** What a title says is wrong. A title that says none of these, or two of them, is more than one check says. */
 const SAID: Record<Fault, RegExp> = {
   duplicate: /\b(twice|two times|\d+ times|duplicated?|repeated(ly)?)\b/i,
-  failed: /\b(404|410|(answers?|returns?|status) (with )?[45]\d\d|fails?|failed|not found|is missing|broken)\b/i,
+  failed: /\b(404|410|(answers?|returns?|status) (with )?[45]\d\d|fails?|failed|not found|broken)\b/i,
   uncached: /\b(cache-control|no-store|cached?|caching)\b/i,
   uncompressed: /\b(uncompressed|compression|compressed|gzip|brotli)\b/i,
   slow: /\b(slow(ly)?|takes? [\d.]+ ?(ms|s|seconds?))\b/i,
@@ -66,7 +65,7 @@ export function codeRepeatOf(anomaly: Anomaly, findings: readonly Finding[]): Fi
   const faults = (Object.keys(SAID) as Fault[]).filter((fault) => SAID[fault].test(anomaly.title));
   if (faults.length !== 1) return undefined;
   return findings.find((finding) => {
-    if (finding.status === 'suppressed' || finding.route !== anomaly.route || faultOf(finding) !== faults[0]) return false;
+    if (finding.status !== 'new' || finding.route !== anomaly.route || faultOf(finding) !== faults[0]) return false;
     if (anomaly.viewport !== undefined && !finding.viewports.includes(anomaly.viewport)) return false;
     const address = addressOf(finding);
     return address !== undefined && namesOnly(`${anomaly.title}\n${anomaly.evidence}\n${anomaly.cause}`, address, anomaly.route);

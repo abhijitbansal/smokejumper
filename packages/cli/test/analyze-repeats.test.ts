@@ -3,8 +3,8 @@ import type { Anomaly, Finding } from '@smokejumper/core';
 import { codeRepeatOf } from '../src/analyze/repeats';
 import { gatingFinding } from './review-shared';
 
-// An anomaly that only says again what a code check of the run says counts for nothing. One that says more, or names
-// another request, another page or another fault, stays.
+// Which anomaly only says again what a code check of the run says: it is kept, and the ingest names the check. One that
+// says more, or names another request, another page or another fault, is no repeat.
 
 const code = (source: string, message: string, over: Partial<Finding> = {}): Finding => ({
   ...gatingFinding(),
@@ -47,7 +47,7 @@ describe('an anomaly repeats a code check when it says only that', () => {
   it.each<[string, Anomaly, Finding]>([
     ['a call made twice', anomaly('The profile is asked twice', 'GET /api/me is sent twice in one page load.', { kind: 'cache-miss' }), TWICE],
     ['a failed picture, by its whole address', anomaly('The logo answers 404', 'http://localhost:3100/img/logo.png answers 404.'), FAILED],
-    ['a failed picture, by its file name', anomaly('The logo picture is missing', 'logo.png is not found (requests/cart@1440.json).'), FAILED],
+    ['a failed picture, by its file name', anomaly('The logo picture is broken', 'logo.png is not found (requests/cart@1440.json).'), FAILED],
     ['a failed file of another site', anomaly('A script of another site fails to load', 'https://cdn.example.test/lib.js fails.'), OTHER_SITE],
     ['a file with no cache header', anomaly('A script has no Cache-Control', '/app.3f2a.js is sent with no Cache-Control.', { kind: 'cache-miss' }), UNCACHED],
     ['a text sent without compression', anomaly('The data file is not compressed', '/data.json weighs 212 KB.', { kind: 'over-fetch' }), PLAIN],
@@ -70,6 +70,8 @@ describe('an anomaly repeats a code check when it says only that', () => {
     ['a file of the same name on another host', anomaly('A script of another site fails to load', 'https://other.example.test/lib.js fails.'), OTHER_SITE],
     ['a check that carries no request', anomaly('The profile is asked twice', '/api/me twice.'), code('duplicate-requests', 'GET /api/me was requested 2 times within 9 ms', { request: undefined })],
     ['a suppressed check, which the report does not show as a fault', anomaly('The profile is asked twice', '/api/me twice.'), { ...TWICE, status: 'suppressed' }],
+    ['a check of the baseline, which the report does not show as new', anomaly('The profile is asked twice', '/api/me twice.'), { ...TWICE, status: 'baseline' }],
+    ['something said to be missing, which need not be a failed request', anomaly('The logo is missing from the header', 'logo.png is not drawn.'), FAILED],
   ])('not %s', (_name, said, check) => {
     expect(codeRepeatOf(said, [check])).toBeUndefined();
   });

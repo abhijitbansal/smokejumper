@@ -99,7 +99,8 @@ describe('analyze --ingest attaches an answer', () => {
     expect(await read(p.dir, 'report.json')).toBe(p.original);
   });
 
-  it('drops an anomaly that only repeats a code check, says which, and counts it', async () => {
+  // the words of an anomaly never prove that it says no more than the check: it is kept, and the check is named
+  it('keeps an anomaly that a code check also reports, and says which check', async () => {
     const p = await ingestProject();
     const report = JSON.parse(p.original) as Report;
     const check = { ...gatingFinding(), source: 'duplicate-requests', route: '/a', url: 'http://localhost:3100/a', viewports: [1440], gating: false, status: 'new', message: 'GET /api/extra was requested 2 times within 90 ms', request: { method: 'GET', url: 'http://localhost:3100/api/extra' } };
@@ -110,10 +111,12 @@ describe('analyze --ingest attaches an answer', () => {
 
     expect(r.code).toBe(0);
     expect(r.printed).toBe(
-      'dropped anomalies[1] "The extra call is made twice" (/a): repeats the code check duplicate-requests: `GET /api/extra was requested 2 times within 90 ms`\n' +
-        'attached 1 anomaly (2 in the file, 1 dropped as a repeat of a code check)\n',
+      'anomalies[1] "The extra call is made twice" (/a): also reported by check duplicate-requests: `GET /api/extra was requested 2 times within 90 ms`\n' +
+        'attached 2 anomalies\n',
     );
-    expect((await reportOf(p.dir)).analysis.anomalies).toEqual([STORED]);
+    expect((await reportOf(p.dir)).analysis.anomalies.map((a: { title: string }) => a.title)).toEqual(['One request per plan', 'The extra call is made twice']);
+    const quiet = await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answerOf(GOOD, repeat)), '--quiet']);
+    expect(quiet.printed).toBe('');
   });
 
   it('says on stderr how many anomalies it attached (D441)', async () => {

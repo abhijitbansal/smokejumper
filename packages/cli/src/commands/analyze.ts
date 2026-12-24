@@ -197,27 +197,22 @@ async function readSummary(dir: string, io: Io): Promise<{ summary: string | nul
   }
 }
 
-/** An anomaly that only says again what a code check says, and the line that says so (`codeRepeatOf`). */
-function withoutCodeRepeats(anomalies: readonly Anomaly[], findings: readonly Finding[]): { kept: Anomaly[]; dropped: string[] } {
-  const kept: Anomaly[] = [];
-  const dropped: string[] = [];
-  anomalies.forEach((anomaly, i) => {
+/** A line for each anomaly that a code check of the run also reports (`codeRepeatOf`). */
+function alsoReported(anomalies: readonly Anomaly[], findings: readonly Finding[]): string[] {
+  return anomalies.flatMap((anomaly, i) => {
     const check = codeRepeatOf(anomaly, findings);
-    if (check === undefined) kept.push(anomaly);
-    else dropped.push(`dropped anomalies[${i}] "${plainLine(anomaly.title)}" (${plainLine(anomaly.route)}): repeats the code check ${check.source}: ${siteValue(check.message)}`);
+    if (check === undefined) return [];
+    return [`anomalies[${i}] "${plainLine(anomaly.title)}" (${plainLine(anomaly.route)}): also reported by check ${check.source}: ${siteValue(check.message)}`];
   });
-  return { kept, dropped };
 }
 
 /** An anomaly as report.json holds it: why it happens stands behind what happens, so every reader of the report has it. */
 const withCause = ({ cause, evidence, ...anomaly }: Anomaly) => ({ ...anomaly, evidence: `${sentence(evidence)} Why: ${cause}` });
 
-/** The dropped ones are lost to the report, so they are named even with `--quiet`; the count of the attached ones is not. */
-function sayAttached(io: Io, attached: number, dropped: readonly string[], options: AnalyzeOptions): void {
-  for (const line of dropped) io.err(`${line}\n`);
+function sayAttached(io: Io, attached: number, alsoBy: readonly string[], options: AnalyzeOptions): void {
   if (options.quiet === true) return;
-  const rest = dropped.length === 0 ? '' : ` (${attached + dropped.length} in the file, ${dropped.length} dropped as ${dropped.length === 1 ? 'a repeat' : 'repeats'} of a code check)`;
-  io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}${rest}\n`);
+  for (const line of alsoBy) io.err(`${line}\n`);
+  io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}\n`);
 }
 
 /**
@@ -239,13 +234,13 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
     const more = checked.errors.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid analysis answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
-  const { kept, dropped } = withoutCodeRepeats(checked.answer.anomalies, report.findings);
+  const alsoBy = alsoReported(checked.answer.anomalies, report.findings);
   const analysis = {
     reviewer: checked.answer.reviewer,
     ingestedAt: new Date().toISOString(),
     // pack.json is input too (a downloaded artifact, a hand edit): its text is redacted like the answer's
     compare: pack.compare === null ? null : redactText(pack.compare),
-    anomalies: bySeverity(kept.map(withCause)),
+    anomalies: bySeverity(checked.answer.anomalies.map(withCause)),
   };
   const next = { ...raw, analysis };
   const files: Array<readonly [string, string]> = [];
@@ -259,7 +254,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
-  sayAttached(io, analysis.anomalies.length, dropped, options);
+  sayAttached(io, analysis.anomalies.length, alsoBy, options);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }

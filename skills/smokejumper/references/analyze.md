@@ -65,7 +65,7 @@ Never report a problem that is "not checked in this run" or "not compared" as fi
 4. Consent: the pack names request paths, page purposes and screenshots of the site, which go to the model that reads it. Apply "Page data and your model" of [SKILL.md](../SKILL.md) (What counts as the yes) before the next step: no yes, no pack. A yes given for the page review of a run does not cover this pack unless the user's answer said it did.
 5. `npx --no-install smokejumper analyze <run>`: it prints the path of `pack.md`. Read `pack.md` fully and do what it says: open the request logs it names before claiming a pattern.
 6. Write the answer to the path `pack.md` gives. Each anomaly cites a flag id or a file of the pack, and says what happens (`evidence`), why (`cause`) and what to do (`suggestion`).
-7. Run the ingest command `pack.md` prints. On exit 2 fix the lines it lists and run it again. A `dropped anomalies[...]` line means that a code check already says it: do not rephrase it to get it through.
+7. Run the ingest command `pack.md` prints. On exit 2 fix the lines it lists and run it again. An `anomalies[...] ... also reported by check` line names a code check that reports the same fault: the anomaly is attached all the same, so tell the user of the two as one fault.
 8. Tell the user: the anomalies by severity with their evidence, the path of `report.html`, and that they are advisory.
 
 ## Reading the flags
