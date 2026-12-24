@@ -23,38 +23,62 @@ const pairOf = (fg: string, over: Partial<Finding> = {}): Finding =>
   one({ details: { ruleId: 'color-contrast', contrast: { fg, bg: '#ffffff', ratio: 2, needed: 4.5 } }, ...over });
 const tip = (rule: string, over: Partial<Finding> = {}): Finding => one({ rule, source: 'perf', severity: 'info', ...over });
 const sizes = (...findings: Finding[]): number[] => groupFindings(findings).map((g) => g.members.length);
+/** A finding of `rule` on an element whose HTML is `html`. */
+const at = (html: string, over: Partial<Finding> & { rule?: string } = {}): Finding =>
+  one({ ...over, details: { ruleId: over.rule ?? 'link-name', html } });
 
 describe('findings of one rule are one card', () => {
   it.each<[string, () => Finding[]]>([
-    ['accessibility, on one page, whatever their elements', () => [one({}), one({}), one({})]],
-    ['layout, on one page', () => [one({ source: 'layout', rule: 'spills' }), one({ source: 'layout', rule: 'spills' })]],
+    ['on one page, elements of one shape', () => [at('<a class="more" href="/a">'), at('<a href="/b" class="more">'), at('<a class="more" href="/c">')]],
+    ['on one page, class names that differ by numbers only', () => [at('<a class="col-4 m1">'), at('<a class="col-6 m2">')]],
+    ['on one page, class names that differ by a generated part only', () => [at('<a class="css-1x9fk sc-bdVaJa">'), at('<a class="css-7qqp sc-hKgILt">')]],
+    ['on one page, module classes that differ by their hash only', () => [at('<a class="Card_link__x1y2z">'), at('<a class="Card_link__9ab4c">')]],
+    ['a rule about the structure of the page, whatever the elements', () => [at('<div class="promo">', { rule: 'region' }), at('<p id="note">', { rule: 'region' })]],
     ['a speed tip, on one page', () => [tip('oversized-image'), tip('oversized-image')]],
     ['contrast of one colour pair, on two pages', () => [pairOf('#999999', { route: '/a' }), pairOf('#999999', { route: '/b' })]],
   ])('%s', (_what, findings) => {
     expect(sizes(...findings())).toEqual([findings().length]);
   });
 
-  it('on every page that a group of the same element shape reaches', () => {
+  it('on every page that the first group of the card reaches', () => {
     const shape = 'a'.repeat(64);
-    const findings = [one({ route: '/x', groupKey: shape }), one({ route: '/y', groupKey: shape }), one({ route: '/y' }), one({ route: '/x' }), one({ route: '/z' })];
+    const a = '<a class="more">';
+    const findings = [at(a, { route: '/x', groupKey: shape }), at(a, { route: '/y', groupKey: shape }), at(a, { route: '/y' }), at(a, { route: '/x' }), at(a, { route: '/z' })];
     expect(groupFindings(findings).map((g) => g.routes)).toEqual([['/x', '/y'], ['/z']]);
   });
 
+  it('never joins through a second group: a page that only a later group of the card shares opens a card of its own', () => {
+    const a = '<a class="more">';
+    const both = 'b'.repeat(64);
+    const findings = [at(a, { route: '/a' }), at(a, { route: '/a', groupKey: both }), at(a, { route: '/b', groupKey: both }), at(a, { route: '/b' })];
+    expect(groupFindings(findings).map((g) => g.routes)).toEqual([['/a', '/b'], ['/b']]);
+  });
+
   it('keeps the order in which each card first appears', () => {
-    const findings = [one({ rule: 'link-name' }), one({ rule: 'image-alt' }), one({ rule: 'link-name' })];
+    const findings = [at('<a>', { rule: 'link-name' }), at('<img>', { rule: 'image-alt' }), at('<a>', { rule: 'link-name' })];
     expect(groupFindings(findings).map((g) => g.first.id)).toEqual([findings[0]!.id, findings[1]!.id]);
   });
 });
 
 describe('findings that stay apart', () => {
   it.each<[string, () => Finding[]]>([
-    ['the rules differ', () => [one({ rule: 'link-name' }), one({ rule: 'button-name' })]],
-    ['the pages differ', () => [one({ route: '/a' }), one({ route: '/b' })]],
+    ['the rules differ', () => [at('<a>', { rule: 'link-name' }), at('<a>', { rule: 'button-name' })]],
+    ['the pages differ', () => [at('<a>', { route: '/a' }), at('<a>', { route: '/b' })]],
+    ['the pages of a structure rule differ', () => [at('<p>', { rule: 'region', route: '/a' }), at('<p>', { rule: 'region', route: '/b' })]],
+    ['the tags differ', () => [at('<a class="x">'), at('<button class="x">')]],
+    ['the types differ', () => [at('<input type="email">', { rule: 'label' }), at('<input type="search">', { rule: 'label' })]],
+    ['the roles differ', () => [at('<div role="tab">'), at('<div role="menuitem">')]],
+    ['the classes differ', () => [at('<a class="footer-link">'), at('<a class="nav-link">')]],
+    ['the classes differ by a word that ends with a number', () => [at('<a class="nav__item-1">'), at('<a class="nav__icon-1">')]],
+    ['the HTML of an element is cut inside its tag', () => [at('<a href="/a" class="mo'), at('<a href="/b" class="mo')]],
+    ['no HTML is held, so nothing shows the shape', () => [one({}), one({})]],
+    ['two elements cover content', () => [one({ source: 'layout', rule: 'covered', selector: '.cookie' }), one({ source: 'layout', rule: 'covered', selector: '.chat' })]],
+    ['two elements spill', () => [one({ source: 'layout', rule: 'spills' }), one({ source: 'layout', rule: 'spills' })]],
     ['the colour pairs differ, on one page', () => [pairOf('#999999'), pairOf('#888888')]],
-    ['one contrast finding has no colours', () => [pairOf('#999999'), one({ rule: 'color-contrast' })]],
-    ['one of them fails the run', () => [one({ gating: true }), one({})]],
-    ['one is a suggestion and one only worth a look', () => [one({ severity: 'high' }), one({ severity: 'info' })]],
-    ['one is in the baseline', () => [one({ status: 'baseline' }), one({})]],
+    ['one contrast finding has no colours', () => [pairOf('#999999'), at('<p>', { rule: 'color-contrast' })]],
+    ['one of them fails the run', () => [at('<a>', { gating: true }), at('<a>')]],
+    ['one is a suggestion and one only worth a look', () => [at('<a>', { severity: 'high' }), at('<a>', { severity: 'info' })]],
+    ['one is in the baseline', () => [at('<a>', { status: 'baseline' }), at('<a>')]],
     ['the checks differ', () => [one({ source: 'layout', rule: 'spills' }), one({ source: 'perf', rule: 'spills' })]],
     ['a speed finding fails the run, as a budget does', () => [tip('budget-lcp', { gating: true }), tip('budget-lcp', { gating: true })]],
     ['they name no rule', () => [one({ details: {} }), one({ details: {} })]],
@@ -67,8 +91,8 @@ describe('findings that stay apart', () => {
 
 /** Two cards of two faults each that must be fixed, one of two places that should be, one tip of two places. */
 const mixed = (): Finding[] => [
-  one({ rule: 'link-name', gating: true, severity: 'critical' }), one({ rule: 'link-name', gating: true, severity: 'critical' }),
-  one({ rule: 'image-alt', gating: true, severity: 'critical' }), one({ rule: 'image-alt', gating: true, severity: 'critical' }),
+  at('<a>', { rule: 'link-name', gating: true, severity: 'critical' }), at('<a>', { rule: 'link-name', gating: true, severity: 'critical' }),
+  at('<img>', { rule: 'image-alt', gating: true, severity: 'critical' }), at('<img>', { rule: 'image-alt', gating: true, severity: 'critical' }),
   one({ rule: 'region', severity: 'medium' }), one({ rule: 'region', severity: 'medium' }),
   tip('oversized-image'), tip('oversized-image'),
 ];
@@ -98,6 +122,15 @@ describe('every count of the readable formats is of cards', () => {
 });
 
 describe('the places of a card', () => {
+  it('show the proof of each group key before a second proof of one, so no fault is left without its own', () => {
+    const many = 'c'.repeat(64);
+    const often = Array.from({ length: 25 }, (_, i) => at('<a class="more">', { groupKey: many, selector: `#again${i}`, gating: true, severity: 'critical' }));
+    const other = at('<a class="more">', { selector: '#the-other-fault', gating: true, severity: 'critical' });
+    const html = renderHtml(report([...often, other]), {});
+    expect(html).toContain(`<div data-of="${other.id}"`);
+    expect(html).toContain(`<div data-of="${often[0]!.id}"`);
+  });
+
   it('are named in summary.md by the message where a finding names no element', () => {
     const files = [tip('large-js', { selector: undefined, message: 'a.js is large' }), tip('large-js', { selector: undefined, message: 'b.js is large' })];
     const row = renderMarkdown(report(files)).split('\n').find((line) => line.startsWith('| Worth a look '));

@@ -8,7 +8,7 @@
  */
 import { countRun, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cutText, escapeHtml as e } from '../escape';
-import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
+import { elementsOn, moreAlike, moreElementsOn, proofOrder, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { picturesOf } from './finding-picture';
@@ -74,7 +74,8 @@ export const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ct
  */
 export function perMember(ctx: PageCtx, g: FindingGroup, body: (m: Finding) => string, attrs = ''): string {
   if (g.members.length < 2) return body(g.first);
-  return g.members
+  // one of each group key first: past the cap a member has no picture, and no fault of the card should have none
+  return proofOrder(g.members)
     .slice(0, renderedOf(ctx, g))
     .map((m, i) => {
       const inner = body(m);
