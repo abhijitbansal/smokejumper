@@ -15,6 +15,7 @@ Read from all 73 `ci` runs that existed (136 jobs, 2026-12-10 to 2026-12-24).
 | Test files | 680, with 20,954 tests |
 | Time of the 126 browser test files, added up (median of 17 full jobs) | about 73 minutes, 93 percent of all |
 | Time of the 554 unit test files, added up | about 5 minutes |
+| A whole run | 28 to 30 minutes |
 | `eval` | about 4 minutes |
 | `pnpm install` | 2 to 8 seconds: a cache would gain nothing |
 | Browser and fonts (`playwright install --with-deps`) | usually 13 to 50 seconds, but 149 to 531 seconds in 5 of 134 jobs, when the package mirror of Ubuntu was slow |
@@ -36,3 +37,24 @@ Read from all 73 `ci` runs that existed (136 jobs, 2026-12-10 to 2026-12-24).
 | `git-start` (`impact`), a submodule | 1 job | not known; it fits the background repack above | not seen since 2026-12-21 |
 
 No failure was one of Node 22 alone: each test that failed only there also failed on Node 24, or failed once.
+
+## After: the same day, parallel jobs planned from the change
+
+| What | Before | After |
+| --- | --- | --- |
+| A pull request that changes everything | 28 to 30 minutes | 5.1 to 5.8 minutes (runs 51653210464, 51654129609, 51655610373; from the start of the run to its end) |
+| A pull request that changes only texts | the same 28 to 30 minutes | 1 minute 55 seconds (run 51655642424, while two other runs were going) |
+| The longest job | `verify-node22`, median 28.1 minutes | `eval`, 4.3 to 4.6 minutes; the browser parts take 2.9 to 4.2 |
+
+### Does it still catch a fault?
+
+Pull request [#12](https://github.com/abhijitbansal/smokejumper/pull/12) planted three faults in the package `checks` and was closed after its run (51655638445). Each kind of job found its fault, and `verify` failed.
+
+| Planted | Found by |
+| --- | --- |
+| The time limits of the polling rule set to 0 | `unit`, on Node 24 and on Node 22.18 |
+| A constant with a wrong type | `types` |
+| Broken links with a status up to 599 taken for good | `browser` (three of six parts) and `eval` |
+
+The rule that picks the tests was also replayed on the past: 72 pushes with 79 failed tests. For the changes of the whole pull request, which is what CI reads, it picks every one of them. That is weak proof, because 71 of the 74 plans were "everything". Measured on each push alone, which is harder than what CI does, it misses 4: two tests that had already failed on an earlier commit of the same branch, and two that failed by chance. What decides is the rule itself: a path it does not know runs everything.
+
