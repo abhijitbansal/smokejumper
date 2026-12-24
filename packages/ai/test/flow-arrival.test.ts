@@ -2,6 +2,7 @@
 import { EventEmitter } from 'node:events';
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { settle, type ActionScope } from '../src/flow-actions';
 import { watchArrival } from '../src/flow-arrival';
 
 const LOAD_MS = 30_000;
@@ -28,7 +29,7 @@ function fakePage() {
       fail: () => void heard.emit('requestfailed', request),
     };
   };
-  return { page: page as unknown as Page, heard, state, ask, child, shown: () => void heard.emit('framenavigated', main), loaded: () => void heard.emit('load') };
+  return { page: page as unknown as Page, heard, state, ask, child, shown: () => void heard.emit('framenavigated', main), ready: () => void heard.emit('domcontentloaded'), loaded: () => void heard.emit('load') };
 }
 
 describe('the page that a press asks for', () => {
@@ -175,12 +176,41 @@ describe('the page that a press asks for', () => {
     expect(outcome()).toBe(false);
   });
 
-  it('is left as it is when it was shown and never says that it is loaded', async () => {
-    const { ask, shown, come, pass, outcome, state } = waiting();
-    const request = ask();
-    come();
-    request.answer();
+  it('has five more seconds for the rest once its document is there', async () => {
+    const { ask, shown, ready, come, pass, outcome, state } = waiting();
+    ask().answer();
     shown();
+    come();
+    // the document itself may take as long as a page load
+    await pass(20_000);
+    ready();
+    await pass(4900);
+    expect(outcome()).toBe('waiting');
+    await pass(200);
+    expect(outcome()).toBe(true);
+    expect(state.stops).toBe(0);
+  });
+
+  it('has the time of a page load for its document again when the page before it was there already', async () => {
+    const { ask, shown, ready, come, pass, outcome } = waiting();
+    ask().answer();
+    shown();
+    ready();
+    come();
+    ask().answer();
+    shown();
+    await pass(8000);
+    expect(outcome()).toBe('waiting');
+    ready();
+    await pass(5100);
+    expect(outcome()).toBe(true);
+  });
+
+  it('is left as it is when its document never ends', async () => {
+    const { ask, shown, come, pass, outcome, state } = waiting();
+    ask().answer();
+    shown();
+    come();
     await pass(LOAD_MS + 100);
     expect(outcome()).toBe(true);
     expect(state.stops).toBe(0);
@@ -196,6 +226,46 @@ describe('the page that a press asks for', () => {
     await pass(50);
     expect(outcome()).toBe(false);
     expect(state.stops).toBe(0);
+  });
+
+  /** A step that settles on a page whose network is quiet after 400 ms; `come` is asked after each round. */
+  function settling(come: (round: number, limitMs: number) => Promise<boolean>) {
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    let rounds = 0;
+    const scope = {
+      page: { waitForLoadState: (_state: string, { timeout }: { timeout: number }) => ((rounds += 1), wait(Math.min(timeout, 400))), waitForTimeout: wait },
+      timeouts: { idleMs: 2000, settleMs: 300, loadMs: LOAD_MS },
+      arrival: { come: (_graceMs: number, limitMs = LOAD_MS) => come(rounds, limitMs), close: () => undefined },
+    } as unknown as ActionScope;
+    let ended = false;
+    void settle(scope).then(() => void (ended = true));
+    return { rounds: () => rounds, ended: () => ended };
+  }
+
+  it.each<[string, number, (round: number) => Promise<boolean>]>([
+    ['no page came', 1, async () => false],
+    ['a page came during the first round', 2, async (round) => round === 1],
+    ['a page comes during every round', 2, async () => true],
+  ])('lets a step settle when %s, in %i rounds', async (_what, count, come) => {
+    const { rounds, ended } = settling(come);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ended()).toBe(true);
+    expect(rounds()).toBe(count);
+  });
+
+  it('lets a step settle within the time of a page load, however long a page is waited for', async () => {
+    const { ended } = settling((_round, limitMs) => new Promise((resolve) => void setTimeout(resolve, limitMs, true)));
+    await vi.advanceTimersByTimeAsync(LOAD_MS + 100);
+    expect(ended()).toBe(true);
+  });
+
+  it('is waited for no longer than the caller has time', async () => {
+    const { arrival, ask, pass } = waiting();
+    ask();
+    let came: boolean | 'waiting' = 'waiting';
+    void arrival.come(0, 2000).then((answer) => void (came = answer));
+    await pass(2100);
+    expect(came).toBe(false);
   });
 
   it('is not listened for after the watch is closed', () => {

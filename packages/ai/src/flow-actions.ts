@@ -745,9 +745,15 @@ export async function check(scope: ActionScope, assertions: Assertion[]): Promis
 }
 
 export async function settle(scope: ActionScope): Promise<void> {
-  do {
-    await scope.page.waitForLoadState('networkidle', { timeout: scope.timeouts.idleMs }).catch(() => undefined);
-    await scope.page.waitForTimeout(scope.timeouts.settleMs);
-    // a page that the step asked for a moment after its press has its own time to settle
-  } while ((await scope.arrival?.come(0)) === true);
+  const { idleMs, settleMs, loadMs = LOAD_MS } = scope.timeouts;
+  const end = Date.now() + loadMs;
+  const left = (): number => Math.max(1, end - Date.now());
+  const quiet = async (): Promise<void> => {
+    await scope.page.waitForLoadState('networkidle', { timeout: Math.min(idleMs, left()) }).catch(() => undefined);
+    await scope.page.waitForTimeout(Math.min(settleMs, left()));
+  };
+  await quiet();
+  // a page that the step asked for a moment after its press has its own time to settle, once: one that loads itself anew
+  // for ever is never quiet
+  if ((await scope.arrival?.come(0, left())) === true) await quiet();
 }

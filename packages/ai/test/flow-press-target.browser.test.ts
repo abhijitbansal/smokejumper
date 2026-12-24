@@ -99,6 +99,11 @@ const ROUTES = {
   '/label-leaves': page(`<style>#box { opacity: 0; position: absolute; }</style><label style="position: relative; padding: 20px"><input id="box" type="checkbox" onclick="act('box')"><b style="position: relative; background: #fff">Terms</b></label>
     <div style="position: fixed; inset: 0"></div>${script(`let looks = 0; const ask = document.elementFromPoint.bind(document); document.elementFromPoint = (x, y) => { if ((looks += 1) === 2) location.href = '/never'; return ask(x, y); };`)}`),
   '/never': () => undefined,
+  '/to-reloads': page('<a href="/reloads" onclick="act(\'next\')">Next</a>'),
+  '/reloads': respond.html('<!doctype html><html lang="en"><title>t</title><h1>Arrived</h1><script>setInterval(() => fetch("/ping"), 50); setTimeout(() => location.reload(), 200);</script>'),
+  '/ping': respond.html(''),
+  '/to-image': page('<a href="/image" onclick="act(\'next\')">Next</a>'),
+  '/image': page('<h1>Arrived</h1><img src="/never" alt="">'),
   '/no-answer-body': page('<a href="/no-content" onclick="act(\'next\')">Next</a>'),
   '/no-content': respond.status(204),
 };
@@ -273,6 +278,18 @@ describe('a press lands on the element its step names', () => {
     expect(acted).toEqual([name]);
     expect(result).toMatchObject({ ...PASSED, expect: { status: 'passed' } });
     expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    ['loads itself anew for ever', '/to-reloads'],
+    ['holds an image that never comes', '/to-image'],
+  ])('once, and the step ends, when the page it asks for %s', async (_what, url) => {
+    const start = Date.now();
+    const { result, acted } = await run(url, 'Click "Next"', { expectation: 'shows "Arrived"' });
+    expect(acted).toEqual(['next']);
+    expect(result).toMatchObject({ ...PASSED, expect: { status: 'passed' } });
+    // the limit for a page is 30 s
+    expect(Date.now() - start).toBeLessThan(20_000);
   });
 
   it('once, in a tab that the step before opened, and the page it asks for there is waited for', async () => {

@@ -3,15 +3,17 @@
 import type { Frame, Page, Request, Response as PwResponse } from 'playwright';
 
 const POLL_MS = 50;
+/** milliseconds a page is given to load the rest, such as images, once its document is there */
+const REST_MS = 5000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface Arrival {
   /**
    * Waits for the page that was asked for since the last call, until it is loaded, and says whether one came. With none
    * asked for it returns after `graceMs`: a form or a timer asks a moment after the press. A stop of the flow ends the
-   * wait, and the caller reads it.
+   * wait, and the caller reads it. `limitMs` is for a caller with less time than a page load.
    */
-  come(graceMs: number): Promise<boolean>;
+  come(graceMs: number, limitMs?: number): Promise<boolean>;
   /** Stops listening. */
   close(): void;
 }
@@ -46,6 +48,8 @@ export function watchArrival(page: Page, loadMs: number, halted: () => Error | n
   let answered = false;
   let came = false;
   let loaded = true;
+  /** when the document of the page that came was there, or null */
+  let readyAt: number | null = null;
   const onRequest = (request: Request): void => {
     if (!asksForPage(request, page)) return;
     asked = request;
@@ -63,21 +67,25 @@ export function watchArrival(page: Page, loadMs: number, halted: () => Error | n
     asked = null;
     came = true;
     loaded = false;
+    readyAt = null;
   };
+  const onReady = (): void => void (readyAt = Date.now());
   const onLoad = (): void => void (loaded = true);
   page.on('request', onRequest);
   page.on('response', onResponse);
   page.on('requestfailed', onFailed);
   page.on('framenavigated', onNavigated);
+  page.on('domcontentloaded', onReady);
   page.on('load', onLoad);
 
   return {
-    async come(graceMs) {
+    async come(graceMs, limitMs = loadMs) {
       const start = Date.now();
       for (;;) {
         const spent = Date.now() - start;
-        const there = asked === null && loaded && (came || spent >= graceMs);
-        if (there || page.isClosed() || halted() !== null || spent >= loadMs) break;
+        const enough = loaded || (readyAt !== null && Date.now() - readyAt >= REST_MS);
+        const there = asked === null && enough && (came || spent >= graceMs);
+        if (there || page.isClosed() || halted() !== null || spent >= limitMs) break;
         await sleep(POLL_MS);
       }
       if (asked !== null && !page.isClosed() && halted() === null) await stopLoading(page);
@@ -93,6 +101,7 @@ export function watchArrival(page: Page, loadMs: number, halted: () => Error | n
       page.off('response', onResponse);
       page.off('requestfailed', onFailed);
       page.off('framenavigated', onNavigated);
+      page.off('domcontentloaded', onReady);
       page.off('load', onLoad);
     },
   };
