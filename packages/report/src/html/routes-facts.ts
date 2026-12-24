@@ -3,6 +3,7 @@
  * counts, its URLs and what its specs say. Every number is read from the report; the order of the rows is decided here.
  */
 import { countRun, ranChecks, wasRefused, type PageResult, type RunCounts } from '@smokejumper/core';
+import { routeCounts } from '../card-counts';
 import { criticalityOf, levelOf, type Criticality } from '../classify';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
@@ -85,19 +86,19 @@ interface FindingIndex {
 
 const keyOf = (route: string, width: number): string => `${route}\n${width}`;
 
+/** The items are cards, as every count of the page is; a width has a problem where a finding of a Must fix or Should fix card is. */
 function indexFindings(ctx: PageCtx): FindingIndex {
-  const index: FindingIndex = { items: new Map(), problemAt: new Set(), pageAt: new Set(), pageRoutes: new Set() };
-  for (const f of ctx.report.findings) {
-    if (f.status === 'suppressed') continue;
-    const level = levelOf(f);
-    const count = index.items.get(f.route) ?? { must: 0, should: 0, look: 0 };
-    if (level === 'must' || level === 'should' || level === 'look') count[level] += 1;
-    index.items.set(f.route, count);
-    if (f.source === 'page') {
-      index.pageRoutes.add(f.route);
-      for (const width of f.viewports) index.pageAt.add(keyOf(f.route, width));
-    } else if (level === 'must' || level === 'should') {
-      for (const width of f.viewports) index.problemAt.add(keyOf(f.route, width));
+  const index: FindingIndex = { items: routeCounts(ctx.groups), problemAt: new Set(), pageAt: new Set(), pageRoutes: new Set() };
+  for (const group of ctx.groups) {
+    const level = levelOf(group);
+    for (const f of group.members) {
+      if (f.status === 'suppressed') continue;
+      if (f.source === 'page') {
+        index.pageRoutes.add(f.route);
+        for (const width of f.viewports) index.pageAt.add(keyOf(f.route, width));
+      } else if (level === 'must' || level === 'should') {
+        for (const width of f.viewports) index.problemAt.add(keyOf(f.route, width));
+      }
     }
   }
   return index;

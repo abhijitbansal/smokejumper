@@ -1,5 +1,6 @@
 import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
+import { cardCounts } from './card-counts';
 import { levelOf } from './classify';
 import { lostNote } from './coverage-lost';
 import { changeGroups, coverageHeadline, softenedWords } from './coverage-words';
@@ -352,16 +353,26 @@ function verdictOf(s: Report['summary']): Verdict {
   return s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
 }
 
+/**
+ * What fails the run, in the words and the count of the page (cards), with the findings behind them in brackets. A report whose
+ * gating findings are in no Must fix card (a hand-edited one) says the findings only.
+ */
+function failing(report: Report): string {
+  const { gating } = report.summary;
+  const { must } = cardCounts(report);
+  return must === 0 ? plural(gating, 'gating finding') : `${COPY.verdict.mustFixOnly(must)} (${plural(gating, 'finding')})`;
+}
+
 /** The bold sentence that opens the summary, by the verdict and the cause. */
 function leadSentence(report: Report, verdict: Verdict): string {
   const s = report.summary;
   if (s.exitCode === 2) {
-    const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
+    const found = s.gating > 0 ? failing(report) : 'No gating findings';
     // The message goes in the lead: the warnings table is cut at maxRows and the crash warning is last.
     const why = crashMessage(report);
     return `**${found}, but the run stopped early after an error${why === null ? ' (see the warnings)' : `: ${cell(why)}`}.**`;
   }
-  if (verdict === 'FAIL') return `**${plural(s.gating, 'gating finding')}.**`;
+  if (verdict === 'FAIL') return `**${failing(report)}.**`;
   if (verdict === 'INCOMPLETE') return `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
   const failed = draftJourneys(report);
   return failed === null ? '**No gating findings.**' : `**Passed. ${failed}**`;

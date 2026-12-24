@@ -3,7 +3,8 @@
  * by kind and by route. The lists name no more than the page has room for; the full list is on Findings.
  */
 import type { Finding, Report } from '@smokejumper/core';
-import { CATEGORIES, categoryOf, criticalityOf, isBrowserKey, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
+import { routeCounts } from '../card-counts';
+import { CATEGORIES,categoryOf, criticalityOf, isBrowserKey, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
@@ -188,23 +189,12 @@ export const routeQuery = (route: string): string =>encodeURIComponent(route.rep
 
 /**
  * The routes with the most problems, most first, a more critical route before a less critical one on a tie. A problem counts
- * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (the group's).
+ * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (`routeCounts`).
  */
 function routeTable(ctx: PageCtx): string {
-  const counts = new Map<string, { must: number; should: number; look: number; total: number }>();
-  for (const group of ctx.groups) {
-    const level = levelOf(group);
-    if (level === 'ignored') continue;
-    for (const route of new Set(group.members.filter((m) => m.status !== 'suppressed').map((m) => m.route))) {
-      const entry = counts.get(route) ?? { must: 0, should: 0, look: 0, total: 0 };
-      entry[level]++;
-      entry.total++;
-      counts.set(route, entry);
-    }
-  }
-  const listed = [...counts.entries()]
-    .map(([route, c], index) => ({ route, c, index, criticality: criticalityOf(route, ctx.extras.specs) }))
-    .sort((a, b) => b.c.total - a.c.total || CRITICALITY_RANK[a.criticality] - CRITICALITY_RANK[b.criticality] || a.index - b.index)
+  const listed = [...routeCounts(ctx.groups).entries()]
+    .map(([route, c], index) => ({ route, c, index, total: c.must + c.should + c.look, criticality: criticalityOf(route, ctx.extras.specs) }))
+    .sort((a, b) => b.total - a.total || CRITICALITY_RANK[a.criticality] - CRITICALITY_RANK[b.criticality] || a.index - b.index)
     .slice(0, OVERVIEW_ROUTES);
   const rows = listed
     .map(
