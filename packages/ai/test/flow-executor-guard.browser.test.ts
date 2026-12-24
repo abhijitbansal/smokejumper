@@ -350,7 +350,14 @@ describe('flow executor', () => {
         const fake = answersAfterStop(skipped, CONFIRM_REPLY);
         site.requests.length = 0;
         const { result, close } = await runSigned(tabStopExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, STEP]), skipped);
-        expect(fake.requests).toHaveLength(1); // positive control: the model was asked, and its reply came after the stop
+        // the sign-out never reached the server
+        const asked = (path: string) => site.requests.filter((q) => q.url === path).length;
+        expect({ signOutsSent: hits(), pagesLoaded: asked('/shop-confirm'), tabsAskedFor: asked('/api/late'), modelAsked: fake.requests.length }).toEqual({
+          signOutsSent: 0,
+          pagesLoaded: 2, // the helper opens it, then the flow does: a third is a second attempt
+          tabsAskedFor: 1,
+          modelAsked: 1, // positive control: the model was asked, and its reply came after the stop
+        });
         expect(skipped.list()).toEqual(['/users/sign_out']);
         expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
         expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed' }), expect.objectContaining({ index: 1, status: 'failed', resolvedBy: 'model' })]);
