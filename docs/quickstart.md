@@ -1,4 +1,4 @@
-# Quickstart
+# Quickstart 
 
 Smokejumper is a QA agent for web apps. It opens each page of your app in headless Chromium at phone, tablet and desktop widths, runs code checks for layout overflow, duplicate requests, console errors, failed requests, accessibility and broken links (records Web Vitals, and reports advisory performance, security and layout findings), and fails only on findings from checks that gate. Page specs in your repository name the routes to test and hold per-route suppressions, a baseline stops an existing app's known findings from failing CI, and the impact map works out which specs a git diff touches.
 
