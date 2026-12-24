@@ -11,9 +11,8 @@ export type Category = (typeof CATEGORIES)[number];
 
 /**
  * suppressed -> ignored; gating -> must; critical, high, medium -> should; low, info -> look.
- * The order is the one `fixCounts` of `core` tests in, so the terminal's box and the page give a finding the same level. The units differ and
- * each label says its own: the header and the tab labels count fixes (a defect on 20 routes is one), the Overview table and the terminal's
- * box count findings (it is 20).
+ * The order is the one `fixCounts` of `core` tests in. The header, the tab labels and the terminal's box count cards (a defect on 20 routes
+ * is one); a list of findings says that it counts findings.
  */
 export function levelOf(f: Pick<Finding, 'gating' | 'severity' | 'status'>): Level {
   if (f.status === 'suppressed') return 'ignored';
