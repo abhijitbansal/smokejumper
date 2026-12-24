@@ -110,7 +110,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` checks a pull request in about five minutes, and one that changes only texts in under two. [docs/ci/README.md](docs/ci/README.md) has the figures.
+`.github/workflows/ci.yml` checks a pull request in about five minutes, and one that changes only texts in about two. [docs/ci/README.md](docs/ci/README.md) has the figures.
 
 | Job | What it runs | When |
 | --- | --- | --- |
@@ -123,6 +123,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 | `verify` | reads how all the others ended | always; it is the one required check |
 
 - **In doubt, everything runs.** Texts are `docs/`, `skills/`, `commands/`, `site/` (it has a workflow of its own), `.changeset/`, `.agents/` and the texts at the root. A file under `src/` or `test/` of a package counts for that package. Any other path runs everything: a config, the lockfile, a workflow, a fixture, a script, a new folder.
+- **A pull request into another branch runs everything too,** also when it changes only texts: GitHub keeps its check when it moves to `main`, and it then brings the code of that branch along.
 - **`main` runs everything,** and there the browser tests and the `eval` run on Node 22.18.0 too. Look at that run after a merge and before a release.
 - **`verify` passes only when every job that the plan named has passed.** A job that was skipped for any other reason fails it. A new job goes into its `needs`; `test/ci-workflow.test.ts` fails otherwise.
 - **The parts are balanced by `test/browser-times.json`.** A new test file needs no entry. When one part takes much longer than the others, run `node scripts/ci-times.ts <run id> --write` with a full run.
