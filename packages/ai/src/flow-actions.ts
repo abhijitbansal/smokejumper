@@ -3,6 +3,7 @@ import type { Locator as PwLocator, Page, Response as PwResponse } from 'playwri
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
+import { readyForPress } from './flow-ready';
 import type { TabEffect } from './flow-tabs';
 import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
@@ -309,9 +310,11 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       let unchanged: string | undefined;
       if (label !== null) {
         if (!(await clickByLabel(page, el, label, actionMs, sending))) unchanged = 'the click on the label of the box did not change it';
-      } else if (action.kind === 'click') await triedFirst((o) => el.click(o), actionMs, sending);
-      else if (action.kind === 'check') unchanged = await unchangedBox(triedFirst((o) => el.check(o), actionMs, sending));
-      else if (action.kind === 'uncheck') unchanged = await unchangedBox(triedFirst((o) => el.uncheck(o), actionMs, sending));
+      } else if (action.kind === 'click') {
+        await readyForPress(el, actionMs);
+        sending();
+        await el.click({ timeout: actionMs });
+      } else if (action.kind === 'check' || action.kind === 'uncheck') unchanged = await unchangedBox(setBox(el, action.kind === 'check', actionMs, sending));
       else if (action.kind === 'press') {
         sending();
         await el.press(action.key, { timeout: actionMs });
@@ -324,11 +327,23 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
   }
 }
 
-/** A trial first, which fails where nothing would be sent: what fails in it has pressed nothing. */
-async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Promise<void>, timeout: number, sending: () => void): Promise<void> {
-  await input({ timeout, trial: true });
+/** `check` or `uncheck`: what fails before `sending` has pressed nothing. */
+async function setBox(el: PwLocator, wanted: boolean, timeout: number, sending: () => void): Promise<void> {
+  const call = (): Promise<void> => (wanted ? el.check({ timeout }) : el.uncheck({ timeout }));
+  // a box that is so already gets no press, so it is not asked whether it can take one, hidden or covered as it may be
+  if ((await el.isChecked({ timeout })) !== wanted) {
+    // no click clears a radio button: the call says so and sends nothing
+    if (!wanted && (await el.evaluate(isRadio, undefined, { timeout }))) return call();
+    await readyForPress(el, timeout);
+  }
   sending();
-  await input({ timeout });
+  await call();
+}
+
+/** Whether the element, or the control of the label it is, is a radio button. */
+function isRadio(node: Node): boolean {
+  const control = (node as HTMLLabelElement).control ?? node;
+  return control instanceof HTMLInputElement && control.type === 'radio';
 }
 
 /** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */
@@ -355,7 +370,7 @@ function leftUnchanged(scope: ActionScope, warning: string, followed: boolean): 
 }
 
 /**
- * Chooses an option. No trial says beforehand whether one would be sent (the option can be gone, the element no list),
+ * Chooses an option. No wait says beforehand whether one would be sent (the option can be gone, the element no list),
  * so the list is listened to: still there and with nothing heard, nothing was sent. In doubt it was.
  */
 async function choose(scope: ActionScope, el: PwLocator, value: string, stopIfHalted: () => void): Promise<void> {

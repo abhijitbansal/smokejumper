@@ -68,8 +68,11 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
       sent.push(what);
       if (element?.fails !== undefined) throw new Error(element.fails);
     };
-    const toggle = (what: string) => async (o?: { trial?: boolean }) => void (o?.trial ? undefined : send(what));
+    const toggle = (what: string) => async () => send(what);
     const locator = {
+      isEnabled: async () => true,
+      isChecked: async () => false,
+      hover: async () => undefined,
       filter: () => locator,
       and: () => locator,
       count: async () => (element === undefined ? 0 : 1),

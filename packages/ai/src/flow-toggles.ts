@@ -2,6 +2,7 @@
 // that cannot be hit where it is (D471).
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Dialog, ElementHandle, Locator as PwLocator, Page } from 'playwright';
+import { readyForPress } from './flow-ready';
 import type { Locator } from './schemas';
 
 /** What a click turns on or off. */
@@ -134,8 +135,8 @@ export async function clickByLabel(page: Page, el: PwLocator, label: ElementHand
     position = await find();
   }
   const before = await input.evaluate((node) => ({ checked: node.checked, indeterminate: node.indeterminate, type: node.type }));
-  // a trial first: what fails in it has clicked nothing
-  await label.click({ position, timeout: ms, trial: true });
+  // what fails here has clicked nothing
+  await readyForPress(el, ms, { at: label, position }, deadline - ms);
   let asked = false;
   const answer = (dialog: Dialog): void => {
     asked = true;

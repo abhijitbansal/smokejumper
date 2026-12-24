@@ -16,8 +16,10 @@ function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { 
       return ['button||Save||', false];
     },
     evaluateHandle: async () => ({ asElement: () => null }),
-    // a trial sends nothing
-    click: async (o?: { trial?: boolean }) => void (o?.trial ? onTrial() : clicks.push('click')),
+    // the wait for the element sends nothing
+    isEnabled: async () => true,
+    hover: async () => onTrial(),
+    click: async () => void clicks.push('click'),
   };
   return { page: { context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
 }
