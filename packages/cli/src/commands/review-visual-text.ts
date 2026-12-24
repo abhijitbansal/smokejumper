@@ -28,6 +28,7 @@ export function visualPassText({ job, of, pages, widths, answer }: VisualText): 
     : '`viewport` (a whole number, optional: the width in pixels where you saw it)';
   const bothWidths = two ? ' A problem seen at both widths is one finding: leave `viewport` out and name both widths in `detail`.' : '';
   const bothPages = pages > 1 ? ' A fault that both pages of this job have is one finding: write one as `route` and the other in `alsoOn` (a list of routes).' : '';
+  const alsoOn = pages > 1 ? '; `alsoOn` (optional) is a list of routes: the other page of this job that has the same fault' : '';
   return `# Visual pass, job ${job} of ${of}
 
 You look at pictures of web pages the way a careful manual tester does. Work from the pictures. Do not open the site, reports or any other file, and do not search for one, except \`answer.json\` as said below and the page text of a page, which you open only to check an area you would call empty.
@@ -66,7 +67,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 
 - \`reviewer\`: an object. Its two keys, \`model\` and \`harness\`, are strings and both optional, so \`{}\` is valid.
 - \`answers\`: one entry per page and question, not per width. \`route\` is a string, \`question\` a whole number from 1 to ${two ? 10 : 9}, \`found\` true or false. \`found\` is true only when one of your findings holds what you saw.
-- \`findings\`: \`route\`, \`title\`, \`detail\`, \`loss\` and \`evidence\` are strings; \`category\` is \`"visual"\` or \`"layout"\`; \`severity\` and \`confidence\` are \`"high"\`, \`"medium"\` or \`"low"\`; ${viewport}.
+- \`findings\`: \`route\`, \`title\`, \`detail\`, \`loss\` and \`evidence\` are strings; \`category\` is \`"visual"\` or \`"layout"\`; \`severity\` and \`confidence\` are \`"high"\`, \`"medium"\` or \`"low"\`; ${viewport}${alsoOn}.
 - \`title\` is 1 to 120 characters, \`detail\` 1 to 1000, \`evidence\` and \`loss\` 1 to 500. Unknown keys are rejected.
 - Do not attach it: whoever reviews pack.md attaches the answers.
 

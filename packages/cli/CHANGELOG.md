@@ -97,6 +97,7 @@
   - `Select "2"` chooses the option that says 2, not one whose hidden value is 2. `Select "<option>"` with no list named chooses from the one list on the page that has that option. A missing option is named.
   - A step no longer stops at two links of one name and address because one has a `title` that repeats its text.
   - Behaves differently: a bare `Select All` takes a list with the option "All" before a radio button named "All items". An `Uncheck` of a half-ticked box presses nothing and warns.
+- The picture jobs of a review list `alsoOn` among the keys of an answer. Their rules asked for it, and the list above said that unknown keys are rejected.
 - Two commands started in the same second no longer lose a run log (`run log is off: EEXIST`): the second one takes another name.
 - Journeys and statements on real sites:
 

@@ -61,6 +61,22 @@ async function answerFile(dir: string, name: string, answer: unknown): Promise<s
 /** The text of the one job of `RUN()`, up to its pages. */
 const TEXT = visualPassText({ job: 1, of: 1, pages: 2, widths: [375, 1440], answer: 'visual-answer-1.json' });
 
+/** The line that lists the keys a finding may have, which ends in "unknown keys are rejected" on the next. */
+const findingKeys = (text: string): string => text.split('\n').find((line) => line.startsWith('- `findings`:')) ?? '';
+
+describe('the key list of a picture job', () => {
+  it('names every key that its rules ask for, since it says that unknown keys are rejected', () => {
+    expect(TEXT).toContain('the other in `alsoOn`');
+    expect(findingKeys(TEXT)).toContain('`alsoOn`');
+  });
+
+  it('leaves alsoOn out of a job with one page, which has no other page to name', () => {
+    const one = visualPassText({ job: 1, of: 1, pages: 1, widths: [375, 1440], answer: 'visual-answer-1.json' });
+    expect(findingKeys(one)).not.toBe('');
+    expect(one).not.toContain('alsoOn');
+  });
+});
+
 const stored = async (dir: string) => (JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) as Report).review;
 
 describe('the visual pass of review', () => {
