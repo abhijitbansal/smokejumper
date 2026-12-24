@@ -12,8 +12,12 @@ function fakePage() {
   const heard = new EventEmitter();
   const main = {};
   const child = {};
-  const state = { stops: 0 };
-  const session = { send: async (method: string) => void (state.stops += method === 'Page.stopLoading' ? 1 : 0), detach: async () => undefined };
+  const state: { stops: number; fault?: Error } = { stops: 0 };
+  const send = async (method: string): Promise<void> => {
+    state.stops += method === 'Page.stopLoading' ? 1 : 0;
+    if (state.fault) throw state.fault;
+  };
+  const session = { send, detach: async () => undefined };
   const page = {
     on: (event: string, listener: () => void) => void heard.on(event, listener),
     off: (event: string, listener: () => void) => void heard.off(event, listener),
@@ -226,6 +230,25 @@ describe('the page that a press asks for', () => {
     await pass(50);
     expect(outcome()).toBe(false);
     expect(state.stops).toBe(0);
+  });
+
+  it('is given up without a fault when the tab goes to another document in that moment', async () => {
+    const { arrival, ask, pass, state } = waiting();
+    state.fault = new Error('cdpSession.send: Protocol error (Page.stopLoading): Not attached to an active page');
+    ask();
+    const came = expect(arrival.come(0)).resolves.toBe(false);
+    await pass(LOAD_MS + 100);
+    await came;
+    expect(state.stops).toBe(1);
+  });
+
+  it('says so when it cannot be given up for another reason', async () => {
+    const { arrival, ask, pass, state } = waiting();
+    state.fault = new Error('the browser is gone');
+    ask();
+    const came = expect(arrival.come(0)).rejects.toBe(state.fault);
+    await pass(LOAD_MS + 100);
+    await came;
   });
 
   /** A step that settles on a page whose network is quiet after 400 ms; `come` is asked after each round. */

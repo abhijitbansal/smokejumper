@@ -26,6 +26,9 @@ async function stopLoading(page: Page): Promise<void> {
   const session = await page.context().newCDPSession(page);
   try {
     await session.send('Page.stopLoading');
+  } catch (e) {
+    // the tab goes to another document in this moment: the load that was to be given up is over
+    if (!String(e).includes('Not attached to an active page')) throw e;
   } finally {
     await session.detach();
   }
