@@ -158,7 +158,7 @@ export interface RunRec {
   pageCount: number;
   /**
    * The Must fix and Should fix of the page header of this run, in its cards (`cardCounts`), computed from the report each time:
-   * no count is stored. The closing box of the terminal counts findings (`fixCounts`). The new and fixed lists of a comparison
+   * no count is stored. The closing box of the terminal shows the same two numbers. The new and fixed lists of a comparison
    * match by group key, as two runs have no card in common to match.
    */
   must: number;

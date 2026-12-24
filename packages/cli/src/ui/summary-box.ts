@@ -1,4 +1,5 @@
-import { appSourceLabel, countPhrase, countRun, fixCounts, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { cardCounts } from '@smokejumper/report';
 import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
@@ -131,7 +132,8 @@ function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
   for (const row of countRows(report, inner)) add([row]);
-  const { mustFix: must, shouldFix: should } = fixCounts(report);
+  // cards, as the header of the report page and `history` count them: one word, one number
+  const { must, should } = cardCounts(report);
   add(
     ['Must fix '], count(must, 'fail'),
     ['   Should fix '], count(should, 'warn'),
@@ -148,7 +150,9 @@ function addFixes(report: SummaryReport, add: Add, style: Style): void {
     fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
       add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
     });
-    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
+    // the list is of findings, not of the cards counted above it, so it says which of the two it counts
+    const rest = fixes.length - SUMMARY_FIXES;
+    if (rest > 0) add([`  ${style.mode.unicode ? '…' : '...'} and ${plural(rest, 'more finding', 'more findings')}`]);
   }
 }
 

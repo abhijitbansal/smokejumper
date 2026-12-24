@@ -96,7 +96,7 @@ describe('renderSummaryBox', () => {
       '│   1. [critical] a11y /cart@375,1280: Missing alt text    │',
       '│   2. [high] overflow /shop@375: Text is clipped          │',
       '│   3. [high] failed-requests /pay@375: Request failed     │',
-      '│   … and 1 more                                           │',
+      '│   … and 1 more finding                                   │',
       '│ Slowest pages                                            │',
       '│   /cart@375  2.4s                                        │',
       '│   /shop@375  1.2s                                        │',
@@ -170,8 +170,8 @@ describe('renderSummaryBox', () => {
   describe('Fix first', () => {
     it.each([
       [3, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3']],
-      [4, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 1 more']],
-      [7, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 4 more']],
+      [4, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 1 more finding']],
+      [7, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 4 more findings']],
     ])('lists three fixes and counts the rest: %i gating findings', (n, expected) => {
       const list = rows(renderSummaryBox({ report: withGating(n), reportPath: '/r/report.html' }, STYLE_60));
       const at = list.indexOf('Fix first');
@@ -180,7 +180,17 @@ describe('renderSummaryBox', () => {
       expect(list[at + 1 + expected.length]).toBe('Slowest pages');
     });
 
-    it('does not list a suppressed finding that gates, as fixCounts does not count it', () => {
+    // one word, one number: the page and history count cards, so the box does too, and says what its own list counts
+    it('counts cards in Must fix and Should fix, and says that the rest of the list is findings', () => {
+      const report = withGating(5);
+      const one = { ...report, findings: report.findings.map((f) => ({ ...f, groupKey: 'b'.repeat(64) })) };
+      const list = rows(renderSummaryBox({ report: one, reportPath: '/r/report.html' }, STYLE_60));
+
+      expect(list).toContain('Must fix 1   Should fix 0   1 suppressed, 1 baseline');
+      expect(list).toContain('  … and 2 more findings');
+    });
+
+    it('does not list a suppressed finding that gates, and does not count it', () => {
       const report = withGating(2);
       const suppressed = { ...report, findings: [{ ...report.findings[0]!, status: 'suppressed' as const }, report.findings[1]!] };
       const list = rows(renderSummaryBox({ report: suppressed, reportPath: '/r/report.html' }, STYLE_60));
@@ -582,14 +592,14 @@ describe('renderSummaryBox', () => {
     const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, style);
     const more = lines.find((l) => l.includes('and 2 more'));
 
-    expect(more).toBe(`|   ... and 2 more${' '.repeat(40)} |`);
+    expect(more).toBe(`|   ... and 2 more findings${' '.repeat(31)} |`);
     expect(lines.join('\n')).not.toContain('…');
   });
 
   it('the same line keeps the ellipsis on a unicode terminal (control)', () => {
     const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, STYLE_60);
 
-    expect(lines.find((l) => l.includes('and 2 more'))).toContain('  … and 2 more');
+    expect(lines.find((l) => l.includes('and 2 more'))).toContain('  … and 2 more findings');
   });
 
   // final review (cli F2): the plain layout prints the shareable path through plainLine; the box printed the raw bytes below its edge
