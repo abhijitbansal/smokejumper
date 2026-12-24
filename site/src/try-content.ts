@@ -70,7 +70,7 @@ export const laptop = {
     },
     {
       title: 'What goes to the model',
-      body: 'After a run, the review sends page text and screenshots of up to 25 routes to the model your coding agent uses, and up to 3 pages of a route that stands for many. Drafting specs and judging spec rules send page text and screenshots too, and so does the pack that `analyze` writes when you ask for anomalies (request paths, page purposes and screenshots). Comparing two runs (`compare`, `history`) reads files on your disk and makes no model call.',
+      body: 'After a run, the review sends page text and screenshots of up to 25 routes, and the start page, to the model your coding agent uses, and up to 3 pages of a route that stands for many. Drafting specs and judging spec rules send page text and screenshots too, and so does the pack that `analyze` writes when you ask for anomalies (request paths, page purposes and screenshots). Comparing two runs (`compare`, `history`) reads files on your disk and makes no model call.',
     },
     {
       title: 'The skill asks before it sends page content',
