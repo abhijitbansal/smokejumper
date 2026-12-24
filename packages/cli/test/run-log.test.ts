@@ -115,6 +115,26 @@ describe('openRunLog: the file', () => {
     expect(h.warnings).toEqual(['run log is off: EEXIST']);
   });
 
+  it('takes another id of its own when two commands of one second drew the same, and leaves the other file alone', async () => {
+    const dir = await privateDir();
+    writeFileSync(join(dir, `${OWN_ID}.jsonl`), 'earlier\n');
+    const drawn = [OWN_ID, OWN_ID, RUN_ID];
+    const h = harness(dir, { newId: () => drawn.shift() as string });
+    h.log.end(0);
+    expect(readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8')).toBe('earlier\n');
+    expect(linesOf(join(dir, `${RUN_ID}.jsonl`)).at(-1)).toMatchObject({ event: 'end', exitCode: 0 });
+    expect(h.warnings).toEqual([]);
+  });
+
+  it('gives up with one warning when every id it draws is taken', async () => {
+    const dir = await privateDir();
+    writeFileSync(join(dir, `${OWN_ID}.jsonl`), 'earlier\n');
+    const h = harness(dir);
+    h.log.end(0);
+    expect(h.warnings).toEqual(['run log is off: EEXIST']);
+    expect(h.log.path()).toBeNull();
+  });
+
   it.each(['../evil', 'a/b', '', 'latest', '20261219-221500-ABCD'])('refuses the run id %j and writes no file', async (id) => {
     const dir = await privateDir();
     const h = harness(dir);
