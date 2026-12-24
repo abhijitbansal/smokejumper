@@ -172,17 +172,26 @@ describe('the security check never prints a secret', () => {
 
 describe('the security check in a run', () => {
   let site: TestServer;
+  let plain: TestServer;
+  // a sign-in form built by script: the header findings are reported only for a run with something to protect
+  const SIGN_IN = page(
+    `<p>Nothing wrong here.</p><div id="in"></div><script>document.getElementById('in').innerHTML = '<label>Password <input type="password" name="password"></label>';</script>`,
+  );
   beforeAll(async () => {
     site = await startServer({
       documentHeaders: false,
       routes: {
-        '/': respond.html(CLEAN_PAGE),
-        '/b': respond.html(CLEAN_PAGE),
-        '/powered': (req, res) => (res.setHeader('x-powered-by', 'Express'), respond.html(CLEAN_PAGE)(req, res)),
+        '/': respond.html(SIGN_IN),
+        '/b': respond.html(SIGN_IN),
+        '/powered': (req, res) => (res.setHeader('x-powered-by', 'Express'), respond.html(SIGN_IN)(req, res)),
       },
     });
+    plain = await startServer({ documentHeaders: false, routes: { '/': respond.html(CLEAN_PAGE) } });
   });
-  afterAll(() => site.close());
+  afterAll(async () => {
+    await site.close();
+    await plain.close();
+  });
 
   const HEADERS = ['content-security-policy', 'frame-protection', 'referrer-policy', 'x-content-type-options'];
 
@@ -196,6 +205,14 @@ describe('the security check in a run', () => {
     expect(code).toBe(0);
     expect(report.findings.map((f: ReportFinding) => [f.source, f.gating])).toEqual(HEADERS.map(() => ['security', false]));
     expect(await readFile(join(dir, 'junit.xml'), 'utf8')).not.toContain('<failure');
+  });
+
+  it('a run of pages with nothing to protect has no header finding, and says it did not look', async () => {
+    const { code, report } = await run(await project(plain.url));
+    expect(code).toBe(0);
+    expect(report.findings).toEqual([]);
+    expect(report.run.looked.rulesOff).toContain('missing-headers');
+    expect(report.warnings).toContain('security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in');
   });
 
   it('checks.security.enabled: false runs without the check', async () => {

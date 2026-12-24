@@ -1,8 +1,9 @@
 import type { Page } from 'playwright';
-import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
-import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { DEFAULT_EXCLUDE_QUERY, DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
+import { addressPaths, isDestructivePath, redactForIdentity, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
-import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, slowSuspects, unusedBytes, type AuditOptions, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
+import { actsByQuery, loadAgain, maySend, readLoad, type LoadRead } from './perf-load';
 import { readVitals, VITALS_INIT_SCRIPT, type VitalsReading } from './vitals-probe';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
@@ -23,6 +24,7 @@ function toFinding(issue: PerfIssue, ctx: CheckContext): RawFinding {
     ...(issue.url !== undefined ? { url: issue.url } : {}),
     ...(issue.band !== undefined ? { band: issue.band } : {}),
     ...(issue.pending === true ? { pending: true as const } : {}),
+    ...(issue.secondMs !== undefined ? { secondMs: issue.secondMs } : {}),
     devServer: ctx.devServer,
   };
   // an audit is advisory; a budget finding gates only when the run asks for it, and a `slow-load` or `slow-request` over
@@ -70,10 +72,11 @@ function readImages(_arg: null, cssPath: (el: Element) => string): ImageRead {
   return { images, viewportHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
 }
 
-/** Runs in the page: how long the load took, in whole ms (`loadEventEnd` of the navigation); 0 when the load has not ended. */
-function readLoadMs(): number {
-  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  return Math.round(navigation?.loadEventEnd ?? 0);
+/** An address as the request log keeps it: no fragment, masked. */
+function logged(address: string): string {
+  const url = new URL(address);
+  url.hash = '';
+  return redactForIdentity(url.href);
 }
 
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
@@ -94,7 +97,8 @@ class PerfSession implements CheckSession {
   private probeInstalled = false;
   private vitals: VitalsReading | null = null;
   private imageRead: ImageRead | null = null;
-  private loadMs: number | null = null;
+  private load: LoadRead | null = null;
+  private second: SecondLoad | undefined;
   private scripts: Array<{ url: string; sourceLength: number; unused: number }> = [];
 
   constructor(private readonly ctx: CheckContext) {}
@@ -132,12 +136,47 @@ class PerfSession implements CheckSession {
       this.notes.push(`perf: images could not be read: ${firstLine(e)}`);
     }
     try {
-      this.loadMs = await evalInPage(page, readLoadMs, null);
+      this.load = await readLoad(page);
     } catch (e) {
       // `needsPage` is false, so a page that cannot be read does not make the pass incomplete: it is a warning (D307)
       this.notes.push(`perf: the load time could not be read: ${firstLine(e)}`);
     }
     if (this.probeInstalled) await this.collectVitals(page);
+    // last, so that every read above is of the page as it was when the checks began
+    await this.measureAgain(page);
+  }
+
+  /** What the audits of the request log read, apart from what the loads of the page add to it. */
+  private requestOptions(): AuditOptions {
+    return {
+      origin: this.ctx.origin,
+      apiOrigins: this.ctx.apiOrigins ?? [],
+      devServer: this.ctx.devServer,
+      thresholds: this.ctx.perf?.thresholds ?? DEFAULT_PERF,
+      longRequests: this.ctx.perf?.longRequests ?? [],
+    };
+  }
+
+  /**
+   * A second load of a page that was slow, or that made a slow request it can make again; never on a dev server, not once
+   * the run is out of time or the site has stopped it (D451), and not of an address that may change something: one with a
+   * sign-out or delete path, or with a parameter of `crawl.excludeQuery`. Nothing here knows a one-time link by its path.
+   */
+  private async measureAgain(page: Page): Promise<void> {
+    const options = this.requestOptions();
+    const { slowWarnMs, slowFailMs } = options.thresholds;
+    const deadline = this.ctx.perf?.deadline;
+    if (this.load === null || this.ctx.devServer) return;
+    const excludeQuery = this.ctx.excludeQuery ?? DEFAULT_EXCLUDE_QUERY;
+    const suspects = slowSuspects(this.ctx.requests?.() ?? [], options).filter(({ entry }) => maySend(entry.method, entry.url, entry.resourceType, excludeQuery));
+    if (this.load.loadMs <= slowWarnMs && suspects.length === 0) return;
+    if ((deadline !== undefined && Date.now() >= deadline) || this.ctx.perf?.stopped?.() === true) return;
+    // the asked address and the one it landed on, each with the path behind a hash (D452)
+    const acts = (address: string): boolean =>
+      actsByQuery(address, excludeQuery) || (URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)));
+    if ([this.ctx.url, this.load.document].some(acts)) return;
+    const context = { origin: options.origin, log: this.ctx.requests?.() ?? [] };
+    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, excludeQuery, suspects, context);
   }
 
   /** The LCP and CLS of the page; an `lcpMs` budget with no LCP measured is a warning, not a finding. */
@@ -160,7 +199,7 @@ class PerfSession implements CheckSession {
       const scriptUrls = new Set((this.ctx.requests?.() ?? []).filter((e) => e.resourceType === 'script').map((e) => e.url));
       const entries = await page.coverage.stopJSCoverage();
       for (const { url, source, functions } of entries) {
-        const redacted = redactText(url);
+        const redacted = redactForIdentity(url);
         if (source === undefined || !scriptUrls.has(redacted)) continue;
         this.scripts.push({ url: redacted, sourceLength: source.length, unused: unusedBytes(source.length, functions) });
       }
@@ -179,24 +218,36 @@ class PerfSession implements CheckSession {
     return this.notes.length > 0 ? ['perf'] : [];
   }
 
-  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one or the load had not ended (0). */
+  /**
+   * The load time the slow-load audit judged (the lower of two), in whole milliseconds, or null when the page could not give
+   * one or the load had not ended (0).
+   */
   metrics(): Record<string, number | null> {
-    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) || this.loadMs <= 0 ? null : Math.round(this.loadMs) };
+    const first = this.load?.loadMs;
+    if (first === undefined || !Number.isFinite(first) || first <= 0) return { loadMs: null };
+    const second = this.second !== undefined && 'ms' in this.second ? this.second.ms : first;
+    return { loadMs: Math.round(Math.min(first, second)) };
   }
 
   async evaluate(): Promise<RawFinding[]> {
     const log = this.ctx.requests?.() ?? [];
     const thresholds = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
+    const load = slowLoadIssue(this.load?.loadMs ?? null, thresholds, this.second);
+    // the time of the page's own document is in the load time: once `slow-load` reports the page, it is not reported again
+    const reportedPage = load && this.load ? new Set([this.ctx.url, this.load.document].filter(Boolean).map(logged)) : undefined;
+    // slow once, under the limit the second time: what held that load up is not failed either
+    const inTime = this.second !== undefined && 'ms' in this.second && this.second.ms <= thresholds.slowFailMs;
+    // the addresses come from the page: what is no address is left out
+    const slowOnce = inTime && this.load ? new Set(this.load.during.map((one) => one.name).filter((address) => URL.canParse(address)).map(logged)) : undefined;
+    const again = this.second !== undefined && 'ms' in this.second ? this.second.requests : undefined;
     const issues = auditRequests(log, {
-      origin: this.ctx.origin,
-      apiOrigins: this.ctx.apiOrigins ?? [],
-      devServer: this.ctx.devServer,
-      thresholds,
-      longRequests: this.ctx.perf?.longRequests ?? [],
+      ...this.requestOptions(),
+      ...(reportedPage ? { reportedPage } : {}),
+      ...(slowOnce ? { slowOnce } : {}),
+      ...(again ? { again } : {}),
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
-    issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
-    const load = slowLoadIssue(this.loadMs, thresholds);
+    issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, apiOrigins: this.ctx.apiOrigins ?? [], thresholds }));
     if (load) issues.push(load);
     const budgets = this.ctx.perf?.budgets;
     if (budgets) {

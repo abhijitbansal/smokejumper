@@ -4,7 +4,7 @@
  * write waits for the other, so none is lost. The body is what a page sent: nothing of it is trusted.
  */
 import { resolve } from 'node:path';
-import { addIgnoreEntries, IGNORE_FILE, MAX_IGNORE_ENTRIES, entryRefusal, readIgnoreFile, redactText, removeIgnoreEntries, writeIgnoreFile, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { addIgnoreEntries, IGNORE_FILE, MAX_IGNORE_ENTRIES, entryRefusal, everywhereKeys, readIgnoreFile, redactText, removeIgnoreEntries, writeIgnoreFile, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
 import { ConfigError, MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { z } from 'zod';
 import { entriesFor, reasonFits, type IgnoreRequest } from '../ignore-add';
@@ -78,7 +78,7 @@ function coversOf(findings: readonly Finding[], entries: readonly IgnoreEntry[])
   const everywhere = byKey(entries, 'everywhere');
   return findings.flatMap((finding) => {
     const applied = (named: readonly IgnoreEntry[] = []): IgnoreEntry[] => named.filter((entry) => entryRefusal(entry, finding) === null);
-    const found = [applied(page.get(finding.fingerprint)), applied(everywhere.get(finding.groupKey ?? ''))];
+    const found = [applied(page.get(finding.fingerprint)), applied(everywhereKeys(finding).flatMap((key) => everywhere.get(key) ?? []))];
     return found.filter((covering) => covering.length > 0).map((covering) => ({ finding, entries: covering }));
   });
 }
@@ -118,22 +118,25 @@ async function save(input: IgnoresInput, reason: string, ignore: ReadonlyArray<I
 
 /**
  * Only an entry that covers a finding of this run can be taken back here: a page cannot empty the file of what it does not show.
- * An entry is taken back with every entry of its scope and key, which cover the same findings: else the finding stays ignored by
- * an entry that the page did not show, and the page says it is not.
+ * An entry is taken back with every entry that covers a finding with it in the same scope (an accessibility finding is covered
+ * by its new key and by its 0.4.0 key, D433), and with every entry of their scope and key: else the finding stays ignored by an
+ * entry that the page did not show, and the page says it is not.
  */
 async function undo(input: IgnoresInput, ids: readonly string[]): Promise<IgnoreState> {
   const file = await readIgnoreFile(input.root);
   const entries = file?.entries ?? [];
-  const covering = new Set(coversOf(input.report.findings, entries).flatMap((cover) => cover.entries.map((e) => e.id)));
-  const wanted = [...new Set(ids)];
-  const unknown = wanted.filter((one) => !covering.has(one));
+  const covers = coversOf(input.report.findings, entries);
+  const covering = new Set(covers.flatMap((cover) => cover.entries.map((e) => e.id)));
+  const wanted = new Set(ids);
+  const unknown = [...wanted].filter((one) => !covering.has(one));
   if (unknown.length > 0) throw new LiveRefusal(400, `no entry for ${unknown.slice(0, 10).join(', ')} that covers a finding of this run; reload the page. Nothing was written`);
   const same = (e: IgnoreEntry): string => `${e.scope}\n${e.key}`;
-  const taken = new Set(entries.filter((e) => wanted.includes(e.id)).map(same));
+  const beside = covers.filter((cover) => cover.entries.some((e) => wanted.has(e.id))).flatMap((cover) => cover.entries);
+  const taken = new Set([...entries.filter((e) => wanted.has(e.id)), ...beside].map(same));
   const gone = entries.filter((e) => taken.has(same(e))).map((e) => e.id);
   const next = removeIgnoreEntries(file, gone).file;
   const path = await writeIgnoreFile(input.root, next);
-  const more = gone.length - wanted.length;
+  const more = gone.length - wanted.size;
   const note = more > 0 ? `${more} more ${more === 1 ? 'entry was' : 'entries were'} removed: ${more === 1 ? 'it covers' : 'they cover'} the same finding as the one you chose.` : undefined;
   return { file: path, removed: gone.length, ...(note === undefined ? {} : { note }), ignored: ignoredOf(input.report.findings, next.entries) };
 }

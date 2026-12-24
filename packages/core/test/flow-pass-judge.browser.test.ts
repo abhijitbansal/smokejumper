@@ -7,7 +7,7 @@ import { parseSpec, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { executeRun, silentLogger, type FlowExecutor, type Judge } from '../src/index';
+import { executeRun, silentLogger, type CheckPlugin, type FlowExecutor, type Judge } from '../src/index';
 import { createRun, failedStatusListener, FLOWS, flowResult, spec, startServerErrorAfterFlow, startShopServer } from './flow-pass-harness';
 
 describe('flow pass', () => {
@@ -377,6 +377,132 @@ describe('flow pass', () => {
     });
   });
 
+  // D474: a spec with journeys is judged on the page as a visitor first gets it, and on a phone width too (D444). The
+  // files are those of its page passes, so nothing more is loaded or captured for the judge.
+  describe('the judge input of a run comes from the page passes', () => {
+    // one cart for the whole site: the flow empties it, as a real shop's journey did
+    const shop = async (script = '') => {
+      let emptied = false;
+      return startServer({
+        routes: {
+          '/shop': (req, res) =>
+            respond.html(
+              '<!doctype html><html lang="en"><title>s</title><meta name="viewport" content="width=device-width, initial-scale=1">' +
+              `<style>body{min-height:5000px}</style><body><main><h1>Shop</h1><p>${emptied ? 'Cart is empty' : 'Cart row'}</p></main>${script}</body></html>`,
+            )(req, res),
+          '/empty': (req, res) => {
+            emptied = true;
+            respond.html('<!doctype html><title>e</title>')(req, res);
+          },
+          '/boom': respond.status(500),
+          '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
+        },
+      });
+    };
+    const emptying: FlowExecutor = {
+      async run(page, input) {
+        await page.evaluate(() => fetch('/empty').then((r) => r.text()));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const runAt = async (
+      site: TestServer,
+      viewports: number[],
+      deps: { judge?: Judge; captureJudgeInputs?: boolean; checks?: CheckPlugin[] },
+      fullPage = false,
+    ) => {
+      const s = spec('  - id: next\n    steps: [Click Next]\n', 'invariants:\n  - Totals add up\n');
+      const runDir = await makeTempDir('sj-fp-');
+      const { checks = [], ...rest } = deps;
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports, flowViewport: null }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000, capture: { fullPage },
+        },
+        { checks, log: silentLogger, browser, flows: emptying, ...rest },
+      );
+      return { outcome, runDir };
+    };
+    const pngWidth = async (file: string): Promise<number> => (await readFile(file)).readUInt32BE(16);
+
+    it('is the page before the journey emptied the cart, at the widest and the narrowest width, and changes no finding', async () => {
+      const failing = '<script>fetch("/boom").catch(() => {})</script>';
+      const [first, second] = [await shop(failing), await shop(failing)];
+      try {
+        const off = await runAt(first, [375, 1440], { checks: [failedStatusListener([])] });
+        const { outcome, runDir } = await runAt(second, [375, 1440], { checks: [failedStatusListener([])], captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toEqual([
+          {
+            specId: 'shop', route: '/shop', url: `${second.url}/shop`, viewport: 1440,
+            screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model', firstVisit: true,
+            narrow: { viewport: 375, screenshot: 'screenshots/shop@375.png' },
+          },
+        ]);
+        expect(await readFile(join(runDir, 'snapshots/shop@1440.yml'), 'utf8')).toContain('Cart row');
+        expect(await pngWidth(join(runDir, 'screenshots/shop@375.png'))).toBe(375);
+        expect(existsSync(join(runDir, 'screenshots/shop-judge.png'))).toBe(false);
+        expect(off.outcome.findings.map((f) => f.target)).toContain('500 /boom'); // there is a finding to compare
+        expect(outcome.findings.map((f) => f.target)).toEqual(off.outcome.findings.map((f) => f.target));
+        expect(outcome.warnings).toEqual(off.outcome.warnings);
+      } finally {
+        await first.close();
+        await second.close();
+      }
+    });
+
+    it('lists the slices of the narrow page and how much of it they show', async () => {
+      const site = await shop();
+      try {
+        const { outcome } = await runAt(site, [375, 1440], { captureJudgeInputs: true }, true);
+        const slices = outcome.judgeInputs[0]?.narrow?.slices;
+        // to the end of the page: the slices together are as high as the page, which is past the three of 0.5.0
+        expect(slices?.screenshots).toEqual([1, 2, 3, 4, 5].map((n) => `screenshots/shop@375-part${n}.png`));
+        expect(slices?.shown).toBe(slices?.of);
+        expect(slices?.of).toBeGreaterThan(4800);
+        expect(slices?.of).toBeLessThanOrEqual(6000);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('carries the reason of a judge that made no verdict', async () => {
+      const site = await shop();
+      try {
+        const judge: Judge = {
+          async judge(_page, input) {
+            return [{ specId: input.spec.id, route: '/shop', invariant: 'Totals add up', verdict: 'skipped-budget', reason: 'ok', evidence: {} }];
+          },
+        };
+        const { outcome } = await runAt(site, [375, 1440], { judge, captureJudgeInputs: true });
+        expect(outcome.judgeInputs.map((j) => [j.reason, j.screenshot, j.narrow?.viewport])).toEqual([['budget', 'screenshots/shop@1440.png', 375]]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('has one picture for a run at one width', async () => {
+      const site = await shop();
+      try {
+        const { outcome } = await runAt(site, [1440], { captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toHaveLength(1);
+        expect(outcome.judgeInputs[0]).not.toHaveProperty('narrow');
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('keeps the wide picture when the narrow page pass is sent to the login page', async () => {
+      const site = await shop("<script>if(innerWidth<500)location.replace('/login')</script>");
+      try {
+        const { outcome } = await runAt(site, [375, 1440], { captureJudgeInputs: true });
+        expect(outcome.judgeInputs.map((j) => j.screenshot)).toEqual(['screenshots/shop@1440.png']);
+        expect(outcome.judgeInputs[0]).not.toHaveProperty('narrow');
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
   describe('a spec with invariants and no flows (D236)', () => {
     const FLOWLESS = (invariants = 'invariants:\n  - Totals add up\n'): Spec =>
       parseSpec(`---\nroute: /shop\npurpose: p\n${invariants}status: approved\n---\n`, '/r/specs/shop.md', '/r').spec;
@@ -393,14 +519,15 @@ describe('flow pass', () => {
     };
     const okPage = '<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop heading</h1></main></body></html>';
 
-    it('points its judge input at the page pass screenshot and snapshot of the widest viewport', async () => {
+    it('points its judge input at the page pass screenshot and snapshot of the widest viewport, and the narrowest screenshot (D444)', async () => {
       const site = await startServer({ routes: { '/shop': respond.html(okPage) } });
       try {
         const { outcome, runDir } = await runFlowless(site, { captureJudgeInputs: true });
         expect(outcome.judgeInputs).toEqual([
           {
             specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
-            screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model',
+            screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model', firstVisit: true,
+            narrow: { viewport: 375, screenshot: 'screenshots/shop@375.png' },
           },
         ]);
         expect(existsSync(join(runDir, 'screenshots/shop@1440.png'))).toBe(true);

@@ -20,6 +20,10 @@ export interface DuplicateLogEntry {
   headers: Record<string, string>;
   status?: number;
   failed?: boolean;
+  /** the first request of the redirect chain this one is a hop of; absent: a request of its own */
+  chain?: unknown;
+  /** which document of the tab sent it, counted from the first: a page that is loaded again asks for its data again */
+  document?: number;
 }
 
 export interface DuplicateGroup {
@@ -47,6 +51,8 @@ function median(values: number[]): number {
 const MIN_POLL_GAP_MS = 100;
 /** How much later than the browser sent it this process may hear of a poll, at most: one interval, and never more than this. */
 const LATE_MS = 1000;
+/** Answers to a navigation that leave the page where it is: no content, or go elsewhere. A 304 is a new document. */
+const NO_DOCUMENT_STATUS: ReadonlySet<number> = new Set([204, 205, 301, 302, 303, 307, 308]);
 
 function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
   if (entries.length < 3) return false;
@@ -81,6 +87,22 @@ export function sentTimes(log: ReadonlyArray<DuplicateLogEntry & { sentAt?: numb
   return log.map(({ sentAt, ...e }) => (sentAt === undefined ? { ...e, heardOnly: true } : { ...e, t: Math.min(e.t, sentAt) }));
 }
 
+/** The hops of one redirect chain are one request (D458): the first says when it was sent, the last how it ended. */
+function oneOfEachChain(entries: readonly DuplicateLogEntry[]): DuplicateLogEntry[] {
+  const requests = new Map<unknown, DuplicateLogEntry>();
+  for (const e of entries) {
+    const id = e.chain ?? e;
+    const first = requests.get(id);
+    if (first === undefined) {
+      requests.set(id, e);
+      continue;
+    }
+    const { status: _status, failed: _failed, ...sent } = first;
+    requests.set(id, { ...sent, ...(e.status === undefined ? {} : { status: e.status }), ...(e.failed === true ? { failed: true } : {}) });
+  }
+  return [...requests.values()];
+}
+
 export function findDuplicateRequests(
   log: DuplicateLogEntry[],
   opts: { windowMs: number; allow: Suppression[] },
@@ -96,13 +118,14 @@ export function findDuplicateRequests(
   const groups = new Map<string, DuplicateLogEntry[]>();
   for (const e of [...log].sort((a, b) => a.t - b.t)) {
     if (isPrefetch(e.headers)) continue;
-    const key = [e.phase, e.method, e.url, e.bodyHash].join('\u0000');
+    const key = [e.document ?? 0, e.phase, e.method, e.url, e.bodyHash].join('\u0000');
     const list = groups.get(key);
     if (list) list.push(e);
     else groups.set(key, [e]);
   }
   const out: DuplicateGroup[] = [];
-  for (const entries of groups.values()) {
+  for (const hops of groups.values()) {
+    const entries = oneOfEachChain(hops);
     const kept = entries.filter((e, i) => {
       const prev = entries[i - 1];
       return !(prev && ((prev.status !== undefined && prev.status >= 500) || prev.failed));
@@ -130,7 +153,11 @@ export function findDuplicateRequests(
 }
 
 class DuplicateRequestsSession implements CheckSession {
+  /** `document` of an entry is here the number of `answered` when its request was sent */
   private readonly log: Array<DuplicateLogEntry & { sentAt?: number }> = [];
+  /** The navigations of the tab that were answered with a document, in order, and those of them that brought none after all. */
+  private readonly answered: PwRequest[] = [];
+  private readonly broughtNone = new Set<PwRequest>();
   constructor(private readonly ctx: CheckContext) {}
 
   /**
@@ -145,11 +172,18 @@ class DuplicateRequestsSession implements CheckSession {
 
   async setup(page: Page): Promise<void> {
     const entries = new Map<PwRequest, DuplicateLogEntry & { sentAt?: number }>();
+    // A new document of the tab counts when the server answers for it: until then the old page is still there and what it
+    // asks is its own. A history change in the page is no request, so it starts none.
     page.on('request', (req) => {
       const type = req.resourceType();
       if (type !== 'fetch' && type !== 'xhr') return;
       if (!this.counts(req.url())) return;
+      // walked to the start: a hop to an origin that is not counted is part of the chain too
+      let chain = req;
+      for (let from = req.redirectedFrom(); from !== null; from = from.redirectedFrom()) chain = from;
       const entry: DuplicateLogEntry & { sentAt?: number } = {
+        chain,
+        document: entries.get(chain)?.document ?? this.answered.length,
         t: Date.now(),
         method: req.method(),
         url: req.url(),
@@ -161,6 +195,10 @@ class DuplicateRequestsSession implements CheckSession {
       this.log.push(entry);
     });
     page.on('response', (res) => {
+      const sent = res.request();
+      if (sent.resourceType() === 'document' && sent.isNavigationRequest() && sent.frame() === page.mainFrame() && !NO_DOCUMENT_STATUS.has(res.status())) {
+        this.answered.push(sent);
+      }
       const e = entries.get(res.request());
       if (!e) return;
       e.status = res.status();
@@ -168,15 +206,26 @@ class DuplicateRequestsSession implements CheckSession {
       if (sentAt > 0) e.sentAt = Math.round(sentAt);
     });
     page.on('requestfailed', (req) => {
+      this.broughtNone.add(req);
       const e = entries.get(req);
       if (e) e.failed = true;
     });
+    // an answer that is saved as a file replaces no page
+    page.on('download', (download) => {
+      const sent = [...this.answered].reverse().find((req) => req.url() === download.url());
+      if (sent !== undefined) this.broughtNone.add(sent);
+    });
+  }
+
+  /** How many documents the tab had when a request was sent: known only now, as a navigation can come to nothing late. */
+  private documentsAt(answeredThen: number): number {
+    return this.answered.slice(0, answeredThen).filter((req) => !this.broughtNone.has(req)).length;
   }
 
   async collect(): Promise<void> {}
 
   async evaluate(): Promise<RawFinding[]> {
-    const log = sentTimes(this.log);
+    const log = sentTimes(this.log).map((e) => ({ ...e, document: this.documentsAt(e.document ?? 0) }));
     const t0 = log.reduce((first, e) => Math.min(first, e.t), Infinity);
     return findDuplicateRequests(log, { windowMs: 1000, allow: [...this.ctx.suppressions] }).map((g): RawFinding => {
       const u = new URL(g.url);

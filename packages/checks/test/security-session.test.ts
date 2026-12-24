@@ -22,7 +22,7 @@ interface Fake {
   log(text: string): void;
 }
 
-const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaUpgrades: false, metaReferrer: false, subresources: [], formActions: [] };
+const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaUpgrades: false, metaReferrer: false, subresources: [], formActions: [], protects: false };
 
 /** `read`: what the DOM read gives back. The page controls that: it runs in the page's own world. */
 function fakePage(url = 'http://app.test/a', read: unknown = EMPTY_DOM): Fake {
@@ -107,13 +107,13 @@ describe('security session', () => {
   });
 
   it.each([
-    ['https', ['cookie-flags: the cookie "theme" is set without Secure', 'missing-headers: the document response has no Strict-Transport-Security']],
+    ['https', ['cookie-flags: the cookie "visitor" is set without Secure', 'missing-headers: the document response has no Strict-Transport-Security']],
     ['http', []],
   ])('asks for Secure and HSTS by the scheme of the page it ended on: %s', async (scheme, expected) => {
     const { page, respond } = fakePage(`${scheme}://app.test/a`);
     const check = session(`${scheme}://app.test`);
     await check.setup(page);
-    respond(Promise.resolve([...COMPLETE, { name: 'set-cookie', value: 'theme=dark' }]));
+    respond(Promise.resolve([...COMPLETE, { name: 'set-cookie', value: `theme=dark\nvisitor=${'0f'.repeat(16)}` }]));
     await check.collect(page);
     expect((await check.evaluate()).map((f) => f.message)).toEqual(expected);
   });
@@ -123,7 +123,7 @@ describe('security session', () => {
     const { page, respond, load } = fakePage('https://app.test/a');
     const check = session('https://app.test', ['http://api.test']);
     await check.setup(page);
-    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, { name: 'set-cookie', value: 'server=x' }, { name: 'Server', value: 'nginx/1.2' }]));
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, { name: 'set-cookie', value: `server=${'0f'.repeat(16)}` }, { name: 'Server', value: 'nginx/1.2' }]));
     load('http://api.test/v1/x', [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Credentials', value: 'true' }]);
     await check.collect(page);
     expect(reportRows(await check.evaluate()).map((f) => [f.details?.ruleId, f.details?.subject]).sort()).toEqual([
@@ -167,7 +167,7 @@ describe('security session', () => {
     const check = session('https://app.test');
     await check.setup(page);
     const indexes = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
-    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, ...indexes.map((i) => ({ name: 'set-cookie', value: `c${i}=x` }))]));
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, ...indexes.map((i) => ({ name: 'set-cookie', value: `c${i}_sid=x` }))]));
     for (const i of indexes) load(`https://t${i}.third.test/p?api_key=fixturevalue0123456789`, []);
     for (const i of indexes) load(`http://m${i}.third.test/a.png`, []);
     // six kinds of secret that a page can hold: one finding each

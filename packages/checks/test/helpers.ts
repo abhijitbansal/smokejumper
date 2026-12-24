@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
-import type { ChecksConfig } from '@smokejumper/spec';
+import type { ChecksConfig, HttpOptions } from '@smokejumper/spec';
 import { createLinkStatusCache, isDestructivePath, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { frontHttps } from '../../../test/helpers/https-front';
@@ -18,6 +18,11 @@ export interface RunOptions {
   devServer?: boolean;
   excludes?: string[];
   apiOrigins?: string[];
+  /** Config `loginPaths`; absent means the default list. */
+  loginPaths?: string[];
+  /** A saved sign-in and `http` access of the pass, as `run.ts` hands them over. */
+  storageState?: string;
+  http?: HttpOptions;
   /** Thresholds and viewport role handed to the `perf` check; absent means the check gets none. */
   perf?: PerfContext;
   /** Rule switches handed to the `security` check; absent means every rule is on. */
@@ -27,6 +32,11 @@ export interface RunOptions {
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
+  /**
+   * A name under `.localhost` that the page may load from: the browser finds it on this machine, and it is another site
+   * than the page's own, which `localhost` and `127.0.0.1` are not.
+   */
+  otherSite?: string;
   /** The pass carries credentials (a saved sign-in, http access): destructive paths are never requested, and its link probe skips them as `run.ts` makes it do. */
   guardDestructive?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
@@ -65,6 +75,9 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         ...(opts.guardDestructive === true ? { guardDestructive: true } : {}),
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
+        ...(opts.loginPaths ? { loginPaths: opts.loginPaths } : {}),
+        ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
+        ...(opts.http ? { http: opts.http } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),
         ...(opts.security ? { security: opts.security } : {}),
         ...(opts.a11y ? { a11y: opts.a11y } : {}),
@@ -73,6 +86,8 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
         onContext: async (context) => {
           await blockNonLoopback(context);
+          // the route added last is asked first
+          if (opts.otherSite !== undefined) await context.route(`http://${opts.otherSite}:*/**`, (route) => route.continue());
           if (opts.https) await frontHttps(context, target.port);
         },
       });

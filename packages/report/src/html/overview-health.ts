@@ -9,8 +9,10 @@ import { escapeHtml as e } from '../escape';
 import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
 import { coverageFacts } from '../review-coverage';
 import { coverageLine } from './compare-coverage';
+import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { draftJourneys, draftsLine, journeysLine, judgmentsLine } from './overview-explain';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
 import { secs } from './perf-slow';
@@ -23,17 +25,27 @@ const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 
 /** The routes the run could not or did not check, as the verdict counts them: nothing below zero. */
 const checkedRoutes = (routes: number, notChecked: number): number => Math.max(0, routes - notChecked);
 
-/** The sentence of a failed run: the problems to fix and the routes that could not be checked, each only when there is one. */
-function failSentence(ctx: PageCtx): string {
-  const problems = ctx.groups.filter((g) => g.gating && g.status !== 'suppressed' && g.first.source !== 'page').length;
-  const { total, unit } = uncheckedFacts(ctx.report);
-  if (problems > 0 && total > 0) return COPY.verdict.failAndUnchecked(problems, total, unit);
+/**
+ * The sentence of a failed run: the problems to fix and the routes that could not be checked, each only when there is one. A
+ * page that did not load is a route that could not be checked, not a problem. `behind` follows the problems. `summary.md` says
+ * the same sentence, so that one run has one number.
+ */
+export function failSentence(report: Report, groups: readonly FindingGroup[], behind = ''): string {
+  const problems = groups.filter((g) => g.gating && g.status !== 'suppressed' && g.first.source !== 'page').length;
+  const { total, unit } = uncheckedFacts(report);
+  if (problems > 0 && total > 0) return COPY.verdict.failAndUnchecked(problems, total, unit, behind);
   if (total > 0) return COPY.verdict.uncheckedOnly(total, unit);
-  return COPY.verdict.mustFixOnly(problems);
+  return `${COPY.verdict.mustFixOnly(problems)}${behind}`;
 }
 
-/** The sentence of a passed run: clean, or how many suggestions on how many routes. */
+/**
+ * The sentence of a passed run: that journeys of draft specs failed, so that "Passed" never stands alone beside them; else
+ * how many suggestions on how many routes, or that the run is clean. It is one of the three: the header and the list count
+ * the suggestions too, and the first screen has no room for two sentences (D364).
+ */
 function passSentence(ctx: PageCtx, routes: number): string {
+  const failed = draftJourneys(ctx.report);
+  if (failed !== null) return failed;
   const suggestions = ctx.groups.filter((g) => {
     const level = levelOf({ gating: false, severity: g.severity, status: g.status });
     return !g.gating && (level === 'should' || level === 'look');
@@ -66,7 +78,9 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
   const stoppedEarly = why.budget || causes.length === 0;
   const sentence = stoppedEarly
     ? COPY.verdict.incomplete(checked, counts.routes)
-    : counts.notChecked > 0
+    : why.refused > 0
+      ? COPY.verdict.incompleteRefused(why.refused)
+      : counts.notChecked > 0
       ? COPY.verdict.incompleteUnchecked(checked, counts.routes)
       : why.pagesThrew > 0
         ? COPY.verdict.incompleteThrew(why.pagesThrew)
@@ -84,9 +98,11 @@ function verdictBlock(ctx: PageCtx): string {
   const v = verdictOf(report);
   const counts = countRun(report);
   const incomplete = v.cls === 'incomplete' ? incompleteView(report, counts) : undefined;
-  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(ctx) : passSentence(ctx, counts.routes));
+  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(report, ctx.groups) : passSentence(ctx, counts.routes));
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
-  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}`;
+  const drafts = v.cls === 'pass' ? draftsLine(report) : v.cls === 'incomplete' ? journeysLine(report) : '';
+  const explained = `${drafts}${judgmentsLine(report)}`;
+  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}${explained}`;
 }
 
 type SlowBand = 'warn' | 'fail';

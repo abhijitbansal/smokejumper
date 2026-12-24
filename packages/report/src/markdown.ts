@@ -1,14 +1,19 @@
 import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
+import { cardCounts } from './card-counts';
 import { levelOf } from './classify';
 import { lostNote } from './coverage-lost';
 import { changeGroups, coverageHeadline, softenedWords } from './coverage-words';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
-import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
+import { draftJourneys } from './html/overview-explain';
+import { failSentence } from './html/overview-health';
+import { shownReport } from './html/shown';
 import { incompleteCauses, joinCauses } from './incomplete';
+import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
@@ -38,15 +43,6 @@ const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
 const FILES_PER_SPEC = 5;
 const DEFAULT_SPECS_DIR = 'smokejumper/specs';
 
-// Backslash escapes make each of these literal in GitHub Markdown: code spans, emphasis,
-// strikethrough, links and images, table pipes, math, and the backslash itself.
-const MARKDOWN_PUNCTUATION = /[\\`*_~[\]|$]/g;
-const CONTROL = /[\u0000-\u001f\u007f]/g;
-// With the u flag a valid pair is one code point, so only unpaired halves match.
-const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
-// A zero-width space after the @ keeps GitHub from turning page text into a mention.
-const MENTION = /(^|[^\w])@(?=\w)/g;
-
 const FLOW_RANK: Record<FlowResult['status'], number> = {
   failed: 0,
   error: 0,
@@ -56,11 +52,6 @@ const FLOW_RANK: Record<FlowResult['status'], number> = {
   passed: 3,
 };
 const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
-
-/** One line of text: newlines and tabs become spaces, control characters and lone surrogates go. */
-function oneLine(value: unknown): string {
-  return String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
-}
 
 /** One line of text, cut at 140 characters (code points). */
 function clip(value: unknown): string {
@@ -75,19 +66,6 @@ function clip(value: unknown): string {
  */
 function cell(value: unknown): string {
   return escapeMarkdown(clip(value));
-}
-
-/** One line of text that renders as itself: `cell` without the cut, for a text that is already bounded. */
-function escapeMarkdown(text: string): string {
-  return oneLine(text)
-    .replace(MARKDOWN_PUNCTUATION, '\\$&')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(MENTION, '$1@\u200B')
-    .replace(/:\/\//g, '://\u200B')
-    .replace(/www\./gi, (m) => `${m}\u200B`)
-    .replace(/#(?=\d)/g, '#\u200B');
 }
 
 /**
@@ -192,6 +170,18 @@ interface RawCell {
 }
 const isRawCell = (value: unknown): value is RawCell => typeof value === 'object' && value !== null && 'raw' in value;
 
+/** How a check starts the reason why a finding does not gate, at the end of its message. */
+const NOT_GATING = ' (not gating: ';
+/** The most characters of such a reason; a longer tail is the page's own text, and is cut as any other. */
+const MAX_REASON_CHARS = 250;
+
+/** A finding's message in its cell: the reason that ends it is kept whole when the text before it is cut (D454). */
+function messageCell(message: string): RawCell {
+  const at = message.lastIndexOf(NOT_GATING);
+  if (at < 0 || !message.endsWith(')') || message.length - at > MAX_REASON_CHARS) return { raw: cell(message) };
+  return { raw: `${cell(message.slice(0, at))}${escapeMarkdown(message.slice(at))}` };
+}
+
 function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]>, maxRows: number): string[] {
   return [
     `| ${header.join(' | ')} |`,
@@ -249,6 +239,27 @@ function httpHref(runUrl: string): string {
   return url.href;
 }
 
+/** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
+function rowTarget(group: FindingGroup): string | RawCell {
+  // a row that joins several problems of one card names each place of them (D472)
+  if (new Set(group.members.map((m) => m.groupKey)).size > 1) return placesCell(group);
+  const more = moreAlike(group.members);
+  return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
+}
+
+/** The most elements one row of the comment lists, so that long rows do not push later ones out of it; the full report lists all. */
+const PLACES_PER_ROW = 10;
+
+/** A finding that names no element and no request, as a speed tip may, is named by what it says. */
+function placesCell(group: FindingGroup): RawCell {
+  const places = [...new Set(group.members.map((m) => target(m) || m.message))];
+  const word = group.members.every((m) => m.selector !== undefined) ? 'element' : 'place';
+  const shown = places.slice(0, PLACES_PER_ROW).map(cell);
+  const hidden = places.length - shown.length;
+  if (hidden > 0) shown.push(`…and ${plural(hidden, `more ${word}`)} in the full report`);
+  return { raw: `<details><summary>${plural(places.length, word)}</summary>${shown.join('<br>')}</details>` };
+}
+
 function target(f: Finding): string {
   if (f.selector !== undefined) return f.selector;
   if (f.request === undefined) return '';
@@ -267,8 +278,10 @@ function flowDetail(f: FlowResult): string {
     }
     case 'skipped-budget':
       return 'the model or time budget ran out';
-    case 'skipped-no-model':
-      return 'a step needs a model and none is configured';
+    case 'skipped-no-model': {
+      const step = f.steps.find((s) => s.reason !== undefined);
+      return step ? `step ${step.index + 1} "${step.text}" needs a model: ${step.reason}` : 'a step needs a model and none is configured';
+    }
     case 'healed': {
       const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
       if (healed.length === 0) return 'healed; commit the updated cache';
@@ -342,18 +355,40 @@ function verdictOf(s: Report['summary']): Verdict {
   return s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
 }
 
-/** The bold sentence that opens the summary, by the verdict and the cause. */
+/**
+ * What fails the run, in the sentence of the page (`failSentence`), with the findings behind the problems in brackets. A
+ * report whose gating findings are in no Must fix card (a hand-edited one) says the findings only.
+ */
+function failing(report: Report): string {
+  const { gating } = report.summary;
+  if (cardCounts(report).must === 0) return plural(gating, 'gating finding');
+  const shown = shownReport(report);
+  const unchecked = shown.findings.filter((f) => f.source === 'page' && f.gating && f.status !== 'suppressed').length;
+  const behind = gating > unchecked ? ` (${plural(gating - unchecked, 'finding')})` : '';
+  return failSentence(shown, groupFindings(shown.findings), behind);
+}
+
+/**
+ * The bold sentence that opens the summary, by the verdict and the cause. An incomplete run says after it that journeys of
+ * draft specs failed: its sentence is about why it is incomplete.
+ */
 function leadSentence(report: Report, verdict: Verdict): string {
+  const journeys = verdict === 'INCOMPLETE' ? draftJourneys(report) : null;
+  return journeys === null ? verdictSentence(report, verdict) : `${verdictSentence(report, verdict)} ${journeys}`;
+}
+
+function verdictSentence(report: Report, verdict: Verdict): string {
   const s = report.summary;
   if (s.exitCode === 2) {
-    const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
+    const found = s.gating > 0 ? failing(report) : 'No gating findings';
     // The message goes in the lead: the warnings table is cut at maxRows and the crash warning is last.
     const why = crashMessage(report);
     return `**${found}, but the run stopped early after an error${why === null ? ' (see the warnings)' : `: ${cell(why)}`}.**`;
   }
-  if (verdict === 'FAIL') return `**${plural(s.gating, 'gating finding')}.**`;
+  if (verdict === 'FAIL') return `**${failing(report)}.**`;
   if (verdict === 'INCOMPLETE') return `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
-  return '**No gating findings.**';
+  const failed = draftJourneys(report);
+  return failed === null ? '**No gating findings.**' : `**Passed. ${failed}**`;
 }
 
 /** Every failing problem the data names that is not fixed and does not fail now, with its id and why (D423). */
@@ -364,7 +399,7 @@ function addLostBlocks({ blocks }: Sections, coverage: CoverageDiff): void {
   if (note !== null) blocks.push([escapeMarkdown(note)]);
   const listed = rows.map((p) => `- ${[p.level, p.source, p.route, p.message, p.id ?? '-', softenedWords(p.because)].map(cell).join(' · ')}`);
   if (total > rows.length) listed.push(`- …and ${total - rows.length} more.`);
-  blocks.push([`Not fixed, and not failing now: ${plural(total, 'problem')} that failed the earlier run.`], listed);
+  blocks.push([`Not fixed, and not failing now: ${plural(total, 'finding')} that failed the earlier run.`], listed);
 }
 
 /** The headline of the comparison and up to 5 of its changes, then the failing problems that went; no headline when nothing is less, softer or gone. */
@@ -423,7 +458,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), g.first.message, target(g.first)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), messageCell(g.first.message), rowTarget(g)]),
         maxRows,
       ),
     );
@@ -452,7 +487,9 @@ function addFlowBlocks(sections: Sections, report: Report): void {
   if (report.flows.length === 0) return;
   const { blocks, maxRows } = sections;
   const f = report.summary.flows;
-  blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
+  // a healed flow passed, as the lead line says it; how many were healed is added to that word
+  const passed = `${f.passed + f.healed} passed${f.healed > 0 ? ` (${f.healed} healed)` : ''}`;
+  blocks.push(['### Flows'], [`${passed}, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
   const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
   if (notPassed.length > 0) {
     blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));

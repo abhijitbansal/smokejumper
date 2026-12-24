@@ -21,7 +21,7 @@ const report = (id: string, pages: readonly BuiltPage[], told: Told = {}): Repor
 /** The earlier run found these problems on `/cart`, the later one found nothing there. */
 const gone = (raws: readonly Raw[], then: Told = {}, now: Told = {}) => surfaces(report(NOW, at('/cart'), now), report(THEN, cartWith(...raws), then));
 
-const NEVER_FIXED = /Fixed problems|[1-9]\d* fixed|problem[s]? fixed|fixed: [1-9]/;
+const NEVER_FIXED = /Fixed findings|[1-9]\d* fixed|findings? fixed|fixed: [1-9]/;
 
 function saysNotFixed(got: Awaited<ReturnType<typeof surfaces>>): void {
   expect(got.run.fixed.total).toBe(0);
@@ -34,7 +34,7 @@ describe('a true fix (the control of every case below)', () => {
 
     expect(got.run.fixed.total).toBe(1);
     expect(got.closing).toContain('1 fixed');
-    expect(got.terminal).toContain('fixed: 1 problem');
+    expect(got.terminal).toContain('fixed: 1 finding');
     expect(got.page).toMatch(NEVER_FIXED);
   });
 });

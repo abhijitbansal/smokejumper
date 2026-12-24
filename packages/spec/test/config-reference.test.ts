@@ -161,7 +161,7 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
   });
 
   it('shows a list of path globs in a crawl of another site as a count and no other row so', () => {
-    expect(CONFIG_REFERENCE.filter((row) => row.elsewhere === 'count').map((row) => row.path)).toEqual(['exclude', 'loginPaths', 'crawl.exclude', 'perf.longRequests']);
+    expect(CONFIG_REFERENCE.filter((row) => row.elsewhere === 'count').map((row) => row.path)).toEqual(['exclude', 'loginPaths', 'crawl.exclude', 'crawl.excludeQuery', 'perf.longRequests']);
   });
 
   it('shows no path, origin or names row in a crawl of another site', () => {

@@ -6,7 +6,7 @@ import { readRunPages } from '../analyze/read-run';
 import { historyOf } from '../compare/history';
 import { scanFor } from '../compare/extras';
 import { idOf } from '../compare/pages';
-import { recordOf, type RunRec } from '../compare/record';
+import { recordOf, type PageRec, type RunRec } from '../compare/record';
 import { SCAN_BYTES, SCAN_FOLDERS, SCAN_MATCHES, type EarlierRun, type ScanLimits } from '../compare/scan';
 import { historyLines, nearestRoutes, routeLines, type RoutePoint } from '../compare/text';
 import type { Io } from '../io';
@@ -45,11 +45,22 @@ export function limitsFor(limit: number): ScanLimits {
   return { folders: Math.max(SCAN_FOLDERS, limit * 3), matches: limit - 1, bytes: SCAN_BYTES * Math.max(1, Math.ceil(limit / SCAN_MATCHES)) };
 }
 
-const plain = (route: string, rec: RunRec): boolean => rec.pages.some((p) => p.kind === 'page' && !p.skipped && (p.route === route || p.path === route));
+/** A page pass that was checked: one that was skipped, or that the site refused (D451), has no measure to list. */
+const checked = (p: PageRec): boolean => p.kind === 'page' && !p.skipped && !p.refused;
+const isOf = (route: string, p: PageRec): boolean => p.route === route || p.path === route;
+const plain = (route: string, rec: RunRec): boolean => rec.pages.some((p) => checked(p) && isOf(route, p));
+
+/** Why a route has no row in any of the runs of `chain`, and the nearest routes that do when none asked for it. */
+function noRows(route: string, chain: readonly RunRec[]): string {
+  const refused = chain.filter((rec) => rec.pages.some((p) => p.refused && isOf(route, p))).length;
+  if (refused > 0) return `route "${plainLine(route)}" was checked in none of the ${chain.length} runs: the site refused it in ${refused} of them`;
+  const nearest = nearestRoutes(route, chain.flatMap((rec) => rec.pages.filter(checked).map((p) => p.route)));
+  return `route "${plainLine(route)}" is in none of the ${chain.length} runs.${nearest.length > 0 ? ` Nearest: ${nearest.map(plainLine).join(', ')}` : ''}`;
+}
 
 /** The pages of `route` in one run, with their LCP, CLS and INP from the digest and the transfer from the request logs of those pages only. */
 async function routePoints(rec: RunRec, dir: string, route: string): Promise<RoutePoint[]> {
-  const pages = rec.pages.filter((p) => p.kind === 'page' && !p.skipped && (p.route === route || p.path === route));
+  const pages = rec.pages.filter((p) => checked(p) && isOf(route, p));
   const transfer = new Map<string, number>();
   try {
     const read = await readReport(dir);
@@ -96,11 +107,7 @@ export async function runHistory(options: HistoryOptions, io: Io): Promise<numbe
     } else {
       const route = options.route;
       const runs = chain.filter((rec) => plain(route, rec));
-      if (runs.length === 0) {
-        const known = chain.flatMap((rec) => rec.pages.filter((p) => p.kind === 'page' && !p.skipped).map((p) => p.route));
-        const nearest = nearestRoutes(route, known);
-        return usageError(io, `route "${plainLine(route)}" is in none of the ${chain.length} runs.${nearest.length > 0 ? ` Nearest: ${nearest.map(plainLine).join(', ')}` : ''}`);
-      }
+      if (runs.length === 0) return usageError(io, noRows(route, chain));
       const rows: RoutePoint[] = [];
       for (const rec of runs) rows.push(...(await routePoints(rec, dirOf(rec), route)));
       if (options.json) io.out(`${jsonText({ now: now.ref, how: scan.how ?? null, route, points: rows, cut: stoppedShort })}\n`);

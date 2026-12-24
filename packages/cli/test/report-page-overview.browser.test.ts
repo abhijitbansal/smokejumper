@@ -542,6 +542,115 @@ describe('the first screen of the reference reports', () => {
   });
 });
 
+// D449 adds lines under the verdict, and the reference reports hold neither a failed rule nor a draft count, so both are added here.
+describe('the first screen when the verdict is explained', () => {
+  const NAMES = ['buggy-shop', 'catch-all', 'buggy-shop-pass'] as const;
+  type Name = (typeof NAMES)[number] | 'two-long' | 'five';
+  const OTHERS = ['The total is the sum of the lines', 'A price is never negative', 'The badge counts the items'];
+  // two failed statements, each as long as the first screen shows one
+  const LONG = ['Each line of the cart shows its quantity, its unit price and its total', 'A removed item is gone from the cart, the badge and the stored session'] as const;
+  let browser: Browser;
+  const servers = new Map<Name, TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of [...NAMES, 'two-long', 'five'] as const) {
+      const { report, extras } = referenceReport(name === 'two-long' || name === 'five' ? 'buggy-shop' : name);
+      const statements = name === 'two-long' ? LONG : name === 'five' ? [...LONG, ...OTHERS] : [OTHERS[0]!];
+      const explained: Report = {
+        ...report,
+        judgments: [...report.judgments, ...statements.map((invariant) => ({ specId: 'checkout', route: '/checkout', invariant, verdict: 'fail' as const, reason: 'r', evidence: {} }))],
+        summary: { ...report.summary, ...(name === 'buggy-shop-pass' ? { draftFailures: { specs: 14, findings: 119, journeys: 12 } } : {}) },
+      };
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-explained-${name}-`), explained, extras) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  // `plain`: every text but code in Arial, which has the letter widths of Liberation Sans, the face a Linux computer shows here: wider than Gill Sans
+  // on a Mac and narrower than Verdana. `wide`: Verdana. `own`: the page's own list of faces.
+  type Face = 'own' | 'plain' | 'wide';
+  async function onFirstScreen(name: Name, width: number, height: number, face: Face, below: string): Promise<void> {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', bypassCSP: face !== 'own' });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get(name)!.url}/report.html`);
+      if (face === 'wide') await useWideFace(page);
+      if (face === 'plain') await page.addStyleTag({ content: '*{font-family:Arial,"Liberation Sans",sans-serif!important}code{font-family:monospace!important}' });
+      expect(await page.locator('#overview [data-field="judgments"]').isVisible()).toBe(true); // control: the line is on the page measured
+      expect(await page.locator('#overview [data-field="drafts"]').count()).toBe(name === 'buggy-shop-pass' ? 1 : 0); // control
+      const box = await page.locator(below).first().boundingBox();
+      expect(box!.y + box!.height, below).toBeLessThanOrEqual(height);
+    } finally {
+      await context.close();
+    }
+  }
+
+  it.each([['1280', 1280, 800, 'own'], ['390', 390, 844, 'own'], ['390 in the face of a Linux computer', 390, 844, 'plain'], ['390 in a wide fallback face', 390, 844, 'wide']] as const)('at %s a failing run keeps its first fix', async (_label, width, height, face) => {
+    for (const name of ['buggy-shop', 'catch-all'] as const) await onFirstScreen(name, width, height, face, '[data-fix]');
+  });
+
+  it.each([['1280', 1280, 800, 'own'], ['390', 390, 844, 'own'], ['390 in the face of a Linux computer', 390, 844, 'plain']] as const)('at %s a green run of drafts keeps the secret callout', async (_label, width, height, face) => {
+    await onFirstScreen('buggy-shop-pass', width, height, face, '[data-part="secret-callout"]');
+  });
+
+  it.each([['390', 'own'], ['390 in the face of a Linux computer', 'plain'], ['390 in a wide fallback face', 'wide']] as const)('at %s two statements of 70 characters keep the first fix on the first screen', async (_label, face) => {
+    expect(LONG.map((s) => s.length)).toEqual([70, 70]); // control: nothing is cut shorter than this
+    await onFirstScreen('two-long', 390, 844, face, '[data-fix]');
+  });
+
+  it.each([[1280, 800, false], [390, 844, true]] as const)('at %i wide each failed statement is shown and read aloud once, below the first fix only on a phone', async (width, height, phone) => {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get('two-long')!.url}/report.html`);
+      const overview = page.locator('#overview');
+      const [shown, read] = [await overview.innerText(), await overview.ariaSnapshot()];
+      const fix = (await page.locator('[data-fix]').first().boundingBox())!;
+      expect(fix.y + fix.height, 'the first fix is on the first screen').toBeLessThanOrEqual(height);
+      for (const statement of LONG) {
+        expect(shown.split(statement), 'shown').toHaveLength(2);
+        expect(read.split(statement), 'read aloud').toHaveLength(2);
+        const name = (await overview.getByText(statement).filter({ visible: true }).boundingBox())!;
+        expect(name.y > fix.y, statement).toBe(phone);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  // the fold adds to the line of the names, and another computer's letters are wider
+  it.each([['1280 in the face of a Linux computer', 1280, 800, 'plain'], ['1280 in a wide fallback face', 1280, 800, 'wide'], ['390 in the face of a Linux computer', 390, 844, 'plain'], ['390 in a wide fallback face', 390, 844, 'wide']] as const)('at %s the fold keeps the first fix on the first screen', async (_label, width, height, face) => {
+    await onFirstScreen('five', width, height, face, '[data-fix]');
+  });
+
+  it.each([[1280, 800, false], [390, 844, true]] as const)('at %i wide a closed fold beside the two names holds the others, and the first fix stays on the first screen', async (width, height, phone) => {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get('five')!.url}/report.html`);
+      const fix = (await page.locator('[data-fix]').first().boundingBox())!;
+      expect(fix.y + fix.height, 'the first fix is on the first screen').toBeLessThanOrEqual(height);
+      const fold = page.locator('#overview [data-part="more-rules"]').filter({ visible: true });
+      expect(await fold.count()).toBe(1); // the page holds it twice, and one is shown
+      // measured before the click, which may scroll the page
+      expect((await fold.boundingBox())!.y > fix.y).toBe(phone);
+      const overview = page.locator('#overview');
+      for (const statement of OTHERS) expect(await overview.innerText(), 'closed').not.toContain(statement);
+      await fold.locator('summary').click();
+      const shown = await overview.innerText();
+      for (const statement of OTHERS) expect(shown.split(statement), statement).toHaveLength(2);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
 describe('the report of a real crawl in a browser', () => {
   let browser: Browser;
   let site: TestServer;

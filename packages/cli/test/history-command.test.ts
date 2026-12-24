@@ -111,6 +111,22 @@ describe('smokejumper history --route', () => {
     ]);
   });
 
+  // a page the site refused was loaded and not checked: it has no measure to list (D451)
+  const refused = pageOf('/a', 375, { status: 403, incomplete: ['refused'], metrics: { lcpMs: null, cls: null, inpMs: null, ttfbMs: null } });
+
+  it('a run in which the site refused the page has no row for it', async () => {
+    const { cwd } = await writeDays([DAYS[0]!, { day: 5, pages: [refused] }, DAYS[2]!]);
+    const lines = (await history(cwd, ['--route', '/a'])).stdout.trimEnd().split('\n');
+    expect(lines.slice(3).map((line) => line.trim().split(/\s{2,}/)[0])).toEqual([refOf(3), refOf(9)]);
+  });
+
+  it('a route the site refused in every run is said to be refused, not to be in no run', async () => {
+    const { cwd } = await writeDays([{ day: 3, pages: [refused] }, { day: 9, pages: [refused] }]);
+    const r = await history(cwd, ['--route', '/a']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe('error: route "/a" was checked in none of the 2 runs: the site refused it in 2 of them\n');
+  });
+
   it('a screen size with no log gets a dash for transfer and still shows its LCP', async () => {
     const { cwd } = await writeDays([{ day: 3, pages: [pageOf('/a', 375, { metrics: lcp(1000), requestLog: undefined })] }, { day: 9, pages: [pageOf('/a', 375, { metrics: lcp(900) })], logs: logOf(300 * KB) }]);
     const lines = (await history(cwd, ['--route', '/a'])).stdout.trimEnd().split('\n');

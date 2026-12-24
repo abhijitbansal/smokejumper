@@ -39,14 +39,14 @@ export interface Harness {
 
 export function harness(
   dir: string,
-  over: { keep?: number; why?: string; dirNull?: boolean; now?: () => number; write?: (fd: number, text: string) => void } = {},
+  over: { newId?: () => string; keep?: number; why?: string; dirNull?: boolean; now?: () => number; write?: (fd: number, text: string) => void } = {},
 ): Harness {
   const warnings: string[] = [];
   const ids = { calls: 0 };
   const log = openRunLog({
     dir: over.dirNull ? null : dir,
     ...(over.why === undefined ? {} : { why: over.why }),
-    newId: () => { ids.calls += 1; return OWN_ID; },
+    newId: () => { ids.calls += 1; return over.newId?.() ?? OWN_ID; },
     ...(over.keep === undefined ? {} : { keep: over.keep }),
     ...(over.write === undefined ? {} : { write: over.write }),
     now: over.now ?? (() => 1000),

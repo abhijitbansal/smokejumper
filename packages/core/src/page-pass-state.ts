@@ -33,6 +33,23 @@ export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boole
   return config?.['duplicate-requests']?.crossOrigin === true;
 }
 
+/** Whether an address holds a user or a password before its host (`https://ann:pw@preview.test`), which a browser signs in with. */
+export function addressHasUserInfo(address: string | undefined): boolean {
+  if (address === undefined || !URL.canParse(address)) return false;
+  const { username, password } = new URL(address);
+  return username !== '' || password !== '';
+}
+
+/**
+ * Nothing in the pass could sign the visitor in: no saved sign-in, no spec that signs in, no header or password of `http`
+ * (`ignoreHTTPSErrors` alone is no access) and none in the address. A check is told so, and only then may it take a 401 for
+ * expected (D455).
+ */
+export function isAnonymous({ storageState, signedInBySpec, http, url, baseURL }: Pick<PagePassInput, 'storageState' | 'signedInBySpec' | 'http' | 'baseURL'> & { url?: string }): boolean {
+  if (storageState !== undefined || signedInBySpec === true || addressHasUserInfo(url) || addressHasUserInfo(baseURL)) return false;
+  return Object.keys(http?.headers ?? {}).length === 0 && http?.credentials === undefined;
+}
+
 export class ReadTimeout extends Error {}
 /** A wait that ended without a stall: the page was closed, or a check is still running after `phaseMs` on a page that answers. */
 export class GaveUp extends Error {}
@@ -93,6 +110,8 @@ export interface PagePassEnv {
   unread: Set<string>;
   /** Rule ids and check ids whose findings on this page are not all there (`CheckSession.capped`; a check that answered after a stall). */
   capped: Set<string>;
+  /** What the checks say this page shows about the run (`CheckSession.runFacts`). */
+  runFacts: Set<string>;
 }
 
 /** The page pass as it goes: the environment, the attempt's page, and what the phases found. */
@@ -152,6 +171,7 @@ export async function openPagePass(input: PagePassInput): Promise<PagePassEnv> {
     incomplete: new Set<string>(),
     unread: new Set<string>(),
     capped: new Set<string>(),
+    runFacts: new Set<string>(),
   };
   await Promise.all(['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })));
   const context = await input.browser.newContext({
@@ -198,6 +218,9 @@ export async function startAttempt(env: PagePassEnv): Promise<{ page: Page; reco
       isSkippedPath: env.isSkippedPath,
       ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
       ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+      ...(isAnonymous(input) ? { anonymous: true } : {}),
+      ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
+      ...(input.loginPaths ? { loginPaths: input.loginPaths } : {}),
       requests: () => attemptRecorder.entries,
       ...(input.perf ? { perf: input.perf } : {}),
       ...(input.security ? { security: input.security } : {}),

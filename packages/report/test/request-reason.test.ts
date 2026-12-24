@@ -102,6 +102,15 @@ describe('requestReason: browser errors', () => {
     expect(said.reason).toContain(words);
   });
 
+  // the three errors that a site gives a browser it takes for automated: the card must not put them all on a faulty server (D454)
+  it.each(['net::ERR_HTTP2_PROTOCOL_ERROR', 'net::ERR_CONNECTION_RESET', 'net::ERR_EMPTY_RESPONSE'])('says of %s that some sites cut off automated browsers so', (failure) => {
+    expect(requestReason({ failure }).reason).toContain('Some sites also cut off automated browsers this way.');
+  });
+
+  it('does not say so of a refused connection (control)', () => {
+    expect(requestReason({ failure: 'net::ERR_CONNECTION_REFUSED' }).reason).not.toContain('automated');
+  });
+
   it('names both the status and the error when the answer started and then broke off', () => {
     const said = requestReason({ status: 200, failure: 'net::ERR_CONNECTION_RESET' });
     expect(said.title).toBe('Connection reset');

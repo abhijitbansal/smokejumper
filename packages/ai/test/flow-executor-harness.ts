@@ -28,8 +28,9 @@ export const client = (fake: FakeModel, maxUsd = 10): ModelClient =>
     logger: createLlmLogger('/dev/null'),
     baseURL: 'https://api.anthropic.com/v1',
   });
-export const executor = (cacheDir: string, c: ModelClient | null) =>
-  createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: QUICK });
+/** `resolveMs` is also how long an assertion of `expect` is given; 5000 is the product's own. */
+export const executor = (cacheDir: string, c: ModelClient | null, resolveMs = QUICK.resolveMs) =>
+  createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, resolveMs } });
 
 // a longer locator wait, so a redirect started by an earlier action has landed before the wait ends
 export const patientExecutor = (cacheDir: string, c: ModelClient | null) =>

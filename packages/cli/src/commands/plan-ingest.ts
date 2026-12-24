@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
 import { redactDeep, redactText } from '@smokejumper/core';
-import { loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
+import { loadSpecs, type Flow, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -15,11 +15,15 @@ import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type P
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { maskedText, scrubbedDraft } from './plan-scrub';
-import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
+import { checkDraftParses, draftLabel, specsYamlProblem, todayUtc, writeDrafts, type DraftWho, type WrittenDraft } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
+import { flowWarnings } from './plan-warnings';
+import { NOT_AS_WRITTEN, readWritten, recordWritten, redraftOf, rewriteDraft, type Redraft, type WrittenRecord } from './plan-redraft';
 import { ingestRefresh } from './plan-refresh-ingest';
+import { shellQuote } from './review-pack';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
+import { atPageAddress, CREDENTIAL_PATH, holdsCredentialPath, holdsMasked, queryKeptLine, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { reviewDay, type RefreshStamp } from './spec-refresh-plan';
 
 const MAX_ERRORS_SHOWN = 50;
@@ -86,7 +90,7 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 };
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
-async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean; scrub: Scrub } | string> {
+async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean; excludeQuery: string[]; scrub: Scrub } | string> {
   const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (config === null) return noConfigMessage(cwd, 'init', search);
   useConfig(session, config, io.env);
@@ -98,7 +102,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?:
   if (unsafe !== null) return unsafe;
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
-  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env), scrub: savedTextScrubberOf(config, io.env) };
+  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env), excludeQuery: config.crawl.excludeQuery, scrub: savedTextScrubberOf(config, io.env) };
 }
 
 /**
@@ -119,28 +123,6 @@ function withFirstReview(draft: DraftSpecResult, item: PlanAnswer['drafts'][numb
       ? {}
       : { reviewed: { at: packDay, ...(drafter.model === undefined ? {} : { model: drafter.model }), ...(drafter.harness === undefined ? {} : { harness: drafter.harness }) } };
   return { ...draft, frontmatter: { ...draft.frontmatter, ...given, ...reviewed } };
-}
-
-/**
- * Throws when the spec a draft becomes does not parse: a `.md` file as it will be written, with its legend and marks, a YAML
- * draft as the entry of a specs file as it will be written. It checks the text that is written, not a look-alike.
- */
-function checkDraftParses(
-  project: { specsDir: string; root: string; baseURL: string },
-  route: string,
-  draft: DraftSpecResult,
-  format: DraftFormat | undefined,
-  mark: { who: DraftWho; day: string },
-): void {
-  const { baseURL, specsDir, root } = project;
-  if (draftFormat(draft, format) === 'md') {
-    parseSpec(draftText(baseURL, route, draft, mark.who, mark.day), join(specsDir, 'draft.md'), specsDir);
-    return;
-  }
-  const file = join(specsDir, SPECS_YAML_FILE);
-  const text = appendDraftEntries('', [{ id: 'draft', route, draft }], baseURL, mark.who, mark.day, file);
-  const [error] = parseSpecsYaml(text, file, root).errors;
-  if (error !== undefined) throw error;
 }
 
 /** A step of the ingest that may end it: its value, or the exit code. */
@@ -188,12 +170,56 @@ async function readPack(answerFile: string, io: Io): Promise<Loaded<PlanPack>> {
 }
 
 type IngestProject = Exclude<Awaited<ReturnType<typeof projectOf>>, string>;
-type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[] };
+/** `replaces`: the draft of an earlier ingest of this run that this one is written over (D440). */
+type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[]; replaces?: Redraft; queryLeftOut: QueryLeftOut[] };
+
+/** The specs that keep a route, and why the answer does not replace them. */
+interface Kept {
+  why: string;
+  specs: Spec[];
+}
+
+/** What stands at each covered route the answer drafts: a draft that may be replaced, or the specs that are left alone. */
+type Standing = Map<string, Redraft | Kept>;
+
+async function standingSpecs(answered: readonly PlanPackRoute[], project: IngestProject, earlier: Map<string, WrittenRecord>): Promise<Standing> {
+  const standing: Standing = new Map();
+  for (const r of answered) {
+    const covering = project.specs.filter((s) => routeCovered([s], project.baseURL, r.route));
+    if (covering.length === 0) continue;
+    const found = await redraftOf(covering, earlier.get(project.scrub(r.route)));
+    standing.set(r.route, 'why' in found ? { ...found, specs: covering } : found);
+  }
+  return standing;
+}
+
+/** The `--cwd` and `--config` this command was given, as a shell takes them. */
+const projectFlags = (options: PlanOptions): string =>
+  [
+    ['--cwd', options.cwd],
+    ['--config', options.config],
+  ]
+    .map(([flag, value]) => (value === undefined ? '' : ` ${flag} ${shellQuote(plainLine(value))}`))
+    .join('');
 
 /**
- * Each draft the answer holds that no spec covers yet, checked as the file it would become. The flows of an item are not part of
- * the draft: they are kept apart, for the proposal file (F1, D368). `problems` gets what is wrong with a draft; `covered` is the routes
- * a spec now covers.
+ * The line of a route whose spec is kept: why, which spec it is, and the command that changes it. `plan` skips a covered
+ * route, so the way to a spec that exists is `plan --refresh`, by the spec's own route. `flags` are those that chose the
+ * project of this ingest: without them the printed command would act on another one.
+ */
+function keptLine(shown: string, { why, specs }: Kept, flags: string): string {
+  const named = specs.map((s) => plainLine(redactText(s.file.endsWith('.md') ? s.relFile : `${s.id} in ${s.relFile}`)));
+  // `plan --refresh` takes a route: one that holds a mask or a credential cannot be printed, and a command with the mask names no spec
+  const masked = specs.some((s) => holdsMasked(s.frontmatter.route));
+  const routes = [...new Set(specs.map((s) => shellQuote(plainLine(s.frontmatter.route))))];
+  const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: smokejumper plan --refresh ${routes.join(' ')}${flags}`;
+  return `skipped: a spec now covers ${shown} (not replaced: ${why}). Kept: ${named.join(', ')}. To update it${update}\n`;
+}
+
+/**
+ * Each draft the answer holds that no spec covers yet, or that may replace the one that does, checked as the file it would
+ * become. The flows of an item are not part of the draft: they are kept apart, for the proposal file (F1, D368). `problems` gets
+ * what is wrong with a draft; `covered` is the routes a spec keeps, each with why it is not replaced.
  */
 function collectDrafts(
   parsed: ReturnType<typeof PlanAnswerSchema.safeParse>,
@@ -203,36 +229,73 @@ function collectDrafts(
   mark: { who: DraftWho; day: string },
   packDay: string | null,
   problems: Problem[],
-): { todo: PlannedDraft[]; covered: Set<string> } {
+  standing: Standing,
+): { todo: PlannedDraft[]; covered: Map<string, Kept>; barred: Set<string> } {
   const note = noteFor(mark.who);
   const todo: PlannedDraft[] = [];
-  const covered = new Set<string>();
-  if (!parsed.success || problems.length > 0) return { todo, covered };
+  const covered = new Map<string, Kept>();
+  const barred = new Set<string>();
+  if (!parsed.success || problems.length > 0) return { todo, covered, barred };
   for (const [index, given] of parsed.data.drafts.entries()) {
     const packRoute = byRoute.get(given.route) as PlanPackRoute;
-    if (routeCovered(project.specs, project.baseURL, packRoute.route)) {
-      covered.add(packRoute.route);
+    const stands = standing.get(packRoute.route);
+    if (stands !== undefined && 'why' in stands) {
+      covered.set(packRoute.route, stands);
+      continue;
+    }
+    const route = project.scrub(packRoute.route);
+    const pageAddress = project.scrub(packRoute.url);
+    if (holdsCredentialPath(route, new URL(pageAddress).pathname)) {
+      barred.add(packRoute.route);
       continue;
     }
     // an agent may read a known secret off a picture of the page, which is not masked: it goes into no spec and no proposal (D427)
     const item = maskedText(given, project.scrub);
-    const route = project.scrub(packRoute.route);
     const planned = PlannerOutputSchema.parse(item);
-    const draft = withFirstReview(
-      draftFromPlannerOutput({ route, url: project.scrub(packRoute.url) }, { ...planned, flows: [] }, note),
-      item,
-      mark.who,
-      packDay,
-    );
+    const reviewed = withFirstReview(draftFromPlannerOutput({ route, url: pageAddress }, { ...planned, flows: [] }, note), item, mark.who, packDay);
+    const { draft, queryLeftOut } = atPageAddress(scrubbedDraft(reviewed, project.scrub), pageAddress, project.excludeQuery);
     try {
-      checkDraftParses(project, route, scrubbedDraft(draft, project.scrub), options.format, mark);
+      checkDraftParses(project, route, draft, options.format, mark);
     } catch (e) {
       problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
       continue;
     }
-    todo.push({ route, draft: scrubbedDraft(draft, project.scrub), flows: planned.flows });
+    todo.push({ route, draft, flows: planned.flows, queryLeftOut, ...(stands === undefined ? {} : { replaces: stands }) });
   }
-  return { todo, covered };
+  return { todo, covered, barred };
+}
+
+/**
+ * Writes the new drafts, then the ones that replace a draft of this run. `done` and `written` are in the order of `todo`, one for
+ * one; `refused` is the routes whose draft was changed while the ingest ran.
+ */
+async function writeAll(
+  project: IngestProject,
+  options: PlanOptions,
+  todo: PlannedDraft[],
+  mark: { who: DraftWho; day: string },
+): Promise<{ done: PlannedDraft[]; written: WrittenDraft[]; refused: Set<string> }> {
+  const fresh = await writeDrafts({
+    root: project.root,
+    baseURL: project.baseURL,
+    specsDir: project.specsDir,
+    drafts: todo.filter((t) => t.replaces === undefined),
+    who: mark.who,
+    day: mark.day,
+    ...(options.format !== undefined ? { format: options.format } : {}),
+  });
+  const done: PlannedDraft[] = [];
+  const written: WrittenDraft[] = [];
+  const refused = new Set<string>();
+  for (const t of todo) {
+    const draft = t.replaces === undefined ? (fresh.shift() as WrittenDraft) : await rewriteDraft({ baseURL: project.baseURL, replaces: t.replaces, route: t.route, draft: t.draft, ...mark });
+    if (draft === null) refused.add(t.route);
+    else {
+      done.push(t);
+      written.push(draft);
+    }
+  }
+  return { done, written, refused };
 }
 
 /** Writes the checked drafts, prints a line for each route of the pack and files the flows of the drafts as proposals. */
@@ -242,29 +305,41 @@ async function writeIngested(
   project: IngestProject,
   options: PlanOptions,
   todo: PlannedDraft[],
-  covered: Set<string>,
+  left: { covered: Map<string, Kept>; barred: Set<string> },
   mark: { who: DraftWho; day: string },
   target: Awaited<ReturnType<typeof flowsTarget>> | null,
+  record: { planDir: string; earlier: Map<string, WrittenRecord> },
 ): Promise<number> {
-  const written = await writeDrafts({
-    specsDir: project.specsDir,
-    root: project.root,
-    baseURL: project.baseURL,
-    drafts: todo,
-    who: mark.who,
-    day: mark.day,
-    ...(options.format !== undefined ? { format: options.format } : {}),
-  });
+  const { done, written, refused } = await writeAll(project, options, todo, mark);
   setOutcome(io, 'plan', { drafted: written.length });
+  const redrafted = new Set(done.filter((t) => t.replaces !== undefined).map((t) => t.route));
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));
     // a draft was written under the masked route
-    const label = labelOf.get(project.scrub(r.route));
-    io.out(label !== undefined ? `drafted ${plainLine(label)} (${shown})\n` : covered.has(r.route) ? `skipped: a spec now covers ${shown}\n` : `not drafted: ${shown}\n`);
+    const route = project.scrub(r.route);
+    const label = labelOf.get(route);
+    const changed = refused.has(route) ? todo.find((t) => t.route === route)?.replaces?.spec : undefined;
+    const kept = changed === undefined ? left.covered.get(r.route) : { why: NOT_AS_WRITTEN, specs: [changed] };
+    if (label !== undefined) io.out(`${redrafted.has(route) ? 'redrafted' : 'drafted'} ${plainLine(label)} (${shown})\n`);
+    else if (left.barred.has(r.route)) io.out(`not drafted: ${shown} (${CREDENTIAL_PATH})\n`);
+    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept, projectFlags(options)));
+  }
+  for (const t of done) {
+    const said = `${queryLeftOutLines(t.route, t.queryLeftOut)}${queryKeptLine(t.route, t.draft.frontmatter.url)}`;
+    if (said !== '') io.err(said);
+  }
+  if (written.length > 0) {
+    const problem = await recordWritten(record.planDir, project.root, record.earlier, written);
+    if (problem !== null) io.err(`warning: ${plainLine(problem)}; a later ingest of this run will not replace these drafts\n`);
+  }
+  // what the page text of the pack already shows about the flows: said, and never a refusal
+  for (const t of done) {
+    const packRoute = pack.routes.find((r) => project.scrub(r.route) === t.route);
+    if (packRoute !== undefined) for (const line of await flowWarnings(record.planDir, packRoute, t.flows, pack.baseURL)) io.err(line);
   }
   const stamp = stampOf(mark);
-  return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo, written, stamp, target, left: 'only in the answer file', io }) : 0;
+  return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo: done, written, stamp, target, left: 'only in the answer file', io }) : 0;
 }
 
 /** The mark of a review the drafter stamps: the day and who. */
@@ -278,7 +353,8 @@ function stampOf(mark: { who: DraftWho; day: string }): RefreshStamp {
  * specs folder it records are the ones `--cwd`/`--config` resolve to, or the command exits 2 naming both. Every draft is
  * checked (a route of the pack, one draft per route, the planner's own limits, and the text of the spec file it would
  * write parses with the spec parser), every problem is listed with its JSON path and nothing is written when there is one.
- * A route a spec now covers is skipped, a file that exists is never overwritten. Prints one line per route of the pack.
+ * A route or a page whose path holds a credential is not drafted. A route a spec now covers is skipped with the reason, and a file that exists is never overwritten, but for a draft that an
+ * earlier ingest of this run wrote and that nobody has changed since (D440). Prints one line per route of the pack.
  * It makes no model call and no browser run.
  */
 export async function runPlanIngest(file: string, options: PlanOptions, io: Io, session?: Session): Promise<number> {
@@ -316,7 +392,10 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
   const packDay = pack.packedAt === undefined ? null : reviewDay(pack.packedAt);
   const mark = { who: drafter, day: packDay ?? todayUtc() };
 
-  const { todo, covered } = collectDrafts(parsed, project, options, byRoute, mark, packDay, problems);
+  const record = { planDir: dirname(answerFile), earlier: await readWritten(dirname(answerFile)) };
+  const answered = parsed.success ? parsed.data.drafts.flatMap((d) => byRoute.get(d.route) ?? []) : [];
+  const standing = await standingSpecs(answered, project, record.earlier);
+  const { todo, ...left } = collectDrafts(parsed, project, options, byRoute, mark, packDay, problems, standing);
   if (problems.length > 0) {
     const shown = problems.slice(0, MAX_ERRORS_SHOWN).map((p) => `\n  ${plainLine(p.text)}`).join('');
     const more = problems.length - MAX_ERRORS_SHOWN;
@@ -326,5 +405,5 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
   // every check that can refuse the flows runs before the first spec file is written
   const target = todo.some((t) => t.flows.length > 0) ? await flowsTarget(answerFile, stampOf(mark)) : null;
   if (target !== null && !target.ok) return usageError(io, target.message);
-  return writeIngested(io, pack, project, options, todo, covered, mark, target);
+  return writeIngested(io, pack, project, options, todo, left, mark, target, record);
 }

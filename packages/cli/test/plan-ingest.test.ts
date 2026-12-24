@@ -8,6 +8,7 @@ import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { proposeFlows } from '../src/commands/plan-ingest-flows';
+import { readWritten, redraftOf, rewriteDraft, type Redraft } from '../src/commands/plan-redraft';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
@@ -324,10 +325,153 @@ describe('plan --ingest', () => {
 
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(
-        ['skipped: a spec now covers /pricing', `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`, 'not drafted: /contact', ''].join('\n'),
+        [
+          `skipped: a spec now covers /pricing (not replaced: its status is not draft). Kept: ${join('smokejumper', 'specs', 'pricing.md')}. To update it: smokejumper plan --refresh '/pricing'`,
+          `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`,
+          'not drafted: /contact',
+          '',
+        ].join('\n'),
       );
       expect(await readFile(join(p.specsDir, 'pricing.md'), 'utf8')).toBe(SPEC('/pricing'));
       expect(await specFiles(p.specsDir)).toEqual(['pricing.md', 'specs.yaml']);
+    });
+
+    it.each([
+      ['--config', () => ['--config', 'smokejumper.config.yaml'], () => " --config 'smokejumper.config.yaml'"],
+      ['--cwd', (cwd: string) => ['--cwd', cwd], (cwd: string) => ` --cwd '${cwd}'`],
+    ])('repeats %s in the command that updates a kept spec, so that it acts on the same project', async (_name, args, printed) => {
+      const p = await packed({}, ['/pricing']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'pricing.md'), SPEC('/pricing'));
+
+      const r = await ingest(p, answerOf([draft('/pricing')]), args(p.cwd));
+
+      expect(r.stdout.split('\n')[0]).toMatch(/To update it: smokejumper plan --refresh '\/pricing'/);
+      expect(r.stdout.split('\n')[0]?.endsWith(`plan --refresh '/pricing'${printed(p.cwd)}`)).toBe(true);
+    });
+
+    describe('a later ingest of the same run corrects its own drafts (D440)', () => {
+      const YAML = join('smokejumper', 'specs', 'specs.yaml');
+      const first = async (args: string[] = []) => {
+        const p = await packed({}, ['/pricing', '/about']);
+        expect((await ingest(p, answerOf([draft('/pricing'), draft('/about')]), args)).code).toBe(0);
+        return p;
+      };
+      const corrected = answerOf([draft('/about', { purpose: 'The corrected purpose.' })]);
+      const purposes = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.purpose]);
+      const yamlOf = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
+      const notReplaced = (why: string, kept = `about in ${YAML}`) => `skipped: a spec now covers /about (not replaced: ${why}). Kept: ${kept}. To update it: smokejumper plan --refresh '/about'`;
+
+      it('rewrites the entry of specs.yaml it wrote and leaves the rest of the file as it was, as often as asked', async () => {
+        const p = await first();
+        await writeFile(join(p.specsDir, 'specs.yaml'), (await yamlOf(p)).replace('What /pricing is for.', 'Edited by a person.'));
+        const before = await yamlOf(p);
+
+        const r = await ingest(p, corrected);
+
+        expect(r).toMatchObject({ code: 0, stderr: '' });
+        expect(r.stdout).toBe(`not drafted: /pricing\nredrafted about in ${YAML} (/about)\n`);
+        expect(await yamlOf(p)).toBe(before.replace('What /about is for.', 'The corrected purpose.'));
+        const again = await ingest(p, answerOf([draft('/about', { purpose: 'A third purpose.' })]));
+        expect(again.stdout).toContain(`redrafted about in ${YAML} (/about)`);
+        expect(await purposes(p)).toEqual([['pricing', 'Edited by a person.'], ['about', 'A third purpose.']]);
+      });
+
+      it('rewrites a .md draft it wrote', async () => {
+        const p = await first(['--format', 'md']);
+
+        const r = await ingest(p, corrected);
+
+        expect(r.stdout).toBe(`not drafted: /pricing\nredrafted ${join('smokejumper', 'specs', 'about.md')} (/about)\n`);
+        expect(await specFiles(p.specsDir)).toEqual(['about.md', 'pricing.md']);
+        expect(await purposes(p)).toEqual([['about', 'The corrected purpose.'], ['pricing', 'What /pricing is for.']]);
+      });
+
+      it.each([
+        // at the start of a line: the legend comment of the file speaks of statuses too
+        ['its status is not draft', (text: string) => text.replace(/^status: draft/m, 'status: approved')],
+        ['a flow of it was accepted', (text: string) => text.replace('flows: []', 'flows:\n  - id: pick\n    steps: [Click Pro]\n    expect: shows "Pro"')],
+        ['it is not as the last ingest of this run wrote it', (text: string) => text.replace('What /about is for.', 'Edited by a person.')],
+      ])('leaves a draft alone and says why: %s', async (why, change) => {
+        const p = await first(['--format', 'md']);
+        const file = join(p.specsDir, 'about.md');
+        const edited = change(await readFile(file, 'utf8'));
+        expect(edited).not.toBe(await readFile(file, 'utf8'));
+        await writeFile(file, edited);
+        expect((await loadSpecs(p.specsDir, p.cwd)).errors).toEqual([]);
+
+        const r = await ingest(p, corrected);
+
+        expect(r.code).toBe(0);
+        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced(why, join('smokejumper', 'specs', 'about.md'))}\n`);
+        expect(await readFile(file, 'utf8')).toBe(edited);
+      });
+
+      // the way a person gets there: the first ingest proposes the flows, `spec accept` writes them, the answer is corrected
+      it('names the kept spec and the command that updates it when a flow of the draft was accepted with spec accept', async () => {
+        const p = await packed({}, ['/about']);
+        expect((await ingest(p, answerOf([draft('/about', { flows: [FLOW] })]))).code).toBe(0);
+        const listed = fakeIo(p.cwd);
+        expect(await runCli(['spec', 'proposals', runDirOf(p), '--json'], listed.io)).toBe(0);
+        const digest = (JSON.parse(listed.stdout()) as { proposals: Array<{ digest: string }> }).proposals[0]?.digest as string;
+        expect(await runCli(['spec', 'accept', runDirOf(p), 'about', '--proposal', digest], fakeIo(p.cwd).io)).toBe(0);
+
+        const r = await ingest(p, corrected);
+
+        expect(r).toMatchObject({ code: 0, stdout: `${notReplaced('a flow of it was accepted')}\n` });
+      });
+
+      it('names every spec that covers the route, and each command once', async () => {
+        const p = await packed({}, ['/about']);
+        await mkdir(p.specsDir, { recursive: true });
+        await writeFile(join(p.specsDir, 'about.md'), SPEC('/about'));
+        await writeFile(join(p.specsDir, 'team.md'), SPEC('/about').replace('route: /about', 'route: /about\nurl: /about?tab=team'));
+
+        const r = await ingest(p, corrected);
+
+        const kept = `${join('smokejumper', 'specs', 'about.md')}, ${join('smokejumper', 'specs', 'team.md')}`;
+        expect(r).toEqual({ code: 0, stdout: `${notReplaced('its status is not draft', kept)}\n`, stderr: '' });
+      });
+
+      it('files the flows of a corrected draft as a proposal, and writes none into the draft', async () => {
+        const p = await first();
+
+        const r = await ingest(p, answerOf([draft('/about', { flows: [FLOW] })]));
+
+        expect(r.stderr).toContain('spec about: proposal (flows)');
+        const proposals = JSON.parse(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')) as { proposals: Array<{ specId: string }> };
+        expect(proposals.proposals.map((x) => x.specId)).toEqual(['about']);
+        expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => s.frontmatter.flows)).toEqual([[], []]);
+      });
+
+      it.each([['md'], ['yaml']])('writes nothing over a %s draft that changed after it was looked at', async (format) => {
+        const p = await first(['--format', format]);
+        const spec = (await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'about')!;
+        const record = (await readWritten(dirname(p.answerPath))).get('/about');
+        const stands = await redraftOf([spec], record);
+        expect(stands).toMatchObject({ spec });
+        const edited = (await readFile(spec.file, 'utf8')).replace('What /about is for.', 'Edited while the ingest ran.');
+        await writeFile(spec.file, edited);
+        const newDraft = { frontmatter: { ...spec.frontmatter, purpose: 'The corrected purpose.' }, body: spec.body, drafted: 'model' as const };
+
+        const written = await rewriteDraft({ baseURL: 'http://localhost:3100', replaces: stands as Redraft, route: '/about', draft: newDraft, who: {}, day: '2026-12-22' });
+
+        expect(written).toBeNull();
+        expect(await readFile(spec.file, 'utf8')).toBe(edited);
+      });
+
+      it('leaves a draft alone that another run wrote', async () => {
+        const p = await first();
+        const otherPlan = join(p.cwd, '.smokejumper', 'runs', '20261212-090000-efgh', 'plan');
+        await mkdir(otherPlan, { recursive: true });
+        await writeFile(join(otherPlan, 'pack.json'), await readFile(join(dirname(p.answerPath), 'pack.json'), 'utf8'));
+        const before = await yamlOf(p);
+
+        const r = await ingest({ ...p, answerPath: join(otherPlan, 'answer.json') }, corrected);
+
+        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced('it is not as the last ingest of this run wrote it')}\n`);
+        expect(await yamlOf(p)).toBe(before);
+      });
     });
 
     it('is not overwritten when it holds the file name of a draft for another route: the draft takes the next free name', async () => {
@@ -469,6 +613,51 @@ describe('plan --ingest', () => {
     });
   });
 
+  describe('a page that was read with a query', () => {
+    const entry = (route: string, url: string) => ({ route, url, title: 'Page', links: [], snapshot: 'plan/1.yml' });
+    const packedAt = async (url: string, config = '') => {
+      const p = await packed({ routes: [entry('/item', url)] });
+      if (config !== '') await writeFile(join(p.cwd, 'smokejumper.config.yaml'), `${CONFIG}${config}`);
+      return p;
+    };
+    const specOf = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+
+    it('drafts the spec with the query in url, so that a run loads the page that was read', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1');
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r).toMatchObject({ code: 0, stderr: 'note: the url of the spec of /item keeps the query id=1\n' });
+      expect(await specOf(p)).toMatchObject({ route: '/item', url: '/item?id=1' });
+    });
+
+    // the pack holds a credential masked: a spec with the mask in its url would load a page that does not exist
+    it('leaves a masked parameter out of url, keeps the others, and says so without the query', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1&token=REDACTED');
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that holds a credential\nnote: the url of the spec of /item keeps the query id=1\n");
+      expect(await specOf(p)).toMatchObject({ url: '/item?id=1' });
+    });
+
+    it.each([
+      ['the built-in list', 'http://localhost:3100/item?action=delete', ''],
+      ['the list of the config', 'http://localhost:3100/item?do=empty', 'crawl:\n  excludeQuery: [do]\n'],
+    ])('writes no parameter that crawl.excludeQuery names, by %s, and says so', async (_name, url, config) => {
+      const p = await packedAt(url, config);
+      const r = await ingest(p, answerOf([draft('/item')]));
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("warning: the url of the spec of /item leaves out a parameter of its page's query that crawl.excludeQuery names\n");
+      expect(await specOf(p)).not.toHaveProperty('url');
+    });
+
+    it('keeps the query when a later ingest of the run rewrites the draft', async () => {
+      const p = await packedAt('http://localhost:3100/item?id=1');
+      expect((await ingest(p, answerOf([draft('/item')]))).code).toBe(0);
+      const r = await ingest(p, answerOf([draft('/item', { purpose: 'The corrected purpose.' })]));
+      expect(r.stdout).toContain('redrafted item in ');
+      expect(await specOf(p)).toMatchObject({ url: '/item?id=1', purpose: 'The corrected purpose.' });
+    });
+  });
+
   describe('the dynamic route and base path of a pack (D228 (4), D230)', () => {
     it('writes the url of a dynamic route taken from the pack, and the base-path url of a route that carries it', async () => {
       const p = await packed({ baseURL: 'https://host.example/app' }, ['/app/products/[id]', '/app/about/']);
@@ -492,26 +681,62 @@ describe('plan --ingest', () => {
   });
 
   describe('a route with a credential path parameter', () => {
-    it('is named in its redacted form, which is the form the spec gets', async () => {
-      const p = await packed({}, ['/cart;jsessionid=REDACTED']);
-      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
-      expect(r.code).toBe(0);
-      expect(r.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
+    const REFUSED = 'its path holds a credential or an email address, and a spec holds no such value and no mask';
+
+    it('is drafted as no spec, and the line of the route says why, once', async () => {
+      const p = await packed({}, ['/cart;jsessionid=REDACTED', '/about']);
+      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED'), draft('/about')]));
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(r.stdout).toBe(`not drafted: /cart;jsessionid=REDACTED (${REFUSED})\ndrafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)\n`);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => s.frontmatter.route)).toEqual(['/about']);
     });
 
-    it('is one route in either form: a pack that holds the raw route (edited by hand) takes the redacted form once, and refuses both', async () => {
+    // a pack.json that was edited by hand: the path of the route, or of the page a dynamic route was read at, is checked
+    it.each([
+      ['the route', '/a;jsessionid=abc', 'http://localhost:3100/a'],
+      ['the page of a dynamic route', '/p/[id]', 'http://localhost:3100/p/7;jsessionid=abc'],
+      ['the page of a dynamic route, masked in the pack, with a query', '/p/[id]', 'http://localhost:3100/p/7;jsessionid=REDACTED?id=1'],
+    ])('writes nothing when %s holds it', async (_name, route, url) => {
+      const p = await packed({ routes: [{ route, url, title: 'Page', links: [], snapshot: 'plan/1.yml' }] });
+      const shown = route.replace('=abc', '=REDACTED');
+      const r = await ingest(p, answerOf([draft(shown)]));
+      expect(r).toMatchObject({ code: 0, stdout: `not drafted: ${shown} (${REFUSED})\n` });
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    it('is one route in either form: a pack that holds the raw route refuses an answer that drafts both', async () => {
       const raw = '/a;jsessionid=abc';
       const redacted = '/a;jsessionid=REDACTED';
-      const one = await packed({}, [raw]);
-      expect((await ingest(one, answerOf([draft(redacted)]))).code).toBe(0);
-      expect((await loadSpecs(one.specsDir, one.cwd)).specs.map((s) => s.id)).toEqual(['a-jsessionid-redacted']);
-      expect(await specFiles(one.specsDir)).toEqual(['specs.yaml']);
-
-      const two = await packed({}, [raw]);
-      const r = await ingest(two, answerOf([draft(raw), draft(redacted)]));
+      const p = await packed({}, [raw]);
+      const r = await ingest(p, answerOf([draft(raw), draft(redacted)]));
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(`drafts[1].route: a second draft for ${JSON.stringify(redacted)} (drafts[0] is the first)`);
-      expect(await specFiles(two.specsDir)).toEqual([]);
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    // a hand-written route can hold a query, and coverage reads past it: the line must not print its credential
+    it('prints no credential of a query in the route of a kept spec', async () => {
+      const p = await packed({}, ['/cart']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), 'cart:\n  route: /cart?token=s3cretvalue\n  purpose: The cart.\n  status: approved\n');
+      const r = await ingest(p, answerOf([draft('/cart')]));
+      const file = join('smokejumper', 'specs', 'specs.yaml');
+      expect(r.stdout).toBe(
+        `skipped: a spec now covers /cart (not replaced: its status is not draft). Kept: cart in ${file}. To update it, edit that file: its route holds a credential or a mask, so no command can name it\n`,
+      );
+    });
+
+    // a spec of an earlier version can hold a mask in its route: `plan --refresh` could not name it (F14)
+    it('says to edit the file of a kept spec whose route holds a mask', async () => {
+      const p = await packed({}, ['/cart;jsessionid=REDACTED']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), 'cart:\n  route: /cart;jsessionid=REDACTED\n  purpose: The cart.\n  status: approved\n');
+      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
+      expect(r.code).toBe(0);
+      const file = join('smokejumper', 'specs', 'specs.yaml');
+      expect(r.stdout).toBe(
+        `skipped: a spec now covers /cart;jsessionid=REDACTED (not replaced: its status is not draft). Kept: cart in ${file}. To update it, edit that file: its route holds a credential or a mask, so no command can name it\n`,
+      );
     });
   });
 
@@ -740,6 +965,6 @@ describe('plan --ingest outcome', () => {
 
     const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
 
-    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2 } });
+    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2, proposals: 0 } });
   });
 });

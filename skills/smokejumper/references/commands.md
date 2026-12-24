@@ -84,7 +84,9 @@ Commands:
                               over time, or one route with LCP, CLS, INP and
                               transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
-                              has none; never overwrites an existing spec
+                              has none; never overwrites an existing spec, but
+                              --ingest corrects an untouched draft that the same
+                              run wrote
   spec                        show or accept the spec edits that a review
                               proposed
   comment [options]           create or update the smokejumper comment on a pull
@@ -160,7 +162,7 @@ Options:
 
 ## crawl
 
-For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).
+For a page with no spec. `--dev-server`: dev server. Another origin than `baseURL`: anonymous, by its robots.txt; `--ignore-robots` only on the user's yes. `--auth <name>`: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).
 
 ```text
 Usage: smokejumper crawl [options] <url>
@@ -185,6 +187,7 @@ Options:
                      URL is not the config baseURL
   --auth <name>      use this saved sign-in (a key of the config's auth) for
                      every page
+  --ignore-robots    crawl the pages that robots.txt leaves out too
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
   --exclude <glob>   leave out the pages this path glob matches, such as
@@ -400,7 +403,7 @@ Options:
 
 ## review
 
-No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
+No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers; `--no-visual`; `--variants <n>`; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -413,7 +416,8 @@ Arguments:
                       "latest" (default)
 
 Options:
-  --max-pages <n>     review at most this many routes (default 25)
+  --max-pages <n>     review at most this many routes, and the start page on top
+                      (default 25)
   --widths <w,w>      screen sizes to review, comma-separated: widths or names
                       of the run's screens (default: the smallest and the
                       largest of the run)
@@ -423,7 +427,9 @@ Options:
                       with a model, with no routes to review
   --ingest <file>     attach an agent's answer file to the run's report as an
                       advisory review (replaces an earlier one), instead of
-                      writing a pack
+                      writing a pack; repeat it to merge several files
+  --no-visual         write no picture jobs (review/visual-<n>.md), which judge
+                      the pictures of the pages
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
@@ -462,7 +468,7 @@ Options:
 
 ## compare
 
-No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.
+No browser, model call or gate: it compares a run with an earlier one (findings new, fixed or still there, pages slower or faster) and redraws the report. `--with <run>` picks any past run and the choice is kept.
 
 ```text
 Usage: smokejumper compare [options] [run]
@@ -508,7 +514,7 @@ Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--
 Usage: smokejumper plan [options] [routes...]
 
 draft a spec (status: draft) for each route that has none; never overwrites an
-existing spec
+existing spec, but --ingest corrects an untouched draft that the same run wrote
 
 Arguments:
   routes                a path such as /checkout, or a full URL on the base

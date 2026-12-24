@@ -97,6 +97,7 @@ describe('analyze reads the runs a real crawl wrote', () => {
           confidence: 'high',
           title: 'A new call on /a',
           evidence: `GET ${EXTRA} is called now and was not in the earlier run.`,
+          cause: 'This run makes a call the earlier one did not.',
           suggestion: 'Check that the new call is meant.',
           cites: ['F1'],
         },

@@ -27,7 +27,7 @@ describe('skills/smokejumper/references/bootstrap-specs.md', () => {
 
   it('is the path of the first-spec question, keeps drafts as drafts and points to the refresh page (D338)', () => {
     expect(text).toContain('first-spec question');
-    expect(text).toContain('Every draft is `status: draft` and nothing is overwritten.');
+    expect(text).toContain('Every draft is `status: draft` and no spec of the user is overwritten.');
     expect(text).toContain('refresh-specs.md');
     // the opening sentence comes before step 1, the refresh pointer after step 6
     expect(text.indexOf('first-spec question')).toBeLessThan(text.indexOf('1. **List the routes**'));

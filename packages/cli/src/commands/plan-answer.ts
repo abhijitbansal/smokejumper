@@ -25,6 +25,8 @@ export interface PlanPack {
   specsDir: string;
   /** the base URL the pages were read at (`--base-url` included) */
   baseURL: string;
+  /** the widths of the config, at whose widest a run plays flows; additive */
+  widths?: number[];
   routes: PlanPackRoute[];
   /** absolute: where the agent writes its answer */
   answerPath: string;
@@ -37,12 +39,20 @@ export interface PlanPackRoute {
   /** the address the page ended at, same origin as `baseURL`; credentials in it are redacted */
   url: string;
   title: string;
-  /** http(s) links to the origin of `baseURL`, redacted and clipped to 300 characters, at most 100 */
+  /** the distinct http(s) links to the origin of `baseURL`, redacted and clipped to 300 characters, at most 100: the page's own before the ones every page of the pack has */
   links: string[];
+  /** how many distinct links are not in `links`; absent when all of them are */
+  linksLeftOut?: number;
   /** relative to `runDir`; absent when the page gave no screenshot */
   screenshot?: string;
   /** the page text (redacted accessibility snapshot), relative to `runDir` */
   snapshot: string;
+  /** the page text file was cut at its size limit; additive, like the two lists below */
+  textCut?: true;
+  /** those of `links` that open a new tab */
+  newTabLinks?: string[];
+  /** those of `links` that are shown on the wide page and not at the narrowest width */
+  narrowHiddenLinks?: string[];
 }
 
 const MAX_ROUTE_CHARACTERS = 500;

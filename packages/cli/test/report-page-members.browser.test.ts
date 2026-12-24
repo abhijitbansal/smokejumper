@@ -389,6 +389,112 @@ describe('a card of several pages in a browser', () => {
   });
 });
 
+/**
+ * A card of more elements than it renders, of four `groupKey`s, the last three at the end of the report: it renders one of
+ * each first, so the elements it leaves out are not the last ones. Every way into the card must show the element it names.
+ */
+describe('every way into a card of more elements than it renders (D414)', () => {
+  const COUNT = 26;
+  const ALL = Array.from({ length: COUNT }, (_, i) => i);
+  const id = (i: number): string => `d000000000${String(i).padStart(2, '0')}`;
+  const route = (i: number): string => (i === 22 ? '/b' : '/a');
+  const width = (i: number): number => (i === 17 ? 768 : 375);
+  const key = (i: number): string => (i < 23 ? 'a' : 'bcd'[i - 23]!).repeat(64);
+  /** one of each `groupKey` is rendered before a second of the first: elements 17 to 22 are past the 20 */
+  const past = (i: number): boolean => i >= 17 && i <= 22;
+  const NOT_HERE = 'The pictures and files of this page are not on this report page.';
+  let browser: Browser;
+  let server: TestServer;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    const findings = ALL.map((i) => finding({
+      id: id(i), fingerprint: id(i).padEnd(64, '0'), groupKey: key(i), source: 'a11y', route: route(i), url: `http://localhost:3100${route(i)}`, viewports: [width(i)],
+      selector: `#s${i}`, message: `No name on element number${i}.`, details: { ruleId: 'link-name', html: '<a class="icon" href="/x">' },
+      evidence: { pictures: [{ path: `screenshots/own-${i}.png`, viewport: width(i), box: true }] },
+    }));
+    const pages = [['/a', 375], ['/a', 768], ['/b', 375]].map(([at, viewport]) => ({ route: String(at), url: `http://localhost:3100${at}`, viewport: Number(viewport), kind: 'page' as const, status: 200, durationMs: 100, metrics: { lcpMs: 100, cls: 0, inpMs: null, ttfbMs: 5 } }));
+    const dir = await writeReportFixture(await makeTempDir('sj-rep-past-'), report(findings, { pages }), {});
+    await mkdir(join(dir, 'screenshots'), { recursive: true });
+    for (const i of ALL) await writeFile(join(dir, `screenshots/own-${i}.png`), tinyPng());
+    server = await startServer({ dir });
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    await server?.close();
+  });
+
+  async function open(hash: string): Promise<{ page: Page; card: Locator; close(): Promise<void> }> {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${server.url}/report.html${hash}`);
+    return { page, card: page.locator(`#findings article[data-finding="${id(0)}"]`), close: () => context.close() };
+  }
+
+  /** What the card says of the element on screen: its place, the element, its pictures, and that it has none. */
+  const shownOf = async (card: Locator): Promise<unknown> => {
+    // the picture of an accessibility fault is one click away: open it as a reader does
+    for (const summary of await card.locator('details.shot:not([open]) > summary:visible').all()) await summary.click();
+    return {
+      place: await card.locator('[data-field="where"] code:visible').allInnerTexts(),
+      element: await card.locator('[data-field="element"] code:visible, [data-fill="selector"]:visible').allInnerTexts(),
+      pictures: await card.locator('img:visible').evaluateAll((images) => images.map((img) => (img.getAttribute('src') ?? '').split('/').pop()!)),
+      saysNone: (await card.innerText()).includes(NOT_HERE),
+    };
+  };
+  const wanted = (i: number): unknown => ({ place: [route(i)], element: [`#s${i}`], pictures: past(i) ? [] : [`own-${i}.png`], saysNone: past(i) });
+  const expectElement = (card: Locator, i: number): Promise<void> => expect.poll(() => shownOf(card), { message: `element ${i}` }).toEqual(wanted(i));
+
+  it('a link to each finding', async () => {
+    const { page, card, close } = await open('#findings');
+    try {
+      expect(await page.locator('#findings article[data-finding]').count()).toBe(1); // control: they are one card
+      for (const i of ALL) {
+        await page.evaluate((hash) => { location.hash = hash; }, `#finding-${id(i)}`);
+        await expectElement(card, i);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('the list of the other elements of the page, and that of the other pages', async () => {
+    const { card, close } = await open('#findings');
+    try {
+      await card.locator('[data-here="/a"] > summary').click();
+      for (const i of [...ALL.slice(1).filter((n) => n !== 22), 0]) {
+        await card.locator(`[data-here="/a"] a[data-also="${id(i)}"]`).click();
+        await expectElement(card, i);
+      }
+      await card.locator('details.also:not([data-here]) > summary').click();
+      await card.locator(`a[data-also="${id(22)}"]`).click();
+      await expectElement(card, 22);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a route filter, a width filter and a search, whose first element is one past the rendered ones', async () => {
+    const { page, card, close } = await open('#findings');
+    try {
+      await page.locator('#f-route').selectOption('/b');
+      await expectElement(card, 22);
+      await page.locator('#f-clear').click();
+      await page.locator('#w').selectOption('768');
+      await expectElement(card, 17);
+      await page.locator('#f-clear').click();
+      for (const i of [19, 21, 24]) {
+        await page.locator('#q').fill(`number${i}.`);
+        await expectElement(card, i);
+      }
+    } finally {
+      await close();
+    }
+  });
+});
+
 /** A finding seen at two sizes with a picture of each: a size filter puts the picture of that size first (D414). */
 describe('the pictures of a card under a size filter', () => {
   const BOTH = 'f00000000001';

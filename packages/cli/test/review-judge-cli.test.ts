@@ -6,6 +6,7 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { withoutAttachedLine } from './attached-line';
 import { configYaml } from './helpers';
 
 // The invariants of a run that no model judged (D236): the review pack section, `review --judge-only` and the ingest of
@@ -60,7 +61,7 @@ async function project(rep: Report = TWO_ROUTES()) {
 async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()), printed: f.stderr() };
 }
 
 describe('review with invariants to judge (D236)', () => {
@@ -178,10 +179,10 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
+        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
-        'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+        'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',
       );
     });
 
@@ -244,7 +245,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(r.code).toBe(2);
       expect(r.stdout).toBe('');
       expect(r.stderr).toBe(
-        'error: nothing to judge: no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)\n',
+        'error: nothing to judge: no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run\n',
       );
       expect(await readdir(dir)).not.toContain('review');
     });
@@ -292,17 +293,16 @@ describe('review with invariants to judge (D236)', () => {
       return p;
     };
 
-    it('writes review.judgments with route and invariant text, and leaves everything else of report.json byte-identical', async () => {
+    it('writes review.judgments with route and invariant text, counts them in the summary, and leaves everything else of report.json as it was', async () => {
       const { cwd, dir, original } = await judged();
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2, { evidence: 'heading "Pricing"' }), [GOOD_FINDING]))]);
       expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
       const text = await readFile(join(dir, 'report.json'), 'utf8');
-      expect(text.startsWith(`${original.slice(0, -'\n}\n'.length)},\n  "review": {`)).toBe(true);
       const { review: attached, ...rest } = JSON.parse(text);
       const { review: _none, ...originalRest } = JSON.parse(original);
-      expect(rest).toEqual(originalRest);
-      expect(rest.judgments).toEqual(originalRest.judgments);
-      expect(rest.summary).toEqual(originalRest.summary);
+      // the run itself judged two invariants of another spec (a fail and an unsure); the two new verdicts add to them
+      expect(originalRest.summary.judgments).toEqual({ pass: 0, fail: 1, unsure: 1, skipped: 0 });
+      expect(rest).toEqual({ ...originalRest, summary: { ...originalRest.summary, judgments: { pass: 1, fail: 2, unsure: 1, skipped: 0 } } });
       expect(rest.summary.exitCode).toBe(1);
       expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings', 'coverage', 'judgments']);
       expect(attached.judgments).toEqual([
@@ -310,6 +310,22 @@ describe('review with invariants to judge (D236)', () => {
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[1], verdict: 'fail', reason: 'Reason 1', evidence: 'heading "Pricing"' },
       ]);
       expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain(INVARIANTS[0]);
+    });
+
+    it('says how many findings and verdicts it attached, and after a judge-only pack the verdicts alone (D441)', async () => {
+      const { cwd, dir } = await judged();
+      const full = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
+      expect(full.printed).toBe('attached 1 finding (1 low), 2 verdicts\n');
+      await review(cwd, [dir, '--judge-only']);
+      const again = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)), 'second.json')]);
+      expect(again.printed).toBe('attached 2 verdicts\n');
+    });
+
+    it('says in the judge pack that the picture is of the page loaded again after its flows (D441)', async () => {
+      const { dir } = await judged();
+      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      expect(md).toContain("They show the spec's page loaded again after its flows (a spec with no flows: as the run loaded it)");
+      expect(md).not.toContain('at the end of the spec');
     });
 
     it('validates against pack.json after the spec file changed (it now has 3 invariants)', async () => {
@@ -403,6 +419,21 @@ describe('review with invariants to judge (D236)', () => {
       expect((await readJson(join(dir, 'report.json'))).review.judgments[0].reason).toBe('The link keeps ?token=REDACTED');
     });
 
+    it('asks a verdict for every invariant over all the answer files, and refuses a second one (D443)', async () => {
+      const { cwd, dir } = await judged();
+      const both = verdicts(2);
+      const first = await writeAnswer(dir, answerWith([both[0]], [GOOD_FINDING]));
+      const second = await writeAnswer(dir, { reviewer: {}, findings: [] }, 'visual-answer.json');
+      const missing = await review(cwd, [dir, '--ingest', first, '--ingest', second]);
+      expect(missing.code).toBe(2);
+      expect(missing.stderr).toContain('judgments: no verdict for spec pricing invariant 1');
+      const twice = await review(cwd, [dir, '--ingest', first, '--ingest', await writeAnswer(dir, answerWith(both), 'more.json')]);
+      expect(twice.code).toBe(2);
+      expect(twice.stderr).toContain('a second verdict for spec pricing invariant 0');
+      const merged = await review(cwd, [dir, '--ingest', first, '--ingest', await writeAnswer(dir, answerWith([both[1]]), 'rest.json')]);
+      expect(merged.printed).toBe('attached 1 finding (1 low), 2 verdicts\n');
+    });
+
     it('a full-pack ingest replaces the whole review, judgments included', async () => {
       const { cwd, dir } = await judged();
       await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
@@ -416,6 +447,8 @@ describe('review with invariants to judge (D236)', () => {
       expect(stored.findings.map((f: { title: string }) => f.title)).toEqual(['Another typo']);
       expect(stored.judgments).toBeUndefined();
       expect(stored.reviewer).toEqual({ model: 'other' });
+      // the two verdicts of the replaced review are no longer counted: these are the run's own two
+      expect((await readJson(join(dir, 'report.json'))).summary.judgments).toEqual({ pass: 0, fail: 1, unsure: 1, skipped: 0 });
     });
   });
 

@@ -18,6 +18,7 @@ import {
   OFF_ORIGIN_ERROR,
   PAGE_NOT_READ,
   REDIRECT_CHAIN_NOT_FOLLOWED,
+  REDIRECTS_INTO_ACTING,
   REDIRECTS_INTO_DESTRUCTIVE,
   REDIRECTS_INTO_EXCLUDED,
   visit,
@@ -113,7 +114,8 @@ type VisitedRoute = { route: string; page: Awaited<ReturnType<typeof visit>> };
 /** The visit of one new route. A fault of the browser is an `error` of this page, so the other routes go on. */
 async function visitRoutePage(opts: NewRouteDrafts, route: string, excludes: string[]): Promise<VisitedRoute> {
   try {
-    const page = await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude, opts.deadline, opts.readMs);
+    const { http, exclude, crawl } = opts.config;
+    const page = await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, http, excludes, exclude, opts.deadline, opts.readMs, crawl.excludeQuery);
     return { route, page };
   } catch {
     return { route, page: { status: null, error: PAGE_NOT_OPENED } };
@@ -136,7 +138,7 @@ async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], exclude
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, EXCLUDED_BESIDE, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
+    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_ACTING, REDIRECTS_INTO_EXCLUDED, EXCLUDED_BESIDE, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
     if (starts.some((start) => error?.startsWith(start))) {
       warnings.push(`no draft for ${route}: ${error}`);
       return false;

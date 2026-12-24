@@ -1,6 +1,6 @@
-import { lstat, realpath } from 'node:fs/promises';
-import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
-import { showHiddenCharacters, type Report } from '@smokejumper/core';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { FULL_PAGE_MAX_HEIGHT, pngHeight, showHiddenCharacters, type Report } from '@smokejumper/core';
 import { plainLine } from '../text';
 
 export const UNSAFE_PATH = 'unsafe path in report.json';
@@ -18,11 +18,11 @@ export type RunFileKind = 'screenshot' | 'snapshot' | 'requestLog';
 
 /**
  * The only names the tool writes for them: the folder of the kind, then the slug of the route with its URL hashes
- * (`routeSlug`, `pageKey`, `keyFor`: lowercase letters, digits and `-`), `@<width>` and `-flows`, `-full` (a whole page);
- * or `<spec id>-judge` for what the judge saw.
+ * (`routeSlug`, `pageKey`, `keyFor`: lowercase letters, digits and `-`), `@<width>` and `-flows`, `-full` (a whole page)
+ * or `-part1` to `-part10` (its slices); or `<spec id>-judge` for what the judge saw, with `-judge-narrow` for its second picture.
  */
 const TOOL_FILE_NAMES: Record<RunFileKind, RegExp> = {
-  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:-flows)?(?:-full)?|-judge)\.png$/,
+  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:(?:-flows)?(?:-full)?|-part(?:[1-9]|10))|-judge(?:-narrow)?)\.png$/,
   snapshot: /^snapshots\/[a-z0-9-]+(?:@\d+(?:-flows)?|-judge)\.yml$/,
   requestLog: /^requests\/[a-z0-9-]+@\d+(?:-flows)?\.json$/,
 };
@@ -102,13 +102,29 @@ export async function withoutLinkedFiles(report: Report, runDir: string): Promis
   for (const page of report.pages) {
     const where = `${page.route} at ${page.viewport}`;
     const screenshot = await safe(where, page.screenshot);
+    const screenshotFull = await safe(where, page.screenshotFull);
     const snapshot = await safe(where, page.snapshot);
-    pages.push({ ...page, ...(screenshot === undefined ? {} : { screenshot }), ...(snapshot === undefined ? {} : { snapshot }) });
+    const screenshotParts: string[] = [];
+    for (const part of page.screenshotParts ?? []) {
+      // a slice that is linked out is simply not listed: no pack line has to say why one slice is missing
+      if ((await safe(where, part)) === part) screenshotParts.push(part);
+    }
+    pages.push({ ...page, ...(screenshot === undefined ? {} : { screenshot }), ...(screenshotFull === undefined ? {} : { screenshotFull }), ...(snapshot === undefined ? {} : { snapshot }), ...(page.screenshotParts === undefined ? {} : { screenshotParts }) });
   }
   const judgeInputs = [];
   for (const input of report.judgeInputs ?? []) {
     const where = `spec ${input.specId}`;
-    judgeInputs.push({ ...input, screenshot: (await safe(where, input.screenshot)) ?? input.screenshot, snapshot: (await safe(where, input.snapshot)) ?? input.snapshot });
+    const { narrow, ...wide } = input;
+    // a narrow picture that is linked out is dropped, like a slice: the entry is judged from the wide one (D444)
+    const keepNarrow = narrow !== undefined && (await safe(where, narrow.screenshot)) === narrow.screenshot;
+    let kept = narrow;
+    if (keepNarrow && narrow.slices !== undefined) {
+      const screenshots: string[] = [];
+      for (const part of narrow.slices.screenshots) if ((await safe(where, part)) === part) screenshots.push(part);
+      // with a slice gone, the heights say more than the agent can open (D474)
+      if (screenshots.length !== narrow.slices.screenshots.length) kept = { ...narrow, slices: { screenshots } };
+    }
+    judgeInputs.push({ ...wide, screenshot: (await safe(where, input.screenshot)) ?? input.screenshot, snapshot: (await safe(where, input.snapshot)) ?? input.snapshot, ...(keepNarrow ? { narrow: kept } : {}) });
   }
   return { report: { ...report, pages, ...(report.judgeInputs === undefined ? {} : { judgeInputs }) }, warnings };
 }
@@ -123,3 +139,27 @@ export function siteValue(text: string): string {
   const one = plainLine(showHiddenCharacters(text)).replace(/`/g, "'");
   return `\`${one.trim() === '' ? '(empty)' : one}\``;
 }
+
+/** `file` when the pack may name it and it is a file of the run. */
+export async function fileOfRun(runDir: string, realRunDir: string, file: string | undefined, kind: 'screenshot' | 'snapshot'): Promise<string | undefined> {
+  const named = checkNamedPath(file, kind);
+  if (named === undefined || !('path' in named) || (await resolvesOutsideRun(realRunDir, runDir, named.path))) return undefined;
+  return (await stat(join(runDir, named.path)).then((s) => s.isFile(), () => false)) ? named.path : undefined;
+}
+
+/** The full picture of a page pass and, when it is cut at the limit of such a picture, how much of the page it holds. */
+export interface WholePicture {
+  file: string;
+  top?: number;
+}
+
+/** `file` as the full picture of a page; `undefined` when it is not a file of the run or its height cannot be read. */
+export async function wholePicture(runDir: string, realRunDir: string, file: string | undefined): Promise<WholePicture | undefined> {
+  const named = await fileOfRun(runDir, realRunDir, file, 'screenshot');
+  const height = named === undefined ? undefined : await pngHeight(join(runDir, named));
+  if (named === undefined || height === undefined) return undefined;
+  return height < FULL_PAGE_MAX_HEIGHT ? { file: named } : { file: named, top: FULL_PAGE_MAX_HEIGHT };
+}
+
+/** What the full picture is called: "whole page" only where it is one. */
+export const wholeLabel = (top: number | undefined): string => (top === undefined ? 'whole page' : `the top ${top} px in one picture`);

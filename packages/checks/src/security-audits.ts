@@ -107,13 +107,32 @@ export function auditDocumentHeaders(doc: DocumentFacts, page: DocumentPage): Se
   }));
 }
 
-/** A cookie as set: its name and which flags it has. The value is not kept. */
+/** A cookie as set: its name, which flags it has and whether its value looks like a token. The value is not kept. */
 export interface CookieFacts {
   readonly name: string;
   readonly secure: boolean;
   readonly httpOnly: boolean;
   readonly sameSite: boolean;
   readonly deletes: boolean;
+  readonly tokenLike: boolean;
+}
+
+/** A JWT or JWE, and a value that Express signed. */
+const SIGNED_VALUE = /^(?:eyJ[\w-]+\.[\w-]*\.|s:[^.]{8,}\.[A-Za-z0-9+/]{27})/;
+/** 32 or more characters of hex, or of base64 and base64url: the latter only with both cases and a digit, as a random one has. */
+const HEX_TOKEN = /^[0-9A-Fa-f]{32,}$/;
+const BASE64_TOKEN = /^[A-Za-z0-9+/_=-]{32,}$/;
+
+/** Whether a cookie value has the shape of what a server gives out to tell one visitor from another. */
+function isTokenValue(raw: string): boolean {
+  let value = raw.trim().replace(/^"(.*)"$/, '$1');
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    // read as it stands
+  }
+  if (SIGNED_VALUE.test(value) || HEX_TOKEN.test(value)) return true;
+  return BASE64_TOKEN.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value);
 }
 
 /** `Max-Age` wins over `Expires` (RFC 6265); a date that does not parse deletes nothing. */
@@ -143,6 +162,7 @@ export function parseSetCookie(line: string): CookieFacts | null {
     httpOnly: flags.has('httponly'),
     sameSite: SAME_SITE.has(flags.get('samesite')?.toLowerCase() ?? ''),
     deletes: pair.slice(equals + 1).trim() === '' || isExpired(flags.get('max-age'), flags.get('expires')),
+    tokenLike: isTokenValue(pair.slice(equals + 1)),
   };
 }
 
@@ -159,17 +179,31 @@ export function isSessionCookieName(name: string): boolean {
   return SESSION_PART.test(name) || name.split(WORD_BREAK).some((word) => SESSION_WORDS.has(word.toLowerCase()));
 }
 
+/** Words of a sign-in cookie that is no session cookie by its name: `login`, `logged_in`, `remember_me`, `.ASPXAUTH`. */
+const SIGN_IN_NAME = /(?:^|[^a-z])(?:log(?:ged)?[-_]?in|sign(?:ed)?[-_]?in|remember|identity|credential)|aspxauth/i;
+
+/** Whether a cookie has to do with being signed in, by its name or by its value. A CSRF cookie has not. */
+function isSignInCookie({ name, tokenLike }: CookieFacts): boolean {
+  if (CSRF_NAME.test(name)) return false;
+  return tokenLike || isSessionCookieName(name) || SIGN_IN_NAME.test(name);
+}
+
 /** Set by a load balancer or a CDN in front of the app, which cannot change their flags. */
 const INFRASTRUCTURE_COOKIE = /^(?:AWSALB(?:TG)?(?:CORS)?|AWSALBAPP-\d+|AWSELB(?:CORS)?|ARRAffinity(?:SameSite)?|ApplicationGatewayAffinity(?:CORS)?|GCLB|__cf_bm|_cfuvid|cf_clearance)$/;
+
+/** Whether the cookie a response sets says that someone is, or can be, signed in here. */
+export function isSignInSet(cookie: CookieFacts): boolean {
+  return !cookie.deletes && !INFRASTRUCTURE_COOKIE.test(cookie.name) && isSignInCookie(cookie);
+}
 
 const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;
 type CookieFlag = (typeof COOKIE_FLAGS)[number];
 
-/** The flags this cookie is asked for and lacks: `Secure` on https, the other two for a session-like name. */
+/** The flags this cookie is asked for and lacks: `Secure` on https for a sign-in cookie, the other two for a session-like name. */
 function lackedFlags(cookie: CookieFacts, isHttps: boolean): CookieFlag[] {
   const session = isSessionCookieName(cookie.name);
   const lacks: Record<CookieFlag, boolean> = {
-    Secure: isHttps && !cookie.secure,
+    Secure: isHttps && !cookie.secure && isSignInCookie(cookie),
     HttpOnly: session && !cookie.httpOnly,
     SameSite: session && !cookie.sameSite,
   };

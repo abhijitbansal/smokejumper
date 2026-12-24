@@ -5,10 +5,34 @@ import {
   type ParsedRequestPattern,
   type Suppression,
 } from '@smokejumper/spec';
-import { MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { maskImagePath, MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { brokenImages, canComeIntoView } from './broken-images';
 import { asOneFinding } from './folded';
+import { evalInPage } from './in-page';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+// how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
+const REFUSED_FAILURE = /^net::ERR_(?:HTTP2_PROTOCOL_ERROR|CONNECTION_RESET|EMPTY_RESPONSE)$/;
+const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers; open the page yourself to check)';
+const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
+const IMAGE_NOTE = ' (not gating: an image of another site; open the page to see the gap)';
+// the failure of a request that was stopped on this side, by an extension or by the run itself
+const BLOCKED_HERE = 'net::ERR_BLOCKED_BY_CLIENT';
+// the page pass bounds a check's read of the page and the flow pass does not, so this read bounds itself
+const IMAGE_READ_MS = 5000;
+const MAX_REASON_CHARS = 200;
+// a request with one of these changes nothing on the server, so it cannot have signed anyone in
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+// the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
+const CREDENTIAL_HEADERS = ['authorization', 'x-auth-token', 'x-access-token', 'x-session-token'];
+// what a script sends as `authorization` when it has nothing to send: an empty value, a scheme alone, or a scheme with the
+// word for a missing value. A value that is one unknown word may be a key, so it counts as a credential
+const EMPTY_AUTHORIZATION = /^(?:|bearer|basic|token|apikey|digest|jwt|oauth|(?:\S+\s+)?(?:null|undefined))$/i;
+const holdsCredential = (headers: Record<string, string>, name: string): boolean => {
+  const value = headers[name];
+  return value !== undefined && (name !== 'authorization' || !EMPTY_AUTHORIZATION.test(value.trim()));
+};
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
@@ -17,6 +41,8 @@ interface Seen {
   severity: Severity;
   gating: boolean;
   request: { method: string; url: string; status?: number; resourceType?: string; failure?: string };
+  /** The address as the finding gives it, when it is not the one asked for: `request.url` is what a spec is matched against. */
+  shownUrl?: string;
   phase: string;
   cors?: boolean;
 }
@@ -25,6 +51,16 @@ function pathOf(url: string): string {
   try {
     const u = new URL(url);
     return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+}
+
+/** An address of another site as a finding gives it: a part of its path that may be a token is masked. */
+function shownImage(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${maskImagePath(u.pathname)}${u.search}`;
   } catch {
     return url;
   }
@@ -41,6 +77,13 @@ function hostAndPath(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** The address an element asked for: the first of the redirects that led to the request. */
+function askedFor(req: Request): string {
+  let first = req;
+  for (let before = req.redirectedFrom?.(); before; before = before.redirectedFrom()) first = before;
+  return first.url();
 }
 
 function isPrefetch(req: { headers(): Record<string, string> }): boolean {
@@ -62,6 +105,14 @@ interface Target {
 class FailedRequestsSession implements CheckSession {
   private readonly seen = new Map<string, Target>();
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
+  /** The requests that left with no credential of their own, while nothing could have signed the visitor in. */
+  private readonly beforeSignIn = new WeakSet<Request>();
+  /** Failed images of another origin, by the address asked for: reported only when the page shows a gap for one. */
+  private readonly images = new Map<string, Seen>();
+  /** Why the page did not say which images stand empty. */
+  private unreadImages: string | undefined;
+  /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
+  private mayBeSignedIn = false;
 
   constructor(private readonly ctx: CheckContext) {
     for (const suppression of ctx.suppressions) {
@@ -81,15 +132,40 @@ class FailedRequestsSession implements CheckSession {
     else target.texts.set(entry.message, entry);
   }
 
-  /** Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored (R2). */
-  private addCrossOrigin(req: { method(): string; url(): string; resourceType(): string }, outcome: string, extra: { status?: number; failure?: string }): void {
+  /** Keeps a failed image of another origin until the page can say whether it shows a gap. */
+  private holdImage(req: Request, outcome: string, extra: { status?: number; failure?: string }): void {
+    const asked = askedFor(req);
+    if (extra.failure === BLOCKED_HERE || this.images.has(asked)) return;
+    const own = (this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin);
+    const shownUrl = shownImage(req.url());
+    this.images.set(asked, {
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
+      message: `Cross-origin image ${shownUrl} failed: ${outcome}${own ? '' : IMAGE_NOTE}`,
+      severity: 'medium',
+      gating: own,
+      request: { method: req.method(), url: req.url(), resourceType: 'image', ...extra },
+      shownUrl,
+      phase: this.ctx.phase(),
+    });
+  }
+
+  /**
+   * Cross-origin scripts and stylesheets break the page, and an image that leaves a gap is missed; other cross-origin
+   * failures (beacons, analytics, tracking pixels) stay ignored (R2). One that another site refused us is advisory; an
+   * origin of `apiOrigins` is the app's own, and there it gates.
+   */
+  private addCrossOrigin(req: Request, outcome: string, extra: { status?: number; failure?: string }): void {
     const type = req.resourceType();
+    if (type === 'image') this.holdImage(req, outcome, extra);
     if (type !== 'script' && type !== 'stylesheet') return;
+    const refused =
+      !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin) &&
+      (REFUSED_STATUSES.has(extra.status ?? 0) || REFUSED_FAILURE.test(extra.failure ?? ''));
     this.add({
       target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
-      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}`,
+      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}${refused ? REFUSED_NOTE : ''}`,
       severity: 'medium',
-      gating: true,
+      gating: !refused,
       request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
       phase: this.ctx.phase(),
     });
@@ -115,6 +191,22 @@ class FailedRequestsSession implements CheckSession {
     return true;
   }
 
+  /**
+   * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
+   * its own; after it, a step of a flow can sign in: by a form, which is sent with a method that writes, or elsewhere, and
+   * then the app's own requests carry a token. A request with a credential in its `authorization` header is never one of a
+   * visitor the server does not know, in any phase: a server that refuses a credential is at fault.
+   */
+  private onSent(req: Request): void {
+    const loading = this.ctx.phase() === 'load';
+    const { origin } = new URL(req.url());
+    const toApp = origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
+    const headers = req.headers();
+    if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => holdsCredential(headers, name))) this.mayBeSignedIn = true;
+    if (!holdsCredential(headers, 'authorization') && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
+    if (toApp && !SAFE_METHODS.has(req.method())) this.mayBeSignedIn = true;
+  }
+
   /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
   private onResponse(res: Response): void {
     const status = res.status();
@@ -128,11 +220,13 @@ class FailedRequestsSession implements CheckSession {
     const path = pathOf(req.url());
     const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
     const type = req.resourceType();
+    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455)
+    const unsigned = status === 401 && this.ctx.anonymous === true && this.beforeSignIn.has(req) && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
     this.add({
       target: `${req.method()} ${path} ${status}`,
-      message: `${req.method()} ${path} returned ${status} (${type})`,
-      severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
-      gating: !isFavicon,
+      message: `${req.method()} ${path} returned ${status} (${type})${unsigned ? ANONYMOUS_NOTE : ''}`,
+      severity: isFavicon ? 'low' : HIGH_TYPES.has(type) && !unsigned ? 'high' : 'medium',
+      gating: !isFavicon && !unsigned,
       request: { method: req.method(), url: req.url(), status, resourceType: type },
       phase: this.ctx.phase(),
     });
@@ -179,12 +273,37 @@ class FailedRequestsSession implements CheckSession {
   }
 
   async setup(page: Page): Promise<void> {
+    // the context, not the page: a sign-in form may be sent into a new tab, whose first request leaves before its page
+    // exists. Each pass has a context of its own, so this hears no other pass
+    page.context().on('request', (req) => this.onSent(req));
     page.on('response', (res) => this.onResponse(res));
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
   }
 
-  async collect(): Promise<void> {}
+  /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
+  async collect(page: Page): Promise<void> {
+    if (this.images.size === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const tooLate = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer from the page within ${IMAGE_READ_MS / 1000} s`)), IMAGE_READ_MS);
+    });
+    try {
+      for (const url of await Promise.race([evalInPage(page, brokenImages, null, [canComeIntoView]), tooLate])) {
+        const seen = this.images.get(url);
+        if (seen) this.add(seen);
+      }
+    } catch (e) {
+      // the message of a failed read can hold text of the page
+      this.unreadImages = redactText((e as Error).message.split('\n')[0] ?? '').slice(0, MAX_REASON_CHARS);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  warnings(): string[] {
+    return this.unreadImages === undefined ? [] : [`failed-requests: images of other sites could not be read: ${this.unreadImages}`];
+  }
 
   private findingOf(s: Seen): RawFinding {
     const match = s.cors
@@ -202,7 +321,7 @@ class FailedRequestsSession implements CheckSession {
       gating: s.gating && match === undefined,
       message: s.message,
       target: s.target,
-      request: s.request,
+      request: s.shownUrl === undefined ? s.request : { ...s.request, url: s.shownUrl },
       details: { phase: s.phase },
     };
     if (match) finding.suppressedBy = match.suppression;

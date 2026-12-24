@@ -132,7 +132,7 @@ describe('the other checks', () => {
 
   it('gives the checks of a default run and the union of what they leave out, as run.looked says it', () => {
     expect(lookedOf(defaultChecks, { devServer: true, security: switches(['open-cors']) })).toEqual({
-      checks: ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'overflow', 'perf', 'security', 'vitals'],
+      checks: ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'layout', 'overflow', 'perf', 'security', 'vitals'],
       rulesOff: [
         'heavy-page',
         'large-js',
@@ -163,6 +163,8 @@ describe('every place a check reads devServer', () => {
       'devServer: this.ctx.devServer,',
       'gating: (gatesByRule || issue.gates === true) && !ctx.devServer,',
       "if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;",
+      // no second load of a slow page on a dev server, where its time gates nothing: no rule is left out
+      "if (this.load === null || this.ctx.devServer) return;",
       // the declaration itself
       'rulesOff: (run) => (run.devServer ? [...DEV_SERVER_SKIPPED] : []),',
     ],

@@ -8,6 +8,12 @@ export type InPageHelper = (...args: never[]) => unknown;
 
 const FUNCTION_DECLARATION = /^(async\s+)?function\b/;
 
+/** The time a scan may still take in the page, and whether it ran out. */
+export interface Clock {
+  end: number;
+  late: boolean;
+}
+
 /**
  * Runs `fn` in the page as one expression (D71). A long in-page function is split into `helpers`: they are declared next
  * to it, inside the same expression, so `fn` and the helpers call each other by name and nothing reaches the page's global

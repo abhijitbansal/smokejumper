@@ -78,7 +78,7 @@ describe('the section with what changed', () => {
       ignoredNow: { rows: [problem(4, { level: 'ignored' })], total: 1 },
     });
     const text = textOf(sectionOf(compareTabOf([calmRun(2, { coverage })])));
-    expect(text).toContain('Problems that no longer fail the run (5) Must fix Content 1 does not fit the screen /shop/route-1 accepted in the baseline');
+    expect(text).toContain('Findings that no longer fail the run (5) Must fix Content 1 does not fit the screen /shop/route-1 accepted in the baseline');
     expect(text).toContain('/shop/route-2 its spec is a draft now');
     expect(text).toContain('/shop/route-3 the reports do not say why');
     expect(text).toContain('and 2 more, not listed');

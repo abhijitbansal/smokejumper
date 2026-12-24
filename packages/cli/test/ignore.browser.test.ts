@@ -46,7 +46,7 @@ describe('an id recorded with smokejumper ignore', () => {
     expect(await fileOf(cwd, 'junit.xml')).not.toContain('<failure');
     expect(await fileOf(cwd, 'summary.md')).toContain('1 suppressed');
     const compared = await runCli(['compare'], { cwd });
-    expect(compared.stdout).toContain('ignored now: 1 problem');
+    expect(compared.stdout).toContain('ignored now: 1 finding');
     expect(compared.stdout).toContain('fixed: none\n');
   });
 });

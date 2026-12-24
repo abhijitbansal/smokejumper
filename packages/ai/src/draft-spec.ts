@@ -1,5 +1,6 @@
 import { redactText } from '@smokejumper/core';
 import { isDynamicRoute, type SpecFrontmatter } from '@smokejumper/spec';
+import { refusingMask } from './mask-answer';
 import type { ModelClient } from './model-client';
 import { buildPlannerPrompt } from './prompts/planner';
 import { PlannerOutputSchema, type PlannerOutput } from './schemas';
@@ -69,19 +70,20 @@ export function draftFromPlannerOutput(input: { route: string; url: string }, ou
  */
 export async function draftSpec(input: DraftSpecInput): Promise<DraftSpecResult> {
   if (input.client) {
-    const prompt = buildPlannerPrompt({
+    const page = {
       route: input.route,
       url: input.url,
       title: input.title,
       ariaSnapshot: input.ariaSnapshot,
       links: input.links,
       hasScreenshot: input.screenshot !== undefined,
-    });
+    };
+    const prompt = buildPlannerPrompt(page);
     const user = [
       ...prompt.user,
       ...(input.screenshot ? [{ type: 'image' as const, mediaType: 'image/png' as const, base64: input.screenshot.toString('base64') }] : []),
     ];
-    const res = await input.client.call('planner', { model: input.model, system: prompt.system, user, schema: PlannerOutputSchema, maxTokens: PLANNER_MAX_TOKENS });
+    const res = await input.client.call('planner', { model: input.model, system: prompt.system, user, schema: refusingMask(PlannerOutputSchema, page), maxTokens: PLANNER_MAX_TOKENS });
     if (res.ok) return draftFromPlannerOutput(input, res.value, MODEL_NOTE);
   }
   return {

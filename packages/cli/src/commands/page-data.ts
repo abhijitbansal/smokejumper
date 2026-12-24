@@ -1,4 +1,5 @@
 import {
+  addressPaths,
   bounded,
   captureAriaSnapshot,
   createSkippedPaths,
@@ -6,6 +7,7 @@ import {
   guardOrigin,
   hasHttpAccess,
   httpContextOptions,
+  destructiveRoute,
   isDestructivePath,
   maskPath,
   READ_TIMEOUT_MS,
@@ -13,6 +15,8 @@ import {
   redactText,
   redirectIntoLeftOut,
   refuseBeforeLoad,
+  skipDestructiveHop,
+  routeOfUrl,
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
@@ -25,6 +29,10 @@ export interface Crawled {
   ariaSnapshot: string;
   links: string[];
   screenshot?: Buffer;
+  /** those of `links` that open a new tab; read with `narrowWidth` */
+  newTabLinks?: string[];
+  /** those of `links` that the wide page shows and the page at `narrowWidth` does not */
+  narrowHiddenLinks?: string[];
 }
 
 /** The start of the `error` of a page that was refused because it ended on, or was sent to, another origin. */
@@ -40,6 +48,11 @@ export const DESTRUCTIVE_WITH_ACCESS = 'it is a logout or delete path, which a r
 export const REDIRECTS_INTO_DESTRUCTIVE = 'it redirects to a logout or delete path';
 const redirectsIntoDestructive = (pathname: string): string =>
   `${REDIRECTS_INTO_DESTRUCTIVE} (${maskPath(pathname)}), which a run that sends http.headers or http.credentials never requests`;
+
+/** The start of the `error` of a page whose redirect chain leads to a query that acts; the route follows, masked, and no value of the query. */
+export const REDIRECTS_INTO_ACTING = 'it redirects to an address that acts by its query';
+const redirectsIntoActing = (route: string): string =>
+  `${REDIRECTS_INTO_ACTING} (${maskPath(route)}, crawl.excludeQuery), which a run that sends http.headers or http.credentials never requests`;
 
 /** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
 export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
@@ -63,14 +76,20 @@ const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that se
  * first other origin. A chain that leaves the origin is not loaded either: the headers are re-applied on every later hop,
  * so it could come back into a logout path through a hop the probe never sees (B2). A probe that cannot finish refuses.
  */
-async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
+async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[], excludeQuery: readonly string[]): Promise<string | undefined> {
   // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
-  const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
-  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip });
+  // a hop into a hash page is judged by the path behind its hash too: the server never sees it, a client router acts on it
+  const asked = new URL(url);
+  const isExcluded = (hop: URL): boolean => addressPaths(hop).some((path) => matchesExcludeGlobs(excludes, path));
+  // as a pass of `run`: a hop behind a hash whose query holds a parameter of `crawl.excludeQuery` acts too (D438)
+  const acts = skipDestructiveHop(url, excludeQuery);
+  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip: (hop) => destructiveRoute(hop, asked) !== undefined || isExcluded(hop) || acts(hop) });
   if (refusal === undefined) return undefined;
   if (refusal.kind === 'stopped') {
-    const stopped = new URL(refusal.at).pathname;
-    return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
+    const stopped = new URL(refusal.at);
+    const destructive = destructiveRoute(stopped, asked);
+    if (destructive !== undefined) return redirectsIntoDestructive(destructive);
+    return isExcluded(stopped) ? redirectsIntoExcluded(routeOfUrl(stopped)) : redirectsIntoActing(routeOfUrl(stopped));
   }
   // the origin only: an identity provider's address carries state, nonce and client_id (D178)
   if (refusal.kind === 'left-origin') return `${OFF_ORIGIN_ERROR} (${new URL(refusal.landed).origin})`;
@@ -97,6 +116,30 @@ export interface NotCrawled {
 
 /** One read of the page, given at most this long: the page may keep its own thread busy without end. */
 type Read = <T>(work: Promise<T>) => Promise<T>;
+
+/** The addresses of the links that are drawn, at the size the page has now. */
+const shownLinks = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('a[href]'))
+      .filter((a) => a.getClientRects().length > 0 && getComputedStyle(a).visibility !== 'hidden')
+      .map((a) => (a as HTMLAnchorElement).href),
+  );
+
+/**
+ * What a pack says of the links of a page beyond their addresses. It narrows the page, so it is read last, after the text
+ * and the picture. A page that will not say costs the marks, never the page.
+ */
+async function linkMarks(page: Page, narrowWidth: number, read: Read): Promise<Pick<Crawled, 'newTabLinks' | 'narrowHiddenLinks'>> {
+  try {
+    const newTabLinks = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href][target="_blank"]')).map((a) => (a as HTMLAnchorElement).href)));
+    const wide = await read(shownLinks(page));
+    await read(page.setViewportSize({ width: narrowWidth, height: 900 }));
+    const narrow = new Set(await read(shownLinks(page)));
+    return { newTabLinks, narrowHiddenLinks: wide.filter((link) => !narrow.has(link)) };
+  } catch {
+    return {};
+  }
+}
 
 /** What the planner reads of a loaded page: its URL, title, the whole accessibility snapshot, its links and, when asked, a screenshot. */
 async function readCrawled(page: Page, final: URL, links: string[], withScreenshot: boolean, read: Read): Promise<Crawled> {
@@ -164,12 +207,16 @@ export async function visit(
   deadline?: number,
   /** how long each read of the loaded page, and the close of its context, may take */
   readMs: number = READ_TIMEOUT_MS,
+  /** `crawl.excludeQuery`: a visit with http access follows no redirect to a hash whose query holds one of these */
+  excludeQuery: readonly string[] = [],
+  /** the narrowest width of the config, for a plan pack: the links are then marked (`linkMarks`) */
+  narrowWidth?: number,
 ): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
-  if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
+  if (carriesAccess && addressPaths(new URL(url)).some(isDestructivePath)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
-    const refused = await refusalBeforeLoad(url, http, excludes);
+    const refused = await refusalBeforeLoad(url, http, excludes, excludeQuery);
     if (refused !== undefined) return { status: null, error: refused };
   } else if (leftOut.length > 0) {
     // a page that `exclude` names is not requested through a redirect either (D412)
@@ -213,12 +260,14 @@ export async function visit(
         if (foreign !== null) return elsewhere(foreign);
         const final = new URL(page.url());
         // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
-        if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
+        const destructive = carriesAccess ? destructiveRoute(final, new URL(url)) : undefined;
+        if (destructive !== undefined) return { status: null, error: redirectsIntoDestructive(destructive) };
         const hidden = excluded();
         if (hidden !== undefined) return hidden;
         const crawled = await readCrawled(page, final, links, withScreenshot, read);
+        const marks = narrowWidth === undefined ? {} : await linkMarks(page, narrowWidth, read);
         // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
-        return excluded() ?? crawled;
+        return excluded() ?? { ...crawled, ...marks };
       } catch (e) {
         // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
         return { status: null, error: notRead(e) };

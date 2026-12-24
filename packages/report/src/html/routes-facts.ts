@@ -2,7 +2,8 @@
  * What the Routes tab knows of each route before it draws a row: its state, the state of each screen size of the run, its finding
  * counts, its URLs and what its specs say. Every number is read from the report; the order of the rows is decided here.
  */
-import { countRun, type PageResult, type RunCounts } from '@smokejumper/core';
+import { countRun, ranChecks, wasRefused, type PageResult, type RunCounts } from '@smokejumper/core';
+import { routeCounts } from '../card-counts';
 import { criticalityOf, levelOf, type Criticality } from '../classify';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
@@ -64,13 +65,14 @@ function specViews(specs: readonly RouteSpecFacts[] | undefined): Map<string, Sp
 /**
  * One screen size of one route: no pass is `unchecked`; passes that were all skipped for time are `skipped`; a `page` finding (the
  * run could not look at the page: it did not load, or went elsewhere) is `unchecked`, the same fact that makes the route `unchecked`;
- * a Must fix or Should fix item is `problem`.
+ * a Must fix or Should fix item is `problem`; else a pass the site refused is `unchecked`, so a refusal never reads as no problem.
  */
 function markOf(atWidth: readonly PageResult[], hasPageFinding: boolean, hasProblem: boolean): Mark {
   if (atWidth.length === 0) return 'unchecked';
   if (atWidth.every((p) => p.skipped !== undefined)) return 'skipped';
   if (hasPageFinding) return 'unchecked';
-  return hasProblem ? 'problem' : 'ok';
+  if (hasProblem) return 'problem';
+  return atWidth.some(wasRefused) ? 'unchecked' : 'ok';
 }
 
 interface FindingIndex {
@@ -84,19 +86,19 @@ interface FindingIndex {
 
 const keyOf = (route: string, width: number): string => `${route}\n${width}`;
 
+/** The items are cards, as every count of the page is; a width has a problem where a finding of a Must fix or Should fix card is. */
 function indexFindings(ctx: PageCtx): FindingIndex {
-  const index: FindingIndex = { items: new Map(), problemAt: new Set(), pageAt: new Set(), pageRoutes: new Set() };
-  for (const f of ctx.report.findings) {
-    if (f.status === 'suppressed') continue;
-    const level = levelOf(f);
-    const count = index.items.get(f.route) ?? { must: 0, should: 0, look: 0 };
-    if (level === 'must' || level === 'should' || level === 'look') count[level] += 1;
-    index.items.set(f.route, count);
-    if (f.source === 'page') {
-      index.pageRoutes.add(f.route);
-      for (const width of f.viewports) index.pageAt.add(keyOf(f.route, width));
-    } else if (level === 'must' || level === 'should') {
-      for (const width of f.viewports) index.problemAt.add(keyOf(f.route, width));
+  const index: FindingIndex = { items: routeCounts(ctx.groups), problemAt: new Set(), pageAt: new Set(), pageRoutes: new Set() };
+  for (const group of ctx.groups) {
+    const level = levelOf(group);
+    for (const f of group.members) {
+      if (f.status === 'suppressed') continue;
+      if (f.source === 'page') {
+        index.pageRoutes.add(f.route);
+        for (const width of f.viewports) index.pageAt.add(keyOf(f.route, width));
+      } else if (level === 'must' || level === 'should') {
+        for (const width of f.viewports) index.problemAt.add(keyOf(f.route, width));
+      }
     }
   }
   return index;
@@ -127,7 +129,7 @@ export function routeFacts(ctx: PageCtx): RoutesFacts {
   const rows = routesOf(ctx).map((route): RouteFacts => {
     const passes = passesOf.get(route) ?? [];
     const items = index.items.get(route) ?? { must: 0, should: 0, look: 0 };
-    const unchecked = !passes.some((p) => p.skipped === undefined) || index.pageRoutes.has(route);
+    const unchecked = !passes.some(ranChecks) || index.pageRoutes.has(route);
     return {
       route,
       state: unchecked ? 'unchecked' : items.must + items.should > 0 ? 'problem' : 'clean',

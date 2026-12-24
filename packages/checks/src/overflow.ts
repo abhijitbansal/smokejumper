@@ -1,18 +1,28 @@
 import type { Page } from 'playwright';
 import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
-import { evalInPage } from './in-page';
+import { evalInPage, type Clock } from './in-page';
+import { flagOf, listOf, numberOf, recordOf, selectorOf, stringOf } from './scan-answer';
 
 const ELEMENT_CAP = 5000;
 const MAX_PAGE_SCROLL_FINDINGS = 10;
 const RECHECK_MS = 1000;
+/** One scan's time in the page. Generous, so that a busy machine still gives the whole answer; under the 20 s after which a page counts as stalled. */
+const BUDGET_MS = 10_000;
+/** How much farther than every named element another must reach to be named beside them. */
+const FARTHER_PX = 40;
 
 interface Candidate {
   kind: 'page-scroll' | 'clip';
   selector: string;
   ignoreIdx: number;
   right?: number;
+  /** The tag and the left edge of the element of a page-scroll finding: with the right edge they say which fix it is (D457). */
+  tag?: string;
+  left?: number;
   scrollWidth?: number;
   clientWidth?: number;
+  /** How many more elements of the same tag and class list reach past the edge. */
+  sameKind?: number;
 }
 interface ScanResult {
   candidates: Candidate[];
@@ -21,12 +31,50 @@ interface ScanResult {
   capped: boolean;
   /** More elements qualified as page-scroll findings than `maxPageScroll`: the rest are not listed. */
   pageScrollCut: boolean;
+  /** The scan ran out of its time. */
+  late: boolean;
   viewportWidth: number;
+}
+
+function candidateOf(value: unknown): Candidate {
+  const c = recordOf(value);
+  const kind = stringOf(c['kind']);
+  if (kind !== 'page-scroll' && kind !== 'clip') throw new Error('the page gave an answer of another shape');
+  return {
+    kind,
+    selector: selectorOf(c['selector']),
+    ignoreIdx: numberOf(c['ignoreIdx']),
+    ...(c['right'] !== undefined ? { right: numberOf(c['right']) } : {}),
+    ...(c['tag'] !== undefined ? { tag: selectorOf(c['tag']) } : {}),
+    ...(c['left'] !== undefined ? { left: numberOf(c['left']) } : {}),
+    ...(c['scrollWidth'] !== undefined ? { scrollWidth: numberOf(c['scrollWidth']) } : {}),
+    ...(c['clientWidth'] !== undefined ? { clientWidth: numberOf(c['clientWidth']) } : {}),
+    ...(c['sameKind'] !== undefined ? { sameKind: numberOf(c['sameKind']) } : {}),
+  };
+}
+
+function scanOf(value: unknown): ScanResult {
+  const scan = recordOf(value);
+  return {
+    // a clipped box is one element, and there are no more page-scroll findings than their limit
+    candidates: listOf(scan['candidates'], ELEMENT_CAP + MAX_PAGE_SCROLL_FINDINGS).map(candidateOf),
+    examined: numberOf(scan['examined']),
+    total: numberOf(scan['total']),
+    capped: flagOf(scan['capped']),
+    pageScrollCut: flagOf(scan['pageScrollCut']),
+    late: flagOf(scan['late']),
+    viewportWidth: numberOf(scan['viewportWidth']),
+  };
 }
 
 // The functions down to `scan` run in the page (evalInPage sends them as source, D71): each refers to nothing but the
 // page's globals and the others, so it takes what it reads as a parameter.
 
+/** Once it says yes it keeps saying so. */
+function outOfTime(clock: Clock): boolean {
+  if (!clock.late && performance.now() > clock.end) clock.late = true;
+  return clock.late;
+}
 function styleOf(e: Element): CSSStyleDeclaration {
   return getComputedStyle(e);
 }
@@ -70,58 +118,114 @@ function ignoreIndex(e: Element, ignore: string[]): number {
   });
 }
 
-/** The elements that reach past the right edge of the viewport and are not inside another one that does, at most `limit`. `cut` says one more qualified. */
-function overflowingElements(els: Element[], vw: number, limit: number): { found: Element[]; cut: boolean } {
+/**
+ * Whether `e` is, or is inside, a box that is fixed to the screen: it never widens the page. A fixed box that a transformed
+ * ancestor holds is placed in that ancestor (it has an `offsetParent`) and does widen it.
+ */
+function inFixedBox(e: Element): boolean {
+  for (let p: Element | null = e; p; p = p.parentElement) {
+    if (styleOf(p).position === 'fixed' && !(p as HTMLElement).offsetParent) return true;
+  }
+  return false;
+}
+function isPickedAlready(e: Element, picked: Set<Element>): boolean {
+  for (let p: Element | null = e; p; p = p.parentElement) if (picked.has(p)) return true;
+  return false;
+}
+/** What makes two elements one kind: the tag, the class list, and whether (and by which entry) a spec ignores them. */
+function kindOf(e: Element, ignoreIdx: number): string {
+  return JSON.stringify([e.tagName, Array.from(e.classList).sort(), ignoreIdx]);
+}
+
+interface Reaching {
+  el: Element;
+  left: number;
+  right: number;
+  ignoreIdx: number;
+  sameKind: number;
+}
+
+/**
+ * The elements that reach past the right edge of the viewport, not inside another one that does. What is inside a button or a
+ * link stands for that control, once, and elements of one kind are one, named by the first. At most `limit` kinds; `cut`
+ * says one more qualified. `picked` holds every element counted, and `reach` is how far the farthest of them goes.
+ */
+function overflowingElements(els: Element[], ignore: string[], vw: number, limit: number, clock: Clock): { found: Reaching[]; cut: boolean; picked: Set<Element>; reach: number } {
   const picked = new Set<Element>();
-  const found: Element[] = [];
+  const kinds = new Map<string, Reaching>();
+  let cut = false;
+  let reach = 0;
   for (const el of els) {
+    if (outOfTime(clock)) break;
     if (el === document.body || el === document.documentElement) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.right <= vw + 1) continue;
     const s = styleOf(el);
-    if (s.visibility === 'hidden' || s.display === 'none' || s.position === 'fixed') continue;
-    if (isExcluded(el) || isSrOnly(el) || inClippingAncestor(el)) continue;
-    let covered = false;
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      if (picked.has(p)) {
-        covered = true;
-        break;
-      }
-    }
-    if (covered) continue;
-    // one more element that qualifies, past the limit: the list is cut
-    if (found.length >= limit) return { found, cut: true };
-    picked.add(el);
-    found.push(el);
+    if (s.visibility === 'hidden' || s.display === 'none') continue;
+    if (el.closest('[aria-roledescription*="carousel" i], pre, code') !== null || isSrOnly(el) || inClippingAncestor(el) || inFixedBox(el)) continue;
+    const owner = el.closest('button, a[href], [role="button"], summary') ?? el;
+    if (isPickedAlready(owner, picked)) continue;
+    picked.add(owner);
+    reach = Math.max(reach, r.right);
+    const ignoreIdx = ignoreIndex(el, ignore);
+    const kind = kindOf(owner, ignoreIdx);
+    const known = kinds.get(kind);
+    if (known) known.sameKind++;
+    else if (kinds.size >= limit) cut = true;
+    // the box of what is named: a link or a button stands for what is inside it
+    else kinds.set(kind, { el: owner, left: owner.getBoundingClientRect().left, right: r.right, ignoreIdx, sameKind: 0 });
   }
-  return { found, cut: false };
+  return { found: Array.from(kinds.values()), cut, picked, reach };
 }
 
-/** The page scrolls sideways (and the root or body does not hide it): the elements that cause it, or the root when none can be named. */
-function pageScrollCandidates(els: Element[], arg: { ignore: string[]; maxPageScroll: number }, cssPath: (el: Element) => string, vw: number): { candidates: Candidate[]; cut: boolean } {
+/** The element of any kind that reaches farthest past the edge, outside fixed and clipping boxes: the cause when nothing else is. */
+function widestElement(els: Element[], vw: number, clock: Clock): Element | null {
+  let widest: Element | null = null;
+  let edge = vw + 1;
+  for (const el of els) {
+    if (outOfTime(clock)) break;
+    if (el === document.body || el === document.documentElement) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.right <= edge || inFixedBox(el) || inClippingAncestor(el)) continue;
+    widest = el;
+    edge = r.right;
+  }
+  return widest;
+}
+
+/**
+ * The page scrolls sideways (and the root or body does not hide it): the elements that cause it, or the root when none can be
+ * named. The widest element of any kind is named too when it reaches `farther` past all of them: a code block behind a span
+ * that sticks out by 2 px is the cause that stays.
+ */
+function pageScrollCandidates(els: Element[], arg: { ignore: string[]; maxPageScroll: number; farther: number }, cssPath: (el: Element) => string, vw: number, clock: Clock): { candidates: Candidate[]; cut: boolean } {
   const de = document.documentElement;
   const bodyHides = isClipX(de) || isClipX(document.body);
   if (de.scrollWidth <= de.clientWidth + 1 || bodyHides) return { candidates: [], cut: false };
-  const { found, cut } = overflowingElements(els, vw, arg.maxPageScroll);
-  const candidates: Candidate[] = [];
-  if (found.length === 0) {
-    candidates.push({ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth });
+  const { found, cut, picked, reach } = overflowingElements(els, arg.ignore, vw, arg.maxPageScroll, clock);
+  const widest = widestElement(els, vw, clock);
+  const right = widest?.getBoundingClientRect().right ?? 0;
+  if (widest && (found.length === 0 || (right >= reach + arg.farther && !isPickedAlready(widest, picked)))) {
+    found.push({ el: widest, left: widest.getBoundingClientRect().left, right, ignoreIdx: ignoreIndex(widest, arg.ignore), sameKind: 0 });
   }
-  for (const el of found) {
-    candidates.push({
-      kind: 'page-scroll',
-      selector: cssPath(el),
-      ignoreIdx: ignoreIndex(el, arg.ignore),
-      right: Math.round(el.getBoundingClientRect().right),
-    });
-  }
+  if (found.length === 0) return { candidates: [{ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth }], cut };
+  const candidates = found.map(({ el, left, right, ignoreIdx, sameKind }): Candidate => ({
+    kind: 'page-scroll',
+    selector: cssPath(el),
+    ignoreIdx,
+    right: Math.round(right),
+    tag: el.tagName.toLowerCase(),
+    left: Math.round(left),
+    ...(sameKind > 0 ? { sameKind } : {}),
+  }));
   return { candidates, cut };
 }
 
 /** Some text of `el` reaches past its right edge `limit` (the box less its border) and `el` is what clips it. */
-function textIsClipped(el: Element, limit: number): boolean {
+function textIsClipped(el: Element, limit: number, clock: Clock): boolean {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (outOfTime(clock)) return false;
     if ((n.nodeValue ?? '').trim() === '') continue;
     const parent = n.parentElement;
     if (!parent || styleOf(parent).visibility === 'hidden') continue;
@@ -136,10 +240,83 @@ function textIsClipped(el: Element, limit: number): boolean {
   return false;
 }
 
-/** The elements that hide part of their own text sideways, as text and not as an ellipsis, a line clamp, a scroll container or a screen-reader-only box. */
-function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el: Element) => string): Candidate[] {
+/** What a control is called: an arrow is often an icon, with its name in a label. */
+function nameOf(control: Element): string {
+  const labelled = (control.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+  const text = [control.textContent, ...Array.from(control.querySelectorAll('img[alt]'), (img) => img.getAttribute('alt'))].join(' ').trim();
+  return labelled || control.getAttribute('aria-label') || text || control.getAttribute('title') || control.getAttribute('value') || control.getAttribute('alt') || '';
+}
+
+/** A short name that says next or back, or a class that says so on a control with no words. A sentence that holds the word is not one. */
+function isNamedArrow(control: Element): boolean {
+  const name = nameOf(control);
+  const says = /\b(next|prev|previous|forward|back)\b/i;
+  if (says.test(name) && name.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length <= 3) return true;
+  return says.test(control.getAttribute('class') ?? '') && !/[\p{L}\p{N}]/u.test(control.textContent ?? '');
+}
+
+/** A link to another page moves the reader, not what is on this one. */
+function leavesPage(control: Element): boolean {
+  if (control.tagName !== 'A' || control.getAttribute('role') === 'button') return false;
+  const href = control.getAttribute('href');
+  return href !== null && !/^\s*(#|javascript:)/i.test(href);
+}
+
+/** Whether `control` turns the pages of a list or walks a trail: it is in a nav, a pagination or a breadcrumb. */
+function turnsPages(control: Element): boolean {
+  for (let p: Element | null = control; p && p !== document.body; p = p.parentElement) {
+    if (p.matches('nav, [role="navigation"]') || /pagination|breadcrumb/i.test(`${p.getAttribute('class') ?? ''} ${p.getAttribute('aria-label') ?? ''}`)) return true;
+  }
+  return false;
+}
+
+/** A button or an in-page link that moves a carousel on or back. */
+function isArrow(control: Element): boolean {
+  return control.matches('button, a, [role="button"], summary, input[type="button"], input[type="image"]') && !leavesPage(control) && isNamedArrow(control) && !turnsPages(control);
+}
+
+/**
+ * Whether `box` holds two items beside each other, as a carousel does. Wrappers are looked through, widest first: a track
+ * holds a row of slides, and often its dots below it. Arrows are not items.
+ */
+function holdsRow(box: Element): boolean {
+  let around: Element | undefined = box;
+  while (around) {
+    // the first fifty are enough to tell a row, and every one is compared with every other
+    const items: Array<{ el: Element; rect: DOMRect }> = Array.from(around.children)
+      .slice(0, 50)
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter(({ el, rect }) => rect.width > 1 && rect.height > 1 && !isArrow(el));
+    if (items.some(({ rect: a }) => items.some(({ rect: b }) => b.left >= a.right - 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))) return true;
+    around = items.sort((a, b) => Math.max(b.rect.width, b.el.scrollWidth) - Math.max(a.rect.width, a.el.scrollWidth))[0]?.el;
+  }
+  return false;
+}
+
+/**
+ * Whether the reader moves the content of `box`: it snaps as it scrolls, or it holds a row of items and a visible arrow sits
+ * in it or in one of its two nearest ancestors (not the body, where any such control of the page would count).
+ */
+function isPaged(box: Element, clock: Clock): boolean {
+  if (styleOf(box).getPropertyValue('scroll-snap-type') !== 'none') return true;
+  if (!holdsRow(box)) return false;
+  let around: Element | null = box;
+  for (let level = 0; around && level <= 2 && around !== document.body; level++, around = around.parentElement) {
+    for (const control of Array.from(around.querySelectorAll('button, a, [role="button"], summary, input'))) {
+      // out of time, the box stands as one with arrows: a finding this check gates on is not guessed
+      if (outOfTime(clock)) return true;
+      const r = control.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && styleOf(control).visibility !== 'hidden' && isArrow(control)) return true;
+    }
+  }
+  return false;
+}
+
+/** The elements that hide part of their own text sideways, as text and not as an ellipsis, a line clamp, a scroll container, a screen-reader-only box or a carousel. */
+function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el: Element) => string, clock: Clock): Candidate[] {
   const candidates: Candidate[] = [];
   for (const el of els) {
+    if (outOfTime(clock)) break;
     if (el === document.body || el === document.documentElement || !isClipX(el)) continue;
     if (el.clientWidth <= 0 || el.scrollWidth <= el.clientWidth + 1) continue;
     const s = styleOf(el);
@@ -147,7 +324,7 @@ function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el:
     if (s.getPropertyValue('-webkit-line-clamp') !== 'none' && s.getPropertyValue('-webkit-line-clamp') !== '') continue;
     if (isExcluded(el) || isSrOnly(el) || inScrollContainer(el)) continue;
     const box = el.getBoundingClientRect();
-    if (textIsClipped(el, box.right - (parseFloat(s.borderRightWidth) || 0))) {
+    if (textIsClipped(el, box.right - (parseFloat(s.borderRightWidth) || 0), clock) && !isPaged(el, clock)) {
       candidates.push({
         kind: 'clip',
         selector: cssPath(el),
@@ -161,20 +338,21 @@ function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el:
 }
 
 function scan(
-  arg: { ignore: string[]; cap: number; maxPageScroll: number },
+  arg: { ignore: string[]; cap: number; maxPageScroll: number; farther: number; budgetMs: number },
   cssPath: (el: Element) => string,
 ): ScanResult {
+  const clock: Clock = { end: performance.now() + arg.budgetMs, late: false };
   const vw = document.documentElement.clientWidth;
   const all = Array.from(document.querySelectorAll('*'));
   const capped = all.length > arg.cap;
   const els = capped ? all.slice(0, arg.cap) : all;
-  const pageScroll = pageScrollCandidates(els, arg, cssPath, vw);
-  const candidates = [...pageScroll.candidates, ...clipCandidates(els, arg, cssPath)];
-  return { candidates, examined: els.length, total: all.length, capped, pageScrollCut: pageScroll.cut, viewportWidth: vw };
+  const pageScroll = pageScrollCandidates(els, arg, cssPath, vw, clock);
+  const candidates = [...pageScroll.candidates, ...clipCandidates(els, arg, cssPath, clock)];
+  return { candidates, examined: els.length, total: all.length, capped, pageScrollCut: pageScroll.cut, late: clock.late, viewportWidth: vw };
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, overflowingElements, pageScrollCandidates, textIsClipped, clipCandidates];
+const SCAN_HELPERS = [outOfTime, styleOf,isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn
@@ -194,13 +372,9 @@ class OverflowSession implements CheckSession {
 
   async setup(): Promise<void> {}
 
-  private measure(page: Page): Promise<ScanResult> {
-    return evalInPage(
-      page,
-      scan,
-      { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, maxPageScroll: MAX_PAGE_SCROLL_FINDINGS },
-      SCAN_HELPERS,
-    );
+  private async measure(page: Page): Promise<ScanResult> {
+    const arg = { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, maxPageScroll: MAX_PAGE_SCROLL_FINDINGS, farther: FARTHER_PX, budgetMs: BUDGET_MS };
+    return scanOf(await evalInPage(page, scan, arg, SCAN_HELPERS));
   }
 
   async collect(page: Page): Promise<void> {
@@ -215,17 +389,19 @@ class OverflowSession implements CheckSession {
     const kept = second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`));
     const stays = kept.filter((c) => c.kind === 'page-scroll');
     const whole = stays.some((c) => c.ignoreIdx < 0) ? [] : wholePageScroll(first, second, stays.length > 0);
-    this.result = { ...second, candidates: [...whole, ...kept] };
+    this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept] };
   }
 
   warnings(): string[] {
     const r = this.result;
-    return r?.capped ? [`overflow examined ${r.examined} of ${r.total} elements`] : [];
+    const notes = r?.late ? [`overflow stopped after ${BUDGET_MS / 1000} s and examined part of the page only`] : [];
+    return r?.capped ? [...notes, `overflow examined ${r.examined} of ${r.total} elements`] : notes;
   }
 
-  /** `overflow` when the scan looked at the first 5000 elements only, or listed the first page-scroll findings and left more out. */
+  /** `overflow` when the scan looked at part of the page only, or listed the first page-scroll findings and left more out. */
   capped(): string[] {
-    return this.result?.capped || this.result?.pageScrollCut ? ['overflow'] : [];
+    const r = this.result;
+    return r?.capped || r?.pageScrollCut || r?.late ? ['overflow'] : [];
   }
 
   async evaluate(): Promise<RawFinding[]> {
@@ -234,12 +410,16 @@ class OverflowSession implements CheckSession {
     return r.candidates.map((c): RawFinding => {
       const details: Record<string, unknown> = { kind: c.kind, viewportWidth: r.viewportWidth };
       if (c.right !== undefined) details.rightEdge = c.right;
+      if (c.tag !== undefined) details.tag = c.tag;
+      if (c.left !== undefined) details.leftEdge = c.left;
       if (c.scrollWidth !== undefined) details.scrollWidth = c.scrollWidth;
       if (c.clientWidth !== undefined) details.clientWidth = c.clientWidth;
+      if (c.sameKind !== undefined) details.sameKind = c.sameKind;
       if (r.capped) Object.assign(details, { capped: true, examined: r.examined, totalElements: r.total });
+      const like = c.sameKind === undefined ? '' : ` (and ${c.sameKind} more like it)`;
       const message =
         c.kind === 'page-scroll'
-          ? `Page scrolls sideways at ${r.viewportWidth}px: ${c.selector} extends past the right edge (to ${c.right}px)`
+          ? `Page scrolls sideways at ${r.viewportWidth}px: ${c.selector} extends past the right edge (to ${c.right}px)${like}`
           : `Text is clipped horizontally by ${c.selector} (content is ${c.scrollWidth}px wide in a ${c.clientWidth}px box)`;
       const finding: RawFinding = {
         checkId: 'overflow',

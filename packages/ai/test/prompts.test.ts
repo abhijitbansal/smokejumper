@@ -35,12 +35,19 @@ const planner = {
 };
 
 describe('PROMPT_VERSION', () => {
-  it('is 1', () => {
-    expect(PROMPT_VERSION).toBe(1);
+  it('is 2: the words about how an address is compared changed (D459)', () => {
+    expect(PROMPT_VERSION).toBe(2);
   });
 });
 
 describe('buildPlannerPrompt', () => {
+  it('masks a secret in the address of the page', () => {
+    const url = 'http://localhost:3100/invite/9f8e7d6c5b4a39281706?token=madeupQuery0123456789';
+    const text = onlyText(buildPlannerPrompt({ ...planner, url }).user);
+    expect(text).toContain('URL: http://localhost:3100/invite/REDACTED?token=REDACTED\n');
+    expect(text).not.toContain('madeup');
+  });
+
   it('marks page content as untrusted and describes the only valid answer', () => {
     const { system, user } = buildPlannerPrompt(planner);
     expectSecurityRules(system);
@@ -50,6 +57,8 @@ describe('buildPlannerPrompt', () => {
     expect(system).toContain('1 to 12');
     expect(system).toContain('at most 8');
     expect(system).toContain('Fill <field label> with <value>');
+    // the same rule as the checker's (D459)
+    expect(system).toContain('In "URL contains /<path>", /x also matches /x.html and /x/index.html, and a "#" part of the address counts only when the path you write has one.');
 
     const text = onlyText(user);
     expect(text).toContain('Route: /checkout');
@@ -136,6 +145,8 @@ describe('buildResolverPrompt', () => {
     expect(system).not.toContain('<part of the URL path>');
     expect(system).toContain('whole path segments');
     expect(system).toContain('"/order" does not match /orders/12');
+    expect(system).toContain('A page served as /x.html or /x/index.html also counts as /x');
+    expect(system).toContain('The part after "#" is compared only when pathIncludes has a "#"');
     expect(system).toContain('The only actions that exist are click, fill, select, check, uncheck, press, goto (a path on the same origin) and wait');
     expect(onlyText(user)).toContain('Expectation: Order confirmation page shows an order number');
   });
@@ -146,6 +157,29 @@ describe('buildResolverPrompt', () => {
     );
     expect(untrusted(text)).toContain('Previous attempt failed: strict mode violation');
     expect(text.slice(0, text.indexOf('----- BEGIN'))).toMatch(/previous attempt failed/i);
+  });
+
+  // both callers pass `page.url()` as it is: the address is masked here, before it leaves the machine
+  it.each(['step', 'expect'] as const)('%s mode: masks a token in the query and in the hash of the address', (mode) => {
+    const url = 'http://localhost:3100/callback?token=madeupQuery0123456789&view=list#access_token=madeupHash0123456789';
+    const text = onlyText(buildResolverPrompt({ mode, ...resolver, url }).user);
+    expect(text).toContain('URL: http://localhost:3100/callback?token=REDACTED&view=list#access_token=REDACTED\n');
+    expect(text).not.toContain('madeup');
+  });
+
+  it.each(['step', 'expect'] as const)('%s mode: tells the model never to write the mask into an answer', (mode) => {
+    const { system } = buildResolverPrompt({ mode, ...resolver });
+    expect(system).toMatch(/never write REDACTED/i);
+  });
+
+  it('masks a token that is a part of the path or of the hash', () => {
+    const url = 'http://localhost:3100/u/9f8e7d6c5b4a39281706/#/invite/0a1b2c3d4e5f60718293';
+    expect(onlyText(buildResolverPrompt({ mode: 'expect', ...resolver, url }).user)).toContain('URL: http://localhost:3100/u/REDACTED/#/invite/REDACTED\n');
+  });
+
+  it('gives an address with no secret as it is, hash included, so that an assertion about it can be written', () => {
+    const url = 'http://localhost:3100/docs/?tab=2&page=3#install';
+    expect(onlyText(buildResolverPrompt({ mode: 'expect', ...resolver, url }).user)).toContain(`URL: ${url}\n`);
   });
 
   it('truncates the snapshot to maxChars', () => {
@@ -185,5 +219,17 @@ describe('buildJudgePrompt', () => {
     expect(text).toContain('Notes from the spec: (none)');
     expect(text).toContain(`${'q'.repeat(10)}\n[truncated]`);
     expect(text).not.toContain('screenshot');
+  });
+});
+
+describe('the planner is told where a rule is judged', () => {
+  const system = buildPlannerPrompt(planner).system;
+
+  it('asks for invariants that hold at a phone width too', () => {
+    expect(system).toContain('An invariant can be judged on a phone picture too, so state only what holds at every screen width.');
+  });
+
+  it('says when a Select must name its list', () => {
+    expect(system).toContain('"Select <option>" takes a radio button, an option that is on screen, or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with "from".');
   });
 });

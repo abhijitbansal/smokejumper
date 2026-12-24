@@ -1,8 +1,9 @@
 import { chromium, type Browser } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type Spec } from '@smokejumper/spec';
-import { lookedOf } from './coverage';
+import { applyRunRules, lookedOf } from './coverage';
 import { maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
+import { judgeInputsFromPages } from './judge-pages';
 import { classifyLanding } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { mergePassWarnings } from './pass-warnings';
@@ -11,7 +12,7 @@ import { runCrawl } from './run-crawl';
 import { pool, PoolFailure } from './run-pool';
 import { disposeProbes } from './run-probes';
 import { createSession, httpFor, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
-import type { RunDeps, RunOutcome, RunPlan } from './types';
+import type { JudgeInput, RunDeps, RunOutcome, RunPlan } from './types';
 
 type Target = RunPlan['targets'][number];
 type PageJob = Job & { target: Target; first: boolean };
@@ -33,13 +34,20 @@ function specJobs(s: RunSession, plan: RunPlan): PageJob[] {
   );
 }
 
+/** The narrowest width of a target when it is narrower than `width`, for the judge's second picture (D444). */
+function narrowerThan(viewports: number[], width: number): number | undefined {
+  const narrowest = Math.min(...viewports);
+  return narrowest < width ? narrowest : undefined;
+}
+
 /** The flow jobs of a run of specs: each target that has flows, at its flow viewport. */
-function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ target: Target; spec: Spec; width: number; key: string }> {
+function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ target: Target; spec: Spec; width: number; key: string; narrowWidth: number | undefined }> {
   return plan.targets
     .filter((t) => t.spec.frontmatter.flows.length > 0)
     .map((t) => {
       const width = t.flowViewport ?? Math.max(...t.viewports);
-      return { target: t, spec: t.spec, width, key: `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
+      const key = `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows`;
+      return { target: t, spec: t.spec, width, key, narrowWidth: narrowerThan(t.viewports, width) };
     });
 }
 
@@ -97,6 +105,7 @@ function redirectsOf(s: RunSession): Redirects {
 async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Promise<void> {
   if (await redirects.leaves(job.target)) {
     s.scheduled--;
+    s.pageFacts.push({ facts: [] });
     return;
   }
   if (job.first) {
@@ -113,23 +122,18 @@ async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Pr
 }
 
 /**
- * A spec with invariants and no flows has no flow pass, so nothing reloads and judges it. With no model, its
- * judge input is what its widest page pass saw: the same page, no extra browser work (D236). That pass saved a
- * snapshot only when the page landed on the app origin and not on the login page (D232, D141).
+ * The judge inputs that the page passes hold (D474): with no judge, every spec with invariants; with one, a spec whose
+ * flow pass reports that the judge made no verdict. A judge never sees a spec with no flows, so it gets no input then.
  */
-function captureSpecJudgeInputs(s: RunSession): void {
-  const { plan } = s;
-  for (const t of plan.targets) {
-    if (t.spec.frontmatter.invariants.length === 0 || t.spec.frontmatter.flows.length > 0 || t.viewports.length === 0) continue;
-    const width = Math.max(...t.viewports);
-    const url = resolveSpecUrl(plan.baseURL, t.url);
-    const seen = s.pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === width && p.url === url);
-    if (!seen?.screenshot || !seen.snapshot) continue;
-    s.judgeInputs.push({ specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model' });
-  }
+async function addPageJudgeInputs(s: RunSession): Promise<void> {
+  const { plan, deps } = s;
+  const reasonFor = (spec: Spec): JudgeInput['reason'] | undefined => (deps.judge ? s.judgeReasons.get(spec.id) : 'no model');
+  const { inputs, warnings } = await judgeInputsFromPages({ targets: plan.targets, pages: s.pages, baseURL: plan.baseURL, runDir: plan.runDir, reasonFor });
+  s.judgeInputs.push(...inputs);
+  s.warnings.push(...warnings);
 }
 
-/** A run of specs: every page job and flow job on the pool, then the judge inputs of the specs that no flow pass judges. */
+/** A run of specs: every page job and flow job on the pool, then the judge inputs the page passes hold. */
 async function runSpecs(s: RunSession): Promise<void> {
   const { deps, plan } = s;
   const redirects = redirectsOf(s);
@@ -139,7 +143,7 @@ async function runSpecs(s: RunSession): Promise<void> {
     ...jobs.map((job) => () => runSpecJob(s, redirects, job)),
     ...flowJobs.map((f) => async () => {
       if (await redirects.leaves(f.target)) s.scheduled--;
-      else await runFlowJob(s, f.spec, f.width, f.key);
+      else await runFlowJob(s, f.spec, f.width, f.key, f.narrowWidth);
     }),
   ];
   s.scheduled = work.length;
@@ -149,13 +153,13 @@ async function runSpecs(s: RunSession): Promise<void> {
   } finally {
     redirected = await redirects.record();
   }
-  if (deps.captureJudgeInputs && !deps.judge) captureSpecJudgeInputs(s);
+  if (deps.captureJudgeInputs) await addPageJudgeInputs(s);
   // every page was redirected or moved on to an excluded one: a run that checked nothing is not a pass
   if (s.pages.length === 0 && redirected + s.movedToLeftOut > 0) throw new InfraError(NOTHING_CHECKED);
 }
 
 /** What the run did, from what it collected: sorted, with the warnings merged in their fixed order (D203). */
-function buildOutcome(s: RunSession, started: number, startedAt: string): RunOutcome {
+function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOff: boolean): RunOutcome {
   const { plan, deps, pages, flowResults, judgments, judgeInputs, warnings } = s;
   warnings.push(...mergePassWarnings(s.passWarnings));
   for (const w of [...s.refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
@@ -171,9 +175,17 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...s.skippedByAdmission])].sort();
   const excludedPaths = [...s.excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
   const byRedirect = excludedPaths.filter((p) => s.leftOutByRedirect.has(p));
+  // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
+  const looked = lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) });
+  // a run that broke off has pages it never recorded, so none of its rules can be cleared
+  const judged = applyRunRules(deps.checks, brokeOff ? [] : s.pageFacts, s.findings, looked);
+  warnings.push(...judged.warnings);
+  // the route, not the address: the report names no address for it that its pages do not hold already
+  const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
   return {
     pages,
-    findings: s.findings,
+    ...(startRoute === undefined ? {} : { startRoute }),
+    findings: judged.findings,
     flows: flowResults,
     judgments,
     judgeInputs,
@@ -181,11 +193,11 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
     ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
     ...(byRedirect.length > 0 ? { leftOutByRedirect: byRedirect } : {}),
+    ...(s.queryLinks.size > 0 ? { queryLinks: s.queryLinks.size } : {}),
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),
-    // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
-    looked: lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) }),
+    looked: judged.looked,
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted: s.budgetExhausted,
@@ -210,7 +222,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
-  const outcome = buildOutcome(s, started, startedAt);
+  const outcome = buildOutcome(s, started, startedAt, crash !== undefined);
   if (crash) throw new RunInterruptedError(crash.reason, outcome);
   return outcome;
 }

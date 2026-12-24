@@ -35,7 +35,7 @@ Keys are written in the order of this table. A spec without `summary`, `critical
 
 ### `route`
 
-The route names the page everywhere: on its findings and page results in the report (at every viewport), in the impact map, and for crawled pages. `[id]` matches one path segment, `[...slug]` one or more, and `[[...slug]]` zero or more. Route groups such as `(shop)` are ignored, and so are the query and the hash. A crawled page takes the route of the spec whose `route` equals its path, else of the first spec whose pattern matches it, else its own path.
+The route names the page everywhere: on its findings and page results in the report (at every viewport), in the impact map, and for crawled pages. `[id]` matches one path segment, `[...slug]` one or more, and `[[...slug]]` zero or more. Route groups such as `(shop)` are ignored, and so are the query and the hash, except a hash that starts with `#/` or `#!/`: it names a page, and only a spec whose `route` holds it covers that page. A crawled page takes the route of the spec whose `route` equals its path, else of the first spec whose pattern matches it, else its own path.
 
 ### `url`
 
@@ -74,6 +74,8 @@ Globs that select this spec when a changed file matches one, in addition to what
 ### `flows` and `invariants`
 
 A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec. `run` runs the flows (a failed flow of an approved spec gates) and judges the invariants (advisory, never gates); `crawl` does neither. With no model key, `run` does not judge them but saves the page for your coding agent's model to judge ([review.md](review.md#judging-invariants-with-your-agent-no-api-key)). Running flows and the advisory judge: see [ai.md](ai.md).
+
+**What a flow should leave behind is its `expect`, not an invariant.** Write "after adding to the cart the badge shows 1" as the `expect` of the flow that adds to the cart, for example `shows "Cart 1"`. A failed `expect` of an approved spec gates, and in a rule form (`shows "text"`, `URL contains /path`) it needs no model. An invariant is for what the page holds as it is: the judge of a coding agent sees it as a visitor first gets it, so it answers `unsure` about a flow's result ([review.md](review.md#judging-invariants-with-your-agent-no-api-key)).
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
@@ -162,7 +164,7 @@ products-id:
 - By default a draft is an entry of `<specsDir>/specs.yaml`, added at the end of the file. The note that says who drafted it is the entry's `notes`.
 - `--format md` writes every draft as its own file, `<specsDir>/<id>.md`; `--format yaml` is the default.
 
-The id is the route as a slug: `/` is `index`, `/products/[id]` is `products-id`, route groups such as `(shop)` are dropped, and a credential in a route (`;jsessionid=...`) is redacted before it becomes an id. A `.md` draft and a YAML draft share one id space with every spec already in the folder (the stem of each `.md` file and the keys of each YAML file): a taken id gets `-2`, then `-3`. Nothing already there is ever changed, and a second `plan` of the same page adds a second entry only under a new id.
+The id is the route as a slug: `/` is `index`, `/products/[id]` is `products-id`, and route groups such as `(shop)` are dropped. `plan` drafts no page whose path holds a credential or an email address that it recognises (`;jsessionid=...`, `/reset/<uuid>`: [what is recognised](cli.md#what-is-masked-by-its-shape)). A `.md` draft and a YAML draft share one id space with every spec already in the folder (the stem of each `.md` file and the keys of each YAML file): a taken id gets `-2`, then `-3`. Nothing already there is changed, and a second `plan` of the same page adds a second entry only under a new id. The one exception: ingest a corrected answer again for the same pack, and `plan --ingest` rewrites a draft it wrote before, when that draft is still `status: draft`, has no flow and nobody has edited it ([cli.md](cli.md#plan)).
 
 Adding to a hand-written `specs.yaml` keeps every comment, the order of the entries and the meaning of every entry. The file is rewritten with the YAML library's formatter, so on the first append a hand-formatted file gets 2-space indentation and LF line endings, and a long line is not folded. A hand-written id that YAML would read as a number (`404:`, `01:`) is kept as written.
 
@@ -178,7 +180,7 @@ A draft of `plan --pack` may also carry `summary` (what the page shows and does,
 
 ## Draft and approved
 
-A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a run that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. A `run` counts the specs it runs; a `crawl` counts the specs that cover a page it visited. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
+A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a run that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. A `run` counts the specs it runs; a `crawl` counts the specs that cover a page it visited. When a run passes only because its specs are drafts, the Overview of `report.html` says so and counts the findings that would fail an approved spec, failed journeys of drafts are said in the verdict sentence there and in `summary.md` (`summary.draftFailures` in `report.json`), and `junit.xml` lists a failed flow of a draft as `skipped` with the reason, never as a pass. Neither changes the exit code. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
 
 ## Comments in a spec file
 
@@ -275,6 +277,7 @@ A spec describes a page, and the page changes. The AI review (D332, [review.md](
 | `broken-links` | `ignore` | path globs |
 | `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
 | `security` | `ignore` | a security rule id, optionally followed by a glob |
+| `layout` | `ignore` | CSS selectors |
 
 `vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
@@ -292,7 +295,7 @@ A suppression must name a selector, request or message. These are rejected (D28)
 
 | Check | Rejected |
 | --- | --- |
-| `overflow` | `*`, `html`, `body`, `:root` (any case) |
+| `overflow`, `layout` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
 | `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
@@ -312,6 +315,18 @@ checks:
     ignore:
       - pattern: .order-summary-table
         reason: The summary table scrolls inside its own wrapper on phones, on purpose.
+```
+
+### `layout.ignore`: CSS selectors
+
+A finding is suppressed when the covering box (`covered`) or the block that spills (`spills`), or any ancestor of it, matches the selector. A selector the browser cannot parse matches nothing.
+
+```yaml
+checks:
+  layout:
+    ignore:
+      - pattern: .help-button
+        reason: The help button floats over the page on purpose.
 ```
 
 ### `duplicate-requests.allow` and `failed-requests.allow`: request patterns

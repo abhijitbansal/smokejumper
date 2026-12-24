@@ -15,7 +15,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   'auth login':
     'Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.',
   crawl:
-    "For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).",
+    "For a page with no spec. `--dev-server`: dev server. Another origin than `baseURL`: anonymous, by its robots.txt; `--ignore-robots` only on the user's yes. `--auth <name>`: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).",
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
@@ -30,11 +30,11 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   'logs show':
     'Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.',
   review:
-    'No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.',
+    'No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers; `--no-visual`; `--variants <n>`; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
   compare:
-    'No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.',
+    'No browser, model call or gate: it compares a run with an earlier one (findings new, fixed or still there, pages slower or faster) and redraws the report. `--with <run>` picks any past run and the choice is kept.',
   history:
     "Lists the runs of the latest run's group over time (`--limit <n>`, at most 200); `--route <route>` shows LCP, CLS, INP and transfer per screen size. It reads files only and never gates.",
   plan: 'Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.',

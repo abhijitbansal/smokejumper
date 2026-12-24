@@ -1,8 +1,9 @@
 // Which findings the ignore file and the config's `ignore` suppress (D413). It runs in the report builder, once fingerprints and group keys exist.
 import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
-import { MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
+import { everywhereKeys, MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
+import { isHashPage } from './hash-page';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
-import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
+import { capText, MAX_REPORT_STRING_CHARS, redactForIdentity, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
 
 export interface Ignoring {
@@ -75,23 +76,29 @@ function entryCandidate(entry: IgnoreEntry): Candidate {
   return {
     name: `${IGNORE_FILE} entry ${entry.id}`,
     suppression: { pattern: entry.id, reason: entry.reason, by: 'file' },
-    matches: (f) => (entry.scope === 'page' ? f.fingerprint : f.groupKey) === entry.key,
+    matches: (f) => (entry.scope === 'page' ? f.fingerprint === entry.key : everywhereKeys(f).includes(entry.key)),
     refusal: (f) => entryRefusal(entry, f),
   };
 }
 
+/** The path of the page's address. None for a hash page: a rule for its document's path does not cover it (D452). */
 const pathnameOf = (url: string): string | undefined => {
   try {
-    return new URL(url).pathname;
+    const parsed = new URL(url);
+    return isHashPage(parsed) ? undefined : parsed.pathname;
   } catch {
     return undefined;
   }
 };
 
-/** The texts `match` reads, as the report shows them. */
+/**
+ * The texts `match` reads: as the report shows them, and, where a path rule masks more now, as it showed them before, so that
+ * a rule written for such an address still holds.
+ */
 function textsOf(f: Finding): string[] {
   const request = f.request ? `${f.request.method} ${f.request.url}` : undefined;
-  return [f.selector, f.message, request].filter((text): text is string => text !== undefined).map((text) => redactText(text));
+  const given = [f.selector, f.message, request].filter((text): text is string => text !== undefined);
+  return given.flatMap((text) => [...new Set([redactText(text), redactForIdentity(text)])]);
 }
 
 /** Whether a finding is of the check, rule and route of the rule; its text is asked apart, for all findings at once. */

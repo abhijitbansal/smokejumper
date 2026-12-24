@@ -24,6 +24,23 @@ export function anomalyLine(report: Report): string | undefined {
   return `anomalies: ${atLeast ? 'at least ' : ''}${count} flagged, see the Anomalies tab of the report`;
 }
 
+/** The most skipped steps that the closing lines name; the report holds them all. */
+const SHOWN_SKIPPED_STEPS = 3;
+
+/** `skipped step: <route> <flow>, step 1 "Click x": <why>`, once per step however many screen sizes ran it (D437). */
+export function skippedStepLines(report: Report): string[] {
+  const lines = new Set<string>();
+  for (const flow of report.flows) {
+    for (const step of flow.steps) {
+      if (step.reason !== undefined) lines.add(plainLine(`skipped step: ${flow.route} ${flow.flowId}, step ${step.index + 1} "${step.text}": ${step.reason}`));
+    }
+  }
+  const all = [...lines];
+  if (all.length <= SHOWN_SKIPPED_STEPS) return all;
+  const more = all.length - SHOWN_SKIPPED_STEPS;
+  return [...all.slice(0, SHOWN_SKIPPED_STEPS), `... and ${more} more skipped ${more === 1 ? 'step' : 'steps'}`];
+}
+
 /** What `summary` adds to the flags of the command: the lines a run may print between its findings and its report path. */
 export interface SummaryOptions extends GlobalOptions {
   /** the copy of the report for sharing (D339) */
@@ -52,6 +69,7 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
       lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
     }
     if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
+    lines.push(...skippedStepLines(report).map((line) => `  ${line}`));
     if (report.warnings.length > 0) {
       lines.push(`  ${report.warnings.length} warning(s)${opts.verbose ? ':' : ' (see the report, or use --verbose)'}`);
       if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);

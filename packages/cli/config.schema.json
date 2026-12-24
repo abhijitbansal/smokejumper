@@ -138,6 +138,7 @@
                   "vitals",
                   "perf",
                   "security",
+                  "layout",
                   "flow"
                 ]
               },
@@ -413,6 +414,49 @@
           },
           "description": "Path globs a crawl does not visit."
         },
+        "excludeQuery": {
+          "default": [
+            "add-to-cart",
+            "addtocart",
+            "add_to_cart",
+            "remove_item",
+            "delete",
+            "action=delete",
+            "action=remove",
+            "action=add",
+            "action=empty",
+            "action=clear",
+            "action=logout",
+            "action=signout",
+            "action=cancel",
+            "action=unsubscribe",
+            "action=buy"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Query parameters, as name or name=value: no link with one is visited or checked, in any command."
+        },
+        "robots": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "auto",
+                "respect",
+                "ignore"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "auto",
+          "description": "Whether a crawl obeys robots.txt: auto (only for a site that is not your baseURL), respect or ignore."
+        },
         "auth": {
           "type": "string",
           "minLength": 1,
@@ -617,7 +661,7 @@
           "default": 10000,
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "A page load or request over this many ms fails the run."
+          "description": "A page load (twice in a row) or request over this many ms fails the run."
         },
         "gateBudgets": {
           "default": false,

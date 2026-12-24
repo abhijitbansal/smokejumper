@@ -7,19 +7,22 @@
  * which holds no picture and no link, so it never shows the files of another page.
  */
 import { countRun, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { escapeHtml as e } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
+import { cutText, escapeHtml as e } from '../escape';
+import { elementsOn, moreAlike, moreElementsOn, proofOrder, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { picturesOf } from './finding-picture';
 import { requestFields } from './finding-request';
 import { routeQuery } from './overview-fix';
 import { evidenceLinks, isRunPath } from './parts';
+import { moreLikeIt } from './thing';
 
 /** At most this many members of one card are rendered in full. */
 export const MEMBERS_PER_CARD = 20;
 /** At most this many rendered members beyond the first of each card, over the whole page: a crawl can hold thousands. */
 export const EXTRA_MEMBERS_PAGE = 1000;
+/** The most characters of a line that names one element in a list. */
+const LINE_MAX = 80;
 
 export const ruleIdOf = (f: Finding): string => (typeof f.details?.ruleId === 'string' ? f.details.ruleId : '');
 
@@ -63,7 +66,14 @@ function budgetOf(ctx: PageCtx): Map<FindingGroup, number> {
   return counts;
 }
 
-export const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ctx).get(g) ?? Math.min(g.members.length, MEMBERS_PER_CARD);
+const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ctx).get(g) ?? Math.min(g.members.length, MEMBERS_PER_CARD);
+
+/**
+ * The members a card renders, in the order it renders them: one of each `groupKey` first, so that past the cap no fault of
+ * the card is without a picture. What writes the blocks and what marks the other members as past them both read this list,
+ * so the script never looks for a block that is not there.
+ */
+export const renderedMembers = (ctx: PageCtx, g: FindingGroup): Finding[] => proofOrder(g.members).slice(0, renderedOf(ctx, g));
 
 /**
  * `body` of each rendered member, the first shown and the others hidden. A group of one has nothing to swap, so its markup
@@ -71,8 +81,7 @@ export const renderedOf = (ctx: PageCtx, g: FindingGroup): number => budgetOf(ct
  */
 export function perMember(ctx: PageCtx, g: FindingGroup, body: (m: Finding) => string, attrs = ''): string {
   if (g.members.length < 2) return body(g.first);
-  return g.members
-    .slice(0, renderedOf(ctx, g))
+  return renderedMembers(ctx, g)
     .map((m, i) => {
       const inner = body(m);
       return inner === '' ? '' : `<div data-of="${e(m.id)}"${attrs}${i === 0 ? '' : ' hidden'}>${inner}</div>`;
@@ -108,7 +117,8 @@ export const sizesOf = (ctx: PageCtx, m: Finding): string => COPY.widths(m.viewp
 
 function whereOf(ctx: PageCtx, g: FindingGroup, m: Finding): string {
   const urls = urlsOf([m]).length;
-  const parts = [sizesOf(ctx, m), urls > 1 ? COPY.findings.onUrls(urls) : '', seenOn(g) ?? ''].filter((part) => part !== '');
+  const alike = moreAlike(g.members, m.route);
+  const parts = [sizesOf(ctx, m), urls > 1 ? COPY.findings.onUrls(urls) : '', alike > 0 ? COPY.findings.moreAlike(alike) : '', seenOn(g) ?? ''].filter((part) => part !== '');
   const said = parts.length === 0 ? '' : ` <span class="muted">${e(parts.join(' · '))}</span>`;
   return `<p data-field="where"><b>${e(COPY.findings.where)}</b> <code>${e(m.route)}</code>${said}</p>`;
 }
@@ -171,9 +181,11 @@ export function beyondBlock(ctx: PageCtx, g: FindingGroup): string {
   if (g.members.length <= renderedOf(ctx, g)) return '';
   const words = COPY.findings;
   const line = (label: string, fill: string): string => `<p data-optional><b>${e(label)}</b> <code data-fill="${fill}"></code></p>`;
-  // a message that every page shares is on the card already
+  // a place or a message that every member shares is on the card already
+  const place = whereOf(ctx, g, g.first);
+  const where = g.members.every((m) => whereOf(ctx, g, m) === place) ? '' : `<p data-field="where"><b>${e(words.where)}</b> <code data-fill="route"></code> <span class="muted" data-fill="sizes"></span></p>`;
   const why = g.members.every((m) => m.message === g.first.message) ? '' : `<p data-field="why"><b>${e(words.why)}</b> <span data-fill="message"></span></p>`;
-  return `<div data-beyond hidden><p data-field="where"><b>${e(words.where)}</b> <code data-fill="route"></code> <span class="muted" data-fill="sizes"></span></p>`
+  return `<div data-beyond hidden>${where}`
     + why + line(words.address, 'url') + line(COPY.a11y.element, 'selector')
     + `<p class="muted">${e(words.beyond)} <code data-fill="id"></code>.</p></div>`;
 }
@@ -183,16 +195,50 @@ export function anchorsOf(g: FindingGroup): string {
   return g.members.slice(1).map((m) => `<span id="finding-${e(m.id)}" data-anchor="${e(m.id)}"></span>`).join('');
 }
 
+const fold = (summary: string, items: string, attrs = ''): string => `<details class="also"${attrs}><summary>${e(summary)}</summary><ul>${items}</ul></details>`;
+
+/** A selector is named by its end, which holds the element; a finding with none is named by what was seen. */
+const elementName = (m: Finding): string => (m.selector === undefined ? cutText(m.message || m.id, LINE_MAX) : cutText(m.selector, LINE_MAX, 'end'));
+
+/** How many more elements a listed one of a sideways scroll stands for: the summary above the list counts them. */
+const alikeOf = (m: Finding): string => {
+  const more = m.source === 'overflow' ? moreLikeIt(m) : '';
+  return more === '' ? '' : ` <span class="muted">${e(more)}</span>`;
+};
+
 /**
- * The other pages of the problem, closed until the reader opens them: each is a link that sets the route filter to it. The
- * list holds every member, the one on screen hidden, so the script only moves that one mark.
+ * The other elements of one route, closed: a block per route that has them, shown while that route is on screen. A link pins its
+ * member and sets no filter, since the reader stays on the page.
  */
-export function alsoOn(g: FindingGroup): string {
-  if (g.members.length < 2) return '';
-  const items = g.members.map(
-    (m, i) =>
-      `<li data-other="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#findings?route=${routeQuery(m.route)}" data-also="${e(m.id)}"><code>${e(m.route)}</code></a>`
-      + ` <span class="muted">${e(m.viewports.join(', '))} px</span></li>`,
-  );
-  return `<details class="also"><summary>${e(COPY.findings.alsoOn(g.members.length - 1))}</summary><ul>${items.join('')}</ul></details>`;
+function onThisPage(g: FindingGroup): string {
+  return g.routes
+    .map((route, at) => {
+      const elements = elementsOn(g.members, route);
+      if (elements.length < 2) return '';
+      const items = elements.map(
+        (m, i) => `<li data-el="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#finding-${e(m.id)}" data-also="${e(m.id)}"><code>${e(elementName(m))}</code></a>${alikeOf(m)}</li>`,
+      );
+      const summary = COPY.findings.moreHere(moreElementsOn(g.members, route), elements.every((m) => m.selector !== undefined));
+      return fold(summary, items.join(''), ` data-here="${e(route)}"${at === 0 ? '' : ' hidden'}`);
+    })
+    .join('');
 }
+
+/**
+ * The other pages of the problem, closed until the reader opens them: each route once, as a link that sets the route filter to
+ * it. The list holds every route, the one on screen hidden, so the script only moves that one mark.
+ */
+function onOtherPages(g: FindingGroup): string {
+  if (g.routes.length < 2) return '';
+  const items = g.routes.map((route, i) => {
+    const onIt = g.members.filter((m) => m.route === route);
+    const widths = [...new Set(onIt.flatMap((m) => m.viewports))].sort((a, b) => a - b);
+    const id = (onIt[0] as Finding).id;
+    return `<li data-other="${e(id)}"${i === 0 ? ' hidden' : ''}><a href="#findings?route=${routeQuery(route)}" data-also="${e(id)}"><code>${e(route)}</code></a>`
+      + ` <span class="muted">${e(widths.join(', '))} px</span></li>`;
+  });
+  return fold(COPY.findings.alsoOn(g.routes.length - 1), items.join(''));
+}
+
+/** What else the card stands for: the other elements of the page on screen, then the other pages. */
+export const alsoOn = (g: FindingGroup): string => onThisPage(g) + onOtherPages(g);

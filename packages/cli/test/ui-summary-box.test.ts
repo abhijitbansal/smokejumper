@@ -90,12 +90,13 @@ describe('renderSummaryBox', () => {
       '╭──────────────────────────────────────────────────────────╮',
       '│ FAIL  exit 1                                             │',
       '│ 3 routes at 1 screen size = 3 checks                     │',
+      '│   plus 1 user journey (1 failed)                         │',
       '│ Must fix 4   Should fix 2   1 suppressed, 1 baseline     │',
       '│ Fix first                                                │',
       '│   1. [critical] a11y /cart@375,1280: Missing alt text    │',
       '│   2. [high] overflow /shop@375: Text is clipped          │',
       '│   3. [high] failed-requests /pay@375: Request failed     │',
-      '│   … and 1 more                                           │',
+      '│   … and 1 more finding                                   │',
       '│ Slowest pages                                            │',
       '│   /cart@375  2.4s                                        │',
       '│   /shop@375  1.2s                                        │',
@@ -137,7 +138,7 @@ describe('renderSummaryBox', () => {
     });
 
     it('colours Must fix red and Should fix yellow only when above 0', () => {
-      const counts = (report: Report): string => renderSummaryBox({ report, reportPath: '/r/report.html' }, RICH_STYLE_60)[3] as string;
+      const counts = (report: Report): string => renderSummaryBox({ report, reportPath: '/r/report.html' }, RICH_STYLE_60).find((line) => line.includes('Must fix')) as string;
 
       expect(counts(failing())).toContain('Must fix \u001b[31m4\u001b[39m   Should fix \u001b[33m2\u001b[39m');
       expect(counts(passing())).toContain('Must fix 0   Should fix 0');
@@ -156,7 +157,7 @@ describe('renderSummaryBox', () => {
         'INCOMPLETE: 1 page pass skipped for the time budget',
         '1 flow passed only on a retry (flaky)',
       ]);
-      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(3, 6)).toEqual(plain);
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(4, 7)).toEqual(plain);
     });
 
     it('has no INCOMPLETE line for a run that exited 1 (control: the same pages)', () => {
@@ -169,8 +170,8 @@ describe('renderSummaryBox', () => {
   describe('Fix first', () => {
     it.each([
       [3, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3']],
-      [4, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 1 more']],
-      [7, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 4 more']],
+      [4, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 1 more finding']],
+      [7, ['  1. [high] overflow /r1@375: Problem 1', '  2. [high] overflow /r2@375: Problem 2', '  3. [high] overflow /r3@375: Problem 3', '  … and 4 more findings']],
     ])('lists three fixes and counts the rest: %i gating findings', (n, expected) => {
       const list = rows(renderSummaryBox({ report: withGating(n), reportPath: '/r/report.html' }, STYLE_60));
       const at = list.indexOf('Fix first');
@@ -179,7 +180,17 @@ describe('renderSummaryBox', () => {
       expect(list[at + 1 + expected.length]).toBe('Slowest pages');
     });
 
-    it('does not list a suppressed finding that gates, as fixCounts does not count it', () => {
+    // one word, one number: the page and history count cards, so the box does too, and says what its own list counts
+    it('counts cards in Must fix and Should fix, and says that the rest of the list is findings', () => {
+      const report = withGating(5);
+      const one = { ...report, findings: report.findings.map((f) => ({ ...f, groupKey: 'b'.repeat(64) })) };
+      const list = rows(renderSummaryBox({ report: one, reportPath: '/r/report.html' }, STYLE_60));
+
+      expect(list).toContain('Must fix 1   Should fix 0   1 suppressed, 1 baseline');
+      expect(list).toContain('  … and 2 more findings');
+    });
+
+    it('does not list a suppressed finding that gates, and does not count it', () => {
       const report = withGating(2);
       const suppressed = { ...report, findings: [{ ...report.findings[0]!, status: 'suppressed' as const }, report.findings[1]!] };
       const list = rows(renderSummaryBox({ report: suppressed, reportPath: '/r/report.html' }, STYLE_60));
@@ -288,6 +299,22 @@ describe('renderSummaryBox', () => {
       expect(after).toEqual(['\u001b[2m  first warning\u001b[22m', '\u001b[2m  second warning\u001b[22m', 'report: /r/report.html']);
       // the box no longer sends the reader to --verbose
       expect(rows(renderSummaryBox({ report: failing(), reportPath: '/r/report.html', verbose: true }, STYLE_60))).toContain('2 warnings (listed below)');
+    });
+  });
+
+  describe('a skipped step (D437)', () => {
+    it('is named in the box with why it was not run', () => {
+      const report: Report = {
+        ...failing(),
+        flows: [
+          {
+            specId: 's', route: '/cart', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 1, modelCalls: 0, durationMs: 1,
+            steps: [{ index: 0, text: 'Click go', status: 'skipped-no-model', reason: 'gone' }],
+          },
+        ],
+      };
+
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60))).toContain('skipped step: /cart f, step 1 "Click go": gone');
     });
   });
 
@@ -565,14 +592,14 @@ describe('renderSummaryBox', () => {
     const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, style);
     const more = lines.find((l) => l.includes('and 2 more'));
 
-    expect(more).toBe(`|   ... and 2 more${' '.repeat(40)} |`);
+    expect(more).toBe(`|   ... and 2 more findings${' '.repeat(31)} |`);
     expect(lines.join('\n')).not.toContain('…');
   });
 
   it('the same line keeps the ellipsis on a unicode terminal (control)', () => {
     const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, STYLE_60);
 
-    expect(lines.find((l) => l.includes('and 2 more'))).toContain('  … and 2 more');
+    expect(lines.find((l) => l.includes('and 2 more'))).toContain('  … and 2 more findings');
   });
 
   // final review (cli F2): the plain layout prints the shareable path through plainLine; the box printed the raw bytes below its edge

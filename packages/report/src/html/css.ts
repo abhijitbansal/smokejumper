@@ -214,10 +214,10 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings pre{margin:0}
 /* a card of several pages (D414): what differs between them is swapped whole; in the list of the More fold the wrapper of one page takes no box of its own */
 #findings .more dl>div{display:contents}
-#findings .also{margin-top:8px}
-#findings .also summary{cursor:pointer}
-#findings .also ul{margin:6px 0 0;padding-left:1.3em}
-#findings .also a{display:inline-block;min-height:24px}
+#findings .also,#overview .also{margin-top:8px}
+#findings .also summary,#overview .also summary{cursor:pointer}
+#findings .also ul,#overview .also ul{margin:6px 0 0;padding-left:1.3em}
+#findings .also a,#overview .also a{display:inline-block;min-height:24px}
 /* the Ignore button, its choices and the bar of the chosen findings (D413); the bar stays at the foot of the window while the tab scrolls */
 #findings .ig,#findings .ig>span{display:flex;flex-wrap:wrap;gap:8px}
 #findings .ig{margin-top:10px}
@@ -298,6 +298,33 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .how,#anomalies .how,#review .cov{margin:8px 0 0;padding-left:1.3em}
 #review .how li,#anomalies .how li,#review .cov li{margin:4px 0;color:var(--muted)}
 #review .cov li{color:inherit}
+#review .small-things{margin-top:20px}
+#review .small-things>summary{cursor:pointer;font-weight:700}
+.small-print{display:none}
+/* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
+   clipped, not removed, for a screen reader. */
+.stack-narrow{display:none}
+@media screen and (max-width:899px){
+#review table.stack{display:block;min-width:0}
+#review table.stack caption,#review table.stack tbody{display:block}
+#review table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+#review table.stack tr{display:flex;flex-wrap:wrap;column-gap:10px;margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#review table.stack td{flex:0 0 100%;min-width:0;padding:2px 0;border:0;white-space:normal;overflow-wrap:anywhere}
+#review table.stack td code{word-break:break-all;overflow-wrap:anywhere}
+#review table.stack td:empty{display:none}
+#review table.stack td p{margin:4px 0 0}
+#review table.stack .stack-wide{display:none}
+#review table.stack .stack-narrow{display:block}
+/* a suggestion: its title first, then route and kind on one line where they fit */
+#review table.stack-findings td:nth-child(3){order:-2;font-size:1rem;font-weight:700}
+#review table.stack-findings td:nth-child(-n+2){order:-1;flex:0 1 auto}
+#review table.stack-findings td:nth-child(5)::before{content:"Evidence: " / ""}
+/* a verdict: its invariant first, then route and verdict */
+#review table.stack-verdicts td:nth-child(2){order:-2;font-weight:700}
+#review table.stack-verdicts td:nth-child(1),#review table.stack-verdicts td:nth-child(3){order:-1;flex:0 1 auto}
+#review table.stack-verdicts td:nth-child(4)::before{content:"Reason: " / ""}
+#review table.stack-verdicts td:nth-child(5)::before{content:"Evidence: " / ""}
+}
 /* Performance: the verdict, the slow rows and the measures. A limit that went over is its word and its shape (a box that is filled, or has a fail flag) as well as a colour; the colours are tokens. */
 #performance [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #performance .intro{margin:6px 0 0;color:var(--muted)}
@@ -396,13 +423,17 @@ h2{margin-top:12px}
 #overview [data-verdict="pass"]{color:var(--sj-pass)}
 #overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
 #overview .cause,#overview .covered{margin:6px 0 0;color:var(--muted)}
+#overview .rules>p{display:inline;margin:0}
+#overview .rules>details{display:inline-block;margin:0;vertical-align:top}
 #overview [data-part="dirty"],#overview [data-part="not-compared"]{margin-left:12px;font-weight:600;color:var(--ink)}
 #overview .signals,#overview .ai-rows,#overview .limits{list-style:none;margin:10px 0 0;padding:0}
 #overview .signals li,#overview .ai-rows li,#overview .limits li{padding:7px 0;border-bottom:1px solid var(--hair)}
 #overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
-#overview [data-part="ai-line"] b,#overview [data-state] b{color:var(--sj-ai)}
+#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
+/* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
+#overview [data-part="judged-names"],#overview [data-part="judged-names"]+[data-part="more-rules"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
 #overview [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #overview [data-part="all-clear"] p{margin:20px 0 0;font-size:20px;font-weight:700;color:var(--sj-pass)}
@@ -412,6 +443,7 @@ h2{margin-top:12px}
 #overview .fixes h3{margin:6px 0 2px;font-size:19px;line-height:1.25}
 #overview .fixes p{margin:2px 0}
 #overview .fixes .todo{color:var(--muted)}
+#overview .fixes .also li{padding:0;border-top:0}
 #overview .more{margin:10px 0 0}
 #overview table.kinds,#overview table.routes-count{min-width:0}
 #overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
@@ -468,18 +500,24 @@ h1{font-size:22px}
 #overview [data-part="verdict"]{gap:0 10px}
 #overview [data-part="verdict"] svg{width:32px;height:32px}
 #overview [data-part="verdict"] span{font-size:20px}
-#overview [data-part="secret-callout"]{margin-top:12px;padding:10px 12px}
+#overview [data-part="secret-callout"]{margin-top:10px;padding:8px 12px}
+#overview [data-part="secret-callout"] h2{margin-bottom:2px}
+#overview [data-part="secret-callout"] p,#overview [data-part="secret-callout"] ul{margin-top:2px;margin-bottom:2px}
 .tabs a{padding:6px 9px}
 #overview .fixes li{padding:8px 0}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
+#overview [data-field="judgments"] [data-part="rule-names"],#overview [data-field="judgments"]+[data-part="more-rules"]{display:none}
+#overview [data-part="judged-names"]{display:block;margin-top:12px}
+#overview [data-part="judged-names"]+[data-part="more-rules"]{display:block}
 }
 ${COMPARE_CSS}
 @media print{
-/* a closed fold does not print: the setup prints from its second copy, open */
-.rs-all{display:none}
+/* a closed fold does not print: the setup and the small things of the review print from a second copy, open */
+.rs-all,#review .small-things{display:none}
 .rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
+.small-print{display:block}
 .tab[hidden]{display:block!important}
 .tools{display:none}
 .tabs-next{display:none}

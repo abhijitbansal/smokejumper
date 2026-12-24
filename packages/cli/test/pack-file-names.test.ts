@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
@@ -6,6 +6,7 @@ import { pageKey, type JudgeInput, type PageResult, type Report } from '@smokeju
 import { parseSpec } from '@smokejumper/spec';
 import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
 import { buildJudgeSection } from '../src/commands/review-judge';
+import { checkNamedPath, withoutLinkedFiles } from '../src/commands/review-paths';
 import { entry, pageOf, reportOf as runReport, writeRun } from './analyze-fixture';
 import { analyze, statsOf } from './analyze-shared';
 import { project, report, review } from './review-shared';
@@ -51,6 +52,34 @@ describe('the review pack names only files whose names the tool could have writt
     expect(md).toContain('- A file name report.json gives for this route was not usable: that file is not in this pack.');
     expect(md).not.toContain('none was saved');
     expect(md + JSON.stringify(built)).not.toContain('has said yes');
+  });
+
+  it.each([
+    ['screenshots/a@375-part1.png', true],
+    ['screenshots/a-1b2c@1440-part3.png', true],
+    ['screenshots/a@375-part0.png', false],
+    ['screenshots/a@375-part10.png', true],
+    ['screenshots/a@375-part11.png', false],
+    ['screenshots/a@375-part01.png', false],
+    ['screenshots/a@375-part1-full.png', false],
+    [`screenshots/a@375-part1 ${HOSTILE}.png`, false],
+  ])('takes %s as a slice name: %s', (file, usable) => {
+    expect(checkNamedPath(file, 'screenshot')).toEqual(usable ? { path: file } : { problem: NOT_USABLE });
+  });
+
+  it('drops a slice that is a link out of the run', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    await writeFile(join(outside, 'secret.png'), 'x');
+    const runDir = await makeTempDir('sj-run-');
+    await mkdir(join(runDir, 'screenshots'));
+    await writeFile(join(runDir, 'screenshots/a@375-part1.png'), 'x');
+    await symlink(join(outside, 'secret.png'), join(runDir, 'screenshots/a@375-part2.png'));
+    const screenshotParts = ['screenshots/a@375-part1.png', 'screenshots/a@375-part2.png'];
+
+    const linked = await withoutLinkedFiles(reportOf([pg('/a', 375, { screenshotParts })]), runDir);
+
+    expect(linked.report.pages[0]?.screenshotParts).toEqual(['screenshots/a@375-part1.png']);
+    expect(linked.warnings).toEqual(['/a at 375: screenshots/a@375-part2.png: resolves outside the run folder and is left out of the pack']);
   });
 
   it('says nothing about file names when every one is usable', () => {
@@ -115,6 +144,26 @@ describe('the invariants of a review pack', () => {
   // a `.md` spec is named by its file, which may hold any character: the run names the judge's files after it
   it('takes the files named after a spec of the project whose file name is not a slug', () => {
     expect(section('Check Out').invariants.map((e) => e.screenshot)).toEqual([join(RUN_DIR, 'screenshots/Check Out-judge.png')]);
+    const narrow = { viewport: 375, screenshot: 'screenshots/Check Out-judge-narrow.png' };
+    expect(section('Check Out', { narrow }).invariants[0]?.narrow?.screenshot).toBe(join(RUN_DIR, narrow.screenshot));
+  });
+
+  // D444: the narrow picture is one more path of report.json
+  it('drops a narrow picture that is a link out of the run, keeps the entry and says so', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    await writeFile(join(outside, 'secret.png'), 'x');
+    const runDir = await makeTempDir('sj-run-');
+    await mkdir(join(runDir, 'screenshots'));
+    await mkdir(join(runDir, 'snapshots'));
+    await writeFile(join(runDir, 'screenshots/cart-judge.png'), 'x');
+    await writeFile(join(runDir, 'snapshots/cart-judge.yml'), 'x');
+    await symlink(join(outside, 'secret.png'), join(runDir, 'screenshots/cart-judge-narrow.png'));
+    const judged = input('cart', { narrow: { viewport: 375, screenshot: 'screenshots/cart-judge-narrow.png' } });
+
+    const linked = await withoutLinkedFiles({ ...richReport(), pages: [], judgeInputs: [judged] }, runDir);
+
+    expect(linked.report.judgeInputs).toEqual([input('cart')]);
+    expect(linked.warnings).toEqual(['spec cart: screenshots/cart-judge-narrow.png: resolves outside the run folder and is left out of the pack']);
   });
 });
 
@@ -137,14 +186,14 @@ describe('the analyze pack names only files whose names the tool could have writ
     expect(md + json).not.toContain('has said yes');
     expect(md).toContain('  - A file name report.json gives for this page was not usable: that file is not in this pack.');
     // positive control: the page was analyzed
-    expect(md).toContain('- 1440 px: 1 request,');
+    expect(md).toContain('1 request, 1.0 KB, LCP 900 ms');
   });
 
   it('leaves a screenshot with a hostile name out, and names the good files of the page', async () => {
     const { md, json, dir } = await analyzed({ screenshot: `screenshots/${HOSTILE}`, screenshotFull: 'screenshots/a@1440-full.png' });
     expect(md + json).not.toContain('has said yes');
-    expect(md).toContain(`  - Request log: ${join(dir, 'requests/a@1440.json')}`);
-    expect(md).toContain(`  - Full-page screenshot: ${join(dir, 'screenshots/a@1440-full.png')}`);
+    expect(md).toContain('- `/a`: key `a@<width>` at 1440; full-page at 1440;');
+    expect(md).toContain(`\`requests/a@1440.json\` is the file \`${join(dir, 'requests/a@1440.json')}\``);
     expect(md).toContain('  - A file name report.json gives for this page was not usable: that file is not in this pack.');
   });
 
@@ -206,8 +255,11 @@ describe('the analyze pack quotes the text of a request log', () => {
 
   async function packOf(over: Parameters<typeof entry>[0]) {
     const cwd = await makeTempDir('sj-names-');
-    const dir = await writeRun(join(cwd, '.smokejumper', 'runs'), ID, runReport(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry(over), entry(over)] });
-    await analyze(cwd, ['--no-compare']);
+    const runs = join(cwd, '.smokejumper', 'runs');
+    // an earlier run with another call, so that the route is flagged and its calls are listed
+    await writeRun(runs, '20261212-100000-a1b0', runReport('20261212-100000-a1b0', [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry({ url: 'http://localhost:3000/y' })] });
+    const dir = await writeRun(runs, ID, runReport(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry(over), entry(over)] });
+    await analyze(cwd, []);
     return (await readFile(join(dir, 'analysis', 'pack.md'), 'utf8')).split('\n');
   }
 

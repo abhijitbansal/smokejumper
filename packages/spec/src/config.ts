@@ -39,6 +39,31 @@ export const DEFAULT_LOGIN_PATHS: readonly string[] = [
   '/api/auth/signin/**',
 ];
 
+/** The values of `action` that make a plain GET do something; `?action=view` or `?action=history` is an ordinary page. */
+const ACTING_VALUES = ['delete', 'remove', 'add', 'empty', 'clear', 'logout', 'signout', 'cancel', 'unsubscribe', 'buy'];
+
+/**
+ * Query parameters that make a plain GET do something (`crawl.excludeQuery`, D438): a link with one is neither visited
+ * nor requested by the link check. An entry is a name, whatever its value, or `name=value`. A list in the config replaces
+ * this one.
+ */
+export const DEFAULT_EXCLUDE_QUERY: readonly string[] = ['add-to-cart', 'addtocart', 'add_to_cart', 'remove_item', 'delete', ...ACTING_VALUES.map((value) => `action=${value}`)];
+
+/** A parameter name in lower case and without its `[...]` suffixes: `action[]` is `action`. */
+const bareName = (name: string): string => name.toLowerCase().replace(/(?:\[[^[\]]*\])+$/, '');
+
+/** Whether `url` carries what `entries` lists: a parameter by its whole name, or a name with one value, in any case. */
+export function hasListedQuery(url: URL, entries: readonly string[]): boolean {
+  if (entries.length === 0 || url.search === '') return false;
+  const listed = new Set(
+    entries.map((entry) => {
+      const [name = '', ...value] = entry.split('=');
+      return value.length === 0 ? bareName(name) : `${bareName(name)}=${value.join('=').toLowerCase()}`;
+    }),
+  );
+  return [...url.searchParams].some(([name, value]) => listed.has(bareName(name)) || listed.has(`${bareName(name)}=${value.toLowerCase()}`));
+}
+
 export interface ModelPricing {
   inputPerMTok: number;
   outputPerMTok: number;
@@ -88,7 +113,7 @@ export interface ResolvedConfig {
   };
   cache: { dir: string };
   budget: { maxUsdPerRun: number; maxMinutes: number };
-  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; auth?: string };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; excludeQuery: string[]; robots: 'auto' | 'respect' | 'ignore'; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
@@ -148,7 +173,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
-  crawl: ['maxPages', 'sameOrigin', 'exclude', 'auth'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude', 'excludeQuery', 'robots', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
@@ -386,6 +411,8 @@ export const ConfigSchema = z.object({
       maxPages: z.number().int().min(1).max(1000).default(50),
       sameOrigin: z.literal(true).default(true),
       exclude: z.array(z.string().min(1)).default([]),
+      excludeQuery: z.array(z.string().min(1)).default([...DEFAULT_EXCLUDE_QUERY]),
+      robots: z.enum(['auto', 'respect', 'ignore']).default('auto'),
       auth: z.string().min(1).optional(),
     })
     .prefault({}),

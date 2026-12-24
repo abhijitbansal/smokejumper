@@ -46,6 +46,8 @@ export const MAX_LOG_FILE_BYTES = 15 * 1024 * 1024;
 
 const INVALID_ID = 'the run id is not valid';
 const FILE_SUFFIX = '.jsonl';
+/** How often a log with no run folder draws an id before it gives up. */
+const MAX_ID_DRAWS = 5;
 /** read and write for the owner only, whatever the umask */
 const FILE_MODE = 0o600;
 
@@ -198,7 +200,7 @@ class FileRunLog implements RunLog {
       if (this.input.why !== undefined) this.warnOnce(this.input.why);
       return false;
     }
-    const id = getId();
+    let id = getId();
     if (!RUN_ID_PATTERN.test(id)) {
       this.fail(INVALID_ID, false);
       return false;
@@ -208,12 +210,20 @@ class FileRunLog implements RunLog {
       this.fail(prepared.why, false);
       return false;
     }
-    const path = join(dir, `${id}${FILE_SUFFIX}`);
-    try {
-      this.fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), FILE_MODE);
-    } catch (e) {
-      this.fail(errorCode(e), false);
-      return false;
+    let path = '';
+    for (let draws = 1; this.fd === null; draws += 1) {
+      path = join(dir, `${id}${FILE_SUFFIX}`);
+      try {
+        this.fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), FILE_MODE);
+      } catch (e) {
+        // two commands of one second can draw the same id: a log with no run folder takes another one, never the file of the other
+        const again = atEnd && draws < MAX_ID_DRAWS && errorCode(e) === 'EEXIST' ? getId() : null;
+        if (again === null || !RUN_ID_PATTERN.test(again)) {
+          this.fail(errorCode(e), false);
+          return false;
+        }
+        id = again;
+      }
     }
     this.file = path;
     const backlog = this.held;

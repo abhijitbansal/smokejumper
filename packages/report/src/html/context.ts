@@ -1,6 +1,7 @@
 import type { Report } from '@smokejumper/core';
 import { groupFindings, type FindingGroup } from '../groups';
 import type { ReportExtras } from './extras';
+import { shownReport } from './shown';
 
 /** The tabs in the order of the index; each id is also the id of its section. */
 export const TAB_IDS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
@@ -26,7 +27,8 @@ export interface PageCtx {
 }
 
 export function buildCtx(report: Report, extras: ReportExtras): PageCtx {
-  return { report, extras, groups: groupFindings(report.findings) };
+  const read = shownReport(report);
+  return { report: read, extras, groups: groupFindings(read.findings) };
 }
 
 export interface Tab {

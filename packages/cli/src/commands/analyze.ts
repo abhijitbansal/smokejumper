@@ -1,12 +1,14 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
-import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
+import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Finding, type ReadAnomaly, type Report, type StoredAnomaly } from '@smokejumper/core';
+import { renderAnomaliesMarkdown, spliceAnomalies } from '@smokejumper/report';
 import { loadSpecs } from '@smokejumper/spec';
+import { renderHtml } from '../report-page';
 import { buildStats, renderFlagTable } from '../analyze/flags';
+import { codeRepeatOf } from '../analyze/repeats';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
-import { readRunPages } from '../analyze/read-run';
+import { readJourneyLogs, readRunPages } from '../analyze/read-run';
 import { scanFor } from '../compare/extras';
 import type { AnalysisStats } from '../analyze/types';
 import { givenFlags, type GivenFlag } from '../given-flags';
@@ -18,6 +20,8 @@ import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
+import { sentence } from './review-repeats';
+import { siteValue } from './review-paths';
 import { analysisStatsOf, comparedPagesOf, comparedRunOf, defaultCompare, type ScanCompare } from './run-scan';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { withShareCopies } from './share-copy';
@@ -73,7 +77,7 @@ async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string,
   if ('error' in read) return { ok: false, code: usageError(io, `--compare: ${read.error}`) };
   const report = redactDeep(read.report);
   const pages = await comparedPagesOf(found.dir, report, warn);
-  return { ok: true, input: { run: comparedRunOf(report, found.ref), how: 'flag', pages }, note: '', label: found.ref ?? found.dir };
+  return { ok: true, input: { run: comparedRunOf(report, found.ref), how: 'flag', dir: found.dir, pages }, note: '', label: found.ref ?? found.dir };
 }
 
 async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: Report, warn: (text: string) => void): Promise<Compared> {
@@ -128,6 +132,20 @@ const json = (value: unknown): string => `${JSON.stringify(redactDeep(value), nu
 
 const MAX_ERRORS_SHOWN = 50;
 const SEVERITY_RANK: Record<StoredAnomaly['severity'], number> = { high: 0, medium: 1, low: 2 };
+
+/**
+ * Whether the pack of the run was written before an answer named a cause: its answer schema asks for a title and for no
+ * cause. An answer written for that pack must still attach. With no schema that says so, a cause is asked for.
+ */
+async function packAsksNoCause(dir: string): Promise<boolean> {
+  try {
+    const schema = JSON.parse(await readRunFile(dir, join('analysis', 'anomalies.schema.json'))) as { properties?: { anomalies?: { items?: { properties?: object } } } };
+    const fields = schema.properties?.anomalies?.items?.properties;
+    return fields !== undefined && 'title' in fields && !('cause' in fields);
+  } catch {
+    return false;
+  }
+}
 
 /** The anomalies by severity, high first, then in the order of the answer (`sort` is stable). */
 const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [...anomalies].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
@@ -194,6 +212,26 @@ async function readSummary(dir: string, io: Io): Promise<{ summary: string | nul
   }
 }
 
+/** A line for each anomaly that a code check of the run also reports (`codeRepeatOf`). */
+function alsoReported(anomalies: readonly ReadAnomaly[], findings: readonly Finding[]): string[] {
+  return anomalies.flatMap((anomaly, i) => {
+    const check = codeRepeatOf(anomaly, findings);
+    if (check === undefined) return [];
+    return [`anomalies[${i}] "${plainLine(anomaly.title)}" (${plainLine(anomaly.route)}): also reported by check ${check.source}: ${siteValue(check.message)}`];
+  });
+}
+
+/** An anomaly as report.json holds it: why it happens stands behind what happens, so every reader of the report has it. */
+const withCause = ({ cause, evidence, ...anomaly }: ReadAnomaly) => ({ ...anomaly, evidence: cause === undefined ? evidence : `${sentence(evidence)} Why: ${cause}` });
+
+function sayAttached(io: Io, answered: readonly ReadAnomaly[], alsoBy: readonly string[], options: AnalyzeOptions): void {
+  if (options.quiet === true) return;
+  for (const line of alsoBy) io.err(`${line}\n`);
+  const uncaused = answered.filter((a) => a.cause === undefined).length;
+  const note = uncaused === 0 ? '' : ` (${uncaused} without a cause: the pack of this run was written before answers named one)`;
+  io.err(`attached ${answered.length} ${answered.length === 1 ? 'anomaly' : 'anomalies'}${note}\n`);
+}
+
 /**
  * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
  * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
@@ -207,18 +245,20 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   const { answerFile, answer, pack } = inputs;
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable });
+  const causeOptional = await packAsksNoCause(dir);
+  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable, causeOptional });
   if (!checked.ok) {
     const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
     const more = checked.errors.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid analysis answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
+  const alsoBy = alsoReported(checked.answer.anomalies, report.findings);
   const analysis = {
     reviewer: checked.answer.reviewer,
     ingestedAt: new Date().toISOString(),
     // pack.json is input too (a downloaded artifact, a hand edit): its text is redacted like the answer's
     compare: pack.compare === null ? null : redactText(pack.compare),
-    anomalies: bySeverity(checked.answer.anomalies),
+    anomalies: bySeverity(checked.answer.anomalies.map(withCause)),
   };
   const next = { ...raw, analysis };
   const files: Array<readonly [string, string]> = [];
@@ -232,6 +272,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
+  sayAttached(io, checked.answer.anomalies, alsoBy, options);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }
@@ -259,6 +300,7 @@ async function writeAnalysis(
   report: Report,
   raw: Record<string, unknown>,
   stats: AnalysisStats,
+  compared: ScanCompare | null,
   options: AnalyzeOptions,
   io: Io,
 ): Promise<number> {
@@ -266,7 +308,9 @@ async function writeAnalysis(
   const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, (text) => io.err(`warning: ${plainLine(text)}\n`));
   const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
   if (!print) {
-    const pack = buildAnalysisPack(stats, run.dir, purposes);
+    const journeys = await readJourneyLogs(run.dir, report);
+    for (const text of journeys.warnings) io.err(`warning: ${plainLine(text)}\n`);
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs);
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],
@@ -343,7 +387,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       compare: compared.input,
       ...(compared.input === null ? { compareNote: compared.note } : {}),
     });
-    const failed = await writeAnalysis(run, report, read.raw, stats, options, io);
+    const failed = await writeAnalysis(run, report, read.raw, stats, compared.input, options, io);
     if (failed !== 0) return failed;
     const print = options.print === true;
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));

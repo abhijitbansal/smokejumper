@@ -7,8 +7,8 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 
 [![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
-- **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
-- **A report that says what to fix first.** A card per finding says what to do; known secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
+- **No specs to start.** `smokejumper crawl <url>` checks every page your links reach, but follows no link that acts, such as `?add-to-cart=5`. The [showcase site][site] shows a run.
+- **A report that says what to fix first.** A card per finding names the element and the fix; known secrets are masked. It shows the run setup, and what is new, fixed or slower since an earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
@@ -22,8 +22,9 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load over 10 s twice, or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
+| `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
 ## Install
@@ -65,7 +66,7 @@ checks:
 | --- | --- |
 | `smokejumper init` | Write the config with every setting at its default, commented out, the specs folder and `.gitignore` lines; never overwrites. |
 | `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
-| `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
+| `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. On a site that is not yours it obeys `robots.txt`. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
@@ -103,10 +104,25 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 | 0 | Pass: no gating findings. |
 | 1 | At least one gating finding (it outranks a budget stop: a run with both exits 1). For `auth`: nothing was saved. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
-| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); a crawl could not read the links of its start page, or every link of a signed-in crawl was sent to another site; a flow of an approved spec had no model or cached action to run it with; or `run --changed` had only new routes and no page of them could be opened. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
+| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); a crawl could not read the links of its start page, every link of a signed-in crawl was sent to another site, or the site refused a page of a crawl (403 or 429); a flow of an approved spec had no model or cached action to run it with; or `run --changed` had only new routes and no page of them could be opened. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
 ## What changed
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.5.0
+
+- **Better than 0.4.0 on the same nine public sites:** "Must fix" went from 49 problems, about half of them false, to 15 with none false. The whole list went from 2,940 to 805.
+- **Score: 71 of 100 on those nine sites,** 64 when a repeated fault counts once. We tuned on them, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **On five sites it had never seen,** 36 of 85 "Must fix" rows were real, 47 trivial and 2 false. 28 of the 36 were one fault, listed once per page and message.
+- **Fixed: fewer false alarms.** One wide element is one problem. A picture is "too large" only when 100 KB can be saved, and missing security headers count only where there is something to protect.
+- **Fixed: what other sites refuse.** A site that refuses the crawler reads "not checked", not broken. A file another site refuses, or a 401 with no sign-in, no longer fails a run.
+- **New: apps behind `#/`.** A crawl visits pages such as `/#/products`, and spends its page limit on one spelling and one language of each page.
+- **New: layout tips and a visual pass.** The report names a box that covers text or a button. Your agent looks at pictures of the whole page, and one fault on several pages is one finding.
+- **New: clearer cards, worst first.** "Fix these first" starts with what breaks for a visitor and names the element. Accessibility cards say what to change, such as a colour that can be read.
+- **Changed: safer crawls.** A crawl skips links that act, such as `add-to-cart`, and obeys the `robots.txt` of a site that is not your base URL (`--ignore-robots` turns that off).
+- **Fixed: user journeys.** A click that opens a new tab is followed, `Click "Save"` presses the button and not a heading, and `URL contains /page` also holds on `/page.html`.
+- **Changed:** problems that one change would fix are one row. What you ignored stays ignored; save an `everywhere` entry again before the next release.
+- **Changed: slow pages.** A page over 10 s is loaded again, and fails only when slow both times. Full-page pictures scroll first, which adds about 2.5 seconds to a long page.
 
 ### 0.4.0
 

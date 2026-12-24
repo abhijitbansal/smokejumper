@@ -8,6 +8,8 @@ import {
   cleanMarkDetail,
   ConfigError,
   listSpecIds,
+  parseSpec,
+  parseSpecsYaml,
   readSpecFileBytes,
   serializeSpec,
   specEntry,
@@ -282,4 +284,26 @@ export async function writeDrafts(args: WriteDraftsArgs): Promise<WrittenDraft[]
     written.push({ file: relative(root, join(specsDir, `${id}.md`)), route: p.route, id, format: 'md' });
   }
   return written;
+}
+
+/**
+ * Throws when the spec a draft becomes does not parse: a `.md` file as it will be written, with its legend and marks, a YAML
+ * draft as the entry of a specs file as it will be written. It checks the text that is written, not a look-alike.
+ */
+export function checkDraftParses(
+  project: { specsDir: string; root: string; baseURL: string },
+  route: string,
+  draft: DraftSpecResult,
+  format: DraftFormat | undefined,
+  mark: { who: DraftWho; day: string },
+): void {
+  const { baseURL, specsDir, root } = project;
+  if (draftFormat(draft, format) === 'md') {
+    parseSpec(draftText(baseURL, route, draft, mark.who, mark.day), join(specsDir, 'draft.md'), specsDir);
+    return;
+  }
+  const file = join(specsDir, SPECS_YAML_FILE);
+  const text = appendDraftEntries('', [{ id: 'draft', route, draft }], baseURL, mark.who, mark.day, file);
+  const [error] = parseSpecsYaml(text, file, root).errors;
+  if (error !== undefined) throw error;
 }

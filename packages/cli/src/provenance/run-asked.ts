@@ -3,8 +3,9 @@
 // limits of the schema. The digest is made of the whole masked content before that cut, so a change past a cut is still seen.
 import { createHash } from 'node:crypto';
 import { redactDeep, type AskedSpec, type RunAsked, type SpecTarget } from '@smokejumper/core';
-import { matchesRouteGlobs, resolveSpecUrl, type ChecksConfig, type Spec, type Suppression } from '@smokejumper/spec';
+import { resolveSpecUrl, type ChecksConfig, type Spec, type Suppression } from '@smokejumper/spec';
 import { errorText } from '../error-text';
+import { excludesAddress } from '../exclude';
 import type { Scrub } from './known-secrets';
 
 export interface RunAskedInput {
@@ -68,7 +69,7 @@ function digestOf(content: Content, { url, auth, crossOrigin }: ReturnType<typeo
 
 function runOf(spec: Spec, input: RunAskedInput, chosen: ReadonlySet<string>): AskedSpec['run'] {
   const { route, url } = spec.frontmatter;
-  if (matchesRouteGlobs(input.excludes, route, new URL(resolveSpecUrl(input.baseURL, url ?? route)).pathname)) return 'excluded';
+  if (excludesAddress(input.excludes, route, new URL(resolveSpecUrl(input.baseURL, url ?? route)))) return 'excluded';
   return input.mode === 'crawl' || chosen.has(spec.id) ? 'yes' : 'not-chosen';
 }
 

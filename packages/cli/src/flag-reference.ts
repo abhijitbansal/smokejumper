@@ -43,6 +43,7 @@ export const FLAG_REFERENCE: readonly FlagRow[] = [
   { flag: '--viewports', report: 'value', elsewhere: 'same' },
   { flag: '--project', report: 'value', elsewhere: 'none' },
   { flag: '--auth', report: 'value', elsewhere: 'none' },
+  { flag: '--ignore-robots', report: 'value', elsewhere: 'same' },
   { flag: '--crawl', report: 'origin', elsewhere: 'none' },
   { flag: '--prune', report: 'value', elsewhere: 'none' },
 ];

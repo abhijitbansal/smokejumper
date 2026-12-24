@@ -20,6 +20,7 @@ import {
   countRun,
   createRunDir,
   DEFAULT_EXCLUDES,
+  addressHasUserInfo,
   executeRun,
   hasHttpAccess,
   InfraError,
@@ -32,6 +33,7 @@ import {
   silentLogger,
   pageLimitSentence,
   leftOutPaths,
+  wasRefused,
   type AuthStates,
   type Baseline,
   type FlowExecutor,
@@ -45,7 +47,8 @@ import {
   type SpecTarget,
   type ReportMeta,
 } from '@smokejumper/core';
-import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
+import { chosenRun, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
+import { renderHtml } from '../report-page';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
@@ -55,7 +58,7 @@ import { draftInOwnBrowser, NO_BROWSER } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
 import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
-import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
+import { excludedSentence, leftOutRoute, queryExcludedSentence, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
 import { runUser } from './run-name';
@@ -77,8 +80,10 @@ import {
   loadLighthouse,
   requestKey,
   runLighthouse,
+  SKIP_ADDRESS,
   SKIP_HTTP,
   SKIP_NO_PORT,
+  SKIP_REFUSED,
   type LighthouseRun,
 } from '../lighthouse';
 import { incompleteReasons } from '../incomplete';
@@ -117,15 +122,16 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
 }
 
 /**
- * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
- * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
+ * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials`, or whose address holds a
+ * user or password (D455), never requests a logout or delete path or an excluded one (D304), and the check would send them to
+ * a start URL that admission refuses afterwards:
  * the origin's root answers instead, and admission then refuses the start with its own message. A page that `exclude` names
  * is not asked for either, with or without access (D412): the root, or else a page of the run (`pages`), answers for it.
  * When all of them are left out, the root is asked.
  */
 export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = [], pages: readonly string[] = []): string {
   const { origin } = new URL(url);
-  const sends = hasHttpAccess(config.http);
+  const sends = hasHttpAccess(config.http) || [url, config.baseURL].some(addressHasUserInfo);
   const skipped = (path: string): boolean => sends && (isDestructivePath(path) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], path));
   const mayAsk = (candidate: string): boolean => {
     const at = new URL(candidate);
@@ -330,8 +336,9 @@ function draftSpecsWarning(specs: readonly Spec[]): string | null {
 /**
  * Lighthouse on the pages of a finished run: each result goes on its page entry and every skip is a warning, never a
  * different exit code. It never throws, so a Lighthouse problem cannot cost the report of a run that has finished.
+ * A run in which the site refused a page gets none: the site is not asked for its pages again (D451).
  */
-async function addLighthouse(input: {
+export async function addLighthouse(input: {
   args: ExecuteArgs;
   run: LighthouseRun;
   blockedByHttp: boolean;
@@ -346,7 +353,8 @@ async function addLighthouse(input: {
   const targets = lighthouseTargets(outcome.pages, formFactor);
   // nothing loaded (a crashed run never gets here): nothing to measure and nothing to say
   if (targets.length === 0) return outcome;
-  if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, SKIP_HTTP] };
+  if (outcome.pages.some(wasRefused)) return { ...outcome, warnings: [...outcome.warnings, SKIP_REFUSED] };
+  if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, hasHttpAccess(args.config.http) ? SKIP_HTTP : SKIP_ADDRESS] };
   if (input.cdpPort === null) return { ...outcome, warnings: [...outcome.warnings, SKIP_NO_PORT] };
   try {
     const { byKey, warnings } = await runLighthouse({
@@ -464,14 +472,15 @@ async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<R
   assertConfigAppVersion(config);
   const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
   const lighthouse = lighthouseOn && !nothingToRun ? await loadLighthouse() : null;
-  // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
-  // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
-  const blockedByHttp = hasHttpAccess(config.http);
+  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
+  // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's
+  // tab, and that tab has no logout guard for a password in an address (D455): known now, so no DevTools port is opened for a run
+  // that skips Lighthouse anyway
+  const blockedByHttp = hasHttpAccess(config.http) || [args.baseURL, args.reachableURL, ...pages].some(addressHasUserInfo);
   // an ignore file that cannot be used stops the command before a browser starts (D413)
   const ignores = await runIgnores(args);
   // the same for a baseline that cannot be read: found after the passes it would cost the report of the whole run
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
-  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
   return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores, baseline };
 }
@@ -519,6 +528,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     specs: args.specs,
     excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
     ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
+    excludeQuery: config.crawl.excludeQuery,
     concurrency: config.concurrency,
     loginPaths: config.loginPaths,
     http: config.http,
@@ -730,8 +740,9 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const limit = report.run.crawl;
   if (limit && limit.moreFound > 0 && !setup.cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
   // how much was left out on purpose, so that a PASS is not read as covering it (D412)
-  const leftOut = excludedSentence(report.run.excluded, args.exclusion?.by ?? '');
-  if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  for (const leftOut of [excludedSentence(report.run.excluded, args.exclusion?.by ?? ''), queryExcludedSentence(report.run.excluded)]) {
+    if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  }
   const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
   if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page

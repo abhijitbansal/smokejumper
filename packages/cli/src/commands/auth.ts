@@ -162,6 +162,7 @@ async function save(
     state,
     loginPaths: config.loginPaths,
     http: config.http,
+    excludeQuery: config.crawl.excludeQuery,
     // `login` reads IndexedDB and `from-chrome` does not (D278)
     indexedDB: source === 'window',
     ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
@@ -402,6 +403,7 @@ async function readAndSave(
       baseURL: target.baseURL,
       loginPaths: target.config.loginPaths,
       http: target.config.http,
+      excludeQuery: target.config.crawl.excludeQuery,
       launch: launchedUntil(signal, deps.launch ?? launchCheckBrowser),
       ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
     });

@@ -63,11 +63,11 @@ describe('compareLines: the short result of a comparison', () => {
     );
     expect(lines.filter((l) => /^[a-z ,]+:/.test(l))).toEqual([
       expect.stringContaining('compare:'),
-      'new: 2 problems',
-      'fixed: 1 problem',
-      'fails the run now, and did not then: 1 problem',
-      'still there: 4 problems',
-      'ignored now: 3 problems',
+      'new: 2 findings',
+      'fixed: 1 finding',
+      'fails the run now, and did not then: 1 finding',
+      'still there: 4 findings',
+      'ignored now: 3 findings',
     ]);
     expect(compareLines(run(), NOW).slice(1)).toEqual(['new: none', 'fixed: none', 'still there: none']);
   });
@@ -75,8 +75,8 @@ describe('compareLines: the short result of a comparison', () => {
   it('finding M6: problems that are ignored now are counted on a line of their own, also when none is still there', () => {
     const only = compareLines(run({ still: 0, nowIgnored: 3 }), NOW);
     expect(only).toContain('still there: none');
-    expect(only).toContain('ignored now: 3 problems');
-    expect(compareLines(run({ nowIgnored: 1 }), NOW)).toContain('ignored now: 1 problem');
+    expect(only).toContain('ignored now: 3 findings');
+    expect(compareLines(run({ nowIgnored: 1 }), NOW)).toContain('ignored now: 1 finding');
     expect(compareLines(run({ still: 2 }), NOW).join('\n')).not.toContain('ignored now');
   });
 
@@ -94,9 +94,9 @@ describe('compareLines: the short result of a comparison', () => {
 
   it('says why a problem is not checked, in words, and what was not compared or not seen', () => {
     const lines = compareLines(run({ notChecked: { problems: 5, pages: 38, widths: 1, checks: 2, flows: 1, rules: 0, cut: 0 }, notCompared: 2, unseen: 3 }), NOW);
-    expect(lines).toContain('not checked in this run: 5 problems; this run did not have 38 pages, 1 screen size on some pages and 2 checks of the earlier run; 1 flow of the earlier run did not run as far');
-    expect(lines).toContain('not compared: 2 problems (a list was cut in one of the runs, or a limit that can hide them differs)');
-    expect(lines).toContain('not seen before: 3 problems (the earlier run did not look for them)');
+    expect(lines).toContain('not checked in this run: 5 findings; this run did not have 38 pages, 1 screen size on some pages and 2 checks of the earlier run; 1 flow of the earlier run did not run as far');
+    expect(lines).toContain('not compared: 2 findings (a list was cut in one of the runs, or a limit that can hide them differs)');
+    expect(lines).toContain('not seen before: 3 findings (the earlier run did not look for them)');
   });
 
   it.each([
@@ -107,7 +107,7 @@ describe('compareLines: the short result of a comparison', () => {
     ['all of it, with a page that this run did not load', { rules: 2, cut: 1, pages: 4, flows: 1 }, 'this run did not have 4 pages of the earlier run; 1 flow of the earlier run did not run as far; 2 rules that were on are off now; a list was cut on 1 route'],
   ])('finding F9: says what this run did less when it has %s, with no problem counted', (_name, over, tail) => {
     const lines = compareLines(run({ notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, ...over } }), NOW);
-    expect(lines).toContain(`not checked in this run: 0 problems; ${tail}`);
+    expect(lines).toContain(`not checked in this run: 0 findings; ${tail}`);
   });
 
   it('finding F9e: says nothing of what was not checked when nothing is missing (control)', () => {

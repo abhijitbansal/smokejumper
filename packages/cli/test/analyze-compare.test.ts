@@ -213,7 +213,7 @@ describe('buildFlags', () => {
   const delta = (over: Partial<PageDelta>): PageDelta => ({
     page: 'a@1440', route: '/a', path: '/a', viewport: 1440,
     requests: { current: 30, previous: 30, delta: 0 }, transferBytes: null, lcpMs: null,
-    endpointsNew: [], endpointsGone: [], statusMix: { current: mix(), previous: mix() }, flags: [], ...over,
+    endpointsNew: [], endpointsGone: [], otherSiteNew: [], otherSiteGone: [], statusMix: { current: mix(), previous: mix() }, flags: [], ...over,
   });
   const all = delta({
     transferBytes: { current: 665_600, previous: 409_600, delta: 256_000 },

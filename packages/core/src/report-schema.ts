@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
-import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
+import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewKnownSchema, storedReviewPageAnswerSchema, storedReviewVisualAnswerSchema } from './review-schema';
 import { GIT_FILE_STATUS, MAX_ASKED_FLOWS, MAX_ASKED_IGNORES, MAX_ASKED_INVARIANTS, MAX_ASKED_SPECS, MAX_ASKED_STEPS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS, MAX_SETTING_ITEMS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
@@ -62,6 +62,7 @@ const runExcluded = z.object({
   paths: z.array(z.string()).max(MAX_EXCLUDED_PATHS),
   more: z.number().int().min(0),
   patternCount: z.number().int().min(0).optional(),
+  byQuery: z.number().int().min(1).optional(),
 });
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -75,6 +76,7 @@ const source = z.enum([
   'vitals',
   'perf',
   'security',
+  'layout',
   'flow',
   'page',
 ]);
@@ -137,6 +139,9 @@ const pageResult = z.object({
   metrics: z.record(z.string(), z.number().nullable()),
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
+  screenshotParts: z.array(reportName).optional(),
+  innerScroller: z.literal(true).optional(),
+  slicesEnd: z.object({ at: z.number().int().positive(), of: z.number().int().positive() }).optional(),
   snapshot: reportName.optional(),
   trace: reportName.optional(),
   requestLog: reportName.optional(),
@@ -154,6 +159,7 @@ const stepResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model']),
   resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
   error: z.string().optional(),
+  reason: z.string().optional(),
 });
 const flowResult = z.object({
   specId: reportName,
@@ -163,6 +169,7 @@ const flowResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error']),
   attempts: z.number(),
   flaky: z.boolean().optional(),
+  draft: z.literal(true).optional(),
   steps: z.array(stepResult),
   expect: z
     .object({
@@ -192,6 +199,10 @@ const judgeInput = z.object({
   screenshot: reportName,
   snapshot: reportName,
   reason: z.enum(['no model', 'budget', 'call failed', 'no verdict']),
+  firstVisit: z.literal(true).optional(),
+  narrow: z
+    .object({ viewport: z.number(), screenshot: reportName, slices: z.object({ screenshots: z.array(reportName), shown: z.number().optional(), of: z.number().optional() }).optional() })
+    .optional(),
 });
 const impact = z.object({
   affected: z.array(reportName),
@@ -229,6 +240,7 @@ export const ReportSchema = z.object({
     httpAccess: z.literal(true).optional(),
     signedIn: z.boolean().optional(),
     crawl:z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
+    startRoute: z.string().optional(),
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
@@ -259,6 +271,7 @@ export const ReportSchema = z.object({
     modelCalls: z.number(),
     costUsd: z.number(),
     budgetExhausted: z.boolean(),
+    draftFailures: z.object({ specs: z.number(), findings: z.number(), journeys: z.number() }).optional(),
   }),
   pages: z.array(pageResult),
   findings: z.array(finding),
@@ -277,6 +290,9 @@ export const ReportSchema = z.object({
       findings: z.array(storedReviewFindingSchema),
       coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
+      answers: z.array(storedReviewVisualAnswerSchema).optional(),
+      pageAnswers: z.array(storedReviewPageAnswerSchema).optional(),
+      known: z.array(storedReviewKnownSchema).optional(),
     })
     .optional(),
   reviewStatus: z.object({ state: z.literal('not-run'), reason: z.enum(['unattended', 'declined']), recordedAt: z.string() }).optional(),

@@ -12,6 +12,8 @@ export const scrubbedPage = (page: Crawled, scrub: Scrub): Crawled => ({
   title: scrub(page.title),
   ariaSnapshot: scrub(page.ariaSnapshot),
   links: page.links.map(scrub),
+  ...(page.newTabLinks === undefined ? {} : { newTabLinks: page.newTabLinks.map(scrub) }),
+  ...(page.narrowHiddenLinks === undefined ? {} : { narrowHiddenLinks: page.narrowHiddenLinks.map(scrub) }),
 });
 
 /** Flows with their steps and expectations masked. A flow id is a name with a shape of its own: it stays, as in a report. */

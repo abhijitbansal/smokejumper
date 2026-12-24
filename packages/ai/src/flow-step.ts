@@ -1,7 +1,9 @@
 import { captureAriaSnapshot, type StepResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
-import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError } from './flow-actions';
+import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError, whyUnresolved } from './flow-actions';
+import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type StepTrace } from './flow-types';
+import { refusingMask } from './mask-answer';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseStepRule } from './rules';
 import { ResolverStepOutputSchema, type Action, type CacheEntry } from './schemas';
@@ -44,10 +46,28 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     return done('failed', resolvedBy, new OffOriginError(origin).message);
   };
 
+  // a tab on another origin, seen between two actions of the step: as deterministic as leaving the app
+  const openedElsewhere = (e: NewTabError, resolvedBy: StepResult['resolvedBy']): StepResult => {
+    trace.offOrigin = true;
+    return done('failed', resolvedBy, e.message);
+  };
+
   // the signed-in guard stopped the step's navigation: deterministic, so no rules, no model, no retry
   const stoppedBy = (e: SafetyStopError, resolvedBy: StepResult['resolvedBy']): StepResult => {
     trace.safetyStopped = true;
     return done('failed', resolvedBy, e.message);
+  };
+
+  // A step that sent something and then failed ends there: another way, or another attempt of the flow, would send it
+  // again, and place an order twice
+  const failedAfterSend = (e: unknown, resolvedBy: StepResult['resolvedBy']): StepResult => {
+    const halted = ctx.halted();
+    if (halted !== null) return stoppedBy(halted, resolvedBy);
+    // what was sent can have left the app without the guard seeing it: a redirect hop is not routed
+    const strayed = ctx.guard.foreignOrigin(ctx.page);
+    if (strayed !== null) return leftApp(strayed, resolvedBy);
+    trace.sent = true;
+    return done('failed', resolvedBy, `${msg(e)}; the step had ${ctx.sent}, so nothing else was tried`);
   };
 
   // A navigation that the guard stopped after an earlier step returned, in another tab, or while the page loaded is on record:
@@ -57,7 +77,7 @@ function stepOutcomes(ctx: FlowRunCtx, trace: StepTrace, st: StepState, key: str
     const halted = ctx.halted();
     return halted === null ? null : stoppedBy(halted, resolvedBy());
   };
-  return { done, remember, leftApp, stoppedBy, resolvedBy, stopBefore };
+  return { done, remember, leftApp, openedElsewhere, stoppedBy, failedAfterSend, resolvedBy, stopBefore };
 }
 type Outcomes = ReturnType<typeof stepOutcomes>;
 
@@ -72,7 +92,9 @@ async function tryCached(ctx: FlowRunCtx, st: StepState, o: Outcomes, cached: Ca
     return o.done('passed', 'cache');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'cache');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'cache');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'cache');
+    if (ctx.sent) return o.failedAfterSend(e, 'cache');
     st.healedFrom = cached.actions;
     st.lastError = msg(e);
     return null;
@@ -83,21 +105,30 @@ async function tryCached(ctx: FlowRunCtx, st: StepState, o: Outcomes, cached: Ca
 async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: string): Promise<StepResult | null> {
   const alternatives = parseStepRule(text);
   if (!alternatives) return null;
-  const alt = await firstResolvable(ctx, alternatives);
-  // the stop can land while the element is looked for; the action is what it would act on (F5)
-  const stoppedWhileLooking = o.stopBefore();
-  if (stoppedWhileLooking !== null) return stoppedWhileLooking;
-  if (!alt) return null;
   try {
+    const alt = await firstResolvable(ctx, alternatives);
+    // the stop can land while the element is looked for; the action is what it would act on (F5)
+    const stoppedWhileLooking = o.stopBefore();
+    if (stoppedWhileLooking !== null) return stoppedWhileLooking;
+    if (!alt) return null;
     const fp = await runActions(ctx, [alt]);
     o.remember([alt], fp, 'rules');
     return o.done(st.healedFrom ? 'healed' : 'passed', 'rules');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'rules');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'rules');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'rules');
+    if (ctx.sent) return o.failedAfterSend(e, 'rules');
     st.lastError = msg(e);
     return null;
   }
+}
+
+/** A step that needs a model and has none: what the rules could not do with it (D437). */
+async function skippedWithReason(ctx: FlowRunCtx, o: Outcomes, text: string): Promise<StepResult> {
+  const alternatives = parseStepRule(text);
+  const reason = alternatives ? await whyUnresolved(ctx, alternatives) : 'this sentence is not one of the step forms';
+  return { ...o.done('skipped-no-model'), ...(reason !== undefined ? { reason } : {}) };
 }
 
 /** The model's actions for a step nothing else could resolve. */
@@ -110,19 +141,21 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   if (!client) {
     if (st.healedFrom) return o.done('failed', undefined, `the cached actions no longer work (${st.lastError}) and no model is configured to heal the step`);
     // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
-    return st.lastError ? o.done('failed', 'rules', st.lastError) : o.done('skipped-no-model');
+    return st.lastError ? o.done('failed', 'rules', st.lastError) : skippedWithReason(ctx, o, text);
   }
   // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
   const strayed = ctx.guard.foreignOrigin(ctx.page);
   if (strayed !== null) return o.leftApp(strayed, o.resolvedBy());
-  const prompt = buildResolverPrompt({
-    mode: 'step',
+  const shown = {
+    mode: 'step' as const,
     text,
     url: ctx.page.url(),
-    ariaSnapshot: await captureAriaSnapshot(ctx.page),
-    ...(st.lastError ? { previousError: st.lastError } : {}),
-  });
-  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverStepOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
+    // whole: the prompt masks it and then cuts it
+    ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
+  };
+  // the error is sent but is not part of `shown`, which the answer is compared with: the tool writes the mask into it
+  const prompt = buildResolverPrompt({ ...shown, ...(st.lastError ? { previousError: st.lastError } : {}) });
+  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverStepOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) {
     if (res.reason === 'budget') return o.done('skipped-budget');
     return o.done('failed', undefined, `the model gave no usable actions (${res.reason}${res.error ? `: ${res.error}` : ''})`);
@@ -135,8 +168,9 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     return o.done(st.healedFrom ? 'healed' : 'passed', 'model');
   } catch (e) {
     if (e instanceof OffOriginError) return o.leftApp(e.origin, 'model');
+    if (e instanceof NewTabError) return o.openedElsewhere(e, 'model');
     if (e instanceof SafetyStopError) return o.stoppedBy(e, 'model');
-    return o.done('failed', 'model', msg(e));
+    return ctx.sent ? o.failedAfterSend(e, 'model') : o.done('failed', 'model', msg(e));
   }
 }
 
@@ -152,6 +186,11 @@ export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: numb
   if (drifted !== null) return o.leftApp(drifted);
   const stoppedAtStart = o.stopBefore();
   if (stoppedAtStart !== null) return stoppedAtStart;
+  // for the cached and the model's actions too, not only for the rule's own
+  ctx.stepText = text;
+  delete ctx.sent;
+  ctx.warnStep = (message) => ctx.env.warn(`${ctx.spec.id} flow ${ctx.flow.id} step ${index} ("${text}"): ${message}`);
+  ctx.namedTexts = (parseStepRule(text) ?? []).flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
 
   const viaCache = await tryCached(ctx, st, o, cached, index, text);
   if (viaCache !== null) return viaCache;

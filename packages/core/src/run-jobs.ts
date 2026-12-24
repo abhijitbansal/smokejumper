@@ -1,12 +1,14 @@
 import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
-import { UNREAD_LINKS, type PassWarning } from './pass-warnings';
+import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
+import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
-import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
+import { addressWithPassword, httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
 
 export interface Job {
@@ -43,6 +45,18 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
   return budgetLine ?? spec.lines.route;
 }
 
+/**
+ * `links` for one pass: once the site has stopped the run (D451), a pass that is still open asks for no further link, and
+ * `unasked` is told.
+ */
+const untilStopped = (s: RunSession, links: LinkStatusCache, unasked: () => void): LinkStatusCache => ({
+  check: (url) => {
+    if (!stoppedByRefusals(s.refusals)) return links.check(url);
+    unasked();
+    return Promise.resolve({ status: null, method: 'HEAD', skipped: true });
+  },
+});
+
 /** The options of the page pass of a job, for the given sign-in state. */
 function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): PagePassInput {
   const { plan, deps } = s;
@@ -51,6 +65,8 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     browser: s.browser,
     route: job.route,
     url: job.url,
+    // the pass reads it only for a password (D455), which in a crawl is in the start URL and not in the base address
+    baseURL: addressWithPassword(plan) ?? plan.baseURL,
     width: job.width,
     ...(plan.screens ? { screens: plan.screens } : {}),
     checks: deps.checks,
@@ -64,6 +80,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
     ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
     fullPage: plan.capture?.fullPage === true,
+    runWidths: plan.crawl?.viewports ?? plan.targets.flatMap((t) => t.viewports),
     ...(job.readAppVersion === true ? { readAppVersion: true } : {}),
     perf: {
       thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
@@ -71,6 +88,8 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
       ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
       ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
       ...(plan.perf?.longRequests ? { longRequests: plan.perf.longRequests } : {}),
+      deadline: plan.deadline,
+      stopped: () => stoppedByRefusals(s.refusals),
     },
     ...(plan.security ? { security: plan.security } : {}),
     ...(plan.a11y ? { a11y: plan.a11y } : {}),
@@ -81,11 +100,30 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
     ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key: job.key,
     ...(s.deps.scrubSaved ? { scrub: s.deps.scrubSaved } : {}),
   };
+}
+
+/** The check that probes the links of a page. */
+const LINK_CHECK = 'broken-links';
+
+/**
+ * One page pass of a job. A link that it could not ask about because the run had stopped leaves `broken-links` unfinished
+ * on its page: no report may call those links clean, and no comparison may call them fixed.
+ */
+async function pageAttempt(s: RunSession, job: Job, cache: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): Promise<PagePassResult> {
+  let unasked = false;
+  const links = untilStopped(s, cache, () => {
+    unasked = true;
+  });
+  const result = await runPagePass(pagePassInput(s, job, links, signInAgain, state));
+  const incomplete = result.page.incomplete ?? [];
+  if (!unasked || incomplete.includes(LINK_CHECK)) return result;
+  return { ...result, page: { ...result.page, incomplete: [...incomplete, LINK_CHECK] } };
 }
 
 /**
@@ -98,12 +136,15 @@ function recordLeftOut(s: RunSession, url: string, warning: PassWarning): void {
   s.passWarnings.push(warning);
 }
 
+const isRefused = (result: PagePassResult): boolean => result.page.incomplete?.includes(REFUSED) === true;
+
 /**
  * A crawl that could not read the links of its start page is incomplete, never a pass: its page lists `links` in
  * `incomplete`. Not when the page did not load or landed elsewhere and gates for that, which fails the run already.
  */
 function withStartLinks(s: RunSession, job: Job, result: PagePassResult, page: PageResult): PageResult {
-  if (job.startsCrawl !== true || result.linksUnread !== true) return page;
+  // a refused page says `refused`, and the run says it once
+  if (job.startsCrawl !== true || result.linksUnread !== true || isRefused(result)) return page;
   const gates = job.spec?.frontmatter.status !== 'draft' && result.findings.some((f) => f.checkId === 'page' && f.gating);
   if (gates) return page;
   const message = 'the links of the start page could not be read, so no other page was looked for and the crawl is incomplete';
@@ -129,6 +170,7 @@ export function markDroppedStartLinks(s: RunSession): void {
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   if (result.movedTo !== undefined) {
+    s.pageFacts.push({ facts: [] });
     recordLeftOut(s, job.url, { route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
     if (job.startsCrawl === true) s.droppedStartLinks = { route: job.route, url: job.url, width: job.width };
     return;
@@ -136,6 +178,7 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
   s.pages.push(withStartLinks(s, job, result, page));
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
+  s.pageFacts.push({ facts: result.runFacts ?? [], ...(result.page.capped ? { capped: result.page.capped } : {}) });
   for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence };
@@ -153,24 +196,34 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
 /** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
 export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]; guarded: boolean }> {
   const { plan, deps } = s;
+  // after three refusals no further page is loaded (D451)
+  if (stoppedByRefusals(s.refusals)) {
+    noteNotLoaded(s.refusals, job.url);
+    s.scheduled--;
+    return { links: [], guarded: false };
+  }
   const id: PassId = { label: passLabel(s, job), route: job.route, url: redactText(job.url), width: job.width, kind: 'page' };
   if (Date.now() >= plan.deadline) {
     s.budgetExhausted = true;
     s.pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
+    s.pageFacts.push({ facts: [] });
     reportProgress(s, id, 'skipped');
     return { links: [], guarded: false };
   }
   startPass(s, id);
   const startedAt = Date.now();
   const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
-  const { links } = await authFor(s, authName);
+  const { links: cache } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
-  const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
+  const result = await passWithRefresh(s, authName, job.route, storageState, (state) => pageAttempt(s, job, cache, signInAgain, state));
+  noteCheck(s.refusals, isRefused(result) ? result.page.status : undefined);
   recordPage(s, job, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
   // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
   if (job.discover) for (const p of result.excludedPaths ?? []) s.excludedByAdmission.add(p);
+  // once for the run, and no link is named: a link of a page is page text, and these are long
+  if (job.discover && result.longLinks === true) warnOnce(s, 'links of more than 8,000 characters were not followed');
   return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(s, job.url) };
 }
 
@@ -194,14 +247,21 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     links,
     ...(state !== undefined || sendsAccessTo(s, url) ? { guardDestructive: true } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key,
     flows: deps.flows as NonNullable<RunDeps['flows']>,
     ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
+    ...judgeInputOptions(s, spec),
     ...(deps.scrubSaved ? { scrub: deps.scrubSaved } : {}),
   };
+}
+
+/** Where the judge input of a spec comes from: its page passes (D474), else the flow pass saves its own. */
+function judgeInputOptions(s: RunSession, spec: Spec): Pick<FlowPassInput, 'captureJudgeInputs' | 'judgeFromPages'> {
+  if (!s.deps.captureJudgeInputs) return {};
+  return s.plan.targets.some((t) => t.spec.id === spec.id && t.viewports.length > 0) ? { judgeFromPages: true } : { captureJudgeInputs: true };
 }
 
 /** What a flow pass found goes into the run: its page, flows, judgments, warnings and findings. */
@@ -215,6 +275,7 @@ function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassR
   s.flowResults.push(...result.flows);
   s.judgments.push(...result.judgments);
   s.judgeInputs.push(...result.judgeInputs);
+  if (result.judgeReason !== undefined) s.judgeReasons.set(spec.id, result.judgeReason);
   for (const message of result.warnings) s.passWarnings.push({ route, kind: 'flows', width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
@@ -224,7 +285,7 @@ function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassR
   }
 }
 
-export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: string): Promise<void> {
+export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: string, narrowWidth?: number): Promise<void> {
   const { plan, deps } = s;
   const route = spec.frontmatter.route;
   const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
@@ -241,7 +302,9 @@ export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: 
   const { links } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
-  const result = await passWithRefresh(s, authName, route, storageState, (state) => runFlowPass(flowPassInput(s, spec, width, key, url, links, signInAgain, state)));
+  const result = await passWithRefresh(s, authName, route, storageState, (state) =>
+    runFlowPass({ ...flowPassInput(s, spec, width, key, url, links, signInAgain, state), ...(narrowWidth !== undefined ? { narrowWidth } : {}) }),
+  );
   recordFlows(s, spec, width, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
 }

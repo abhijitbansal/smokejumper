@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { viewportFor, type CheckPlugin, type PerfContext, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF, type PerfBudgets } from '@smokejumper/spec';
 import { blockNonLoopback } from '../../../test/helpers/browser';
-import { respond, type RouteHandler } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { perf, vitals } from '../src/index';
 import { createEnv, type Env } from './helpers';
 
@@ -104,6 +104,8 @@ const routes: Record<string, RouteHandler> = {
   '/perf/module.js': send({ ...js, 'cache-control': CACHED }, 'export {};'),
   '/perf/small.css': send({ 'content-type': 'text/css; charset=utf-8', 'cache-control': CACHED }, cssOfBytes(1000, 4)),
   '/perf/photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(400, 300, 5)),
+  // 88 KB: over the size floor, but a right-sized copy would save less than 100 KB
+  '/perf/small-photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(200, 150, 6)),
   '/perf/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)),
   '/perf/used.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(USED_JS)),
   // a 1x1 PNG after `?ms=` milliseconds (none: at once); cacheable, so only its time is worth a finding
@@ -283,6 +285,14 @@ describe('perf check', () => {
       });
     });
 
+    it('raises nothing for an image shown far smaller than it is when a right-sized one would save little, and the log shows it was read', async () => {
+      const r = await run('clean-oversized-small-saving');
+      const photo = (await requestLog(r)).find((e) => e.url.endsWith('/perf/small-photo.bmp'));
+      expect(photo).toMatchObject({ resourceType: 'image', status: 200, bodyBytes: 90_054 });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    });
+
     it('raises nothing for an image shown at its natural size, a data: image and an img with no src, and the log shows the image was read', async () => {
       const r = await run('clean-sized-image');
       const photo = (await requestLog(r)).find((e) => e.url.endsWith('/perf/photo.bmp'));
@@ -377,6 +387,40 @@ describe('perf check', () => {
       expect(rules(r)).toEqual([]);
       // positive control: without the other profiler the same page reports the script
       expect(rules(await run('trigger-unused-js', { perf: widest }))).toEqual(['unused-js']);
+    });
+  });
+
+  describe('unused JavaScript of another site', () => {
+    let other: TestServer;
+    let site: Env;
+    let vendor: string;
+    beforeAll(async () => {
+      other = await startServer({ routes: { '/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)) } });
+      // under this name the other server is another site than the page's address
+      vendor = `http://vendor.localhost:${other.port}`;
+      site = await createEnv({
+        routes: {
+          '/perf/vendor-unused-js.html': respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1></main><script src="${vendor}/unused.js"></script></body></html>`),
+        },
+      });
+    });
+    afterAll(async () => {
+      await site.close();
+      await other.close();
+    });
+    const audited = (apiOrigins: string[]) =>
+      site.run({ path: '/perf/vendor-unused-js.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: true }, apiOrigins, otherSite: 'vendor.localhost' });
+
+    it('is not reported, and the log shows the script was loaded', async () => {
+      const r = await audited([]);
+      expect((await requestLog(r)).find((e) => e.url.endsWith('/unused.js'))).toMatchObject({ resourceType: 'script', status: 200 });
+      expect(ofRule(r, 'unused-js')).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('is reported when apiOrigins lists the origin it comes from', async () => {
+      const r = await audited([vendor]);
+      expect(ofRule(r, 'unused-js').map((f) => f.target)).toEqual([`unused-js vendor.localhost:${other.port}/unused.js`]);
     });
   });
 
@@ -572,10 +616,11 @@ describe('perf check', () => {
       const request = ofRule(r, 'slow-request')[0]!;
       expect([request.target, request.severity, request.gating]).toEqual(['slow-request fail GET /img', 'high', true]);
       expect(request.details).toMatchObject({ band: 'fail', threshold: 4000, unit: 'ms' });
-      expect(request.details!.actual).toBeGreaterThanOrEqual(5500);
+      // the server waits 5.5 s; the browser's clock may start a few ms after it
+      expect(request.details!.actual).toBeGreaterThanOrEqual(5000);
       const loads = ofRule(r, 'slow-load').map((f) => Number(f.details?.actual));
       expect(loads).toHaveLength(1);
-      expect(loads[0]).toBeGreaterThanOrEqual(5500);
+      expect(loads[0]).toBeGreaterThanOrEqual(5000);
     });
 
     it('no slow finding gates on a dev server, and both are still reported', { timeout: 60_000 }, async () => {
@@ -599,11 +644,11 @@ describe('perf check', () => {
       expect(r.page.incomplete).toBeUndefined();
     });
 
-    it('the page keeps the load time it judged as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
+    it('the page keeps the lower of the two load times as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
       const slow = await slowRun('trigger-slow-load.html?ms=2500');
-      const judged = Number(ofRule(slow, 'slow-load')[0]?.details?.actual);
-      expect(judged).toBeGreaterThanOrEqual(2500);
-      expect(slow.page.metrics.loadMs).toBe(Math.round(judged));
+      const details = ofRule(slow, 'slow-load')[0]?.details;
+      expect(Number(details?.actual)).toBeGreaterThanOrEqual(2500);
+      expect(slow.page.metrics.loadMs).toBe(Math.min(Number(details?.actual), Number(details?.secondMs)));
       // positive control: a fast page keeps its own, much smaller, load time and has no slow finding to read it from
       const fast = await slowRun('clean-slow-load.html');
       expect(slowRules(fast)).toEqual([]);

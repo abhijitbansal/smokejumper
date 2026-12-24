@@ -1,4 +1,4 @@
-import { isCheckId, LOST_SIGN_IN, UNREAD_LINKS, type Report } from '@smokejumper/core';
+import { isCheckId, LOST_SIGN_IN, REFUSAL_PREFIX, REFUSED, UNREAD_LINKS, type Report } from '@smokejumper/core';
 
 const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
 
@@ -13,6 +13,8 @@ export function incompleteReasons(report: Report): string[] {
   const reasons: string[] = [];
   if (skipped > 0) reasons.push(`${passes(skipped)} skipped for the time budget`);
   if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
+  // the run counted what was refused and left out, so its own warning is the reason (D451)
+  if (report.pages.some((p) => p.incomplete?.includes(REFUSED))) reasons.push(report.warnings.find((w) => w.startsWith(REFUSAL_PREFIX)) ?? `${REFUSAL_PREFIX}page checks; those pages were not checked`);
   if (report.pages.some((p) => p.incomplete?.includes(UNREAD_LINKS))) reasons.push('the links of the start page of a crawl could not be read');
   if (report.pages.some((p) => p.incomplete?.includes(LOST_SIGN_IN))) reasons.push('every link of a signed-in crawl was sent to another origin, so the sign-in may be lost');
   // a skipped pass sets this flag too: name it only when no pass shows why

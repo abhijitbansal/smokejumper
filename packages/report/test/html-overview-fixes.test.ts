@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
-import { COPY, whatToDo } from '../src/html/copy';
+import { COPY, titleOf, whatToDo } from '../src/html/copy';
 import type { RouteSpecFacts } from '../src/html/extras';
 import { aiStatus, fixList, kindTable, limitsBlock, OVERVIEW_ROUTES, secretCallout } from '../src/html/tab-overview';
 import { THEME } from '../src/html/theme';
@@ -11,7 +11,8 @@ import { ctxOf, overviewOf, pass, vitals, baseRun, T, times, mustFix, secretFind
 
 describe('the fix list', () => {
   it('shows the pick\'s number of fixes, most severe first, and links to the rest', () => {
-    const findings = [mustFix({ id: 'a', severity: 'medium' }), ...times(6, (i) => mustFix({ id: `h${i}`, severity: 'high' })), mustFix({ id: 'c', severity: 'critical' })];
+    // each is its own element: two groups that read the same are one card (D447)
+    const findings = [mustFix({ id: 'a', severity: 'medium', selector: '.a' }), ...times(6, (i) => mustFix({ id: `h${i}`, severity: 'high', selector: `.h${i}` })), mustFix({ id: 'c', severity: 'critical', selector: '.c' })];
     const html = fixList(ctxOf(report(findings)));
     const shown = dataValues(html, 'fix');
     expect(shown).toHaveLength(THEME.layout.fixesShown);
@@ -23,8 +24,8 @@ describe('the fix list', () => {
   it('orders equal severity by the number of routes, then by id', () => {
     const wide = 'w'.repeat(64);
     const findings = [
-      mustFix({ id: 'b', severity: 'high', route: '/x' }),
-      mustFix({ id: 'a', severity: 'high', route: '/y' }),
+      mustFix({ id: 'b', severity: 'high', route: '/x', selector: '.b' }),
+      mustFix({ id: 'a', severity: 'high', route: '/y', selector: '.a' }),
       mustFix({ id: 'w1', severity: 'high', route: '/p', groupKey: wide }),
       mustFix({ id: 'w2', severity: 'high', route: '/q', groupKey: wide }),
     ];
@@ -104,7 +105,7 @@ describe('criticality of a route (D336)', () => {
   const specs: RouteSpecFacts[] = [{ route: '/checkout', criticality: 'high' }, { route: '/about', criticality: 'low' }];
 
   it('among equally severe fixes the one on a high-criticality route comes first, and both carry their chip', () => {
-    const findings = [mustFix({ id: 'a', severity: 'high', route: '/about' }), mustFix({ id: 'b', severity: 'high', route: '/checkout' })];
+    const findings = [mustFix({ id: 'a', severity: 'high', route: '/about', selector: '.a' }), mustFix({ id: 'b', severity: 'high', route: '/checkout', selector: '.b' })];
     const html = fixList(ctxOf(report(findings), { specs }));
     expect(dataValues(html, 'fix')).toEqual(['b', 'a']);
     expect(dataValues(html, 'criticality')).toEqual(['high', 'low']);
@@ -112,14 +113,14 @@ describe('criticality of a route (D336)', () => {
   });
 
   it('severity still comes before criticality', () => {
-    const findings = [mustFix({ id: 'b', severity: 'high', route: '/checkout' }), mustFix({ id: 'c', severity: 'critical', route: '/about' })];
+    const findings = [mustFix({ id: 'b', severity: 'high', route: '/checkout', selector: '.b' }), mustFix({ id: 'c', severity: 'critical', route: '/about', selector: '.c' })];
     expect(dataValues(fixList(ctxOf(report(findings), { specs })), 'fix')).toEqual(['c', 'b']);
   });
 
   it('a group takes the criticality of its most critical route', () => {
     const shared = 'z'.repeat(64);
     const findings = [
-      mustFix({ id: 'plain', severity: 'high', route: '/plain' }),
+      mustFix({ id: 'plain', severity: 'high', route: '/plain', selector: '.plain' }),
       mustFix({ id: 'g1', severity: 'high', route: '/about', groupKey: shared }),
       mustFix({ id: 'g2', severity: 'high', route: '/checkout', groupKey: shared }),
     ];
@@ -216,11 +217,29 @@ describe('the secret callout', () => {
     expect(textOf(html)).not.toContain(COPY.overview.secretTitle);
   });
 
+  const googleKey = { ruleId: 'secret-in-page', kind: 'google-api-key' };
+
   it.each([
     ['no finding', report([])],
     ['a secret that is suppressed', report([secretFinding({ status: 'suppressed' })])],
     ['another security finding', report([secretFinding({ details: { ruleId: 'cookie-flags' } })])],
+    ['a Google browser key in a page', report([secretFinding({ severity: 'medium', details: googleKey })])],
   ])('is absent with %s', (_label, r) => expect(secretCallout(ctxOf(r))).toBe(''));
+
+  it('counts only the other secrets beside a Google browser key', () => {
+    const html = secretCallout(ctxOf(report([secretFinding(), secretFinding({ id: 'key1', severity: 'medium', details: googleKey })])));
+    expect(textOf(html)).toContain(COPY.overview.secretTitle);
+    expect(html).toContain('href="#finding-secret1"');
+    expect(html).not.toContain('#finding-key1');
+  });
+
+  it('says of a Google browser key to check that it is restricted, in the list of fixes, and never that a secret leaked', () => {
+    const html = overviewOf(report([secretFinding({ severity: 'medium', details: googleKey })]));
+    expect(textOf(html)).toContain('Check that this Google API key is restricted');
+    expect(textOf(html)).toContain('limit it to your site and to the APIs it needs');
+    expect(textOf(html)).not.toContain(titleOf('security', 'secret-in-page'));
+    expect(textOf(html)).not.toContain(COPY.overview.secretTitle);
+  });
 });
 
 describe('what limited the run', () => {

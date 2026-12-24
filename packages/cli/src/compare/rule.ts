@@ -206,8 +206,11 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
   const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.specFile ?? ''}\u0000${f.flowId}` : null);
   pairByKey(open(then.findings, true), open(now.findings, false), flowKey, () => true, pairs, taken);
   pairByKey(open(then.findings, true), open(now.findings, false), renamedFlowKey(then, now), () => true, pairs, taken);
-  const renamed = (f: FindingRec): string | null => (f.source === 'flow' || f.source === 'page' ? null : f.groupKey);
-  pairByKey(open(then.findings, true), open(now.findings, false), renamed, (a, b) => a.route !== b.route && samePath(a, b), pairs, taken);
+  // the key of an earlier version first: it names the one element, and it is the only key a report of 0.4.0 holds (D433)
+  for (const keyed of [(f: FindingRec) => f.oldGroupKey ?? f.groupKey, (f: FindingRec) => f.groupKey]) {
+    const renamed = (f: FindingRec): string | null => (f.source === 'flow' || f.source === 'page' ? null : keyed(f));
+    pairByKey(open(then.findings, true), open(now.findings, false), renamed, (a, b) => a.route !== b.route && samePath(a, b), pairs, taken);
+  }
   for (const [t, g] of pairs) if (t.groupKey !== g.groupKey) links.push([t.groupKey, g.groupKey]);
   return { pairs, taken, links };
 }

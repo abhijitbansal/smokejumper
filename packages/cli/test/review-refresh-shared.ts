@@ -9,6 +9,7 @@ import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { configYaml } from './helpers';
+import { withoutAttachedLine } from './attached-line';
 
 // The review pass refreshes specs (D332, Task 5): the pack offers the specs of its routes, and `review --ingest` applies the
 // `specUpdates` of an answer to the drafts the tool wrote, proposes the rest, and never lets a skipped update fail the review.
@@ -126,7 +127,7 @@ export async function fixture(opts: FixtureOptions = {}): Promise<Fixture> {
 export async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()) };
 }
 
 export const answerOf = (specUpdates?: unknown[], over: Record<string, unknown> = {}) => ({

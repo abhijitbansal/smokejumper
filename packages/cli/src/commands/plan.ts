@@ -19,7 +19,8 @@ import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom, runUser } from './run-name';
-import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { checkDraftParses, draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { atPageAddress, credentialPathLine, holdsCredentialPath, queryKeptLine, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
 import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
@@ -166,6 +167,7 @@ type PlanSetup = Exclude<Awaited<ReturnType<typeof planSetup>>, { error: string 
 interface Planned {
   route: string;
   draft: DraftSpecResult;
+  queryLeftOut: QueryLeftOut[];
 }
 
 /** A draft for each crawled page that has no spec yet (a skeleton when there is no model), the known secrets out of it. */
@@ -174,7 +176,7 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
     fresh.map(async (crawled) => {
       const page = scrubbedPage(crawled, scrub);
       const route = scrub(routeOf(crawled));
-      const draft = await draftSpec({
+      const drafted = await draftSpec({
         route,
         url: page.url,
         title: page.title,
@@ -184,7 +186,7 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
         client,
         model: config.model.planner,
       });
-      return { route, draft: scrubbedDraft(draft, scrub) };
+      return { route, ...atPageAddress(scrubbedDraft(drafted, scrub), page.url, config.crawl.excludeQuery) };
     }),
   );
 }
@@ -202,11 +204,18 @@ async function writeAndReport(
   const { config, baseURL, specsDir } = setup;
   // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
   // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
-  const planned = drafts.map(({ route, draft }) => ({
-    route,
-    draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
-    flows: draft.frontmatter.flows,
-  }));
+  // the check `plan --ingest` makes of an answer: a file the next run could not read is not written
+  const planned = drafts
+    .map((d) => ({ ...d, draft: { ...d.draft, frontmatter: { ...d.draft.frontmatter, flows: [] } }, flows: d.draft.frontmatter.flows }))
+    .filter(({ route, draft }) => {
+      try {
+        checkDraftParses({ specsDir, root: config.root, baseURL }, route, draft, options.format, { who: { model: config.model.planner }, day: todayUtc() });
+        return true;
+      } catch (e) {
+        io.err(`warning: skipped ${plainLine(redactText(route))}: the spec file would not parse: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
+        return false;
+      }
+    });
   const written = await writeDrafts({
     specsDir,
     root: config.root,
@@ -217,12 +226,16 @@ async function writeAndReport(
     ...(options.format !== undefined ? { format: options.format } : {}),
   });
   setOutcome(io, 'plan', { drafted: written.length });
-  const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
-  const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
+  const byModel = planned.filter((d) => d.draft.drafted === 'model').length;
+  const kinds = byModel === 0 ? 'skeletons' : byModel === planned.length ? `${byModel} by the model` : `${byModel} by the model, ${planned.length - byModel} skeletons`;
   io.err(
     `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
   );
   for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
+  for (const d of planned) {
+    const said = `${queryLeftOutLines(d.route, d.queryLeftOut)}${queryKeptLine(d.route, d.draft.frontmatter.url)}`;
+    if (said !== '') io.err(said);
+  }
   if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
   if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
   return proposeFlows({
@@ -258,7 +271,15 @@ async function draftSpecs(io: Io, setup: PlanSetup, requests: readonly RouteRequ
   }
 
   const fresh = crawled.filter((p) => !routeCovered(specs, baseURL, p.pathname));
-  const drafts = await draftPages(fresh, client, config, savedTextScrubberOf(config, io.env));
+  const scrub = savedTextScrubberOf(config, io.env);
+  // refused before the model is asked: a page whose path holds a credential gets no spec
+  const open = fresh.filter((p) => {
+    const path = scrub(routeOf(p));
+    if (!holdsCredentialPath(path)) return true;
+    io.err(credentialPathLine(path));
+    return false;
+  });
+  const drafts = await draftPages(open, client, config, scrub);
   return writeAndReport(io, setup, options, drafts, crawled.length - fresh.length, client, llmLogDir);
 }
 
@@ -308,7 +329,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
   program
     .command('plan')
-    .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec')
+    .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec, but --ingest corrects an untouched draft that the same run wrote')
     .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>; with --refresh, the routes whose specs to refresh')
     .option('--all', 'crawl from the base URL and draft every route without a spec')
     .option('--base-url <url>', 'override baseURL from the config')

@@ -62,6 +62,12 @@ describe('a comparison of runs at other screen sizes (D411)', () => {
     });
   });
 
+  it('counts a width at which the site refused every page as not used by that run', () => {
+    const now = runAt(2, OLD);
+    now.pages = now.pages.map((p) => (p.viewport === 1440 ? { ...p, incomplete: ['refused'] } : p));
+    expect(sizesChanged(rec(1, OLD), recordOf(now))).toEqual({ added: [], removed: [{ width: 1440, name: null }], resized: [] });
+  });
+
   it('says nothing of a height one of the two runs did not record', () => {
     expect(sizesChanged(rec(1, OLD, { recorded: false }), rec(2, NEW))!.resized).toEqual([]);
     expect(sizesChanged(rec(1, NEW, { recorded: false }), rec(2, NEW))).toBeNull();
@@ -88,7 +94,7 @@ describe('a comparison of runs at other screen sizes (D411)', () => {
     const lines = io.stdout().split('\n');
     expect(noteIn(lines)).toContain('new in this run: 16-inch MacBook Pro (1728 px); not used in this run: 1440 px');
     expect(lines).toContain('fixed: none');
-    expect(lines.find((line) => line.startsWith('not checked in this run: '))).toContain('not checked in this run: 1 problem');
+    expect(lines.find((line) => line.startsWith('not checked in this run: '))).toContain('not checked in this run: 1 finding');
   });
 
   it('writes the sizes in words in the terminal', () => {

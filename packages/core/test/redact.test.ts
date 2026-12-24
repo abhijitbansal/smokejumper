@@ -326,6 +326,74 @@ describe('isSensitiveQueryName', () => {
   it.each(['page', 'q'])('is false for %s', (name) => {
     expect(isSensitiveQueryName(name)).toBe(false);
   });
+
+  // every name masked before D435 that can carry a secret, joined and split forms alike
+  it.each([
+    'token', 'tokens', 'access_token', 'accesstoken', 'accessToken', 'refresh_token', 'csrfToken', 'id_token_hint',
+    'key', 'keys', 'api_key', 'apikey', 'apiKey', 'APIKEY', 'privatekey', 'privateKey', 'secretkey', 'passkey', 'authkey', 'AWSAccessKeyId', 'Key-Pair-Id', 'sentry_key',
+    'secret', 'client_secret', 'clientsecret',
+    'sig', 'hmacsig', 'signature', 'X-Amz-Signature',
+    'code', 'authcode', 'passcode', 'pincode', 'code_verifier', 'post_code', 'postCode',
+    'auth', 'oauth', 'oauth_token', 'authorization', 'Authorization', 'authToken',
+    'session', 'sessionid', 'sessionId', 'jsessionid',
+    'password', 'PassWord', 'passwd', 'pwd', 'userpwd', 'credential', 'credentials', 'X-Amz-Credential',
+    'jwt', 'bearer', 'otp', 'totp', 'nonce', 'bypass', 'x-vercel-protection-bypass',
+    'user[password]', 'session[id',
+    // a readable word does not clear the secret word beside it
+    'author_token', 'authorKey', 'designSecret', 'keyword[token]', 'assignee_password',
+  ])('stays true for the credential name %s', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(true);
+  });
+
+  // short words that count only as a whole word of a name: they end at a joint, a digit or a change of case
+  it.each([
+    'pass', 'pin', 'pw', 'pat', 'sid', 'csrf', 'hmac', 'ticket', 'PASS', 'Sid',
+    'user_pass', 'userPass', 'author_pass', 'authorPin', 'assigneeSid', 'monkey_pass', 'connect.sid', 'x-csrf', 'pw2', 'user[pin]', '%70ass',
+  ])('is true for %s, a short credential word', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(true);
+  });
+
+  it.each(['compass', 'spin', 'pinned', 'passenger', 'path', 'patch', 'side', 'inside', 'president', 'pwa', 'shipping', 'tickets', 'pins'])(
+    'is false for %s, where a short credential word is only part of a word',
+    (name) => {
+      expect(isSensitiveQueryName(name)).toBe(false);
+    },
+  );
+
+  it('masks the values of short credential words in a URL, and leaves those of ordinary names', () => {
+    expect(redactText('http://h/a?user_pass=hunter2&authorPin=482913&sid=9f8e7d&compass=north&spin=2')).toBe(
+      'http://h/a?user_pass=REDACTED&authorPin=REDACTED&sid=REDACTED&compass=north&spin=2',
+    );
+  });
+
+  it.each([
+    'author', 'authors', 'authorId', 'author_id', 'AUTHOR',
+    'keyword', 'keywords', 'Keyword', 'search-keyword',
+    'design', 'designs', 'designer',
+    'postcode', 'zipcode',
+    'monkey',
+    'assign', 'assignee', 'assignment',
+    'filter[author]',
+  ])('is false for %s, a word that only holds a short stem', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(false);
+  });
+
+  prop.prop([
+    fc.constantFrom('author', 'keyword', 'design', 'postcode', 'monkey', 'assign'),
+    fc.constantFrom('_', '-', '.', ''),
+    fc.constantFrom('Token', 'Secret', 'Key', 'Sig', 'Code', 'Auth', 'Session', 'Password'),
+  ])('a readable word joined to a credential word never clears it, whatever joins them', (readable, joint, word) => {
+    expect(isSensitiveQueryName(`${readable}${joint}${word}`)).toBe(true);
+  });
+
+  it('leaves the values of readable names in a URL as they are', () => {
+    const url = 'http://h/a?author=jane&keyword=red&design=2&postcode=AB1&monkey=1&assign=me';
+    expect(redactText(url)).toBe(url);
+  });
+
+  it('still replaces the value of a readable name that carries a secret inside it', () => {
+    expect(redactText('http://h/a?keyword=%2Fa%3Ftoken%3Dabc&x=1')).toBe('http://h/a?keyword=REDACTED&x=1');
+  });
 });
 
 describe('redactText', () => {

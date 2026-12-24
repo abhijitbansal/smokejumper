@@ -139,7 +139,7 @@ describe('one footer defect on 20 routes renders as one row', () => {
     expect(findingRows(md)).toHaveLength(1);
     expect(row).toMatch(/^\| Must fix \| high \| overflow \|/);
     expect(row).toContain('375, 1440');
-    expect(md).toContain('1 gating finding');
+    expect(md).toContain('1 problem must be fixed (1 finding)');
   });
 
   it('escapes a hostile route in the route list, in both formats', () => {

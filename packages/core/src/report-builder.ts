@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
+import { a11yShape, boxShape, findingId,fingerprint, groupKey, pageScrollShape, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { isCheckId } from './pass-warnings';
@@ -206,10 +206,18 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
     first.severity,
   );
+  const rule = ruleOf(first);
+  const covers = first.checkId === 'layout' && rule === 'covered';
+  // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
+  const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.target, r.details)).find((shape) => shape !== null) : undefined;
+  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : (scrolls ?? first.target), rule);
+  // 0.4.0 keyed an a11y finding (D433), and a page that scrolls sideways (D457), by its own target: an `ignore` entry or a
+  // report of that time names that key
+  const oldKey = first.checkId === 'a11y' || scrolls !== undefined ? groupKey(first.checkId, first.target, rule) : key;
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,
-    groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
+    groupKey: key,
     source: first.checkId,
     severity,
     status,
@@ -225,6 +233,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
   if (suppression) finding.suppression = suppression;
   if (first.details !== undefined) finding.details = first.details;
+  if (oldKey !== key) finding.details = { ...finding.details, oldGroupKey: oldKey };
   // a raw of another pass or screen may be the one whose check left texts out: the finding says so all the same
   if (group.some((r) => r.details?.['moreTexts'] === true)) finding.details = { ...finding.details, moreTexts: true };
   // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
@@ -304,6 +313,9 @@ function judgmentCounts(outcome: RunOutcome): Report['summary']['judgments'] {
 
 /** The `run` block: what the run was and did, with the safety list cut at `MAX_SAFETY_PATHS`. */
 function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[]): Report['run'] {
+  // `run.excluded` is there when the run was told to leave something out, or left a link out by its query (D438)
+  const told = meta.excluded === undefined ? undefined : runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect);
+  const excluded = outcome.queryLinks === undefined ? told : { ...(told ?? { patterns: [], paths: [], more: 0 }), byQuery: outcome.queryLinks };
   return {
     id: meta.runId,
     runName: meta.runName ?? null,
@@ -321,6 +333,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
     ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
     ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
+    ...(outcome.startRoute !== undefined ? { startRoute: outcome.startRoute } : {}),
     ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
     ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     ...(meta.app !== undefined ? { app: meta.app } : {}),
@@ -328,13 +341,32 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.asked !== undefined ? { asked: boundedAsked(meta.asked) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
-    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect) } : {}),
+    ...(excluded !== undefined ? { excluded } : {}),
     ...(meta.anonymous === true ? { anonymous: true as const } : {}),
   };
 }
 
+/**
+ * What would fail the run if the draft specs were approved (D449): the new findings that do not gate and that a draft spec's
+ * raw would have gated, the failed journeys apart, and how many draft specs they come from. Undefined when there are none.
+ */
+function draftFailuresOf(outcome: RunOutcome, findings: Finding[], specById: Map<string, Spec>): Report['summary']['draftFailures'] {
+  const held = new Map<string, string[]>();
+  for (const raw of outcome.findings.flatMap(unfolded)) {
+    if (!raw.gating || raw.suppressedBy !== undefined || !isDraftRaw(raw, specById)) continue;
+    const fp = fingerprint(raw.checkId, raw.route, raw.target);
+    held.set(fp, [...(held.get(fp) ?? []), raw.specId as string]);
+  }
+  const counted = findings.filter((f) => f.status === 'new' && !f.gating && held.has(f.fingerprint));
+  if (counted.length === 0) return undefined;
+  const journeys = counted.filter((f) => f.source === 'flow').length;
+  return { specs: new Set(counted.flatMap((f) => held.get(f.fingerprint) as string[])).size, findings: counted.length - journeys, journeys };
+}
+
 function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], specById: Map<string, Spec>): Report['summary'] {
+  const draftFailures = draftFailuresOf(outcome, findings, specById);
   return {
+    ...(draftFailures === undefined ? {} : { draftFailures }),
     exitCode: 0,
     pages: outcome.pages.length,
     findings: findings.length,
@@ -415,7 +447,7 @@ export function buildReport(outcome: RunOutcome, meta: ReportMeta, opts: BuildRe
     summary: summaryOf(outcome, meta, findings, specById),
     pages: outcome.pages.map(withoutDraftIncomplete(specById)).map(withCappedRules(cutRules)),
     findings,
-    flows: outcome.flows,
+    flows: outcome.flows.map((f) => (specById.get(f.specId)?.frontmatter.status === 'draft' ? { ...f, draft: true } : f)),
     judgments: outcome.judgments,
     ...(outcome.judgeInputs.length > 0 ? { judgeInputs: outcome.judgeInputs } : {}),
     ...(meta.impact ? { impact: meta.impact } : {}),

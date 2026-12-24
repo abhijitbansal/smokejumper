@@ -1,15 +1,22 @@
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
-import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import { isDestructivePath } from './destructive-paths';
+import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
+import type { PageShowed } from './coverage';
+import { destructiveRoute } from './destructive-paths';
+import { addressPaths, hashQueryListed, hashQueryUrl } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
+import { addressHasUserInfo } from './page-pass-state';
 import type { PassWarning } from './pass-warnings';
+import { newRefusals, type Refusals } from './refusal';
+import type { RobotsRules } from './robots';
 import type { FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** The probe cache of an auth state: its request context, its link checks, and how to close what it opened. */
 export interface ProbeCache {
   api: APIRequestContext;
+  /** the request context that asks `url` with what `links` asks it with */
+  apiFor: (url: string) => Promise<APIRequestContext>;
   links: LinkStatusCache;
   dispose?: () => Promise<void>;
 }
@@ -23,6 +30,8 @@ export interface RunSession {
   caches: Map<string, Promise<ProbeCache>>;
   pages: PageResult[];
   findings: RunOutcome['findings'];
+  /** What each page of the run said for `CheckPlugin.runRules`; a page that was not read is here with nothing said. */
+  pageFacts: PageShowed[];
   // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
   // passes are collected apart and merged into a fixed order at the end (D203).
   warnings: string[];
@@ -30,6 +39,8 @@ export interface RunSession {
   flowResults: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
+  /** by spec id: why the judge of the run made no verdict, as its flow pass reports it (D474) */
+  judgeReasons: Map<string, JudgeInput['reason']>;
   // Pathnames (masked) that crawl admission did not request: a destructive link, or a probe that stopped at a destructive
   // hop. The pages' own `skippedPaths` join them in the outcome (D304).
   skippedByAdmission: Set<string>;
@@ -42,9 +53,21 @@ export interface RunSession {
   movedToLeftOut: number;
   // Set when such a page pass was the one that reads the start page's links: no size of that page read any.
   droppedStartLinks?: { route: string; url: string; width: number };
-  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // URLs (the hash of a hash page kept, D452) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;
+  /** What the site refused in a crawl with no sign-in and no `http` access (D451). */
+  refusals: Refusals;
+  /** The links left out by their query (D438): held to count each once, never written anywhere. */
+  queryLinks: Set<string>;
+  /** The start URL a crawl was given, while it admits it: the query rule reads it and its redirect hops apart. */
+  typedStart?: string;
+  /** The address a crawl's first page was admitted at (after its redirects), for `run.startRoute`. */
+  startPage?: string;
+  /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
+  robots?: { origin: string; start: string[]; rules: RobotsRules };
+  /** The links those rules left out, each once. */
+  robotsLinks: Set<string>;
   budgetExhausted: boolean;
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
@@ -71,22 +94,27 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     caches: new Map(),
     pages: [],
     findings: [],
+    pageFacts: [],
     warnings: [],
     passWarnings: [],
     flowResults: [],
     judgments: [],
     judgeInputs: [],
+    judgeReasons: new Map(),
     skippedByAdmission: new Set(),
     excludedByAdmission: new Set(),
     leftOutByRedirect: new Set(),
     movedToLeftOut: 0,
     refusedByLimit: new Set(),
+    refusals: newRefusals(),
+    queryLinks: new Set(),
+    robotsLinks: new Set(),
     budgetExhausted: false,
     appVersion: undefined,
     keyOwners: new Map(),
     trustedOrigins: new Set([new URL(plan.baseURL).origin]),
     movedFrom: new Set(),
-    hasAccess: Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined,
+    hasAccess: Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined || addressWithPassword(plan) !== undefined,
     refreshNotes: new Set(),
     scheduled: 0,
     finished: 0,
@@ -119,9 +147,32 @@ export function recordLeftOutByRedirect(s: RunSession, requested: string): void 
   s.leftOutByRedirect.add(requested);
 }
 
-// A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
+/**
+ * Whether `url`, or the query inside its hash, carries a parameter `crawl.excludeQuery` names; the link is then counted as
+ * left out (D438). While the start address is admitted, its plain query and that of its redirect hops is not judged, and a
+ * query inside a hash only for a visit that carries credentials (`signedIn`) and is not the one the user typed.
+ */
+export function leftOutByQuery(s: RunSession, url: URL, signedIn = s.hasAccess): boolean {
+  const listed = s.plan.excludeQuery ?? [];
+  const typed = s.typedStart;
+  const byQuery = typed === undefined && hasListedQuery(url, listed);
+  const judgesHash = typed === undefined || (signedIn && hashQueryUrl(url)?.search !== hashQueryUrl(new URL(typed))?.search);
+  if (!byQuery && !(judgesHash && hashQueryListed(url, listed))) return false;
+  s.queryLinks.add(url.href);
+  return true;
+}
+
+/** Whether the robots.txt of the crawl origin disallows `url`; the link is then counted as left out (D439). */
+export function leftOutByRobots(s: RunSession, url: URL): boolean {
+  if (s.robots?.origin !== url.origin || s.robots.start.includes(url.href) || s.robots.rules.allows(url)) return false;
+  s.robotsLinks.add(url.href);
+  return true;
+}
+
+// A probe that carries credentials stops before a logout or delete address and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
-  return isDestructivePath(url.pathname) || isLeftOut(s, url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname));
+  const named = addressPaths(url).some((path) => isLeftOut(s, path) || (s.plan.mode === 'crawl' && isExcludedPath(s, path)));
+  return destructiveRoute(url) !== undefined || named || leftOutByQuery(s, url, true) || leftOutByRobots(s, url);
 }
 
 // What the messages of a crawl call the lists that left a page out.
@@ -133,8 +184,16 @@ export function httpFor(s: RunSession, url: string): HttpOptions | undefined {
   return s.plan.http !== undefined && s.trustedOrigins.has(new URL(url).origin) ? s.plan.http : undefined;
 }
 
-// Whether the pages of `url` get a header or a credential from `http`: the test `sendAccessTo` makes before it sends them.
+/**
+ * The address of the run that holds a password, if one does: the base address, or the start URL of a crawl, whose base
+ * address the CLI cuts to its origin.
+ */
+export const addressWithPassword = (plan: Pick<RunPlan, 'baseURL' | 'crawl'>): string | undefined => [plan.baseURL, plan.crawl?.startURL].find(addressHasUserInfo);
+
+// Whether the pages of `url` get a credential: a header or a password from `http` (the test `sendAccessTo` makes before it
+// sends them), or a password in an address of the run (D455).
 export function sendsAccessTo(s: RunSession, url: string): boolean {
+  if (addressHasUserInfo(url) || (addressWithPassword(s.plan) !== undefined && s.trustedOrigins.has(new URL(url).origin))) return true;
   const http = httpFor(s, url);
   return http !== undefined && (Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined);
 }

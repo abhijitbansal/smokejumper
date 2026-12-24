@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** or **New in 0.4.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0** or **New in 0.5.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -32,7 +32,13 @@ npx smokejumper crawl http://localhost:3000 --dev-server
 
 **New in 0.4.0.** In a subfolder of a project, a crawl uses the project's config and its runs folder ([part 2](#2-specs)).
 
-Reference: [cli.md, crawl](cli.md#crawl).
+**New in 0.5.0.**
+
+- A link whose query makes a visit do something, such as `?add-to-cart=5` or `?action=delete`, is neither visited nor requested. `crawl.excludeQuery` sets the list.
+- A crawl of a site that is not your `baseURL` obeys its `robots.txt` and says how many links it left out. `--ignore-robots` or `crawl.robots` changes that.
+- `/about` and `/about/` are checked once when they are the same page, and both when they differ.
+
+Reference: [cli.md, crawl](cli.md#crawl), [config.md](config.md#crawl).
 
 ## 2. Specs
 
@@ -75,7 +81,13 @@ npx smokejumper run --changed --base origin/main
 - The flows a model drafts for a new route are a proposal in the run folder, never written into the draft. Every flow change is a proposal on every path, and a flow is a step a later run performs ([part 4](#4-draft-and-refresh-specs-plan-and-spec)).
 - A run records the commit, the branch and whether the working tree had uncommitted changes (`run.git`), and the version of the app under test (`run.app`, from `SMOKEJUMPER_APP_VERSION`, the config's `app.version`, `package.json` or the first page). The report marks a dirty tree; it never changes the exit code.
 
-Reference: [cli.md, run](cli.md#run), [impact.md](impact.md).
+**New in 0.5.0.**
+
+- A click in a flow that opens a new tab on your app is followed there, with the same guards. A tab on another site fails the step.
+- A step is matched against the names of buttons and links first, a whole name before a part of one, then against plain text. A step that is skipped says why.
+- The summary counts user journeys by how they ended. A run that passes only because its specs are drafts says what would fail an approved spec.
+
+Reference: [cli.md, run](cli.md#run), [ai.md](ai.md#flows), [impact.md](impact.md).
 
 ## 4. Draft and refresh specs: `plan` and `spec`
 
@@ -118,12 +130,19 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load over 10 s twice, or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
+| `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
 
 `vitals` also records the Web Vitals of each page and gates on nothing. Every check ships with a page that triggers it and one that must not, and a tool-wide evaluation runs against two fixture apps with planted bugs and traps: it needs every planted bug found, no false positive and no model call.
 
 **New in 0.3.0.** The slow rule: a page load or a finished request over 5 s warns and over 10 s fails the run, to the page's own origin or an `apiOrigins` origin. Another company's server only warns, a stream is skipped, and a request that never got an answer warns and never fails. `perf.longRequests` lists the polling paths of your app. The network idle wait is 10 s.
+
+**New in 0.5.0.**
+
+- **`layout`**, a new check for what a person sees at once: a box that stays on screen over text or a button, and content that runs into the next block. It is a tip and never fails a run.
+- A page over the load limit is loaded a second time and fails only when it is over both times. The second load sends only `GET` and `HEAD`.
+- Accessibility problems that one change would fix are one row. A contrast finding says what was measured and what is needed.
 
 Reference: [checks.md](checks.md).
 
@@ -149,6 +168,12 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 - **Ignore.** A button on each card collects findings you accept and writes the `smokejumper ignore` command to paste, for this page or everywhere, with your reason.
 - **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
 
+**New in 0.5.0.**
+
+- A card under "Fix these first" names the element and the amount, such as `button.next, 7 px past the edge at 375 px`. Findings that read the same are one card.
+- When an AI reviewed the pages, the Overview shows its three strongest suggestions under that list, marked advisory. A finding can say what a visitor loses.
+- The Review tab folds its `low` findings under `Small things`.
+
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
 ## 9. AI review and analysis: `review` and `analyze`
@@ -163,6 +188,13 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `review --not-run unattended|declined` records why no review ran. With nobody to ask, a review never runs.
 - The summary and the pull request comment carry one AI review line, and the Review tab says what the review covered.
 - An answer may carry spec updates ([part 4](#4-draft-and-refresh-specs-plan-and-spec)), and an AI review may report the version of the app that a page shows.
+
+**New in 0.5.0.**
+
+- **A visual pass.** `review` writes picture jobs, `visual-1.md` and so on, one for every two routes, that judge the pictures: the first screen, the slices of a long page and the whole page, at the narrowest and the widest width, with ten questions for each page. `--no-visual` leaves them out.
+- `review --ingest` takes several answer files and merges them. `review` and `analyze` say what they attached.
+- The packs are much shorter, and a full-page picture is taken after the page was scrolled, so lazy content is in it.
+- A spec rule is judged on a narrow screen as well as a wide one and passes only when it holds in both.
 
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 
@@ -198,6 +230,8 @@ Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-c
 
 - **Slash commands in Claude Code**, one for each job: `setup`, `qa`, `crawl`, `ai-review`, `compare` and `specs`. `skills install` writes them as `/smokejumper-qa` and so on, into `.claude/commands`; the plugin has them as `/smokejumper:qa`. In any agent with the skill, `/smokejumper qa` does the same, and in Codex `$smokejumper qa`. A command you edited is never overwritten. Typing one is a yes to that job only: the skill still asks before pages go to a model.
 - The questions come after `impact`, when it is known that something will run.
+
+**New in 0.5.0.** The skill runs the visual pass on its own. It no longer takes a `.dev` address for a test site, and asks before it reviews a preview on `vercel.app`, `netlify.app`, `pages.dev` or `workers.dev`. It runs more than one browser only when you allow it.
 
 Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejumper/SKILL.md).
 

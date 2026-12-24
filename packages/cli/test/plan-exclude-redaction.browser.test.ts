@@ -158,15 +158,13 @@ describe('plan prints no credential from a path parameter either (D230)', () => 
     expect(r.stderr).not.toContain(SECRET);
   });
 
-  it('plan <route> that is drafted lists the route with the parameter redacted', async () => {
+  it('plan <route> whose path holds a credential drafts no spec, and names the path with the parameter redacted', async () => {
     const cwd = await project(site.url);
     const r = await runCli(['plan', '/seen;jsessionid=SECRET123', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    // the id is a slug of the route, so it is made from the redacted route
-    expect(r.stderr).toContain('\n  seen-jsessionid-redacted in smokejumper/specs/specs.yaml  /seen;jsessionid=REDACTED\n');
+    expect(r.stderr).toContain('warning: skipped /seen;jsessionid=REDACTED: its path holds a credential or an email address, and a spec holds no such value and no mask\n');
     expect(r.stderr).not.toMatch(/secret123/i);
-    expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual(['specs.yaml']);
-    expect(await readFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'utf8')).toMatch(/^seen-jsessionid-redacted:$/m);
+    expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual([]);
   });
 });
 

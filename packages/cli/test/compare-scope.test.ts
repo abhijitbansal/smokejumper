@@ -34,7 +34,7 @@ const image = (n: number, over: Partial<Parameters<typeof auditImages>[0][number
   selector: `img.i${n}`,
   ...over,
 });
-const imageEntry = (n: number) => entry(n, { url: `${origin}/img${n}.png`, resourceType: 'image', bodyBytes: 100 * KB, contentType: 'image/png' });
+const imageEntry = (n: number) => entry(n, { url: `${origin}/img${n}.png`, resourceType: 'image', bodyBytes: 200 * KB, contentType: 'image/png' });
 const imageOpts = { origin, viewportHeight: 800, devicePixelRatio: 1, thresholds: DEFAULT_PERF };
 
 /** the perf audits, each run on the page `n`: the thing on the page changes with `n`, the band and the size do not */
@@ -64,7 +64,7 @@ const HEADERS = [
 ];
 const without = (name: string) => HEADERS.filter((h) => h.name !== name);
 const documentPage = { isHttps: true, devServer: false, metaCsp: false, metaReferrer: false };
-const cookie = (n: number) => ({ name: `session${n}`, secure: false, httpOnly: false, sameSite: false, deletes: false });
+const cookie = (n: number) => ({ name: `session${n}`, secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false });
 
 /** the security audits, each on a page with another header, cookie, host or kind of secret for each `n` */
 const SECURITY_SCENARIOS: Record<SecurityRuleId, (n: number) => SecurityIssue[]> = {

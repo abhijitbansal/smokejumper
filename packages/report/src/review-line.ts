@@ -1,7 +1,9 @@
 import type { Report } from '@smokejumper/core';
+import { failedRules, namedRules } from './failed-rules';
+import { escapeMarkdown } from './markdown-text';
 import { coverageFacts } from './review-coverage';
 
-/** The two lines that delimit the AI review line of a Markdown summary (D317). No import: `markdown.ts` takes them from here. */
+/** The two lines that delimit the AI review line of a Markdown summary (D317). `markdown.ts` takes them from here, so nothing here imports it. */
 export const REVIEW_START = '<!-- smokejumper:review:start -->';
 export const REVIEW_END = '<!-- smokejumper:review:end -->';
 
@@ -13,12 +15,31 @@ function count(n: number, singular: string, pluralForm = `${singular}s`): string
   return `${n} ${n === 1 ? singular : pluralForm}`;
 }
 
+/** The failed statements the line names; the rest are counted. */
+const NAMED_RULES = { most: 5, chars: 120 };
+
 /**
  * The one line the summary and the PR comment say about the AI review (D317), or null when nobody recorded a review or a
  * reason for none. A count of reviewed routes appears only when the reviewer wrote a list of them, and is labelled as its own
- * statement; without a list the line says what the pack held and claims nothing about what was looked at.
+ * statement; without a list the line says what the pack held and claims nothing about what was looked at. A review with
+ * statements judged as failed names them at the end of the line (D473).
  */
 export function renderReviewLine(report: Report): string | null {
+  const state = reviewStateLine(report);
+  // the summary holds one line about the review, so what an earlier one reported is counted on it, apart from the suggestions
+  const known = report.review?.known ?? [];
+  const gone = known.filter((k) => k.gone === true).length;
+  const apart = [
+    ...(known.length > gone ? [`${known.length - gone} reported by an earlier review, not checked again`] : []),
+    ...(gone > 0 ? [`${gone} no longer there, says the reviewer`] : []),
+  ];
+  const line = state === null ? state : [state, ...apart].join('; ');
+  // the review's own verdicts: those of the run's judge have their table in the summary
+  const failed = failedRules(report.review?.judgments ?? []);
+  return line === null || failed.length === 0 ? line : `${line}; judged as failed: ${namedRules(failed, NAMED_RULES, escapeMarkdown)}`;
+}
+
+function reviewStateLine(report: Report): string | null {
   const review = report.review;
   if (review !== undefined) {
     // the same words as the Review tab: only a person's refusal is named

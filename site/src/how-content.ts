@@ -7,7 +7,7 @@
 import type { Head } from './content';
 
 /** The release this page describes. check-commands fails when it is not the pin of try-content.ts. */
-export const HOW_PIN = '0.4.0';
+export const HOW_PIN = '0.5.0';
 
 export const howMeta = {
   title: `How smokejumper ${HOW_PIN} works`,
@@ -216,7 +216,7 @@ export const files = {
       { depth: 2, name: 'report.html', what: 'The same for people, in one offline file.' },
       { depth: 2, name: 'smokejumper-\u2026.html', what: 'The page with its screenshots and logs inside, to send. It shows the screens of your app.' },
       { depth: 2, name: 'junit.xml, summary.md', what: 'For a test reporter and for a pull request.' },
-      { depth: 2, name: 'screenshots/', what: 'Each page at each width, the whole page, and a marked picture of each finding that names an element.' },
+      { depth: 2, name: 'screenshots/', what: 'Each page at each width, the whole page, the top slices of a long page, and a marked picture of each finding that names an element.' },
       { depth: 2, name: 'snapshots/', what: 'The text of each page.' },
       { depth: 2, name: 'requests/', what: 'The request log of each page.' },
       { depth: 2, name: 'traces/', what: 'A Playwright trace, kept only for a page with a finding that is not suppressed and not only a security one.' },
@@ -291,6 +291,11 @@ export const config = {
       yaml: ['crawl:', '  maxPages: 200', 'budget:', '  maxUsdPerRun: 2', '  maxMinutes: 20'],
     },
     {
+      name: 'What a crawl leaves alone',
+      body: 'A link whose query acts, such as `?add-to-cart=5`, is not visited. A `crawl.excludeQuery` list of your own replaces the default one. `crawl.robots` is `auto`: robots.txt is obeyed only on a site that is not your `baseURL`. `respect` and `ignore` set it either way.',
+      yaml: ['crawl:', '  excludeQuery:', '    - add-to-cart', '    - action=delete', '  robots: respect'],
+    },
+    {
       name: 'Three quoting traps',
       body: 'Use single quotes round a glob that starts with `*`, or YAML reads a reference. Round a `${NAME}` inside `[ ]`. And round a version, or `1.4` is a number.',
       yaml: ['exclude:', "  - '**/preview'", "apiOrigins: ['${API_ORIGIN}']", 'app:', "  version: '1.4'"],
@@ -327,7 +332,7 @@ export const crawl = {
       { from: 'cli', to: 'browser', text: 'round 1: that page at each screen size' },
       { from: 'browser', to: 'app', text: 'loads it and runs the checks' },
       { from: 'browser', to: 'cli', text: 'returns the links it saw at the widest width' },
-      { from: 'cli', to: 'cli', text: 'sorts them and drops other origins and excluded paths' },
+      { from: 'cli', to: 'cli', text: 'sorts them and drops other origins, excluded paths and links that act' },
       { from: 'cli', to: 'app', text: 'probes each remaining link: it must answer under 400 with HTML' },
       { from: 'cli', to: 'browser', text: 'the next round: every link that passed and is not visited yet' },
       { from: 'cli', to: 'cli', text: 'repeats until no new page is left or the page limit is reached' },
@@ -335,9 +340,11 @@ export const crawl = {
   } satisfies SequenceData,
   rules: [
     { name: 'Same origin only', body: 'A link to another host, port or scheme is not visited and gets no request. A start address that redirects within the same site, such as http to https, moves the crawl there.' },
-    { name: 'Every address counts', body: 'Each distinct path and query is a page. `/products/1` and `/products/2` are two pages: a crawl has no limit per route. The part after `#` is ignored.' },
+    { name: 'Every address counts', body: 'Each distinct path and query is a page. `/products/1` and `/products/2` are two pages: a crawl has no limit per route. `/about` and `/about/` are one when they answer with the same page. The part after `#` is ignored.' },
     { name: 'A page limit', body: '50 pages, or `--max-pages` up to 1000. At the limit it prints `page limit reached: checked N pages and found at least M more`.' },
     { name: 'Excluded paths', body: 'A path whose last part starts with `logout`, `log-out`, `signout` or `sign-out`, and whatever `exclude`, `--exclude` and `crawl.exclude` list.' },
+    { name: 'Links that act', body: 'A link whose query makes a visit do something, such as `?add-to-cart=5` or `?action=delete`, is not visited. `crawl.excludeQuery` sets the list.' },
+    { name: 'robots.txt', body: 'A crawl of a site that is not your `baseURL`, also one with no config, obeys its robots.txt and says how many links it left out. `--ignore-robots` checks them.' },
     { name: 'Signed in', body: 'A run with a sign-in sends no request of its own to a logout or delete path, not as a page, not as a probe and not at a redirect. The report names each one.' },
     { name: 'A login wall', body: 'A link that lands on a login page is checked as the login page, and the report says so.' },
     { name: 'Several pages at once', body: 'Between 2 and 8 page loads run together, by the number of processors. `concurrency` in the config sets 1 to 16.' },
@@ -367,12 +374,13 @@ export const page = {
       { from: 'cli', to: 'cli', text: 'checks where it landed. A login page or another origin is a finding, and no check runs' },
       { from: 'cli', to: 'context', text: 'waits for the network to go quiet (at most 10 seconds), lets the page settle for half a second, checks the landing again' },
       { from: 'cli', to: 'context', text: 'runs the code checks' },
+      { from: 'cli', to: 'app', text: 'loads a page that took over 10 seconds once more. It fails only when both loads are over' },
       { from: 'context', to: 'cli', text: 'returns findings, links, screenshots and page text' },
       { from: 'cli', to: 'disk', text: 'writes the request log, screenshots and text, and the trace when a finding needs it' },
       { from: 'cli', to: 'context', text: 'closes the context' },
     ],
   } satisfies SequenceData,
-  checksNote: 'Nine code checks run: `overflow`, `console`, `failed-requests`, `duplicate-requests`, `a11y`, `broken-links`, `vitals`, `perf` and `security`. `vitals` only records numbers.',
+  checksNote: 'Ten code checks run: `overflow`, `console`, `failed-requests`, `duplicate-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security` and `layout`. `vitals` only records numbers.',
 } as const;
 
 /* ---------------------------------------------------------------- 7. pass or fail */
@@ -395,7 +403,7 @@ export const verdict = {
       [{ title: 'Does it fail the run?', via: 'only new findings', body: 'Yes, when its check gates and its spec is not a draft.' }],
     ],
   } satisfies FlowData,
-  gates: 'Which findings gate: a page that does not load, or that is sent to another site or (when it is the start page or has a spec) to the login page; a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility only when you set `checks.a11y.gate` and axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
+  gates: 'Which findings gate: a page that does not load, or that is sent to another site or (when it is the start page or has a spec) to the login page; a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility only when you set `checks.a11y.gate` and axe says critical or serious; duplicate requests, a page load over 10 seconds twice, a request over 10 seconds and a budget you opted into, unless `--dev-server`; security and layout never.',
   exitsLabel: 'Exit codes',
   exits: [
     { code: '0', body: 'Pass.' },
@@ -430,9 +438,9 @@ export const model = {
       { from: 'cli', to: 'report', text: 'writes the run and its verdict' },
       { from: 'agent', to: 'person', text: 'asks once: may screenshots and page text go to my model? (a public https site with a person present gets no question)' },
       { from: 'person', to: 'agent', text: 'yes. No answer is a no' },
-      { from: 'agent', to: 'cli', text: 'review: builds a pack from the files of the run' },
-      { from: 'agent', to: 'report', text: 'reads the pack, looks at the pages, writes its answer' },
-      { from: 'agent', to: 'cli', text: 'review --ingest: the answer is checked and redacted' },
+      { from: 'agent', to: 'cli', text: 'review: builds a pack from the files of the run, and a second job over the pictures only' },
+      { from: 'agent', to: 'report', text: 'reads the pack, looks at the pages, writes its answers' },
+      { from: 'agent', to: 'cli', text: 'review --ingest: the answers are checked, redacted and merged' },
       { from: 'cli', to: 'report', text: 'adds an "AI review (advisory)" section. The verdict does not change' },
     ],
   } satisfies SequenceData,

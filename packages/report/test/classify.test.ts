@@ -50,6 +50,9 @@ describe('isSecretLeak', () => {
     [{ source: 'security', status: 'new', details: { ruleId: 'cookie-flags' } }, false], // another security rule
     [{ source: 'security', status: 'new' }, false], // no rule id
     [{ source: 'console', status: 'new', details: { ruleId: 'secret-in-page' } }, false], // the rule id of another source
+    [{ source: 'security', status: 'new', details: { ruleId: 'secret-in-page', kind: 'google-api-key' } }, false], // a browser key is meant to be in the page (D456)
+    [{ source: 'security', status: 'new', details: { ruleId: 'secret-in-page', kind: 'aws-access-key-id' } }, true],
+    [{ source: 'security', status: 'new', details: { ruleId: 'secret-in-url', kind: 'google-api-key' } }, true], // sent to another origin than Google
   ] as const)('isSecretLeak(%o) is %s', (over, expected) => {
     expect(isSecretLeak(finding({ ...over, gating: false, severity: 'critical' }))).toBe(expected);
   });

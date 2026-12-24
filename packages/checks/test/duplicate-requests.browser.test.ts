@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fingerprint } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -13,6 +14,14 @@ describe('duplicate-requests check', () => {
         '/api/cart': respond.json(200, { items: [] }),
         '/api/poll': respond.json(200, { ok: true }),
         '/api/products': respond.json(200, []),
+        '/api/no-content': (_req, res) => {
+          res.writeHead(204);
+          res.end();
+        },
+        '/api/file': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="a.txt"' });
+          res.end('a');
+        },
         '/api/flaky': (req, res) => {
           flakyHits++;
           return flakyHits === 1 ? respond.status(503)(req, res) : respond.json(200, { ok: true })(req, res);
@@ -53,7 +62,14 @@ describe('duplicate-requests check', () => {
     expect(r.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: 'GET /api/cart' } });
   });
 
-  it.each(['clean-single-fetch', 'clean-polling', 'clean-prefetch', 'clean-prefetch-header'])(
+  // a navigation that leaves the page where it is starts no new document, so the repeat around it is a repeat (D470)
+  it.each(['trigger-across-no-content', 'trigger-across-download'])('flags the same fetch on both sides of the navigation of %s', async (name) => {
+    const r = await run(`${name}.html`);
+    expect(r.findings.map((f) => f.target)).toEqual(['GET /api/cart']);
+  });
+
+  // the page is loaded twice and each load asks once: two documents, not one that asked twice (D470)
+  it.each(['clean-single-fetch', 'clean-polling', 'clean-prefetch', 'clean-prefetch-header', 'clean-reload'])(
     'raises nothing on %s',
     async (name) => {
       const r = await run(`${name}.html`);
@@ -81,6 +97,66 @@ describe('duplicate-requests check', () => {
     const r = await run('clean-retry-503.html');
     expect(flakyHits).toBe(2);
     expect(summarize(r)).toEqual([]);
+  });
+});
+
+describe('duplicate-requests check and redirects (D458)', () => {
+  const doc = (script: string) =>
+    respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>${script}</script></main></body></html>`);
+  const redirect = (res: ServerResponse, to: string): void => {
+    res.writeHead(302, { location: to, 'cache-control': 'no-store' });
+    res.end();
+  };
+  let env: Env;
+  let loopHits = 0;
+  let backHits = 0;
+  beforeAll(async () => {
+    env = await createEnv({
+      routes: {
+        // four redirects to itself, then an answer: every fifth hit ends a chain
+        '/api/loop': (req, res) => {
+          loopHits++;
+          return loopHits % 5 === 0 ? respond.json(200, { ok: true })(req, res) : redirect(res, '/api/loop');
+        },
+        // to another address and back again, then an answer
+        '/api/there': (req, res) => {
+          backHits++;
+          return backHits === 1 ? redirect(res, '/api/back') : respond.json(200, { ok: true })(req, res);
+        },
+        '/api/back': (_req, res) => redirect(res, '/api/there'),
+        '/x/trap-redirect-loop.html': doc(`fetch('/api/loop').catch(function () {});`),
+        '/x/trap-redirect-back.html': doc(`fetch('/api/there').catch(function () {});`),
+        // at once: the two chains draw from one counter and end at its 5th and 10th hit
+        '/x/trigger-redirect-twice.html': doc(`fetch('/api/loop').catch(function () {}); fetch('/api/loop').catch(function () {});`),
+      },
+    });
+  });
+  afterAll(() => env.close());
+
+  const run = (name: string) => env.run({ path: `/x/${name}.html`, checks: [duplicateRequests] });
+
+  it('raises nothing for one fetch that is redirected to its own address', async () => {
+    loopHits = 0;
+    const r = await run('trap-redirect-loop');
+    expect(loopHits).toBe(5);
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('raises nothing for one fetch that is redirected away and back', async () => {
+    backHits = 0;
+    const r = await run('trap-redirect-back');
+    expect(backHits).toBe(2);
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('still counts two fetches of an address that redirects, as two (positive control)', async () => {
+    loopHits = 0;
+    const r = await run('trigger-redirect-twice');
+    expect(loopHits).toBe(10);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.target, f.details?.['count']])).toEqual([['GET /api/loop', 2]]);
   });
 });
 

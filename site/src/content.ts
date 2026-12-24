@@ -10,13 +10,13 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.4.0',
+  version: '0.5.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
-  /** On what came with this release. docs/releasing.md moves it at each release. */
+  /** On what came with 0.4.0 (compare and history). It stays "0.4.0" at a later release. */
   badge: 'New in 0.4.0',
-  /** On what came with the release before, and is still true of it. It stays "0.3.0" at a later release. */
+  /** On what came with 0.3.0. It stays "0.3.0" at a later release. */
   badgeBefore: 'New in 0.3.0',
 } as const;
 
@@ -29,6 +29,7 @@ export const nav = {
     { label: 'Safety', href: '#safety' },
     { label: 'CLI', href: '#cli' },
     { label: 'Compare', href: '#compare' },
+    { label: 'Tested', href: '#tested' },
   ],
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
@@ -46,7 +47,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.4.0',
+  kicker: 'smokejumper 0.5.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -70,7 +71,7 @@ export const drop = {
       id: 'gate',
       kicker: 'The gate',
       title: { a: 'Code ', em: 'decides', b: '.' } satisfies Head,
-      body: 'Eight checks run as plain code. The verdict has no model in it and needs no API key.',
+      body: 'Nine checks run as plain code. The verdict has no model in it and needs no API key.',
     },
     {
       id: 'found',
@@ -104,14 +105,15 @@ export const gate = {
     { id: 'broken-links', finds: 'Links of your own site that answer 400 or more, except 401', gates: 'yes', kind: 'gate' },
     { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'only if you turn it on (`checks.a11y.gate`)', kind: 'advisory' },
     { id: 'duplicate-requests', finds: 'The same API call sent twice within a second', gates: 'yes, except with --dev-server', kind: 'gate' },
-    { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
+    { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load over 10 s twice, or a request over 10 s; budgets, if you opt in', kind: 'gate' },
     { id: 'security', finds: 'Secrets in URLs and pages, weak cookies, missing headers, open CORS', gates: 'never (advisory)', kind: 'advisory' },
+    { id: 'layout', finds: 'A box that stays on screen over text or a button, and content that runs into the next block', gates: 'never (advisory)', kind: 'advisory' },
   ],
   counter: { value: '0', label: 'model calls in the verdict' },
   modes: [
     {
       title: 'Crawl',
-      body: 'No specs to start. It follows your links and checks every page.',
+      body: 'No specs to start. It follows your links and checks every page. A link that acts, such as add-to-cart, is left alone.',
       command: 'npx smokejumper crawl http://localhost:3000 --dev-server',
     },
     {
@@ -153,7 +155,7 @@ export const review = {
     },
     {
       title: 'Screenshots, judged',
-      body: 'Routes with problems come first. Every route it left out is named, and several URLs of one pattern route can be reviewed.',
+      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named.',
       aside: 'The report says whether the review ran and what it covered.',
     },
   ],
@@ -186,7 +188,7 @@ export const report = {
   categoriesLabel: 'Sorted into',
   categories: ['Accessibility', 'Layout', 'Errors', 'Network', 'Links', 'Performance', 'Security', 'Could not be checked'],
   cards: [
-    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes that matter. A leaked secret is Should fix, with a callout, even on a pass.' },
+    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
     { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
@@ -280,7 +282,7 @@ export const perf = {
   id: 'perf',
   kicker: 'Performance',
   title: { a: 'Slow is a ', em: 'finding', b: ' now.' } satisfies Head,
-  body: 'A page load or a request over 5 s is a warning. Over 10 s it fails the run.',
+  body: 'A page load or a request over 5 s is a warning. Over 10 s it fails the run. A slow page is loaded a second time and fails only if both loads are over.',
   axisLabel: 'Seconds to load',
   ticks: [
     { at: 5, label: 'warns', tone: 'warn' },
@@ -421,6 +423,66 @@ export const slash = {
   note: 'Typing a command is a yes to that job and to nothing else: every question the skill asks, it still asks. skills install writes them to .claude/commands, for the Claude agent only, and never overwrites one you edited.',
 } as const;
 
+/* ---------------------------------------------------------------- tested on public sites */
+
+/*
+ * The score is the settled one of two independent reviewers, on nine public sites that need no sign-in. Five more
+ * sites were judged for truth only. The sites are named as tested, never with a list of their faults: named examples
+ * come only from the shops and demo apps that are made for testing.
+ */
+export const tested = {
+  id: 'tested',
+  kicker: 'Tested on real sites',
+  title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
+  body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, and the results as they came out.',
+  sameLabel: 'The same nine sites, 0.4.0 and then 0.5.0',
+  same: [
+    { from: '49', to: '15', body: 'problems that must be fixed. About half of the 49 were false alarms. None of the 15 was.' },
+    { from: '2,940', to: '805', body: 'problems in the whole list. Most repeats of one problem are now one row.' },
+  ],
+  roundsLabel: 'The results of 0.5.0',
+  rounds: [
+    {
+      version: 'Nine sites we improved it on',
+      score: '71',
+      of: '100',
+      note: 'The overall score, or 64 when a repeated fault counts once. It flatters the tool, because we fixed what we found on these sites.',
+      sites: [
+        'react.dev',
+        'fluent2.microsoft.design',
+        'material.angular.dev',
+        'demo.realworld.show',
+        'academybugs.com',
+        'web.dev',
+        'carbondesignsystem.com',
+        'vuejs.org',
+        'with-bugs.practicesoftwaretesting.com',
+      ],
+    },
+    {
+      version: 'Five sites it had never seen',
+      score: '36',
+      of: '85',
+      note: '“Must fix” rows that were real. 47 were true but trivial, 45 of them on one page of deliberate samples, and 2 were false. 28 of the 36 were one fault of the practice shop, listed again and again.',
+      sites: ['alphagov.github.io/accessibility-tool-audit', 'www.bosch.com', 'www.nhs.uk', 'docs.astro.build', 'automationexercise.com'],
+    },
+  ],
+  foundLabel: 'What it found',
+  found: [
+    { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
+    { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named about two in three of them.' },
+  ],
+  howLabel: 'How we judged',
+  how: [
+    { title: 'Rules first', body: 'The rules were set before the reports were read, and the labels were sealed before anything was added up.' },
+    { title: 'Blind lists', body: 'For the nine sites, earlier reviewers had listed the problems they saw in screenshots before any report existed. What smokejumper missed counts against it. The five new sites had no such lists.' },
+    { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
+  ],
+  limits:
+    'Limits: sites without sign-in, at most 12 crawled pages each. On two of the nine sites 0.4.0 saw one page only. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named 36 by our own count, and the AI review 1. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
+} as const;
+
 /* ---------------------------------------------------------------- install */
 
 /** One step of an install path: shell lines to copy, prompts to say to an agent, or a plain note. */
@@ -478,7 +540,7 @@ export const install = {
       {
         label: '3. First run',
         lines: ['npx smokejumper init', 'npx smokejumper crawl http://localhost:3000 --dev-server'],
-        note: 'Start your app first. The crawl follows your links and checks every page, with no specs needed.',
+        note: 'Start your app first. The crawl follows your links and checks every page, with no specs needed. It does not follow a link that acts, such as add-to-cart.',
       },
       {
         label: 'Later: give your agent the skill',
@@ -489,8 +551,8 @@ export const install = {
   },
   needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
   /**
-   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` is the `crawl` block
-   * of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
+   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` the start of the `crawl`
+   * block of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
    * word for word. check-commands.mjs reads each line back against packages/cli/src/init/config-template.ts and
    * packages/spec/src/config-reference.ts.
    */
@@ -517,7 +579,7 @@ export const install = {
       '# The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.',
       '# viewports: [phone, tablet, windows-16, macbook-16]',
     ],
-    blockLabel: 'One block. Remove the first # and space from each line, and crawl is on at its defaults',
+    blockLabel: 'The start of one block. Remove the first # and space from each line, and these crawl settings are on at their defaults',
     block: [
       '# crawl:',
       '#   # The most pages a crawl visits (1 to 1000).',
@@ -526,8 +588,6 @@ export const install = {
       '#   sameOrigin: true',
       '#   # Path globs a crawl does not visit.',
       '#   exclude: []',
-      '#   # Example. The saved sign-in that every crawled page is requested with.',
-      '#   # auth: user',
     ],
     guide: 'Every part of the config, with examples',
     printLabel: 'See the current list, for a project that already has a config',
@@ -589,7 +649,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-overview': {
     id: 'report-overview',
     ratio: 1.6,
-    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes.',
+    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes, each with the element and the amount: a table 541 px past the edge at 375 px on /compare, and a product card with 53 px cut off on /products.',
     shows: 'The Overview tab of a failing run of the fixture shop: the verdict, the line that names the file to send, the four-level legend, the first fixes.',
     src: './captures/report-overview.png',
   },
@@ -603,14 +663,14 @@ export const captures: Record<CaptureId, Capture> = {
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" says that of 160 checks in both runs 4 got slower or heavier than the limits. It lists /perf/heavy-page on the 16-inch Windows laptop, the phone, the tablet and the 16-inch MacBook Pro, each at 3.7 MB of transfer, up 2.6 MB, and says no page got faster. "Slow pages and requests" shows a page and its request that took about 12 s and fail the run, then pages and requests that took 7 s and only warn.',
+    alt: 'The Performance tab: "Since the previous run" says that of 156 checks in both runs none got slower or heavier than the limits. "Slow pages and requests" shows a page that took 12.0 s, then 12.0 s on a second load, and its request, which fail the run, then pages and requests that took 7 s and only warn. Below it the page measures with Google\u2019s limits.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
   'report-a11y': {
     id: 'report-a11y',
     ratio: 1.6,
-    alt: 'The Findings tab filtered to Accessibility, under Should fix: a critical missing form label on /checkout, with the element (#email), the axe how-to-fix link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
+    alt: 'The Findings tab filtered to Accessibility, under Should fix: a form field with no label on /checkout, with the element (#email), the axe how-to-fix link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
     shows: 'The Findings tab filtered to Accessibility with one finding open: importance, element, HTML, the axe help link, the four picture folds and the Ignore button.',
     src: './captures/report-a11y.png',
   },
@@ -660,7 +720,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-setup': {
     id: 'report-setup',
     ratio: 1.6,
-    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, the one finding ignored, the one setting changed, the commit with one file not committed, the start time, the address and the run reference. Below it the list of all 54 settings is open, with the changed one first.',
+    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, two settings changed, the commit with no uncommitted changes, the start time, the address and the run reference. Below it the list of all 55 settings is open, with the changed one first.',
     shows:
       'The Overview block "How this run was set up", with the list of all settings open: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key.',
     src: './captures/report-setup.png',

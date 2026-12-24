@@ -61,7 +61,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
   it('a failing crawl, plain', () => {
     expect(summary(failingReport(), REPORT_PATH, { next: hintsOf(failingCrawl, false) })).toBe(
       [
-        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey; 6 findings (6 fail the run, 0 suppressed, 0 baseline)',
+        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed); 6 findings (6 fail the run, 0 suppressed, 0 baseline)',
         '  [high] a11y /page-1@375: Problem 1',
         '  [high] a11y /page-2@375: Problem 2',
         '  [high] a11y /page-3@375: Problem 3',
@@ -80,13 +80,14 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
     expect(renderSummaryBox({ report: failingReport(), reportPath: REPORT_PATH, next: hintsOf(failingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
       '╭──────────────────────────────────────────────────────────────────────────────╮',
       '│ FAIL  exit 1                                                                 │',
-      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey                      │',
-      '│ Must fix 6   Should fix 0   0 suppressed, 0 baseline                         │',
+      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed)           │',
+      // the six findings are of one defect (one group key): one card, as the page shows it
+      '│ Must fix 1   Should fix 0   0 suppressed, 0 baseline                         │',
       '│ Fix first                                                                    │',
       '│   1. [high] a11y /page-1@375: Problem 1                                      │',
       '│   2. [high] a11y /page-2@375: Problem 2                                      │',
       '│   3. [high] a11y /page-3@375: Problem 3                                      │',
-      '│   … and 3 more                                                               │',
+      '│   … and 3 more findings                                                      │',
       '│ Slowest pages                                                                │',
       '│   /shop/route-1@375  0.9s                                                    │',
       '│ Next                                                                         │',
@@ -103,7 +104,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
   it('a passing crawl, plain', () => {
     expect(summary(passingReport(), REPORT_PATH, { next: hintsOf(passingCrawl, false) })).toBe(
       [
-        'smokejumper PASS (exit 0): 3 routes at 1 screen size, 1 check, plus 1 user journey; 0 findings (0 fail the run, 0 suppressed, 0 baseline)',
+        'smokejumper PASS (exit 0): 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed); 0 findings (0 fail the run, 0 suppressed, 0 baseline)',
         'next: no specs yet; draft some for the pages found: npx smokejumper plan --all',
         `report: ${REPORT_PATH}`,
         '',
@@ -115,7 +116,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
     expect(renderSummaryBox({ report: passingReport(), reportPath: REPORT_PATH, next: hintsOf(passingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
       '╭──────────────────────────────────────────────────────────────────────────────╮',
       '│ PASS  exit 0                                                                 │',
-      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey                      │',
+      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed)           │',
       '│ Must fix 0   Should fix 0   0 suppressed, 0 baseline                         │',
       '│ Slowest pages                                                                │',
       '│   /shop/route-1@375  0.9s                                                    │',

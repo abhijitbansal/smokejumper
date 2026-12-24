@@ -64,8 +64,8 @@ Never report a problem that is "not checked in this run" or "not compared" as fi
 3. `npx --no-install smokejumper analyze <run> --print`: read the flagged items on stderr. No model is involved. If the user only wants the numbers, stop here and report them with the path of `stats.json`. A finished `run` or `crawl` has made the same scan already (`analysisStats` in `report.json`, the Anomalies tab, `analysis/stats.json`); this command prints it, each screen width on its own, where the tab has one row per page and kind.
 4. Consent: the pack names request paths, page purposes and screenshots of the site, which go to the model that reads it. Apply "Page data and your model" of [SKILL.md](../SKILL.md) (What counts as the yes) before the next step: no yes, no pack. A yes given for the page review of a run does not cover this pack unless the user's answer said it did.
 5. `npx --no-install smokejumper analyze <run>`: it prints the path of `pack.md`. Read `pack.md` fully and do what it says: open the request logs it names before claiming a pattern.
-6. Write the answer to the path `pack.md` gives. Each anomaly cites a flag id or a file of the pack.
-7. Run the ingest command `pack.md` prints. On exit 2 fix the lines it lists and run it again.
+6. Write the answer to the path `pack.md` gives. Each anomaly cites a flag id or a file of the pack, and says what happens (`evidence`), why (`cause`) and what to do (`suggestion`).
+7. Run the ingest command `pack.md` prints. On exit 2 fix the lines it lists and run it again. An `anomalies[...] ... also reported by check` line names a code check that reports the same fault: the anomaly is attached all the same, so tell the user of the two as one fault.
 8. Tell the user: the anomalies by severity with their evidence, the path of `report.html`, and that they are advisory.
 
 ## Reading the flags
@@ -78,13 +78,24 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `outlier-latency`: one call of an endpoint took far longer than the same endpoint on other pages. Check which page and which query the slow call had.
 - `regression-transfer`: the page moves more data than in the compare run. Check which calls are new or larger than before.
 - `regression-lcp`: the page's LCP is above the compare run's. Check the slowest calls of both runs, and whether the run was noisy.
-- `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it.
+- `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it. One flag about "other sites" covers all of theirs: it is often an advertisement or a challenge, and worth an anomaly only when a new host is one the project does not know.
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
 - `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's (a request that the browser cancelled does not count). Check the failed calls of the page first.
+
+These six come from one load of the page, so they need no other page and no earlier run:
+
+- `slow-server`: the first byte of the page, or of most of its requests, was late. The LCP and latency flags of that page are left out. Say whether the server, a far region or the network of this machine explains it: one run cannot tell them apart.
+- `redirect`: the page redirects to itself, or through two hops or more, before it loads.
+- `repeated-data`: one load asks for the same data twice or more. A poll that fires while the page is watched looks the same, because a request log has no send time: read the code before you call it a defect.
+- `slow-body`: a small answer whose body arrived long after its headers. Ask what the server does between the two.
+- `uncached-files`: files with a hash in their name and no `Cache-Control`.
+- `failed-images`: image requests that were refused or blocked. A tracking pixel counts too: check that a visitor would see the gap.
 
 ## Rules
 
 - No anomaly without a cite: a flag id or a file of the pack, nothing else.
+- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.
+- Do not say again what a code check of the run says: it is in the report already.
 - Set `confidence: "low"` when unsure. An empty answer (`"anomalies": []`) is fine.
 - Do not change code because of an anomaly unless the user asks.
 - `--compare <run>` picks the run `analyze` compares with, and `--no-compare` leaves the comparison out.

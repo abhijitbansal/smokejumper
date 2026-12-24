@@ -11,9 +11,10 @@ import { escapeHtml as e } from '../escape';
 import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
+import { cardDetails } from './copy-a11y';
 import { dataBlock } from './embed';
 import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
-import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedOf, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
+import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedMembers, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
 import { levelChip, panel } from './parts';
 import { ruleOf as copyRuleOf } from './overview-fix';
 
@@ -75,7 +76,7 @@ function memberOf(ctx: PageCtx, m: Finding, isFar: boolean): FindingRowMember {
 
 function rowOf(ctx: PageCtx, g: FindingGroup): FindingRow {
   const f = g.first;
-  const rendered = renderedOf(ctx, g);
+  const rendered = new Set(renderedMembers(ctx, g));
   return {
     id: f.id,
     routes: g.routes,
@@ -89,7 +90,7 @@ function rowOf(ctx: PageCtx, g: FindingGroup): FindingRow {
     sup: g.status === 'suppressed',
     // the group key is the check, the target and the rule, not the message: members can word one defect differently
     text: searchText(g.routes, g.members),
-    ...(g.members.length < 2 ? {} : { members: g.members.map((m, i) => memberOf(ctx, m, i >= rendered)) }),
+    ...(g.members.length < 2 ? {} : { members: g.members.map((m) => memberOf(ctx, m, !rendered.has(m))) }),
   };
 }
 
@@ -160,10 +161,10 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
   const rule = copyRuleOf(g);
   return `<article id="finding-${e(f.id)}" data-finding="${e(f.id)}" data-level="${levelOf(g)}" data-category="${categoryOf(f)}">`
     + anchorsOf(g)
-    + `<h5 data-field="title">${e(titleOf(f.source, rule))}</h5>`
+    + `<h5 data-field="title">${e(titleOf(f.source, rule, f.details?.help))}</h5>`
     + seenFields(ctx, g)
     + beyondBlock(ctx, g)
-    + `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule))}</p>`
+    + perField(ctx, g, (m) => `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule, cardDetails(g.members, m)))}</p>`, ' data-slot="todo"')
     + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
     + alsoOn(g)
     + moreFold(ctx, g)

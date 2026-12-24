@@ -5,7 +5,7 @@ import { BLANKET_REASON, isBlanketGlob, isBlanketSelector, matchesNearlyEveryRou
  * The checks whose findings a project may ignore (D413). `page` is not one of them: it says that a page did not load, so nothing
  * on it was checked. A page to leave out goes in `exclude`.
  */
-export const IGNORABLE_CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'flow'] as const;
+export const IGNORABLE_CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'flow'] as const;
 export type IgnorableCheck = (typeof IGNORABLE_CHECKS)[number];
 
 /** One entry of the config's `ignore`. It names a check, a reason, and at least one of a rule, a route and a text, so it never switches a check off. */

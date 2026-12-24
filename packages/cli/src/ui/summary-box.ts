@@ -1,5 +1,6 @@
-import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { anomalyLine } from '../commands/summary';
+import { appSourceLabel, countPhrase, countRun, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { cardCounts } from '@smokejumper/report';
+import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -62,7 +63,7 @@ function provenanceParts(report: Report): Part[][] {
 }
 
 const mustFix = (f: Finding): boolean => f.gating && f.status !== 'suppressed';
-const pageRan = (p: PageResult): boolean => p.kind === 'page' && p.skipped === undefined;
+const pageRan = (p: PageResult): boolean => p.kind === 'page' && ranChecks(p);
 
 /** One line of the box: every part is plain text cut together to `columns`, then toned, then padded with spaces to `columns`. */
 function boxLine(parts: Part[], columns: number, style: Style): string {
@@ -118,12 +119,21 @@ function nextSection(hints: readonly Hint[], inner: number, room: number): strin
 type Add = (...parts: Part[]) => void;
 type SummaryReport = SummaryInput['report'];
 
+/** The count phrase, its user journeys on a row of their own when the box is too narrow for one: how they ended must not be cut off. */
+function countRows(report: SummaryReport, inner: number): string[] {
+  const phrase = countPhrase(countRun(report));
+  const at = phrase.indexOf(', plus ');
+  if (at === -1 || visibleWidth(phrase) <= inner) return [phrase];
+  return [phrase.slice(0, at), `${HINT_INDENT}${phrase.slice(at + 2)}`];
+}
+
 /** The verdict, the counts and what the run did not finish. */
-function addHead(report: SummaryReport, add: Add): void {
+function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
-  add([countPhrase(countRun(report))]);
-  const { mustFix: must, shouldFix: should } = fixCounts(report);
+  for (const row of countRows(report, inner)) add([row]);
+  // cards, as the header of the report page and `history` count them: one word, one number
+  const { must, should } = cardCounts(report);
   add(
     ['Must fix '], count(must, 'fail'),
     ['   Should fix '], count(should, 'warn'),
@@ -140,7 +150,9 @@ function addFixes(report: SummaryReport, add: Add, style: Style): void {
     fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
       add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
     });
-    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
+    // the list is of findings, not of the cards counted above it, so it says which of the two it counts
+    const rest = fixes.length - SUMMARY_FIXES;
+    if (rest > 0) add([`  ${style.mode.unicode ? '…' : '...'} and ${plural(rest, 'more finding', 'more findings')}`]);
   }
 }
 
@@ -168,6 +180,7 @@ function compareRows(text: string, inner: number): string[] {
 function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
+  for (const line of skippedStepLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {
@@ -194,7 +207,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const body: string[] = [];
   const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
 
-  addHead(report, add);
+  addHead(report, add, inner);
   addFixes(report, add, style);
   addSlowest(report, add);
   addNotes(input, add, inner);

@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment } from './review-schema';
+import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -16,7 +16,8 @@ export type CheckId =
   | 'broken-links'
   | 'vitals'
   | 'perf'
-  | 'security';
+  | 'security'
+  | 'layout';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -42,6 +43,8 @@ export interface LinkStatus {
   leftOrigin?: true;
   /** The probe stopped before requesting `finalUrl` because the `skip` predicate named it; `status` is null and nothing was sent to it. */
   skipped?: true;
+  /** The last URL a redirect led on to before the probe gave up (no answer, too many redirects); `status` is null. */
+  lastUrl?: string;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
@@ -69,6 +72,12 @@ export interface CheckContext {
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
   readonly duplicateCrossOrigin?: boolean;
+  /** The pass has no sign-in and no `http` access, so a 401 may be the right answer to it (D455). Absent: it may have one. */
+  readonly anonymous?: boolean;
+  /** Config `crawl.excludeQuery`: an address with one of these parameters may act (D438). Absent: the default list. */
+  readonly excludeQuery?: readonly string[];
+  /** Config `loginPaths`: the paths where the app signs a visitor in (D481). Absent: the default list. */
+  readonly loginPaths?: readonly string[];
   /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
   readonly requests?: () => readonly RequestLogEntry[];
   /** Thresholds and the viewport role of this pass, for the `perf` check. */
@@ -110,6 +119,18 @@ export interface CheckSession {
    * data (the page HTML past 2 MB, response headers it could not read). Read after `evaluate`; it becomes `pages[].capped`.
    */
   capped?(): string[];
+  /** What this page shows about the run as a whole, read after `evaluate`: see `CheckPlugin.runRules`. */
+  runFacts?(): string[];
+}
+/**
+ * A rule that means nothing when every page of the run says `clear` of it (`CheckSession.runFacts`). A page that was not
+ * read says nothing, which keeps the findings. When they are left out, `run.looked.rulesOff` names the rule, so that a
+ * comparison never calls one fixed, and the run warns `why`.
+ */
+export interface RunRule {
+  readonly rule: string;
+  readonly clear: string;
+  readonly why: string;
 }
 /** What a check is told about the run when it is asked which of its rules the run leaves out (`CheckPlugin.rulesOff`). */
 export interface RunScope {
@@ -127,6 +148,8 @@ export interface CheckPlugin {
    * The check answers from the lists and conditions it applies itself, never from a copy. Absent: it leaves none out.
    */
   rulesOff?(run: RunScope): string[];
+  /** The rules of this check that are judged once the last page is done (`RunRule`). */
+  readonly runRules?: readonly RunRule[];
   /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
@@ -178,6 +201,8 @@ export interface RunExcluded {
   more: number;
   /** how many globs there were, written only when `patterns` may not list them: a crawl of another site */
   patternCount?: number;
+  /** how many distinct links `crawl.excludeQuery` left out; no name or value of them is stored (D438) */
+  byQuery?: number;
 }
 
 export interface Finding {
@@ -206,6 +231,8 @@ export interface Finding {
 }
 
 export interface StepResult {
+  /** Why a step was not run (D437): what the rules could not do with its sentence. */
+  reason?: string;
   index: number;
   text: string;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
@@ -231,6 +258,8 @@ export interface FlowResult {
   modelCalls: number;
   durationMs: number;
   error?: string;
+  /** Set (true) in a report for a flow of a `status: draft` spec, which never fails the run; absent otherwise (D440). */
+  draft?: true;
 }
 export interface Judgment {
   specId: string;
@@ -250,7 +279,17 @@ export interface Logger {
 export interface FlowExecutor {
   run(
     page: Page,
-    input: { spec: Spec; flow: Flow; baseURL: string; setPhase(phase: string): void; runDir: string },
+    input: {
+      spec: Spec;
+      flow: Flow;
+      baseURL: string;
+      setPhase(phase: string): void;
+      runDir: string;
+      /** records an address that a step was not allowed to open (D452); given as it is, masked by the pass */
+      noteSkipped?(route: string): void;
+      /** `crawl.excludeQuery` (D438): of several links to an address that one of these names, a step takes none */
+      excludeQuery?: string[];
+    },
   ): Promise<FlowResult>;
   /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */
   warnings?(): string[];
@@ -264,12 +303,29 @@ export interface JudgeInput {
   route: string;
   url: string;
   viewport: number;
-  /** `screenshots/<spec id>-judge.png` */
+  /** the screenshot of the widest page pass of the spec (D474); `screenshots/<spec id>-judge.png` for a spec with no page pass */
   screenshot: string;
-  /** `snapshots/<spec id>-judge.yml` (redacted) */
+  /** the page text of the same pass (redacted); `snapshots/<spec id>-judge.yml` for a spec with no page pass */
   snapshot: string;
   /** why no model verdict was made: no model, the budget ran out, the call failed, or it gave no verdict for an invariant */
   reason: 'no model' | 'budget' | 'call failed' | 'no verdict';
+  /** The pictures and the text are of the page as the run first loaded it, before any journey (D474). Absent in an earlier report. */
+  firstVisit?: true;
+  /**
+   * The same page at the narrowest width of the run (D444). Absent for a run at one width and when that picture could not
+   * be taken.
+   */
+  narrow?: {
+    viewport: number;
+    screenshot: string;
+    /**
+     * The slices of the whole page that the page pass took at this width (D442): `shown` is the height in px they show
+     * together and `of` the height of the page (`FULL_PAGE_MAX_HEIGHT` where only the full picture tells it: at least
+     * that high). `of` is absent for a box that scrolls
+     * inside the page, and both are when a picture could not be read.
+     */
+    slices?: { screenshots: string[]; shown?: number; of?: number };
+  };
 }
 export interface Judge {
   /** baseURL: the app origin; a page on another origin is never sent to the model */
@@ -298,7 +354,7 @@ export interface RunPlan {
   baseURL: string;
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
@@ -308,6 +364,8 @@ export interface RunPlan {
    * leads into one of them is not checked, and no probe follows a redirect into one.
    */
   leftOut?: string[];
+  /** Config `crawl.excludeQuery` (D438): a link with one of these parameters is neither visited nor requested by the link check. */
+  excludeQuery?: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;
@@ -379,6 +437,12 @@ export interface PageResult {
   screenshot?: string;
   /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
   screenshotFull?: string;
+  /** The slices of the page from the top to its end or to the limit of the width (12,000 or 7,000 px), `screenshots/<key>-part<n>.png`, relative to the run directory; `kind: 'page'` only (D442). */
+  screenshotParts?: string[];
+  /** A box scrolls inside the page (an app shell): `screenshotFull` is its first screen, and `screenshotParts`, where taken, are of the box, each as high as the window (D442). */
+  innerScroller?: true;
+  /** Where `screenshotParts` stop short of the page: the px they reach, and the height of the page (of the box, with `innerScroller`). */
+  slicesEnd?: { at: number; of: number };
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;
@@ -441,14 +505,18 @@ export interface RunOutcome {
   excludedPaths?: string[];
   /** the paths of `excludedPaths` that a page was asked for and a redirect or a script took to an excluded page: kept whatever their own name is (D412) */
   leftOutByRedirect?: string[];
+  /** How many distinct links were left out by their query (D438). Absent when none. */
+  queryLinks?: number;
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
   /**
    * Present for every crawl, absent in a run. `maxPages` is the page limit; `moreFound` is the number of distinct URLs
-   * (hash removed) that passed every admission test and were not visited only because of it, so a floor, 0 when the
+   * (the hash of a hash page kept) that passed every admission test and were not visited only because of it, so a floor, 0 when the
    * crawl ended on its own (D309).
    */
   crawl?: { maxPages: number; moreFound: number };
+  /** The route of the page a crawl started on. Absent in a run, and when that page is not among the pages. */
+  startRoute?: string;
   /**
    * The version the page pass that was asked to read it found (`readAppVersion`: the first page job), already cleaned by
    * `cleanAppVersion` (D347). Absent when none was asked or none was found.
@@ -656,6 +724,8 @@ export interface Report {
     signedIn?: boolean;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
+  /** The route of the page a crawl started on. Absent in a run, and when that page is not among the pages. */
+  startRoute?: string;
     /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
     git?: RunGit | null;
     /** Why `git` is null or `git.dirty` is null. Absent otherwise. */
@@ -693,6 +763,11 @@ export interface Report {
     modelCalls: number;
     costUsd: number;
     budgetExhausted: boolean;
+    /**
+     * What would fail the run if the draft specs were approved (D449): draft specs with such a failure, findings, failed
+     * journeys. Absent when there is none, and in a report written before it existed.
+     */
+    draftFailures?: { specs: number; findings: number; journeys: number };
   };
   pages: PageResult[];
   findings: Finding[];
@@ -717,6 +792,12 @@ export interface Report {
     coverage?: StoredReviewCoverage;
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
     judgments?: StoredReviewJudgment[];
+    /** which question of the visual pass was answered for which page and width (D443); absent when no answer file said */
+    answers?: StoredReviewVisualAnswer[];
+    /** the same for an answer that names no width: a pack asks each question once per page; absent when no answer file said */
+    pageAnswers?: StoredReviewPageAnswer[];
+    /** What an earlier run's review reported on the pages of this one and was not checked again; in no total. */
+    known?: StoredReviewKnown[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could

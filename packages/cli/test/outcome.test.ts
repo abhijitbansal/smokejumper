@@ -118,7 +118,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('review: a run that does not exist leaves the run reference empty', async () => {
     const { outcome } = await outcomeOf(['review', 'no-such-run'], await project());
 
-    expect(outcome).toEqual({ command: 'review', code: 2, hasConfig: true, mode: 'pack', runRef: null });
+    expect(outcome).toEqual({ command: 'review', code: 2, hasConfig: true, mode: 'pack', runRef: null, specUpdates: 0 });
   });
 
   it('analyze: a run that does not exist leaves the run reference empty', async () => {
@@ -130,7 +130,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('plan: --pack with --ingest is refused after the mode was read from the flags', async () => {
     const { outcome } = await outcomeOf(['plan', '--pack', '--ingest', '/x'], await project());
 
-    expect(outcome).toEqual({ command: 'plan', code: 2, hasConfig: null, mode: 'ingest', drafted: 0 });
+    expect(outcome).toEqual({ command: 'plan', code: 2, hasConfig: null, mode: 'ingest', drafted: 0, proposals: 0 });
   });
 
   it('spec: a run with no proposals file is refused', async () => {
@@ -231,7 +231,7 @@ describe('the outcome of each command: a command line that succeeds', () => {
   it('plan: a refresh pack with no spec to refresh drafts none', async () => {
     const { outcome } = await outcomeOf(['plan', '--refresh'], await project());
 
-    expect(outcome).toEqual({ command: 'plan', code: 0, hasConfig: true, mode: 'refresh', drafted: 0 });
+    expect(outcome).toEqual({ command: 'plan', code: 0, hasConfig: true, mode: 'refresh', drafted: 0, proposals: 0 });
   });
 
   it('skills: status counts the copies that are not current', async () => {

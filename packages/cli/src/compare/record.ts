@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { boundedAsked, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
-import { levelOf, pageKindOf, type Level } from '@smokejumper/report';
+import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { cardCounts, levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
 
@@ -21,6 +21,8 @@ export interface FindingRec {
   fingerprint: string;
   /** `groupKey`; the fingerprint for a report that has none (the finding is a problem of its own) */
   groupKey: string;
+  /** `details.oldGroupKey`: the key 0.4.0 gave the same finding (D433); absent when the report names none */
+  oldGroupKey?: string;
   id: string;
   source: string;
   route: string;
@@ -85,6 +87,8 @@ export interface PageRec {
   viewport: number;
   kind: 'page' | 'flows';
   skipped: boolean;
+  /** the site refused the page, so no check ran on it */
+  refused: boolean;
   ok: boolean;
   /** the checks that did not finish here */
   unfinished: readonly string[];
@@ -153,8 +157,9 @@ export interface RunRec {
   /** `summary.pages` */
   pageCount: number;
   /**
-   * The Must fix and Should fix of the page header, in problems: the findings of one group key are one problem, at the level of
-   * `levelOfGroup`. The closing box of the terminal counts findings (`fixCounts`); the comparison counts problems everywhere.
+   * The Must fix and Should fix of the page header of this run, in its cards (`cardCounts`), computed from the report each time:
+   * no count is stored. The closing box of the terminal shows the same two numbers. The new and fixed lists of a comparison
+   * match by group key, as two runs have no card in common to match.
    */
   must: number;
   should: number;
@@ -184,15 +189,21 @@ const cut = (text: string, max: number): string => (text.length <= max ? text : 
 const safe = (text: string, max = DIGEST_TEXT_MAX): string => cut(redactText(text), max);
 const isOk = (status: number | null): boolean => status !== null && status >= 200 && status < 400;
 
-/** `pathname + search` of an address, the identity of a page across runs (as `passId` reads it); the route when it does not parse. */
+/**
+ * `pathname + search` of an address, and the hash of a hash page (D452): the identity of a page across runs (as `passId`
+ * reads it); the route when it does not parse.
+ */
 export function pathOf(url: string, route: string): string {
   try {
     const u = new URL(url);
-    return u.pathname + u.search;
+    return u.pathname + u.search + (isHashPage(u) ? u.hash : '');
   } catch {
     return route;
   }
 }
+
+/** A path of `pathOf` without its queries, the one behind a hash included: the form of a route. */
+export const withoutQueries = (path: string): string => path.replace(/\?[^#]*/g, '');
 
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
@@ -231,12 +242,17 @@ function securityOtherOrigin(rule: string | null, subject: string | null, runOri
 /**
  * Whether a finding is about another origin than the run's own. A finding that does not tell is taken to be about another one, so
  * that a change of `apiOrigins` never makes it look fixed. A request says so by `details.url` or `request.url`; a security finding
- * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list changes only
- * whether an exception gates, never whether it is reported, so only one that names a script of another origin (`scriptOrigin`) is.
+ * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list decides
+ * whether an exception of a script elsewhere gates and whether what a frame there writes is reported, so it is one that names
+ * another origin (`scriptOrigin`, or a `details.location` there); one with neither is the page's own.
  */
 function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
   if (runOrigin === null) return true;
-  if (f.source === 'console') return text(f.details?.scriptOrigin) !== null;
+  if (f.source === 'console') {
+    const at = originOf(text(f.details?.location) ?? '');
+    // `null` is what `about:blank` and the like answer as their origin: no other site
+    return text(f.details?.scriptOrigin) !== null || (at !== null && at !== 'null' && at !== runOrigin);
+  }
   if (f.source === 'security') return securityOtherOrigin(text(f.details?.ruleId), text(f.details?.subject), runOrigin);
   const address = text(f.details?.url) ?? f.request?.url;
   return address === undefined || originOf(address) !== runOrigin;
@@ -276,7 +292,8 @@ function fullPathsOf(pairs: ReadonlyArray<readonly [string, string]>): ReadonlyM
 
 function excludedOf(report: Report): RunRec['excluded'] {
   const excluded = report.run.excluded;
-  if (excluded === undefined) return null;
+  // a block that only counts links left out by their query (D438) is a run that was told to leave no route out
+  if (excluded === undefined || (excluded.byQuery !== undefined && excluded.patterns.length + excluded.paths.length + excluded.more + (excluded.patternCount ?? 0) === 0)) return null;
   const globs = excluded.patterns.filter(isStoredGlob);
   const globsRead = (excluded.patternCount ?? 0) === 0 && globs.length === excluded.patterns.length;
   return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial: excluded.more > 0 || !globsRead, globsRead };
@@ -343,9 +360,11 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const subject = text(f.details?.subject);
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
+  const oldGroupKey = text(f.details?.oldGroupKey);
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
+    ...(oldGroupKey === null ? {} : { oldGroupKey }),
     id: f.id,
     source: f.source,
     route: safe(f.route),
@@ -383,6 +402,7 @@ function pageRec(page: PageResult): PageRec {
     viewport: page.viewport,
     kind: page.kind,
     skipped: page.skipped !== undefined,
+    refused: wasRefused(page),
     ok: isOk(page.status),
     unfinished: page.unfinished ?? page.incomplete ?? [],
     capped: page.capped ?? [],
@@ -460,7 +480,7 @@ export function recordOf(report: Report): RunRec {
   const runOrigin = originOf(run.baseURL);
   const failed = failedFlows(report);
   const findings = report.findings.map((f) => findingRec(f, runOrigin, failed));
-  const counts = problemCounts(findings);
+  const counts = cardCounts(report);
   return {
     runId: run.id,
     ref: safe(refOf(report)),
@@ -493,21 +513,6 @@ export function recordOf(report: Report): RunRec {
     excluded: excludedOf(report),
     asked: askedOf(report),
   };
-}
-
-/**
- * The Must fix and Should fix of the page header: problems, as the Findings tab counts them (one for each group key, on any number of
- * routes), each at the level of `levelOfGroup`. A problem that is only suppressed is neither.
- */
-export function problemCounts(findings: readonly FindingRec[]): { must: number; should: number } {
-  const groups = new Map<string, FindingRec[]>();
-  for (const f of findings) {
-    const list = groups.get(f.groupKey);
-    if (list === undefined) groups.set(f.groupKey, [f]);
-    else list.push(f);
-  }
-  const levels = [...groups.values()].map(levelOfGroup);
-  return { must: levels.filter((l) => l === 'must').length, should: levels.filter((l) => l === 'should').length };
 }
 
 /** The level of a group of findings of one problem, as the page reads a group: any gating member, the best severity, `new` before `baseline` before `suppressed`. */

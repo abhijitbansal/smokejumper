@@ -8,7 +8,7 @@
  * Every filter works by hiding rows, so without the script every row is shown; the tag filter and the Copy buttons are inert
  * (`hidden`) and the tags read as text in the fold of their rows.
  */
-import type { PageResult } from '@smokejumper/core';
+import { wasRefused, type PageResult } from '@smokejumper/core';
 import { daysBeforeRun, reviewedState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
@@ -149,10 +149,12 @@ function routesPanel(ctx: PageCtx): string {
   if (rows.length === 0) return panel(COPY.routes.title, '<p>No page passes in this run.</p>', { hint: COPY.routes.howTo, note: '0 routes · 0 page passes' });
   const ai = aiCoverage(ctx);
   const html = (list: readonly RouteFacts[]): string => list.map((f) => routeRow(ctx, f, widths, ai)).join('');
-  const clean = rows.filter((f) => f.state === 'clean');
+  // a route with a refused page stays in view, though it has no item (D451)
+  const folded = (f: RouteFacts): boolean => f.state === 'clean' && !f.passes.some(wasRefused);
+  const clean = rows.filter(folded);
   const fold = clean.length === 0 ? '' : `<details data-part="clean-routes"><summary>${e(COPY.routes.clean(clean.length))}</summary>${html(clean)}</details>`;
   const strip = `<p data-part="checked">${e(COPY.routes.checked({ routes: counts.routes, notChecked: counts.notChecked }))}</p>`;
-  const body = strip + tagFilter(rows) + html(rows.filter((f) => f.state !== 'clean')) + fold;
+  const body = strip + tagFilter(rows) + html(rows.filter((f) => !folded(f))) + fold;
   const note = `${plural(rows.length, 'route', 'routes')} · ${plural(ctx.report.pages.length, 'page pass', 'page passes')}`;
   return panel(COPY.routes.title, body, { hint: COPY.routes.howTo, note });
 }

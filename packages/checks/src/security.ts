@@ -3,8 +3,8 @@
  * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
  */
 import type { ConsoleMessage, Page, Request, Response } from 'playwright';
-import { capText, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
-import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type SecurityRuleId, type Suppression } from '@smokejumper/spec';
+import { capText, isSignInAddress, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
+import { DEFAULT_LOGIN_PATHS, matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type SecurityRuleId, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 import {
   auditCookies,
@@ -16,6 +16,7 @@ import {
   disclosedHeaders,
   documentFacts,
   hasDirective,
+  isSignInSet,
   MAX_SHOWN_PATH_CHARS,
   parseSetCookie,
   SAME_ORIGIN,
@@ -36,6 +37,12 @@ import {
 } from './security-content';
 import { isDomRead, MAX_DOM_URL_CHARS, MAX_DOM_URLS, readSecurityDom, SECURITY_DOM_HELPERS, type SecurityDomRead } from './security-dom';
 import { shortenOpaque } from './url-credentials';
+
+/** A page of the run takes something from its visitor that is worth protecting: without one, no header is judged. */
+const CLEAR_OF_SECRETS = 'nothing-to-protect';
+const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in';
+/** A document answering 400 or more was not the page asked for. These two are how some apps answer their own routes. */
+const ANSWERS_ITS_ROUTE = new Set([404, 410]);
 
 export const HEADER_SETTLE_MS = 5000;
 /** Longest the page may take to answer the DOM read: it runs in the page's own world, which the page can stall. */
@@ -121,6 +128,9 @@ class SecuritySession implements CheckSession {
   /** The URL the page ended on; empty until `collect` ran. */
   private pageUrl = '';
   private dom: SecurityDomRead | null = null;
+  private mayHoldCookie = false;
+  /** What the page's last document answered. */
+  private documentStatus = 0;
   private readonly requestUrls = new Set<string>();
   /** The request URLs that are not a navigation of the page itself: what `mixed-content` may name. */
   private readonly loadedUrls = new Set<string>();
@@ -168,6 +178,7 @@ class SecuritySession implements CheckSession {
       const request = response.request();
       const status = response.status();
       const isDocument = isPageOrigin && request.isNavigationRequest() && request.frame() === page.mainFrame() && (status < 300 || status > 399);
+      if (isDocument) this.documentStatus = status;
       this.readHeaders(response, { url, isPageOrigin, isDocument });
     } catch {
       this.failedReads += 1;
@@ -203,9 +214,26 @@ class SecuritySession implements CheckSession {
     } catch (e) {
       this.unreadPage(capText(firstLine(e), MAX_NOTE_CHARS));
     }
+    this.mayHoldCookie = await this.holdsSignInCookie(page);
     if (this.dom?.truncated) {
       this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
       this.partial = true;
+    }
+  }
+
+  /**
+   * Whether the browser holds a session cookie for the page, or cannot be asked. Only an HttpOnly one counts: no script can
+   * set that.
+   */
+  private async holdsSignInCookie(page: Page): Promise<boolean> {
+    try {
+      const held = await page.context().cookies(this.pageUrl);
+      return held.some((cookie) => {
+        const facts = cookie.httpOnly ? parseSetCookie(`${cookie.name}=${cookie.value}`) : null;
+        return facts !== null && isSignInSet(facts);
+      });
+    } catch {
+      return true; // the context is gone: it cannot tell
     }
   }
 
@@ -306,6 +334,19 @@ class SecuritySession implements CheckSession {
   }
 
   /**
+   * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no field or form
+   * that takes something, no sign-in cookie of its origin, and no address of a sign-in, whose page may hold links to
+   * identity providers only. What could not be read says nothing, and neither does an error page: see `runRules`.
+   */
+  runFacts(): string[] {
+    if (this.documentStatus >= 400 && !ANSWERS_ITS_ROUTE.has(this.documentStatus)) return [];
+    const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(isSignInSet));
+    const loginPaths = this.ctx.loginPaths ?? DEFAULT_LOGIN_PATHS;
+    // asked last: the page that was read has an address, one that was not may have none
+    return clear && ![this.ctx.url, this.pageUrl].some((address) => isSignInAddress(address, loginPaths)) ? [CLEAR_OF_SECRETS] : [];
+  }
+
+  /**
    * The rules that have findings left out of the list (past 20 for a rule, or 60 for the page), and `security` itself when the check
    * answered from part of its data: the page HTML past 2 MB, a DOM read that failed, console messages that were cut, or response
    * headers that could not be read. Read after `evaluate`.
@@ -331,5 +372,6 @@ export const security: CheckPlugin = {
     const parts = run.devServer && !switchedOff.includes('missing-headers') ? DEV_SERVER_HEADER_RULES.map((subject) => `missing-headers:${subject}`) : [];
     return [...switchedOff, ...parts];
   },
+  runRules: [{ rule: 'missing-headers', clear: CLEAR_OF_SECRETS, why: NOTHING_TO_PROTECT }],
   create: (ctx) => new SecuritySession(ctx),
 };

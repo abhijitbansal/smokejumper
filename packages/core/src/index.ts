@@ -1,5 +1,5 @@
 export * from './types';
-export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey, MAX_FOLDED_TEXTS } from './findings';
+export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey, a11yShape, boxShape, everywhereKeys, MAX_FOLDED_TEXTS } from './findings';
 export { reportDetails, reportName, ReportSchema } from './report-schema';
 export {
   ANOMALY_KINDS,
@@ -8,12 +8,14 @@ export {
   anomalySchema,
   MAX_ANOMALIES,
   MAX_ANOMALY_CITES,
+  MAX_ANOMALY_ROUTE_CHARS,
   storedAnomalySchema,
   validateAnalysisAnswer,
   type AnalysisAnswer,
   type AnalysisAnswerContext,
   type AnalysisAnswerResult,
   type Anomaly,
+  type ReadAnomaly,
   type StoredAnomaly,
 } from './analysis-schema';
 export {
@@ -29,6 +31,7 @@ export {
   reviewFindingSchema,
   reviewJudgmentSchema,
   storedReviewJudgmentSchema,
+  storedReviewKnownSchema,
   validateReviewAnswer,
   type ReviewAnswer,
   type ReviewAnswerContext,
@@ -38,6 +41,7 @@ export {
   type ReviewJudgment,
   type StoredReviewCoverage,
   type StoredReviewJudgment,
+  type StoredReviewKnown,
 } from './review-schema';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
@@ -52,7 +56,8 @@ export {
   type GuardedLoadRefusal,
   type PreLoadRefusal,
 } from './pre-load-probe';
-export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
+export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, SNAPSHOT_MAX_CHARS, type PagePassInput, type PagePassResult } from './page-pass';
+export { pngHeight } from './judge-pages';
 export {
   isLongRequest,
   isStream,
@@ -71,22 +76,25 @@ export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, userSlug, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
-export { bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
+export { addressHasUserInfo, bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
 export { savedPageText, showHiddenCharacters } from './page-text';
-export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
+export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, judgeNarrowPath } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';
 export { createAuthStates } from './auth';
 export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-state';
-export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingKind } from './landing';
+export { classifyLanding, isSameSiteMove, isSignInAddress, type LandingProblem, type PageFindingKind } from './landing';
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
-export { isCheckId, LOST_SIGN_IN, UNREAD_LINKS } from './pass-warnings';
-export { cappedMarks, lookedOf, needsPage } from './coverage';
+export { isCheckId, LOST_SIGN_IN, REFUSED, UNREAD_LINKS } from './pass-warnings';
+export { REFUSAL_PREFIX } from './refusal';
+export { addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+export { loadDocument } from './load-document';
+export { applyRunRules, cappedMarks, lookedOf, needsPage } from './coverage';
 export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
-export { redactText, redactDeep, redactAndCut, capText, capDeep, scrubDeep, isSensitiveQueryName, REDACTED } from './redact';
+export { redactText, redactForIdentity, redactDeep,redactAndCut, capText, capDeep, scrubDeep, isSensitiveQueryName, REDACTED } from './redact';
 export { IGNORE_FILE, MAX_IGNORE_ENTRIES, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, addIgnoreEntries, entryRuleText, entryText, readIgnoreFile, removeIgnoreEntries, writeIgnoreFile, type IgnoreEntry, type IgnoreFile } from './ignore-file';
 export { entryRefusal, neverIgnored, type Ignoring } from './ignore-apply';
 export { findSecrets, MAX_SEARCH_CHARS, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
@@ -95,13 +103,18 @@ export {
   DESTRUCTIVE_WORDS,
   guardDestructiveRequests,
   isDestructivePath,
+  isStaticFile,
+  namesMoreThanTheWord,
   maskPath,
+  maskImagePath,
+  maskPathKeepingWords,
   SAFETY_STOP_MARK,
   watchStoppedNavigation,
+  destructiveRoute,
   type SkippedPaths,
   type StoppedNavigationWatch,
 } from './destructive-paths';
-export { countPhrase, countRun, fixCounts, type RunCounts } from './run-counts';
+export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, type JourneyCounts, type RunCounts } from './run-counts';
 export { pageLimitSentence } from './page-limit';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

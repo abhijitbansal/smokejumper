@@ -10,7 +10,7 @@ import type { Dirent } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { redactDeep, type Report } from '@smokejumper/core';
-import { renderHtml } from '@smokejumper/report';
+import { renderHtml } from '../report-page';
 import { listenForInterrupt } from '../auth/interrupt';
 import type { Io } from '../io';
 import { screensLine, wasSignedIn } from '../screens-note';

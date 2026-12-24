@@ -202,6 +202,7 @@ describe('executeRun', () => {
       try {
         const outcome = await crawl(site, { maxPages: 2 });
         expect(outcome.pages).toHaveLength(2); // positive control: the limit was what stopped it
+        expect(outcome.startRoute).toBe('/p0'); // the page the crawl was given
         expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 4 });
         expect(outcome.warnings).toContain(LIMIT_SENTENCE(2, 4));
       } finally {
@@ -356,8 +357,9 @@ describe('executeRun', () => {
       const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
       const { check, seen } = perfSpy();
       const thresholds = { ...DEFAULT_PERF, largeJsKb: 123, slowApiMs: 456 };
-      await executeRun(basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
-      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true }]);
+      const plan = basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] });
+      await executeRun(plan, { checks: [check], log: silentLogger, browser });
+      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true, deadline: plan.deadline, stopped: expect.any(Function) }]);
     });
 
     it('run mode: plan.perf.longRequests reaches the check context of every viewport, and a plan without it gives none (control)', async () => {
@@ -464,17 +466,15 @@ describe('executeRun', () => {
         const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
         const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
         const { check, seen } = budgetSpy();
-        await executeRun(
-          basePlan({
-            perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
-            targets: [
-              { spec: a, url: '/a', viewports: [1440], flowViewport: null },
-              { spec: b, url: '/b', viewports: [1440], flowViewport: null },
-            ],
-          }),
-          { checks: [check], log: silentLogger, browser },
-        );
-        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true });
+        const plan = basePlan({
+          perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
+          targets: [
+            { spec: a, url: '/a', viewports: [1440], flowViewport: null },
+            { spec: b, url: '/b', viewports: [1440], flowViewport: null },
+          ],
+        });
+        await executeRun(plan, { checks: [check], log: silentLogger, browser });
+        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true, deadline: plan.deadline, stopped: expect.any(Function) });
         expect(seen.get('/b')?.budgets).toBeUndefined();
         expect(seen.get('/b')?.gateBudgets).toBe(true);
       });

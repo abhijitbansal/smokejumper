@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
+import { hidesValue, pathSpans, type PairRules } from './path-secrets.ts';
 import {
   applySpans,
   boundedText,
@@ -25,6 +26,22 @@ export { REDACTED };
 
 /** A query parameter whose value is a credential, by its name (case-insensitive substring: `access_token`, `apiKey`, `X-Amz-Signature`). */
 const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce|bypass/i;
+// Whole words that only hold a short stem (`key`, `code`, `sig`, `auth`) and name no credential (D435). Every other word
+// keeps the substring rule, joined forms included (`apikey`, `sessionid`, `passcode`), so the list is what becomes
+// readable and nothing else: when in doubt a word stays off it.
+const READABLE_WORDS: ReadonlySet<string> = new Set([
+  'author', 'authors',
+  'keyword', 'keywords',
+  'design', 'designs', 'designer',
+  'assign', 'assignee', 'assignment',
+  'postcode', 'zipcode',
+  'monkey',
+]);
+// Short credential words that count only as a whole word of a name, so `user_pass` and `authorPin` are masked and `compass`
+// and `spin` are not
+const SENSITIVE_WORDS: ReadonlySet<string> = new Set(['pass', 'pin', 'pw', 'pat', 'sid', 'csrf', 'hmac', 'ticket']);
+// A word of a name: it ends at `-`, `_`, `.`, a bracket, a digit or a change of case
+const NAME_WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g;
 
 // A separator, a name, `=`, a value.
 // Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
@@ -66,7 +83,10 @@ function decoded(name: string): string {
 
 /** Whether a query parameter name is a credential name (the list `redactText` uses), decoded first. */
 export function isSensitiveQueryName(name: string): boolean {
-  return SENSITIVE_QUERY_NAME.test(decoded(name));
+  const written = decoded(name);
+  if (written.match(NAME_WORD)?.some((word) => SENSITIVE_WORDS.has(word.toLowerCase()))) return true;
+  const rest = written.replace(NAME_WORD, (word) => (READABLE_WORDS.has(word.toLowerCase()) ? ' ' : word));
+  return SENSITIVE_QUERY_NAME.test(rest);
 }
 
 /** A name with a sensitive word in it, decoded, bracket suffix included; a suffix after `#` (a selector) does not count. */
@@ -193,11 +213,39 @@ function encodedSecretSpans(text: string): Span[] {
  * that still overruns the pattern engine is replaced whole.
  */
 export function redactText(text: string): string {
+  return masked(text, (head, found) => [...pathSpans(head, PATH_RULES, found), ...valueSpans(head)]);
+}
+
+/**
+ * `redactText` without the rules for a path (`path-secrets.ts`): what tells one finding, request or ignore entry from
+ * another. A finding's fingerprint is made from such a text, so a wider mask of the path would move it off its baseline
+ * entry and fold two addresses into one. Nothing made with this is written to a file or a screen as it is.
+ */
+export function redactForIdentity(text: string): string {
+  return masked(text, () => []);
+}
+
+const PATH_RULES: PairRules = { isCredentialName: isSensitiveQueryName, holdsCredential, decode: percentDecoded, maxDecodes: MAX_DECODES };
+
+/** The values of parameters that `hidesValue` finds a credential in, under whatever name. */
+function valueSpans(text: string): Span[] {
+  if (!MAY_HOLD_SECRET.test(text)) return [];
+  const spans: Span[] = [];
+  for (const m of text.matchAll(QUERY_PAIR)) {
+    const [, sep = '', name = '', value = ''] = m;
+    if (!hidesValue(value, PATH_RULES)) continue;
+    const start = m.index + sep.length + name.length + 1;
+    spans.push(hiddenSpan(start, start + value.length));
+  }
+  return spans;
+}
+
+function masked(text: string, more: (head: string, found: readonly Span[]) => Span[]): string {
   const { head, note } = boundedText(text);
   try {
     // every rule reads `head` as it was written, none reads what another rule wrote (D291)
     const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head)];
-    return `${applySpans(head, spans)}${note}`;
+    return `${applySpans(head, [...spans, ...more(head, spans)])}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);
@@ -240,8 +288,8 @@ export function redactAndCut(text: string, shown: number): string {
  * shortens a name, a host, a path or a preview calls this, or redacts before it cuts (`redactAndCut`). A text
  * within `max` is redacted too, so a name that is a secret is masked whether it is cut or not.
  */
-export function capText(text: string, max: number): string {
-  const safe = redactText(text);
+export function capText(text: string, max: number, mask: (text: string) => string = redactText): string {
+  const safe = mask(text);
   if (safe.length <= max) return safe;
   const mark = createHash('sha256').update(safe).digest('hex').slice(0, 8);
   const noteFor = (cut: number): string => `…[+${safe.length - cut} characters #${mark}]`;
@@ -249,7 +297,7 @@ export function capText(text: string, max: number): string {
   // that a later `redactText` of it changes nothing (the mask adds 11 characters to a cut after a prefix, and nothing otherwise)
   let cut = outsideMask(safe, max);
   for (let retreat = 0; ; retreat += 1) {
-    const out = redactText(`${safe.slice(0, cut)}${noteFor(cut)}`);
+    const out = mask(`${safe.slice(0, cut)}${noteFor(cut)}`);
     if (out.endsWith(noteFor(cut)) || cut === 0) return out;
     // the note stands right after the value of a sensitive parameter (`?token=REDACTED…[+9`) and was read as part of it: cut
     // before that parameter. A few steps back, else before everything: the cost of a search is bounded

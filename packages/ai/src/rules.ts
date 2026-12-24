@@ -107,6 +107,9 @@ function clickRule(s: string): Action[] | null {
     ...(target.suffix === 'link' ? [link, button] : [button, link]),
     { kind: 'click', target: { role: 'menuitem', name } },
     { kind: 'click', target: { role: 'tab', name } },
+    { kind: 'click', target: { role: 'switch', name } },
+    { kind: 'click', target: { role: 'checkbox', name } },
+    { kind: 'click', target: { role: 'radio', name } },
     { kind: 'click', target: { text: name } },
   ]);
 }
@@ -140,10 +143,19 @@ function fillRule(s: string): Action[] | null {
   ]);
 }
 
+/**
+ * A list of the page that has an option of exactly this text. The options of a closed list are not on screen, so the list
+ * is what is looked for.
+ */
+function fromListWith(option: string): Action {
+  return { kind: 'select', target: { css: `select:has(option:text-is("${option.replace(/["\\]/g, '\\$&')}"))` }, value: option };
+}
+
 function pickOption(option: string): Action[] {
   return [
     { kind: 'check', target: { role: 'radio', name: option } },
     { kind: 'click', target: { role: 'option', name: option } },
+    fromListWith(option),
   ];
 }
 

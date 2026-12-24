@@ -11,6 +11,7 @@ import { Report } from './sections/Report';
 import { Review } from './sections/Review';
 import { Safety } from './sections/Safety';
 import { Specs } from './sections/Specs';
+import { Tested } from './sections/Tested';
 
 export function App() {
   useEffect(() => {
@@ -31,6 +32,7 @@ export function App() {
         <Perf />
         <Cli />
         <Compare />
+        <Tested />
         <Install />
       </main>
     </>

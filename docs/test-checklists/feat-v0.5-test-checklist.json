@@ -1,0 +1,214 @@
+{
+  "title": "smokejumper 0.5.0: what a person must still try",
+  "subtitle": "Manual checks for the accuracy release that tests and headless browsers could not cover",
+  "preset": "checklist",
+  "meta": {
+    "date": "2026-12-23",
+    "branch": "worktree-test-opensource",
+    "repo": "smokejumper"
+  },
+  "generatedBy": {
+    "model": "claude-opus-5-6",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "checklist",
+      "title": "Try 0.5.0 on your own app before merging",
+      "label": "Manual checks",
+      "key": "smokejumper-v0-5",
+      "intro": "**What's in this branch.** Fewer false alarms: one wide element is one problem, the accessibility scan causes no console errors of its own, a carousel with arrows is not clipped text, and a slow page fails only when it is slow twice. A new `layout` check gives tips about covered and spilled content. Crawls skip links that act and obey `robots.txt` on a site that is not yours. A click that opens a new tab is followed, and steps prefer a control over plain text. The AI review has a visual pass, shorter packs and several answer files. The report names the element and the amount on each card, groups equal findings, and has a phone layout for the Review tab.\n\n**From the review cycle:** the second load of a slow page never visits a sign-out or delete address, scan time limits of 10 s and 5 s, secrets in more address parts are hidden, and an ignore entry saved with 0.4.0 still applies.\n\n**Already covered:** the unit and browser tests, `eval` on both practice apps, and crawls of fourteen public sites without sign-in. So this list holds only what needs your app, your sign-in, a real phone or your eyes.",
+      "groups": [
+        {
+          "title": "Start here: the branch build",
+          "intro": "`<repo>` is the folder where this branch is checked out.",
+          "items": [
+            {
+              "text": "Build the branch CLI and install it in an app you own",
+              "steps": [
+                "Run `cd <repo>`, then `npx -y pnpm@12.23.0 install` and `npx -y pnpm@12.23.0 build`",
+                "In the app folder, run `npm i -D <repo>/packages/cli`",
+                "Run `npx smokejumper --version`"
+              ],
+              "expect": "It prints 0.5.0. The agent ran the build and the version command, not the install in an app of yours.",
+              "tags": [
+                "setup"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "One full pass on your app",
+          "items": [
+            {
+              "text": "Crawl an app you know well",
+              "steps": [
+                "Start the app",
+                "Run `npx smokejumper crawl <its address>`",
+                "Open the `report.html` it names"
+              ],
+              "expect": "Every Must fix problem is one you agree with. A false one is the most useful thing you can send back."
+            },
+            {
+              "text": "Compare with an earlier 0.4.0 run",
+              "steps": [
+                "Use an app that has 0.4.0 runs in `.smokejumper/runs/`",
+                "Crawl it with 0.5.0",
+                "Open the Compare tab"
+              ],
+              "expect": "The accessibility problems of before are not all shown as fixed and new again.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Your ignored findings stay ignored",
+              "steps": [
+                "Use a project with a `smokejumper/ignore.json` from 0.4.0",
+                "Crawl it"
+              ],
+              "expect": "What you ignored is still under Ignored.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Crawl with a sign-in",
+              "steps": [
+                "Run `npx smokejumper auth from-chrome --help` and save your sign-in as it says",
+                "Run `npx smokejumper crawl <address> --auth <name>`"
+              ],
+              "expect": "You are still signed in afterwards, in the app and in Chrome. No page signed you out.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Look for a secret in the report",
+              "steps": [
+                "Open an app page whose address holds a token, a pass or a ticket",
+                "Crawl from it and search the report for that value"
+              ],
+              "expect": "The value is not in the report.",
+              "tags": [
+                "regression"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Your own journeys",
+          "items": [
+            {
+              "text": "Run the journeys you already have",
+              "steps": [
+                "Use a project with accepted specs from 0.4.0",
+                "Run `npx smokejumper run`"
+              ],
+              "expect": "Each journey ends as it did before. A form or a wizard moves on by exactly one step per click.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Read a step that says it was not pressed",
+              "steps": [
+                "Open the report of a run whose step ends with `so it was not pressed`"
+              ],
+              "expect": "The picture shows the thing it names over the button. If the button was free, send the report back. None in your runs: skip this."
+            }
+          ]
+        },
+        {
+          "title": "The AI review",
+          "items": [
+            {
+              "text": "Ask your agent for a review",
+              "steps": [
+                "In Claude Code, in the app folder, ask \"review the site like a manual tester\""
+              ],
+              "expect": "It asks before it sends pages of an address that may be public. It does the visual pass without being told."
+            },
+            {
+              "text": "Read the three suggestions on the Overview",
+              "steps": [
+                "Open the report after the review"
+              ],
+              "expect": "They stand under the fix list, are marked as advisory, and are worth your time."
+            },
+            {
+              "text": "Read a finding that names several pages",
+              "steps": [
+                "After a review, look in the Review tab for a finding that says \"Also on\"",
+                "Open two of the pages it names"
+              ],
+              "expect": "The same fault is on each of them, and nothing you read about one page is missing. None in your report: skip this."
+            }
+          ]
+        },
+        {
+          "title": "The report on real screens",
+          "items": [
+            {
+              "text": "Open the shareable copy on your phone",
+              "steps": [
+                "Send `smokejumper-<run id>.html` to your phone",
+                "Open the Overview, Findings and Review tabs"
+              ],
+              "expect": "Nothing runs off the edge, titles are whole, and you can tap everything.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "Read a layout tip",
+              "steps": [
+                "Find a tip named \"Something covers this content\" or \"Content runs into the next block\""
+              ],
+              "expect": "The picture shows what the words say. None on your app: skip this."
+            },
+            {
+              "text": "Read the Review tab with VoiceOver",
+              "steps": [
+                "Press Command+F5 on the Mac",
+                "Move through the Review tab at a narrow window width"
+              ],
+              "expect": "The order you hear matches the order you see. The agent did not check this.",
+              "tags": [
+                "device"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "The site and the release",
+          "items": [
+            {
+              "text": "Read the Tested section on the site",
+              "steps": [
+                "Run `cd <repo>/site`, `npm run build`, then `npm run preview`",
+                "Open the address it prints and go to Tested"
+              ],
+              "expect": "You are happy to have these fifteen site names (one refused), the score, the results of the five new sites and the limits in public. It goes live when you merge."
+            },
+            {
+              "text": "Read the 0.5.0 block of the README",
+              "steps": [
+                "Open `<repo>/README.md`, section \"What changed\""
+              ],
+              "expect": "The words fit what a user will notice."
+            },
+            {
+              "text": "Merge and publish in one sitting",
+              "steps": [
+                "Follow \"The 0.5.0 release\" in `<repo>/docs/releasing.md`"
+              ],
+              "expect": "`npm view smokejumper@0.5.0 version` prints 0.5.0, and the Try it page of the site pins 0.5.0."
+            }
+          ]
+        }
+      ],
+      "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run."
+    }
+  ]
+}

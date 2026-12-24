@@ -1,7 +1,8 @@
 // Routes a run was told to leave out (D412): the globs of the config's `exclude` and of `--exclude`.
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { StorageState } from './auth-state';
-import { isDestructivePath, maskPath } from './destructive-paths';
+import { destructiveRoute, maskPath } from './destructive-paths';
+import { addressPaths, routeOfUrl } from './hash-page';
 import { DEFAULT_EXCLUDES } from './page-pass-state';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { firstStoppedHop } from './redirect-follow';
@@ -24,10 +25,10 @@ export function movedToExcluded(
   const own = new URL(asked);
   const to = new URL(landed);
   // the page asked for is never one of them: an excluded route is left out before its pass
-  if (!isOfSite(own, to) || to.pathname === own.pathname || !matchesExcludeGlobs(options.globs, to.pathname)) return undefined;
+  if (!isOfSite(own, to) || routeOfUrl(to) === routeOfUrl(own) || !addressPaths(to).some((path) => matchesExcludeGlobs(options.globs, path))) return undefined;
   // the landing's path on the asked origin: another scheme or `www.` of the site is judged by its path, as the probe before a page judges it
-  const problem = classifyLanding(asked, `${own.origin}${to.pathname}`, { loginPaths: options.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: options.signedIn });
-  return problem === null ? maskPath(to.pathname) : undefined;
+  const problem = classifyLanding(asked, `${own.origin}${to.pathname}${to.hash}`, { loginPaths: options.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: options.signedIn });
+  return problem === null ? maskPath(routeOfUrl(to)) : undefined;
 }
 
 /**
@@ -45,7 +46,7 @@ export async function redirectIntoLeftOut(
   const carries = storageState !== undefined || http?.credentials !== undefined || Object.keys(http?.headers ?? {}).length > 0;
   const own = new URL(url);
   const ofSite = (hop: URL): boolean => isOfSite(own, hop);
-  const leftOut = (hop: URL): boolean => hop.href !== own.href && ofSite(hop) && matchesExcludeGlobs(globs, hop.pathname);
+  const leftOut = (hop: URL): boolean => hop.href !== own.href && ofSite(hop) && addressPaths(hop).some((path) => matchesExcludeGlobs(globs, path));
   // another scheme or `www.` of the site is asked without the sign-in: where it sends such a visitor says nothing of the page
   let askedSignedOut = false;
   const stopped = await firstStoppedHop(url, {
@@ -55,12 +56,12 @@ export async function redirectIntoLeftOut(
     ...(limitMs !== undefined ? { limitMs } : {}),
     stops: (hop) => {
       // the rule protects the session, which only the site's own hops carry
-      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && isDestructivePath(hop.pathname));
+      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && destructiveRoute(hop, own) !== undefined);
       if (!stop && carries && hop.origin !== own.origin && ofSite(hop)) askedSignedOut = true;
       return stop;
     },
   });
-  return stopped !== undefined && !askedSignedOut && leftOut(stopped) ? stopped.pathname : undefined;
+  return stopped !== undefined && !askedSignedOut && leftOut(stopped) ? routeOfUrl(stopped) : undefined;
 }
 
 type Told = { patterns: readonly string[]; paths: readonly string[]; patternCount?: number };

@@ -333,4 +333,10 @@ describe('the page limit a crawl met (D309)', () => {
   ])('the report schema refuses %s', (_name, crawl) => {
     expect(() => build({ crawl })).toThrow(/crawl/); // buildReport parses its own output
   });
+
+  it('writes run.startRoute when the outcome names the start page, and none otherwise', () => {
+    const parsed = ReportSchema.safeParse(build({ startRoute: '/docs' }));
+    expect(parsed.success && parsed.data.run.startRoute).toBe('/docs');
+    expect('startRoute' in build({}).run).toBe(false);
+  });
 });

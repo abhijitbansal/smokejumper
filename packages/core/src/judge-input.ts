@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { captureAriaSnapshot } from './aria';
+import { maskPath } from './destructive-paths';
 import { savedPageText } from './page-text';
 import { SNAPSHOT_MAX_CHARS, SNAPSHOT_TIMEOUT_MS } from './page-pass';
 import type { JudgeInput, Judgment } from './types';
@@ -36,3 +37,24 @@ export async function saveJudgeInput(page: Page, specId: string, runDir: string,
   await writeFile(join(runDir, snapshot), text);
   return { screenshot, snapshot };
 }
+
+/** The flow pass's picture of the judged page at the narrowest width of the run (D444), relative to the run directory. */
+export const judgeNarrowPath = (specId: string): string => `screenshots/${specId}-judge-narrow.png`;
+
+/**
+ * Saves the first screen of `page`, already at its narrow width, at `judgeNarrowPath` and returns that path. The origin is
+ * read after the picture: a timer may have moved the page on while it was taken, and then nothing is written and the answer
+ * is null.
+ */
+export async function saveJudgeNarrow(page: Page, specId: string, runDir: string, origin: string): Promise<string | null> {
+  const screenshot = judgeNarrowPath(specId);
+  const png = await page.screenshot({ type: 'png', timeout: 10_000 });
+  if (new URL(page.url()).origin !== origin) return null;
+  await mkdir(join(runDir, 'screenshots'), { recursive: true });
+  await writeFile(join(runDir, screenshot), png);
+  return screenshot;
+}
+
+/** The first line of the error of a narrow picture, with the path of each address in it masked: a report may be shared. */
+export const narrowFailure = (error: unknown): string =>
+  ((error as Error).message.split('\n')[0] as string).replace(/(https?:\/\/[^/\s"'`)]+)(\/[^\s"'`)?#]*)/g, (_all, origin: string, path: string) => origin + maskPath(path));

@@ -1,5 +1,7 @@
-import { appSourceLabel, LOST_SIGN_IN, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { appSourceLabel, LOST_SIGN_IN, REFUSED, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
+import { cutText } from '../escape';
+import { A11Y_RULES, a11yTodo } from './copy-a11y';
 import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
@@ -159,24 +161,57 @@ export const COPY = {
     incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
     incompleteSignIn: 'Every link was sent to another site, so no linked page was checked. The sign-in may be lost: sign in again and run again.',
     incompleteNeedModel: (flows: number) =>`${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
+    // no "run again": a refusal is not worked around
+    incompleteRefused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. What it refused was not checked.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
-    failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
-      `${plural(problems, 'problem')} must be fixed; ${plural(unchecked, unit)} could not be checked`,
+    /** `behind` stands after the problems, as the findings behind them do in `summary.md` */
+    failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route', behind = '') =>
+      `${plural(problems, 'problem')} must be fixed${behind}; ${plural(unchecked, unit)} could not be checked`,
     mustFixOnly: (problems: number) => `${plural(problems, 'problem')} must be fixed`,
     uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
     passWithSuggestions: (suggestions: number, routes: number) =>
       `Nothing must be fixed. ${plural(suggestions, 'suggestion')} on ${plural(routes, 'route')}.`,
+    /** The first sentence of a run that passed though journeys of its draft specs failed. */
+    draftJourneys: (journeys: number) =>
+      journeys === 1
+        ? '1 journey failed; it is a draft, so it does not count yet.'
+        : `${journeys} journeys failed; they are drafts, so they do not count yet.`,
+    /** Why a run of draft specs passes (D449). `all`: the specs counted are every spec that ran. */
+    passForDrafts: (specs: number, all: boolean, findings: number) => {
+      const who = specs === 1 ? `${all ? 'the' : '1'} spec is a draft` : `${all ? 'the ' : ''}${specs} specs are drafts`;
+      return `PASS because ${who}: ${plural(findings, 'finding')} would fail an approved spec`;
+    },
+    /** follows the AI mark, on one line of a phone's first screen (D364) */
+    ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,
+    /** follows the AI mark, before the names that a phone shows below the list of fixes (D473) */
+    failedNamed: 'judged as failed',
+    /** opens the statements past those named */
+    moreRules: (n: number) => `and ${n} more`,
+    /** where the summary counts failures that the report does not hold: all of them (null), or so many */
+    rulesNotListed: (n: number | null) => `the report does not list ${n === null ? 'them' : `${n} of them`}`,
   },
 
   overview: {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
     fixRest: (n: number) => `Show ${n} more on Findings`,
+    /** Beside the heading of the fix list: how many problems (groups) its cards stand for, of how many there are (D447). */
+    fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
+    /** Under a card of several groups, and the link to each of them; its route follows the words. */
+    standsFor: (n: number) => `stands for ${n} problems`,
+    problemOn: (n: number) => `Problem ${n} on`,
+    /** After the routes a merged card names. */
+    andMore: (n: number) => `and ${n} more`,
+    /** After the address of a card of failed requests of one host: how many other addresses it stands for. */
+    moreFromHost: (n: number) => `and ${n} more from this host`,
+    /** The strongest suggestions of the AI review, under the fix list (D448). */
+    aiSuggestTitle: 'AI suggestions (advisory)',
+    aiSuggestMark: (severity: string, confidence: string) => `${severity} importance · ${confidence} confidence`,
     /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
     whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',
-    routeTitle: 'Routes with the most findings',
+    routeTitle: 'Routes with the most problems',
     speedLabel: 'Speed',
     speedRequestOnly: (slowest: string) => `Page load: not measured. Slowest request: ${slowest}, nothing slow.`,
     speedOk: (slowest: string) => `Nothing is slow: the slowest page loaded in ${slowest}.`,
@@ -199,12 +234,14 @@ export const COPY = {
       'redirected-elsewhere': 'sent to another page',
     },
     kindWordUnknown: 'was not checked',
+    kindWordRefused: 'refused by the site',
+    refused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. No check ran on what it refused.`,
     /** `gates` is whether some finding over the fail limit fails the run: not on a dev server, not a baselined one, not on a draft spec. */
     speedFail: (n: number, worst: string, limit: string | undefined, gates: boolean) =>
       `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This ${gates ? 'fails' : 'does not fail'} the run.`,
     secretTitle: 'A secret is exposed',
     secretLead:
-      'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',
+      'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',
     secretLink: 'See where',
     secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
     limitsTitle: 'What limited this run',
@@ -251,8 +288,12 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
-    /** The disclosure of a card that stands for several pages (D414). */
+    /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
+    /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
+    moreHere: (n: number, named: boolean) => `and ${n} more${named ? ` ${n === 1 ? 'element' : 'elements'}` : ''} on this page`,
+    /** A row that joins elements of one size over several pages (D457): `n` counts elements, beyond the one named. */
+    moreAlike: (n: number) => `and ${n} more ${n === 1 ? 'element' : 'elements'} like it`,
     address: 'Address',
     /** Under a page past the ones a card renders; the finding's id follows it. */
     beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',
@@ -263,6 +304,7 @@ export const COPY = {
     open: 'Ignore',
     page: 'On this page only',
     everywhere: 'Everywhere',
+    everywhereOf: (entries: number) => `Everywhere (${entries} entries)`,
     remove: 'Remove from the list',
     listedPage: 'In the list: this page',
     listedEverywhere: 'In the list: everywhere',
@@ -346,7 +388,7 @@ export const COPY = {
     more: 'Details',
     /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
     incomplete: (ids: readonly string[]) =>
-      `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id === LOST_SIGN_IN ? 'links led to another site, sign-in may be lost' : id)).join(', ')}`,
+      `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id === LOST_SIGN_IN ? 'links led to another site, sign-in may be lost' : id === REFUSED ? 'the site refused the page' : id)).join(', ')}`,
     tags: 'Tags',
     tagFilter: 'Show only routes with a tag',
     /** The number after a tag in the filter: the routes of the run that hold it. */
@@ -366,6 +408,8 @@ export const COPY = {
     /** `fail` is the fail limit the run was judged by (`10 s`); with none stored the sentence names no number. */
     verdictOk: (fail: string | undefined) => `No page or request went over the fail limit${fail === undefined ? '' : ` of ${fail}`}. Tips never fail the run.`,
     verdictBad: 'A page or request went over the fail limit, so the run fails.',
+    /** In place of `verdictOk` when a page was over the fail limit on its first load and not on its second. */
+    verdictOnce: 'No page was over the fail limit twice. Tips never fail the run.',
     vitalsTitle: 'How fast pages feel',
     vitalsIntro: 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
     limitLine: (good: string, poor: string) => `Good: ${good} or less. Poor: over ${poor}.`,
@@ -398,11 +442,14 @@ export const COPY = {
     slowTitle: 'Slow pages and requests',
     /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
     slowIntro: (warn: string | undefined, fail: string | undefined) =>
-      `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+      `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns. A page over the fail limit is loaded a second time, and fails only when both loads are over it.`,
     /** The same fact as the Overview's speed line: a run with no page load time says "not measured", never "nothing slow". */
     slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
+    /** `times` is `10.7 s, then 2.0 s`; `limit` is said when both loads were over it. */
+    slowTwice: (times: string, limit: string | undefined) =>
+      `Page took ${times}${times.endsWith('load') ? '' : ' on a second load'}${limit === undefined ? '' : ` (over ${limit})`}`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
     slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
     /** `limit` is the fail limit the check wrote on the finding (`details.threshold`). */
@@ -497,16 +544,23 @@ export const COPY = {
     notRecorded:
       'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
     who: 'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
-    looks: 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
+    looks: 'What it looks at: the screenshots and text of up to 25 routes and the start page, problems first. Every route left out is named below.',
     difference: 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
+    ranNothingNew: 'An AI reviewed the pages and found nothing new to suggest.',
+    known: (n: number) => `Reported by an earlier review, not checked again here (${n})`,
+    knownRun: (run: string) => `run ${run}`,
+    gone: (n: number) => `No longer there, says the reviewer (${n})`,
     /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
     judgeOnly: (reason?: 'unattended' | 'declined') => `The spec rules were judged by an AI, but the pages were not reviewed${reason === 'declined' ? ' (declined)' : ''}.`,
     notRunUnattended:
       'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
     model: (model: string) => `Reviewer: ${model}`,
+    loss: 'What the visitor loses:',
+    smallThings: (n: number) => `Small things (${n})`,
+    onlySmall: 'Every finding of this review is a small thing: they are under the line at the end of this tab.',
     coverageTitle: 'What the AI looked at',
     coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
     /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */
@@ -555,15 +609,23 @@ export const COPY = {
       'endpoint-new': 'Makes a request the earlier run did not',
       'endpoint-gone': 'No longer makes a request the earlier run made',
       'status-mix': 'Request errors changed since the earlier run',
+      redirect: 'Redirects before it loads',
+      'repeated-data': 'Asks for the same data more than once',
+      'slow-body': 'An answer is slow to arrive',
+      'uncached-files': 'Files a browser is not told to keep',
+      'failed-images': 'Images that do not load',
+      'slow-server': 'The server or network is slow to answer',
     },
     otherPages: 'the other pages of this run at the same width',
     sameRequest: 'the same request on the other page visits of this run',
+    ownLoad: 'nothing: one load of this page shows it',
     earlierRun: (ref: string) => `the earlier run ${ref}`,
     anEarlierRun: 'an earlier run',
     /** Why a report holds no scan. */
     why: {
       noPages: 'The run visited no page, so there was nothing to scan.',
       allSkipped: 'Every page was skipped, so there was nothing to scan.',
+      allRefused: 'The site refused the pages of this run, so there was nothing to scan.',
       noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
       missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
     },
@@ -668,6 +730,7 @@ export const COPY = {
     atDefaultNotPrinted: (n: number) => `${n} more at ${n === 1 ? 'its' : 'their'} default ${n === 1 ? 'is' : 'are'} not printed.`,
     excludedPatterns: 'Patterns',
     excludedPaths: 'Paths they matched',
+    excludedByQuery: (links: number) => `${plural(links, 'link')} left out by their query (crawl.excludeQuery)`,
     /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
     gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
     detached: 'none (detached HEAD)',
@@ -704,10 +767,11 @@ export const COPY = {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
-    kind: 'The same findings counted by kind, so you see where trouble clusters. A defect counts on each route it is found; the header and the tabs count it once. Each row opens Findings.',
-    route: 'The routes with the most findings. Counts only; the findings are on Findings.',
+    kind: 'The problems counted by kind, so you see where trouble clusters. A problem on three routes counts once here, as in the header. Each row opens Findings.',
+    route: 'The routes with the most problems. A problem on three routes counts once on each of the three. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
+    aiSuggest: 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
     details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',
@@ -778,7 +842,8 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'A request failed',
     todo: 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
   },
-  a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
+  // its sentence is that of `a11yTodo`, which reads the finding
+  a11y: { title: 'Accessibility problem', todo: a11yTodo(undefined, {}) },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
   perf: { title: 'Speed tip', todo: 'Read the tip and decide whether the page needs the change. A tip does not fail the run.' },
   vitals: {
@@ -786,6 +851,10 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     todo: 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.',
   },
   security: { title: 'Security tip', todo: 'Read the finding, then fix it on the server or in the page. A leaked secret also needs a new key.' },
+  layout: {
+    title: 'Something covers or runs into something else',
+    todo: 'Open the page at that width and look. If a box hides a button or a text, or one block runs into the next, change its size or place. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
@@ -796,14 +865,21 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
 };
 
-/** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the security rules and the perf rules. */
+/** The most characters of a title taken from the report: axe's help text is a short sentence. */
+const TITLE_MAX = 80;
+
+/** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the accessibility titles, the security rules and the perf rules. */
 const RULES = new Map<string, RuleCopy>([
+  ...A11Y_RULES.map(([rule, title, todo]) => [`a11y/${rule}`, { title, todo }] as [string, RuleCopy]),
+  ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
+  ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
   ['page/redirected-elsewhere', { title: 'The page sent the run to another page', todo: 'If the move is intended, update the route in the spec. If not, fix the redirect.' }],
   ['security/secret-in-url', { title: 'A secret is in a web address', todo: 'Send it in a header or the request body instead, and replace the secret.' }],
   ['security/secret-in-page', { title: 'A secret is in the page', todo: 'Remove it from the page source and replace the secret. Keep keys on the server.' }],
+  ['security/secret-in-page:google-api-key', { title: 'Check that this Google API key is restricted', todo: 'A browser key is meant to be visible. In the Google Cloud console, limit it to your site and to the APIs it needs.' }],
   ['security/mixed-content', { title: 'A secure page loads something over http', todo: 'Change the address of the file to https.' }],
   ['security/cookie-flags', { title: 'A cookie is missing safety flags', todo: 'Set HttpOnly, Secure and SameSite on the cookie.' }],
   ['security/missing-headers', { title: 'A safety header is missing', todo: 'Add the header named in the finding in your server or hosting settings.' }],
@@ -831,12 +907,20 @@ function copyOf(source: Finding['source'], rule: string | undefined): RuleCopy {
   return (rule === undefined ? undefined : RULES.get(`${source}/${rule}`)) ?? SOURCES[source];
 }
 
-/** The title of a finding. `rule` is its `details.ruleId`, or `details.kind` for a page finding. */
-export function titleOf(source: Finding['source'], rule?: string): string {
-  return copyOf(source, rule).title;
+/**
+ * The title of a finding. `rule` is its `details.ruleId`, or `details.kind` for a page finding; `help` is its `details.help`,
+ * used for an accessibility rule that has no words of its own.
+ */
+export function titleOf(source: Finding['source'], rule?: string, help?: unknown): string {
+  const own = rule === undefined ? undefined : RULES.get(`${source}/${rule}`);
+  if (own !== undefined) return own.title;
+  return source === 'a11y' && typeof help === 'string' && help.trim() !== '' ? cutText(help.trim(), TITLE_MAX) : SOURCES[source].title;
 }
 
-/** The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. */
-export function whatToDo(source: Finding['source'], rule?: string): string {
-  return copyOf(source, rule).todo;
+/**
+ * The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. An accessibility
+ * sentence also reads the finding's `details`: the colours of a contrast fault, the role of an element, axe's help line.
+ */
+export function whatToDo(source: Finding['source'], rule?: string, details?: Record<string, unknown>): string {
+  return source === 'a11y' ? a11yTodo(rule, details ?? {}) : copyOf(source, rule).todo;
 }

@@ -5,8 +5,10 @@ import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions,
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
+import { REFUSED } from './pass-warnings';
+import { isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
-import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
@@ -44,6 +46,8 @@ export interface PagePassInput {
   browser: Browser;
   route: string;
   url: string;
+  /** The run's base address, which may hold a password that the address of a crawled page does not (`isAnonymous`). */
+  baseURL?: string;
   width: number;
   /** The run's screens: the pass opens its page at the height of the one with `width` (`viewportFor`). */
   screens?: readonly Screen[];
@@ -72,6 +76,8 @@ export interface PagePassInput {
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
+  /** The widths of the run: with `fullPage`, slices are saved at the narrowest and the widest only. Absent: at this one. */
+  runWidths?: readonly number[];
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
   perf?: PerfContext;
   /** The rule switches handed to the `security` check. Absent: every rule is on. */
@@ -81,6 +87,8 @@ export interface PagePassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** `crawl.excludeQuery`: the probe by hand also stops before a hash page whose query holds one of these (D438, D452). */
+  excludeQuery?: string[];
   /**
    * The globs of `exclude` and `--exclude` (D412): a page that a redirect or a script moves to one of them is not checked
    * (`PagePassResult.movedTo`). A landing on the login page stays the finding it is.
@@ -129,8 +137,12 @@ export interface PagePassResult {
   movedTo?: string;
   /** Set when `links` are not the page's links: it did not load, landed elsewhere, stalled, or the read failed. */
   linksUnread?: true;
+  /** Set when a link of the page was too long to be kept in `links`. */
+  longLinks?: true;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** What the checks say this page shows about the run (`CheckPlugin.runRules`). Not part of the report. Absent when none. */
+  runFacts?: string[];
   warnings: string[];
 }
 
@@ -145,6 +157,7 @@ async function navigate(st: PagePassState): Promise<void> {
           ...(input.http ? { http: input.http } : {}),
           ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
           ...(input.crawl === true ? {} : { ownUrl: input.url }),
+          ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
         })
       : undefined;
   if (st.refused?.kind === 'unreachable') {
@@ -201,13 +214,20 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
     // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
     st.landing = classify(st);
   }
-  if (st.navigated && st.landing === null) {
-    // not a finding: a canonical redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran
-    // on another page than the one asked for, and a report reader should be able to see that (D175)
-    const asked = new URL(input.url).pathname.replace(/\/+$/, '') || '/';
-    const landed = new URL(st.page.url()).pathname.replace(/\/+$/, '') || '/';
-    if (asked !== landed) warnings.push(`landed on ${landed} instead of ${asked}; checked where it landed`);
-  }
+  // not a finding, but a reader should see it
+  const note = st.navigated && st.landing === null ? landedNote(input.url, st.page.url()) : undefined;
+  if (note !== undefined) warnings.push(note);
+}
+
+/**
+ * The result of a document that the site refused (D451). Its body is not the site's page: no check runs on it, and it
+ * gives no finding, link, picture or metric. A refusal that sent the pass elsewhere stays the landing finding it is.
+ */
+function refusedResult(st: PagePassState): PagePassResult | undefined {
+  const { input } = st;
+  if (!st.navigated || !isRefusal(input, st.status) || classify(st) !== null) return undefined;
+  const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {}, incomplete: [REFUSED] };
+  return { page, findings: [], links: [], linksUnread: true, warnings: st.warnings };
 }
 
 /** One check's `collect`: a stall closes the page; one that needs no page answers from what it holds (D292). */
@@ -297,6 +317,11 @@ async function evaluateChecks(st: PagePassState, raw: Array<{ finding: RawFindin
     } catch (e) {
       noteThrown(st, plugin.id, 'warnings', e);
     }
+    try {
+      for (const fact of session.runFacts?.() ?? []) st.runFacts.add(fact);
+    } catch (e) {
+      noteThrown(st, plugin.id, 'runFacts', e);
+    }
     for (const id of cappedMarks(plugin, session, st.stalled)) st.capped.add(id);
   }
   return metrics;
@@ -338,23 +363,53 @@ async function addPictures(st: PagePassState, findings: RunOutcome['findings']):
   });
 }
 
-/** Writes the request log and stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Whether it was saved. */
-async function saveRecording(st: PagePassState, rels: { requestLog: string; trace: string }, hasReal: boolean, frozenLog: RequestLogEntry[] | undefined, findings: RunOutcome['findings']): Promise<boolean> {
-  const { input } = st;
-  await st.recorder.settle();
-  await writeFile(join(input.runDir, rels.requestLog), requestLogText(frozenLog ?? st.recorder.entries, input.scrub));
-  // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
-  let traceSaved = hasReal;
+/** The errors of a file that cannot be written: its name, its folder, the disk or the rights. */
+const UNWRITABLE = /\b(ENAMETOOLONG|ENOSPC|EDQUOT|EACCES|EPERM|EROFS|ENOENT|ENOTDIR|EISDIR|EMFILE|ENFILE)\b/;
+
+/** Writes the request log. A file that cannot be written is one page's loss, never the end of the run: a warning. */
+async function saveRequestLog(st: Recording, rel: string, entries: readonly RequestLogEntry[], findings: RunOutcome['findings']): Promise<boolean> {
+  // outside the try: a fault in building the text is no file that cannot be written
+  const text = requestLogText(entries, st.input.scrub);
   try {
-    await bounded(st.context.tracing.stop(hasReal ? { path: join(input.runDir, rels.trace) } : undefined), st.traceMs);
+    await writeFile(join(st.input.runDir, rel), text);
+    return true;
   } catch (e) {
-    if (!(e instanceof ReadTimeout)) throw e;
-    traceSaved = false;
-    // with no finding that names a trace, none was asked for: the page was not closed in time
-    st.warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}: no answer within ${st.traceMs / 1000} s`);
-    for (const finding of findings) delete finding.evidence.trace;
+    st.warnings.push(`the request log could not be saved (${(e as NodeJS.ErrnoException).code ?? 'write error'})`);
+    for (const finding of findings) delete finding.evidence.requestLog;
+    return false;
   }
-  return traceSaved;
+}
+
+/** What writing the recording of a pass takes: a page pass and a flow pass both hold it. */
+type Recording = Pick<PagePassState, 'recorder' | 'context' | 'warnings' | 'traceMs'> & { input: Pick<PagePassState['input'], 'runDir' | 'scrub'> };
+
+/** Stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it. */
+async function saveTrace(st: Recording, rel: string, hasReal: boolean, findings: RunOutcome['findings']): Promise<boolean> {
+  try {
+    await bounded(st.context.tracing.stop(hasReal ? { path: join(st.input.runDir, rel) } : undefined), st.traceMs);
+    return hasReal;
+  } catch (e) {
+    const unwritable = e instanceof ReadTimeout ? undefined : UNWRITABLE.exec((e as Error).message)?.[1];
+    if (!(e instanceof ReadTimeout) && unwritable === undefined) throw e;
+    // with no finding that names a trace, none was asked for: the page was not closed in time
+    const why = unwritable === undefined ? `: no answer within ${st.traceMs / 1000} s` : ` (${unwritable})`;
+    st.warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}${why}`);
+    for (const finding of findings) delete finding.evidence.trace;
+    return false;
+  }
+}
+
+/** Writes the request log and the trace of a pass, and says which of them was saved. */
+export async function saveRecording(
+  st: Recording,
+  rels: { requestLog: string; trace: string },
+  hasReal: boolean,
+  frozenLog: RequestLogEntry[] | undefined,
+  findings: RunOutcome['findings'],
+): Promise<{ logSaved: boolean; traceSaved: boolean }> {
+  await st.recorder.settle();
+  const logSaved = await saveRequestLog(st, rels.requestLog, frozenLog ?? st.recorder.entries, findings);
+  return { logSaved, traceSaved: await saveTrace(st, rels.trace, hasReal, findings) };
 }
 
 /** The reads of the page after its checks: links, screenshots and text, in the order that keeps a stuck page from blocking the rest. */
@@ -362,7 +417,8 @@ async function readPage(st: PagePassState) {
   const links = await readLinks(st);
   const screenshot = await takePageScreenshot(st);
   const full = await takeFullPageScreenshot(st);
-  const snapshot = await takeSnapshot(st);
+  // a page that moved on while it was pictured is not the one asked for: its text is not taken either
+  const snapshot = full.moved ? undefined : await takeSnapshot(st);
   return { ...links, screenshot, ...full, snapshot };
 }
 
@@ -376,6 +432,8 @@ function movedToLeftOut(st: PagePassState): string | undefined {
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { input } = st;
   await navigate(st);
+  const refusal = refusedResult(st);
+  if (refusal !== undefined) return refusal;
   await settleOnLanding(st);
   const movedTo = movedToLeftOut(st);
   if (movedTo !== undefined) {
@@ -395,7 +453,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
   const unpictured = attachEvidence(st, raw, rels, hasReal);
   const appVersion = await readAppVersion(st);
-  const traceSaved = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
+  const { logSaved, traceSaved } = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
   const findings = await addPictures(st, unpictured);
 
   const result: PageResult = {
@@ -406,10 +464,13 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     status: st.status,
     durationMs: Date.now() - st.started,
     metrics,
-    requestLog: rels.requestLog,
   };
+  if (logSaved) result.requestLog = rels.requestLog;
   if (read.screenshot) result.screenshot = read.screenshot;
   if (read.screenshotFull) result.screenshotFull = read.screenshotFull;
+  if (read.screenshotParts.length > 0) result.screenshotParts = read.screenshotParts;
+  if (read.innerScroller) result.innerScroller = true;
+  if (read.slicesEnd) result.slicesEnd = read.slicesEnd;
   if (read.snapshot) result.snapshot = read.snapshot;
   if (traceSaved) result.trace = rels.trace;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
@@ -421,8 +482,10 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     findings,
     links: read.pageLinks,
     ...(read.unread ? { linksUnread: true as const } : {}),
+    ...(read.longLinks ? { longLinks: true as const } : {}),
     ...(read.excludedLinks.size > 0 ? { excludedPaths: [...read.excludedLinks].sort() } : {}),
     ...(appVersion ? { appVersion } : {}),
+    ...(st.runFacts.size > 0 ? { runFacts: [...st.runFacts].sort() } : {}),
     warnings: st.warnings,
   };
 }

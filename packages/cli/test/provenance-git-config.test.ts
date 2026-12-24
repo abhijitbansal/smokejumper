@@ -560,6 +560,9 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     const { home, repo, readEnv } = await filteredRepo();
     writeFiles(repo, { '.gitattributes': '* filter=lfs\n' });
     git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'sub.bin');
+    // `submodule add` staged .gitmodules with no filter. A new time stamp makes `add -A` hash it again, now through the filter: without
+    // it git does that only when the index is as young as the file, so a slow computer keeps the unfiltered one, which never reads modified
+    await touch(join(repo, '.gitmodules'));
     gitUnder(homeEnv(home), repo, 'add', '-A');
     gitUnder(homeEnv(home), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'add the submodule');
     const head = gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim();

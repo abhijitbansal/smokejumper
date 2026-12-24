@@ -1,7 +1,9 @@
 import { captureAriaSnapshot, type FlowResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
 import { check, msg, OffOriginError } from './flow-actions';
+import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type Skip } from './flow-types';
+import { refusingMask } from './mask-answer';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseExpectRule } from './rules';
 import { ResolverExpectOutputSchema, type Assertion } from './schemas';
@@ -32,14 +34,16 @@ async function ask(ctx: FlowRunCtx, text: string, previousError?: string): Promi
   if (strayed !== null) return { refused: new OffOriginError(strayed).message };
   const late = ctx.halted();
   if (late !== null) return { refused: late.message };
-  const prompt = buildResolverPrompt({
-    mode: 'expect',
+  const shown = {
+    mode: 'expect' as const,
     text,
     url: ctx.page.url(),
-    ariaSnapshot: await captureAriaSnapshot(ctx.page),
-    ...(previousError ? { previousError } : {}),
-  });
-  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverExpectOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
+    // whole: the prompt masks it and then cuts it
+    ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
+  };
+  // the error is sent but is not part of `shown`, which the answer is compared with: the tool writes the mask into it
+  const prompt = buildResolverPrompt({ ...shown, ...(previousError ? { previousError } : {}) });
+  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverExpectOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) return res.reason === 'budget' ? { skipped: 'skipped-budget' } : { error: `${res.reason}${res.error ? `: ${res.error}` : ''}` };
   ctx.counters.calls += 1;
   return { assertions: res.value.assertions };
@@ -57,6 +61,8 @@ async function expectCached(ctx: FlowRunCtx, text: string, assertions: Assertion
     await check(ctx, assertions);
     return stoppedWhileChecking(ctx, text) ?? { text, status: 'passed' };
   } catch (e) {
+    // a tab on another origin that opened late: nothing is read from any tab, and no replacement is asked for
+    if (e instanceof NewTabError) return { text, status: 'failed', error: e.message };
     // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
     const error = msg(e);
     const proposal = await ask(ctx, text, error);

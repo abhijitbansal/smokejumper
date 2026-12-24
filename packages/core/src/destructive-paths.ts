@@ -1,4 +1,6 @@
 import type { BrowserContext, Page, Request } from 'playwright';
+import { addressPaths, routeOfUrl } from './hash-page';
+import { followsTokenWord, readsAsWords } from './path-secrets';
 import { redactText } from './redact';
 import type { LinkStatusCache } from './types';
 
@@ -31,6 +33,27 @@ export function isDestructivePath(pathname: string): boolean {
   });
 }
 
+/**
+ * Whether the words of a hash act. With a slash they are read as a path. A bare hash is an anchor far more often than a
+ * route (`#delete-your-account`), so only a whole word of the list counts there.
+ */
+function actsAsHash(words: string): boolean {
+  if (words.includes('/')) return isDestructivePath(words);
+  return (DESTRUCTIVE_WORDS as readonly string[]).includes(words.toLowerCase().replace(/[-_]/g, ''));
+}
+
+/**
+ * The route to name of an address that a link, a redirect or a script led to, when it is a logout or delete one; else
+ * undefined. `asked` is the address the visit was given. A hash that `asked` did not have is read too, although it names no
+ * page: a router with no slash acts on `#logout`. Its words are decoded twice, as a router may.
+ */
+export function destructiveRoute(to: URL, asked?: URL): string | undefined {
+  if (addressPaths(to).some(isDestructivePath)) return routeOfUrl(to);
+  if (to.hash === (asked?.hash ?? '')) return undefined;
+  const words = to.hash.replace(/^#!?/, '').split('?')[0] as string;
+  return actsAsHash(decodeSegment(decodeSegment(words))) ? `${to.pathname}${to.hash.split('?')[0]}` : undefined;
+}
+
 /** The request types that load a file and do nothing else. */
 const FILE_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
 /** The extensions of such a file; a development server serves source files (`.tsx`, `.vue`, `.scss`) as scripts. */
@@ -40,7 +63,7 @@ const FILE_EXTENSION = /\.(?:[cm]?js|jsx|tsx?|vue|svelte|css|s[ac]ss|less|woff2?
  * Whether the destructive word of a path is only part of its file name: `delete-icon.png`, not `sign_out.png`,
  * `logout.gif`, or a file below a folder that carries such a word (`/logout/pixel.gif`).
  */
-function namesMoreThanTheWord(pathname: string): boolean {
+export function namesMoreThanTheWord(pathname: string): boolean {
   const folders = pathname.split('/').map(decodeSegment).join('/').split('/');
   const name = (folders.pop() ?? '').replace(FILE_EXTENSION, '').toLowerCase().replace(/[-_]/g, '');
   return !isDestructivePath(folders.join('/')) && !(DESTRUCTIVE_WORDS as readonly string[]).includes(name);
@@ -51,10 +74,9 @@ function namesMoreThanTheWord(pathname: string): boolean {
  * `DeleteDialog-B3xK9a.js`. An image request to `/logout`, with no extension, can end the session and is not one. An
  * image or a media address is also the one a sign-out pixel is written as, so its name must hold more than the word.
  */
-function loadsStaticFile(request: Request, pathname: string): boolean {
-  const type = request.resourceType();
-  if (!FILE_TYPES.has(type) || !FILE_EXTENSION.test(pathname)) return false;
-  return (type !== 'image' && type !== 'media') || namesMoreThanTheWord(pathname);
+export function isStaticFile(resourceType: string, pathname: string): boolean {
+  if (!FILE_TYPES.has(resourceType) || !FILE_EXTENSION.test(pathname)) return false;
+  return (resourceType !== 'image' && resourceType !== 'media') || namesMoreThanTheWord(pathname);
 }
 
 /** The most stopped paths a warning or a flow error names. */
@@ -88,16 +110,49 @@ function mayHoldToken(segment: string): boolean {
   return bare.length >= TOKEN_LENGTH && /^[A-Za-z0-9]+$/.test(bare) && (/\d/.test(bare) || (/[a-z]/.test(bare) && /[A-Z]/.test(bare)));
 }
 
+function maskSegmentsWhere(pathname: string, isHidden: (segment: string, at: number, segments: string[]) => boolean): string {
+  const masked = redactText(pathname)
+    .split('/')
+    .map((segment, at, segments) => (isHidden(segment, at, segments) ? 'REDACTED' : segment))
+    .join('/');
+  return masked.slice(0, MAX_MASKED_PATH);
+}
+
 /**
  * A pathname made safe to record: secrets redacted, every segment that may hold a token replaced by `REDACTED`, then
  * a cut at 200 characters. A delete-confirm or unsubscribe link often carries a token in its path.
  */
 export function maskPath(pathname: string): string {
-  const masked = redactText(pathname)
-    .split('/')
-    .map((segment) => (mayHoldToken(segment) ? 'REDACTED' : segment))
-    .join('/');
-  return masked.slice(0, MAX_MASKED_PATH);
+  return maskSegmentsWhere(pathname, mayHoldToken);
+}
+
+/**
+ * `maskPath` for a name that has to stay readable, that of a file or of a page in a prompt: a segment that reads as
+ * words stays, however long (`internationalization`, a dated post). A token of letters only, of one case and no longer
+ * than a word, is one of these and stays too.
+ */
+export function maskPathKeepingWords(pathname: string): string {
+  return maskSegmentsWhere(pathname, isToken);
+}
+
+const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsWords(decodeSegment(segment));
+
+const IMAGE_FILE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
+const PIXEL_DENSITY = /@\d+(?:\.\d+)?x(?=\.)/i;
+
+/** Whether the segment at `at` is the file name of an image in a folder that is no token and that no token word names. */
+function isFileOfAFolder(segment: string, at: number, segments: string[]): boolean {
+  if (at !== segments.length - 1 || !IMAGE_FILE.test(segment) || decodeSegment(segment).replace(PIXEL_DENSITY, '').includes('@')) return false;
+  const folder = segments[at - 1] ?? '';
+  return folder !== 'REDACTED' && !isToken(folder) && !followsTokenWord(folder, segments[at - 2] ?? '');
+}
+
+/**
+ * `maskPathKeepingWords` for the address of an image: the content hash in its file name names the file and opens nothing,
+ * so the name stays readable, under an ordinary folder.
+ */
+export function maskImagePath(pathname: string): string {
+  return maskSegmentsWhere(pathname, (segment, at, segments) => isToken(segment) && !isFileOfAFolder(segment, at, segments));
 }
 
 /** The pathnames a pass did not request because of the safety list: each masked when added, listed sorted and distinct. */
@@ -124,9 +179,8 @@ export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPath
   return {
     check: async (url) => {
       const status = await links.check(url);
-      if (status.skipped && status.finalUrl !== undefined && isDestructivePath(new URL(status.finalUrl).pathname)) {
-        skipped.add(new URL(status.finalUrl).pathname);
-      }
+      const route = status.skipped && status.finalUrl !== undefined ? destructiveRoute(new URL(status.finalUrl)) : undefined;
+      if (route !== undefined) skipped.add(route);
       return status;
     },
   };
@@ -250,7 +304,7 @@ function corsHeaders(request: Request): Record<string, string> {
 /**
  * Ends every request of `context` whose path is destructive (a framework prefetch of a sign-out link, a script
  * navigation) and that goes to `origin` or to any other origin that the context's cookies reach, unless it loads a static
- * file (`loadsStaticFile`), and passes every other request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
+ * file (`isStaticFile`), and passes every other request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
  * the header route of `sendAccessTo` and a test context's blocker.
  * A stopped request is answered with an empty 204 and never reaches the server. An abort would show up in the run as
  * `net::ERR_BLOCKED_BY_CLIENT` and a rejected `fetch`, a defect the tool itself caused. A 204 to a navigation leaves
@@ -265,7 +319,7 @@ export async function guardDestructiveRequests(
   skipped: SkippedPaths,
   options: GuardOptions = {},
 ): Promise<void> {
-  const own = options.allowNavigationTo === undefined ? undefined : withoutHash(options.allowNavigationTo);
+  const own = options.allowNavigationTo === undefined ? undefined : pageAddress(options.allowNavigationTo);
   const watching = watchers.get(context) ?? new Set<Watcher>();
   watchers.set(context, watching);
   await context.route('**/*', async (route) => {
@@ -276,9 +330,9 @@ export async function guardDestructiveRequests(
     } catch {
       return route.fallback();
     }
-    if (!isDestructivePath(url.pathname) || loadsStaticFile(request, url.pathname)) return route.fallback();
+    if (!isDestructivePath(url.pathname) || isStaticFile(request.resourceType(), url.pathname)) return route.fallback();
     if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
-    if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
+    if (own !== undefined && request.isNavigationRequest() && pageAddress(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
     if (['fetch', 'xhr', 'script'].includes(request.resourceType())) options.stoppedRequests?.add(maskPath(url.pathname));
     const navigating = topLevelPageOf(request);
@@ -287,8 +341,11 @@ export async function guardDestructiveRequests(
   });
 }
 
-function withoutHash(href: string): string {
+/** An address as two of them are compared: without its hash, and without a user or password, which name no other page. */
+function pageAddress(href: string): string {
   const url = new URL(href);
   url.hash = '';
+  url.username = '';
+  url.password = '';
   return url.href;
 }

@@ -75,28 +75,48 @@ describe('missing-headers', () => {
 
 describe('parseSetCookie', () => {
   it.each([
-    ['sid=v; Path=/', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
-    ['sid=v; Secure; HttpOnly; SameSite=Lax', { name: 'sid', secure: true, httpOnly: true, sameSite: true, deletes: false }],
-    ['SID=v; secure; httponly; samesite=strict', { name: 'SID', secure: true, httpOnly: true, sameSite: true, deletes: false }],
-    ['sid=; Max-Age=0', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
-    ['sid=v; Max-Age=-1', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
-    ['sid=v; Max-Age=60', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
-    ['sid=', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
-    ['note=a=b; Path=/', { name: 'note', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=v; Path=/', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
+    ['sid=v; Secure; HttpOnly; SameSite=Lax', { name: 'sid', secure: true, httpOnly: true, sameSite: true, deletes: false, tokenLike: false }],
+    ['SID=v; secure; httponly; samesite=strict', { name: 'SID', secure: true, httpOnly: true, sameSite: true, deletes: false, tokenLike: false }],
+    ['sid=; Max-Age=0', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true, tokenLike: false }],
+    ['sid=v; Max-Age=-1', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true, tokenLike: false }],
+    ['sid=v; Max-Age=60', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
+    ['sid=', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true, tokenLike: false }],
+    ['note=a=b; Path=/', { name: 'note', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
     ['=v', null],
     ['', null],
     ['nameless-value; Path=/', null],
     // a date in the past deletes too, as frameworks do it; Max-Age wins over it
-    ['sid=deleted; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
-    ['sid=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
-    ['sid=v; Expires=Fri, 01 Jan 2100 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
-    ['sid=v; Expires=not a date', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
-    ['sid=v; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=deleted; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true, tokenLike: false }],
+    ['sid=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true, tokenLike: false }],
+    ['sid=v; Expires=Fri, 01 Jan 2100 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
+    ['sid=v; Expires=not a date', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
+    ['sid=v; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
     // a browser ignores a SameSite it does not know
-    ['sid=v; SameSite=bogus', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
-    ['sid=v; SameSite=None', { name: 'sid', secure: false, httpOnly: false, sameSite: true, deletes: false }],
+    ['sid=v; SameSite=bogus', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false }],
+    ['sid=v; SameSite=None', { name: 'sid', secure: false, httpOnly: false, sameSite: true, deletes: false, tokenLike: false }],
   ])('parseSetCookie(%j)', (line, facts) => {
     expect(parseSetCookie(line)).toEqual(facts);
+  });
+});
+
+// built from parts, so no committed file holds a secret-shaped string
+describe('parseSetCookie: whether the value looks like a sign-in token', () => {
+  it.each([
+    ['a JWT', ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxIn0', 'c2lnbmF0dXJl'].join('.'), true],
+    ['a signed value of Express', `s%3A${'Ab3'.repeat(8)}.${'xY9'.repeat(14)}`, true],
+    ['32 hex characters', '0f'.repeat(16), true],
+    ['31 hex characters', '0f'.repeat(15) + '0', false],
+    ['32 characters of base64 with both cases and digits', 'aB3x'.repeat(8), true],
+    ['the same in quotes', `"${'aB3x'.repeat(8)}"`, true],
+    ['32 letters of one case that are no hex digits', 'ghij'.repeat(8), false],
+    ['a UUID', '123e4567-e89b-12d3-a456-426614174000', false],
+    ['an analytics id', 'GA1.1.1234567890.1700000000', false],
+    ['a theme', 'dark', false],
+    ['consent kept as JSON', '%7B%22necessary%22%3Atrue%2C%22analytics%22%3Afalse%7D', false],
+    ['a value that cannot be decoded', '%E0%A4%A', false],
+  ])('%s', (_name, value, tokenLike) => {
+    expect(parseSetCookie(`c=${value}; Path=/`)?.tokenLike).toBe(tokenLike);
   });
 });
 
@@ -113,15 +133,23 @@ describe('isSessionCookieName', () => {
   });
 });
 
-const cookie = (name: string, flags: Partial<CookieFacts> = {}): CookieFacts => ({ name, secure: false, httpOnly: false, sameSite: false, deletes: false, ...flags });
+const cookie = (name: string, flags: Partial<CookieFacts> = {}): CookieFacts => ({ name, secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false, ...flags });
+/** A cookie that is read for its value, whatever its name. */
+const holdingToken = (name: string): CookieFacts => cookie(name, { tokenLike: true });
 
 describe('cookie-flags', () => {
   it.each([
     ['a session cookie with no flag, https', [cookie('sid')], true, [['sid', ['Secure', 'HttpOnly', 'SameSite']]]],
     ['the same on http: Secure is not asked', [cookie('sid')], false, [['sid', ['HttpOnly', 'SameSite']]]],
     ['a session cookie with every flag', [cookie('sid', { secure: true, httpOnly: true, sameSite: true })], true, []],
-    ['a plain cookie on https lacks only Secure', [cookie('theme')], true, [['theme', ['Secure']]]],
-    ['a plain cookie on http', [cookie('theme')], false, []],
+    ['a cookie that is no sign-in is asked for nothing', [cookie('theme')], true, []],
+    ['a cookie whose value is a token lacks only Secure', [holdingToken('visitor')], true, [['visitor', ['Secure']]]],
+    ['the same on http', [holdingToken('visitor')], false, []],
+    ['a CSRF cookie is no sign-in, whatever it holds', [holdingToken('XSRF-TOKEN')], true, []],
+    ...['remember_me', 'rememberMe', 'login', 'wordpress_logged_in_1a2b', '.ASPXAUTH', 'signed_in', 'user_credentials', 'identity'].map(
+      (name): [string, CookieFacts[], boolean, unknown[]] => [`the sign-in name ${name} lacks only Secure`, [cookie(name)], true, [[name, ['Secure']]]],
+    ),
+    ...['blog_info', 'design_insights', 'catalog_in_view'].map((name): [string, CookieFacts[], boolean, unknown[]] => [`${name} names no sign-in`, [cookie(name)], true, []]),
     ['a cookie being deleted', [cookie('sid', { deletes: true })], true, []],
     ['the same cookie set twice is one finding, with the flags missing on either', [cookie('sid', { httpOnly: true }), cookie('sid', { sameSite: true })], false, [['sid', ['HttpOnly', 'SameSite']]]],
   ])('%s', (_name, cookies, isHttps, expected) => {
@@ -143,8 +171,8 @@ describe('cookie-flags', () => {
   });
 
   it('shows a name of 80 characters whole and cuts one of 81, saying how many it left out', () => {
-    expect(auditCookies([cookie('a'.repeat(80))], true).map((i) => i.target)).toEqual(['a'.repeat(80)]);
-    const [cut] = auditCookies([cookie('a'.repeat(100))], true);
+    expect(auditCookies([holdingToken('a'.repeat(80))], true).map((i) => i.target)).toEqual(['a'.repeat(80)]);
+    const [cut] = auditCookies([holdingToken('a'.repeat(100))], true);
     expect(cut?.target).toMatch(/^a{80}…\[\+20 characters #[0-9a-f]{8}\]$/);
     // a suppression that spells the whole name no longer matches the target
     expect(cut?.target).not.toBe('a'.repeat(100));
@@ -154,20 +182,20 @@ describe('cookie-flags', () => {
   // a secret used as a name is cut after it is masked: cut first, its shape is gone and what is left prints
   it('masks a fine-grained GitHub token that is the name of the cookie, whose cut would fall inside it', () => {
     const name = 'github' + '_pat_' + 'A1b2C3d4'.repeat(10) + 'Xy'; // 11 + 82 characters
-    const [issue] = auditCookies([cookie(name)], true);
+    const [issue] = auditCookies([holdingToken(name)], true);
     expect(issue?.message).toBe('cookie-flags: the cookie "gith…REDACTED" is set without Secure');
     expect(issue?.target).toBe('gith…REDACTED');
   });
 
   it('masks a GitHub token that is the name of the cookie, though it is shorter than the cut', () => {
-    const [issue] = auditCookies([cookie('gh' + 'p_' + 'a1B2'.repeat(9))], true);
+    const [issue] = auditCookies([holdingToken('gh' + 'p_' + 'a1B2'.repeat(9))], true);
     expect(issue?.message).toBe('cookie-flags: the cookie "ghp_…REDACTED" is set without Secure');
   });
 
   it('masks a JWT that is the name of the cookie, whose cut would fall in its payload', () => {
     const jwt = ['eyJ' + 'hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'].join('.');
     expect(jwt.length).toBeGreaterThan(110);
-    const [issue] = auditCookies([cookie(jwt)], true);
+    const [issue] = auditCookies([holdingToken(jwt)], true);
     expect(issue?.message).toBe('cookie-flags: the cookie "eyJh…REDACTED" is set without Secure');
   });
 });

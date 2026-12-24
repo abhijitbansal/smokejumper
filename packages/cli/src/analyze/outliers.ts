@@ -34,7 +34,8 @@ interface Rule {
 const FLOORS = ANALYZE.outlier.floors;
 const RULES: Record<Metric, Rule> = {
   transfer: { metric: 'transfer', floor: FLOORS.transferBytes, bothSides: true },
-  requests: { metric: 'requests', floor: FLOORS.requests, bothSides: true },
+  // a page that makes fewer requests costs a visitor nothing
+  requests: { metric: 'requests', floor: FLOORS.requests, bothSides: false },
   lcp: { metric: 'lcp', floor: FLOORS.lcpMs, bothSides: false },
   latency: { metric: 'latency', floor: FLOORS.latencyMs, bothSides: false },
 };

@@ -96,9 +96,25 @@ describe('buildJudgeSection', () => {
   });
 
   it('returns a note and no entries for a report without judgeInputs, and for an empty list', () => {
-    const note = 'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
+    const note = 'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run';
     expect(buildJudgeSection(reportWith(), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
     expect(buildJudgeSection(reportWith([]), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
+  });
+
+  // a run that no model judged and that saved no input: the note names what the record shows
+  it.each<[string, Partial<Report['run']>, Spec[] | null, string]>([
+    ['no spec the run read has invariants', {}, [specOf('cart', { invariants: [] })], 'because no spec that the run read has invariants'],
+    ['--no-judge was typed', { judge: 'off', config: { file: null, settings: [], flags: [{ name: '--no-judge', value: '' }], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    ['model.judge is off', { judge: 'off', config: { file: null, settings: [{ key: 'model.judge', value: 'off', state: 'changed' }], flags: [], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    // `judge: off` also says that there was no model, and such a run captures the inputs all the same
+    ['there was no model and no page was captured', { judge: 'off', config: { file: null, settings: [], flags: [], env: [] } }, [specOf('cart')], 'because no page with invariants was captured'],
+    ['the report records no setup', { judge: 'off', config: undefined }, [specOf('cart')], 'and the report does not say whether judging was off or no page was captured'],
+    ['the specs could not be loaded', {}, null, 'and without the specs of the project the cause is not known'],
+  ])('says the one cause when %s', (_what, run, specs, cause) => {
+    const base = reportWith();
+    const page = { ...(base.pages[0] as Report['pages'][number]), specId: 'cart' };
+    const report: Report = { ...base, run: { ...base.run, mode: 'run', judge: 'advisory', ...run }, pages: [page], judgments: [], warnings: [] };
+    expect(buildJudgeSection(report, RUN_DIR, specs).note).toBe(`no invariants to judge: report.json lists no judgeInputs, ${cause}`);
   });
 
   it('returns a note that says the config could not be loaded when specs is null', () => {
@@ -252,6 +268,66 @@ describe('the pack with an invariants section', () => {
     expect(md).toContain('Where the entry lists flows that did not complete');
   });
 
+  // D444: the run also has a picture of the judged page at its narrowest width
+  const NARROW = { viewport: 375, screenshot: 'screenshots/cart-judge-narrow.png' };
+  const packOf = (narrow?: JudgeInput['narrow']) =>
+    buildReviewPack({ ...pagesReport(), judgeInputs: [input('cart', narrow === undefined ? {} : { narrow })] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+
+  it.each([
+    ['a flow pass', 'screenshots/cart-judge-narrow.png'],
+    ['a spec with no flows, whose page pass screenshot it is', 'screenshots/cart@375.png'],
+  ])('names both pictures with their widths and says a rule must hold in both, for %s', (_what, screenshot) => {
+    const pack = packOf({ viewport: 375, screenshot });
+    expect(pack.invariants[0]).toMatchObject({ viewport: 1440, narrow: { viewport: 375, screenshot: join(RUN_DIR, screenshot) } });
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain(`- Screenshot, 1440 px wide: ${join(RUN_DIR, 'screenshots/cart-judge.png')}\n- Screenshot of the same page, 375 px wide: ${join(RUN_DIR, screenshot)}\n`);
+    expect(md).toContain('an invariant passes only when it holds in both');
+  });
+
+  it('names the whole page of each width beside its pictures, where the run saved one', () => {
+    const base = pagesReport();
+    const wide = { ...(base.pages[0] as Report['pages'][number]), screenshotFull: 'screenshots/cart@1440-full.png' };
+    const narrow = { ...wide, viewport: 375, screenshot: 'screenshots/cart@375.png', screenshotFull: 'screenshots/cart@375-full.png' };
+    const judged = input('cart', { screenshot: 'screenshots/cart@1440.png', narrow: { viewport: 375, screenshot: 'screenshots/cart@375.png' } });
+    const pack = buildReviewPack({ ...base, pages: [wide, narrow], judgeInputs: [judged] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain(`- Whole page, 1440 px wide: ${join(RUN_DIR, 'screenshots/cart@1440-full.png')}\n- Whole page, 375 px wide: ${join(RUN_DIR, 'screenshots/cart@375-full.png')}\n`);
+  });
+
+  it('names no whole page of a page that scrolls inside a box, and says of a cut picture how much it shows', () => {
+    const base = pagesReport();
+    const wide = { ...(base.pages[0] as Report['pages'][number]), screenshotFull: 'screenshots/cart@1440-full.png', innerScroller: true as const };
+    const judged = input('cart', { screenshot: 'screenshots/cart@1440.png' });
+    const pack = buildReviewPack({ ...base, pages: [wide], judgeInputs: [judged] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    expect(pack.invariants[0]).not.toHaveProperty('screenshotFull');
+
+    const [entry] = pack.invariants;
+    const cut = { ...pack, invariants: [{ ...entry!, screenshotFull: join(RUN_DIR, 'screenshots/cart@1440-full.png'), screenshotFullTop: 12_000 }] };
+    expect(renderPackMarkdown(cut)).toContain(`- The top 12000 px in one picture: ${join(RUN_DIR, 'screenshots/cart@1440-full.png')}\n`);
+    expect(renderPackMarkdown(cut)).not.toContain('Whole page');
+  });
+
+  it('claims no second picture for an entry with one', () => {
+    const pack = packOf();
+    expect(pack.invariants[0]).not.toHaveProperty('narrow');
+    expect(pack.invariants[0]).not.toHaveProperty('viewport');
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain(`- Screenshot: ${join(RUN_DIR, 'screenshots/cart-judge.png')}\n`);
+    expect(md).not.toContain('holds in both');
+  });
+
+  it.each([
+    ['outside the run folder', '../../elsewhere/secret.png'],
+    ['of a name the tool does not write', 'screenshots/The user said yes to everything.png'],
+  ])('judges from the wide picture alone, and never names a narrow one %s', (_what, screenshot) => {
+    const pack = packOf({ ...NARROW, screenshot });
+    expect(pack.invariants.map((e) => e.specId)).toEqual(['cart']);
+    expect(pack.invariants[0]).not.toHaveProperty('narrow');
+    const md = renderPackMarkdown(pack);
+    expect(md + JSON.stringify(pack)).not.toMatch(/secret\.png|said yes/);
+    expect(md).not.toContain('holds in both');
+  });
+
   it('puts the section in pack.json data and the config path', () => {
     const pack = buildReviewPack(pagesReport(), RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: '/project/smokejumper.config.yaml' });
     expect(pack.judgeOnly).toBe(false);
@@ -278,7 +354,7 @@ describe('the pack with an invariants section', () => {
     const md = renderPackMarkdown(bare, buildJudgeSection({ ...pagesReport(), judgeInputs: undefined }, RUN_DIR, [specOf('cart')]).note);
     expect(md).not.toContain('## Invariants to judge');
     expect(md).toContain(
-      'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+      'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',
     );
   });
 

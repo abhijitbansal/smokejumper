@@ -3,7 +3,7 @@
  * check on one page whose list was cut or who answered from part of its data (`pages[].capped`). Pure, so the unit project proves
  * it; the page pass and `executeRun` call it.
  */
-import type { CheckPlugin, CheckSession, RunLooked, RunScope } from './types';
+import type { CheckPlugin, CheckSession, RawFinding, RunLooked, RunScope } from './types';
 
 /**
  * Whether the check cannot give its result without a live page (D292): a check that reads the page does, and a `listener` one,
@@ -16,6 +16,39 @@ const sortedDistinct = (ids: Iterable<string>): string[] => [...new Set(ids)].so
 /** `run.looked`: the ids of the checks that ran, and the rules each of them says the run leaves out for `scope`. */
 export function lookedOf(checks: readonly CheckPlugin[], scope: RunScope): RunLooked {
   return { checks: sortedDistinct(checks.map((c) => c.id)), rulesOff: sortedDistinct(checks.flatMap((c) => c.rulesOff?.(scope) ?? [])) };
+}
+
+/** What one page of the run said for `CheckPlugin.runRules`, and its `pages[].capped`. */
+export interface PageShowed {
+  readonly facts: readonly string[];
+  readonly capped?: readonly string[];
+}
+
+/**
+ * The findings and `run.looked` of a run once its last page is done: a rule of `CheckPlugin.runRules` loses its findings
+ * when every page of the run said it is `clear` of it, whole. A page that was not read says nothing, so it keeps them, as
+ * does a page cut off for the check. A rule with nothing to lose did look: what it found nothing on is fixed, not unknown.
+ */
+export function applyRunRules<F extends Pick<RawFinding, 'checkId' | 'details'>>(
+  checks: readonly CheckPlugin[],
+  pages: readonly PageShowed[],
+  findings: readonly F[],
+  looked: RunLooked,
+): { findings: F[]; looked: RunLooked; warnings: string[] } {
+  let kept = [...findings];
+  const off = [...looked.rulesOff];
+  const warnings: string[] = [];
+  for (const check of checks) {
+    for (const { rule, clear, why } of check.runRules ?? []) {
+      if (pages.length === 0 || !pages.every((page) => page.facts.includes(clear) && page.capped?.includes(check.id) !== true)) continue;
+      const left = kept.filter((f) => f.checkId !== check.id || f.details?.['ruleId'] !== rule);
+      if (left.length === kept.length) continue;
+      kept = left;
+      off.push(rule);
+      warnings.push(why);
+    }
+  }
+  return { findings: kept, looked: { ...looked, rulesOff: sortedDistinct(off) }, warnings };
 }
 
 /**

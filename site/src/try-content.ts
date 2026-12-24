@@ -9,7 +9,7 @@ import type { Head } from './content';
 export const REPO = 'https://github.com/abhijitbansal/smokejumper';
 
 /** The CLI version the skill's SKILL.md pins. check-commands fails when SKILL.md says another one. */
-export const PIN = '0.4.0';
+export const PIN = '0.5.0';
 
 /** The Playwright version the CLI depends on (docs/quickstart.md step 2). */
 export const PLAYWRIGHT = '1.64.1';
@@ -70,7 +70,7 @@ export const laptop = {
     },
     {
       title: 'What goes to the model',
-      body: 'After a run, the review sends page text and screenshots of up to 25 routes to the model your coding agent uses, and up to 3 pages of a route that stands for many. Drafting specs and judging spec rules send page text and screenshots too, and so does the pack that `analyze` writes when you ask for anomalies (request paths, page purposes and screenshots). Comparing two runs (`compare`, `history`) reads files on your disk and makes no model call.',
+      body: 'After a run, the review sends page text and screenshots of up to 25 routes, and the start page, to the model your coding agent uses, and up to 3 pages of a route that stands for many. Drafting specs and judging spec rules send page text and screenshots too, and so does the pack that `analyze` writes when you ask for anomalies (request paths, page purposes and screenshots). Comparing two runs (`compare`, `history`) reads files on your disk and makes no model call.',
     },
     {
       title: 'The skill asks before it sends page content',
@@ -155,7 +155,7 @@ export const prompts = {
     {
       part: 'A first report on a fresh app',
       say: 'Test this page: crawl my running app at http://localhost:3000 and tell me what is broken',
-      what: 'Use the address your dev server printed. The skill checks the CLI, asks before it installs anything, crawls from that address and reads `report.json`. A crawl needs no config and no spec.',
+      what: 'Use the address your dev server printed. The skill checks the CLI, asks before it installs anything, crawls from that address and reads `report.json`. A crawl needs no config and no spec. With no config it obeys the app\u2019s `robots.txt`.',
       ground: { file: 'SKILL.md', phrase: 'test this page' },
       command: '/smokejumper-crawl http://localhost:3000',
       check: [
@@ -183,7 +183,7 @@ export const prompts = {
     {
       part: 'Review it like a manual tester',
       say: 'Review the site like a manual tester',
-      what: 'Your agent\u2019s own model reads the screenshots for wording, layout that looks wrong and confusing UX, then attaches what it found to the report.',
+      what: 'Your agent\u2019s own model reads the screenshots for wording, layout that looks wrong and confusing UX. A second pass looks at the pictures alone. It then attaches what it found to the report.',
       ground: { file: 'SKILL.md', phrase: 'review the site like a manual tester' },
       command: '/smokejumper-ai-review',
       check: [
@@ -210,7 +210,7 @@ export const prompts = {
     {
       part: 'Pages behind a login',
       say: 'Do a signed-in crawl of my running app at http://localhost:3000, using a test account',
-      what: 'Use a test account that has no rights you would mind losing, never your own or an admin account. The skill saves a sign-in, crawls with it, and skips logout and delete paths. It follows every other link of your app with that session, so a link with any other side effect is followed too. There is no slash command of its own for this one.',
+      what: 'Use a test account that has no rights you would mind losing, never your own or an admin account. The skill saves a sign-in, crawls with it, and skips logout and delete paths and links whose query acts, such as add-to-cart. It follows every other link of your app with that session, so a link with any other side effect is followed too. There is no slash command of its own for this one.',
       ground: { file: 'SKILL.md', phrase: 'signed-in crawl' },
       check: [
         'It asked before it copied a sign-in from Chrome, named the sign-in, and recommended a test account.',
@@ -280,7 +280,7 @@ export const cliOnly = {
     {
       label: '2. Crawl, with no setup',
       lines: [{ text: 'npx smokejumper crawl http://localhost:3000 --dev-server --max-pages 20' }],
-      note: 'Use the address your dev server printed. It follows links of the same origin from the address you give and never clicks or submits. Add `--dev-server` against a development server. Exit code 0 means pass and 1 means a finding that gates. 2 is a setup error and 3 a run that did not finish. It writes `.smokejumper/`, with screenshots, page text and traces: run `init` first, or add `**/.smokejumper/runs/` to `.gitignore`, before you `git add`.',
+      note: 'Use the address your dev server printed. It follows links of the same origin from the address you give and never clicks or submits. With no config it obeys the app\u2019s `robots.txt`; `--ignore-robots` checks those pages too. Add `--dev-server` against a development server. Exit code 0 means pass and 1 means a finding that gates. 2 is a setup error and 3 a run that did not finish. It writes `.smokejumper/`, with screenshots, page text and traces: run `init` first, or add `**/.smokejumper/runs/` to `.gitignore`, before you `git add`.',
     },
     {
       label: '3. Open the report',
