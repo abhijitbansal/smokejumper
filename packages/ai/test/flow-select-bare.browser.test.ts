@@ -26,6 +26,7 @@ const PAGES = {
   '/words': page(valued('Ship', [['Standard', 'Express'], ['x', 'Standard']])),
   '/values': page(valued('Size', [['s', 'Small'], ['l', 'Large']])),
   '/late-numbers': page(`${valued('Rows', [])}<script>setTimeout(() => { document.querySelector('select').innerHTML = '<option value="2">1</option><option value="3">2</option>'; }, 300)</script>`),
+  '/redrawn-numbers': page(`<div id="all">${valued('Rows', [])}</div><script>setTimeout(() => { document.querySelector('#all').innerHTML = ${JSON.stringify(valued('Rows', [['2', '1'], ['3', '2']]))}; }, 300)</script>`),
 };
 
 describe('Select with no list named', () => {
@@ -74,10 +75,16 @@ describe('Select with no list named', () => {
     ['of a word', 'words', 'Select "Standard"', 'Ship: Standard'],
     ['of the list the step names', 'numbers', 'Select "2" from Rows', 'Rows: 2'],
     ['of a list that is filled a moment later', 'late-numbers', 'Select "2" from Rows', 'Rows: 2'],
+    ['of a list that is drawn anew a moment later', 'redrawn-numbers', 'Select "2" from Rows', 'Rows: 2'],
     ['by its value, when no option says it', 'values', 'Select "l" from Size', 'Size: Large'],
   ])('chooses the option that says the words, not the one whose value they are: %s', async (_what, url, step, chosen) => {
     const result = await run(url, step, `shows "${chosen}"`);
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
+  it('fails, and says that the list has no such option, when none says the words', async () => {
+    const result = await run('one', 'Select "Huge" from Size');
+    expect(result.steps).toMatchObject([{ status: 'failed', error: 'the list has no option "Huge"' }]);
   });
 
   it('leaves the step open when two lists have the option, and says that there are two', async () => {
