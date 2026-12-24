@@ -398,6 +398,18 @@ function leftUnchanged(scope: ActionScope, warning: string, followed: boolean): 
 }
 
 /**
+ * The option that says `words`, else the one that has them as its value, or null when the list has neither now: the value
+ * of one option can be the text of another. What is no list is left to Playwright to refuse.
+ */
+function optionSaying({ list }: { list: Element }, words: string): string | { value: string; label: string } | null {
+  if (!(list instanceof HTMLSelectElement)) return words;
+  const said = (text: string): string => text.replace(/\s+/g, ' ').trim();
+  const options = [...list.options];
+  const option = options.find((o) => said(o.label) === said(words)) ?? options.find((o) => said(o.text) === said(words)) ?? options.find((o) => o.value === words);
+  return option === undefined ? null : { value: option.value, label: option.label };
+}
+
+/**
  * Chooses an option. No wait says beforehand whether one would be sent (the option can be gone, the element no list),
  * so the list is listened to: still there and with nothing heard, nothing was sent. In doubt it was.
  */
@@ -413,10 +425,11 @@ async function choose(scope: ActionScope, el: PwLocator, value: string, stopIfHa
     undefined,
     { timeout: actionMs },
   );
-  // listening takes a turn of the page: a stop that came meanwhile is heard before an option is chosen
+  const option = await pollUntil(actionMs, () => listened.evaluate(optionSaying, value));
+  // that takes turns of the page: a stop that came meanwhile is heard before an option is chosen
   stopIfHalted();
   try {
-    await el.selectOption(value, { timeout: actionMs });
+    await el.selectOption(option ?? value, { timeout: option === null ? 1 : actionMs });
   } catch (e) {
     if ((await within(REASON_MS, listened.evaluate((state) => state.list.isConnected && !state.heard))) !== true) scope.sent = 'selected';
     throw e;

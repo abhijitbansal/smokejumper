@@ -10,6 +10,9 @@ const page = (body: string) => respond.html(`<!doctype html><html lang="en"><hea
 /** A list that writes what was chosen from it. */
 const list = (name: string, options: string[], attributes = ''): string =>
   `<label>${name} <select ${attributes} onchange="document.querySelector('#out').textContent = '${name}: ' + this.options[this.selectedIndex].text"><option>Choose</option>${options.map((option) => `<option>${option}</option>`).join('')}</select></label>`;
+/** The same, of options that are sent as something other than they say. */
+const valued = (name: string, options: Array<[value: string, text: string]>): string =>
+  list(name, options.map(([, text]) => text)).replaceAll(/<option>(?!Choose)([^<]*)/g, (_all, text: string) => `<option value="${options.find((o) => o[1] === text)![0]}">${text}`);
 
 const PAGES = {
   '/one': page(list('Sort', ['Price Low-High', 'Newest']) + list('Size', ['Small', 'Large'])),
@@ -18,6 +21,11 @@ const PAGES = {
   '/two': page(list('Sort', ['Price Low-High']) + list('Order', ['Price Low-High'])),
   '/hidden': page(list('Sort', ['Price Low-High'], 'style="display: none"')),
   '/longer': page(list('Sort', ['Price Low-High, newest first'])),
+  // the value of one option is the text of another
+  '/numbers': page(valued('Rows', [['2', '1'], ['3', '2']])),
+  '/words': page(valued('Ship', [['Standard', 'Express'], ['x', 'Standard']])),
+  '/values': page(valued('Size', [['s', 'Small'], ['l', 'Large']])),
+  '/late-numbers': page(`${valued('Rows', [])}<script>setTimeout(() => { document.querySelector('select').innerHTML = '<option value="2">1</option><option value="3">2</option>'; }, 300)</script>`),
 };
 
 describe('Select with no list named', () => {
@@ -57,6 +65,17 @@ describe('Select with no list named', () => {
     ['the option holds a quote mark', 'quoted-option', 'Select 12" pan', 'Pan: 12'],
     ['a radio button holds the option in part of its name', 'beside-radio', 'Select Large', 'Size: Large'],
   ])('chooses it in the one list that has it, when %s', async (_what, url, step, chosen) => {
+    const result = await run(url, step, `shows "${chosen}"`);
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
+  it.each([
+    ['of the one list that has it', 'numbers', 'Select "2"', 'Rows: 2'],
+    ['of a word', 'words', 'Select "Standard"', 'Ship: Standard'],
+    ['of the list the step names', 'numbers', 'Select "2" from Rows', 'Rows: 2'],
+    ['of a list that is filled a moment later', 'late-numbers', 'Select "2" from Rows', 'Rows: 2'],
+    ['by its value, when no option says it', 'values', 'Select "l" from Size', 'Size: Large'],
+  ])('chooses the option that says the words, not the one whose value they are: %s', async (_what, url, step, chosen) => {
     const result = await run(url, step, `shows "${chosen}"`);
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
   });

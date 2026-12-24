@@ -12,7 +12,7 @@ For each step the executor tries, in order:
 2. the rule parser, for plain phrasings such as `Click Place order`, `Fill Email with a@b.co`, `Select Standard shipping`, `Check Terms`, `Go to /cart`, `Press Enter`: the first rule alternative that names exactly one visible element is used;
 3. one model call, with the page's accessibility snapshot and the step text.
 
-A `Select <option>` with no list named takes a radio button or an option of that name; when there is none, it takes the one visible `<select>` that has an option of exactly that text (case matters there), and two such lists leave the step open (`matches 2 visible elements`): name the list with `from`.
+A `Select <option>` with no list named takes a radio button or an option of that name; when there is none, it takes the one visible `<select>` that has an option of exactly that text (case matters there), and two such lists leave the step open (`matches 2 visible elements`): name the list with `from`. In a list, named or not, the option that says the words is chosen; only when none does is it the one that has them as its value, so `Select "2"` never takes an option that says `1`.
 
 Every locator must resolve to exactly one visible element within 5 seconds, but for one case: a click on several links that all lead to one place takes the first. After each step it waits for network idle (at most 2 seconds) plus 300 ms.
 
