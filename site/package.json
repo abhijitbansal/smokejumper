@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/prerender-try.mjs",
     "preview": "vite preview",
-    "check:commands": "node --test scripts/check-commands.selftest.mjs scripts/check-cleanup.selftest.mjs && node scripts/check-commands.mjs",
+    "check:commands": "node --test scripts/check-commands.selftest.mjs scripts/check-cleanup.selftest.mjs scripts/link-preview.selftest.mjs && node scripts/check-commands.mjs",
     "check:build": "node scripts/check-build.mjs"
   },
   "dependencies": {

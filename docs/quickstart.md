@@ -43,7 +43,7 @@ These steps work for a Next.js app or any other web app that serves pages over H
 
 To let your coding agent do the running, start with its skill. With the package installed (step 1), run `npx smokejumper skills install`: it copies the skill the package carries into your repository (step 10).
 
-Or start from the skill alone, before the package: `npx skills add abhijitbansal/smokejumper --skill smokejumper`. Name the skill: without `--skill`, the command also installs `test-quality`, a skill for contributors to this repository. The skill holds no CLI, so on first use it asks before it installs the pinned version. A step-by-step run of this route, with prompts to try, is on the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/).
+Or start from the skill alone, before the package: `npx skills add abhijitbansal/smokejumper --skill smokejumper`. Name the skill: without `--skill`, the command also installs `test-quality`, a skill for contributors to this repository. The skill holds no CLI, so on first use it asks before it installs the pinned version. The installer, `npx skills`, is a separate tool, not Smokejumper: version 1.10.1 of it sends usage data unless `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) stands in front of the command. A step-by-step run of this route, with prompts to try, is on the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/).
 
 ### 1. Install
 

@@ -1,4 +1,4 @@
-// The clean-up of the Try it page (T1, T2, T9, and the slash commands of 0.4.0). The rules, by what they protect:
+// The clean-up of docs/uninstall.md (T1, T2, T9, and the slash commands of 0.4.0). The rules, by what they protect:
 //  - the saved sign-ins go first, and the .gitignore lines last;
 //  - what git holds is looked at before anything is removed, and the CLI is used (`skills status`) before the package goes;
 //  - a command file is removed by its own `rm` line, named in full: no glob, no folder, never a file of the user's own;
@@ -59,7 +59,7 @@ function checkRemovals(steps, names, problems, { checkGit, status }) {
   for (const f of allowed) if (!named.has(f)) problems.push(`clean-up: the file ${f} that skills install writes has no rm line`);
 }
 
-/** The problems of the clean-up (`remove` of try-content.ts), given the names of the six slash commands and the text of the whole page. */
+/** The problems of the clean-up (docs/uninstall.md, read by uninstall-doc.mjs), given the names of the six slash commands and the text of the whole page. */
 export function checkCleanup(remove, names, wholePage) {
   const problems = [];
   const where = checkOrder(remove.steps, problems);

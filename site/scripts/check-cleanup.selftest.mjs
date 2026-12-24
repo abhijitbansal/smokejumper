@@ -1,11 +1,13 @@
-// Self-test of the clean-up rules: the page as written passes, and each way of breaking the order or naming a wrong file fails.
+// Self-test of the clean-up rules: docs/uninstall.md as written passes, and each way of breaking the order or naming a wrong file fails.
 // Run from site/:  node --test scripts/check-cleanup.selftest.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { slash } from '../src/content.ts';
-import { remove } from '../src/try-content.ts';
 import { checkCleanup } from './check-cleanup.mjs';
+import { readUninstall } from './uninstall-doc.mjs';
 
+const remove = readUninstall(readFileSync(new URL('../../docs/uninstall.md', import.meta.url), 'utf8'));
 const names = slash.names;
 const line = (text) => ({ text });
 /** A copy of the real clean-up with one step's lines changed. */
@@ -14,7 +16,8 @@ function withLines(match, change) {
 }
 const problemsOf = (r, page = '') => checkCleanup(r, names, page);
 
-test('the clean-up of the page passes', () => {
+test('the clean-up of docs/uninstall.md passes, and all six steps are read', () => {
+  assert.equal(remove.steps.length, 6);
   assert.deepEqual(problemsOf(remove), []);
 });
 

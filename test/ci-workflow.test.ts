@@ -61,6 +61,7 @@ describe('site workflow', () => {
         'docs/cli.md',
         'docs/review.md',
         'docs/quickstart.md',
+        'docs/uninstall.md',
         'README.md',
         'skills/smokejumper/SKILL.md',
         'commands/**',

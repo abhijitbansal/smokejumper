@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCleanup } from './check-cleanup.mjs';
 import { checkCliLine, readCliDocs } from './cli-docs.mjs';
+import { readUninstall } from './uninstall-doc.mjs';
 import { checkBlock, checkExcerpt, readConfigSources } from './config-settings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,7 @@ const skillMd = readFileSync(join(repoRoot, 'skills', 'smokejumper', 'SKILL.md')
 
 const { commandLines, promptLines, slash, install } = await import('../src/content.ts');
 const tryContent = await import('../src/try-content.ts');
-const { tryCommandLines, trySlashLines, tryPrompts, PIN, PLAYWRIGHT, remove } = tryContent;
+const { tryCommandLines, trySlashLines, tryPrompts, PIN, PLAYWRIGHT } = tryContent;
 
 const problems = [];
 let checked = 0;
@@ -170,10 +171,11 @@ if (blocks.length < 2) problems.push('how-content.ts: config.cards shows no YAML
 for (const [where, lines] of blocks) problems.push(...checkBlock(sources, lines).map((p) => `${where}: ${p}`));
 
 // The clean-up (T1, T2, T9, and the slash commands): order and exact paths, in scripts/check-cleanup.mjs.
-problems.push(...checkCleanup(remove, slash.names, JSON.stringify(tryContent)));
+const uninstall = readFileSync(join(docsDir, 'uninstall.md'), 'utf8');
+problems.push(...checkCleanup(readUninstall(uninstall), slash.names, uninstall + JSON.stringify(tryContent)));
 console.log(`checked ${checked} smokejumper command lines against docs/cli.md and docs/review.md`);
 console.log(`checked ${checkedTry} commands and prompts of the Try it page against the docs, SKILL.md and the pin ${PIN}`);
-console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the Try it page (shell, git, npm and installer lines), and the clean-up order only by the rules above:`);
+console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the Try it page (shell, git, npm and installer lines):`);
 for (const line of uncheckedTry) console.log(`  ${line}`);
 console.log(`${tryPrompts.length - weakPrompts.length} of ${tryPrompts.length} prompts hold a phrase of the skill in the words the user says`);
 console.log(`checked ${checkedSlash} slash command names and lines, and ${checkedConfig} lines of the config excerpt, against commands/, SKILL.md and the config sources`);

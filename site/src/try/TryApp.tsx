@@ -1,25 +1,10 @@
-import { Eyebrow, Headline } from '../components/Head';
+import { Headline } from '../components/Head';
 import { PageNav } from '../components/PageNav';
 import { Lines, Rich, Section } from '../components/Prose';
-import { SlashTable } from '../components/SlashTable';
-import { slash } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 import { Still } from '../scene/Still';
-import {
-  cliOnly,
-  commands,
-  fallback,
-  feedback,
-  hero,
-  laptop,
-  prompts,
-  remove,
-  snags,
-  steps,
-  toc,
-  tryFooter,
-} from '../try-content';
+import { cliOnly, help, hero, privacy, prompts, steps, tryFooter } from '../try-content';
 
 function Hero() {
   return (
@@ -40,55 +25,8 @@ function Hero() {
             <li key={c}>{c}</li>
           ))}
         </ul>
-        <p className="note hero-in" style={stagger(4)}>
-          <Rich text={hero.versionNote} /> <a href={hero.versionLink.href} rel="noopener">{hero.versionLink.label}</a>.
-        </p>
       </div>
     </header>
-  );
-}
-
-function Toc() {
-  return (
-    <nav className="try-toc" aria-label={toc.label}>
-      <div className="wrap">
-        <p className="label try-toc__label">{toc.label}</p>
-        <ul>
-          {toc.items.map((t) => (
-            <li key={t.id}>
-              <a href={`#${t.id}`}>{t.label}</a>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </nav>
-  );
-}
-
-function Laptop() {
-  return (
-    <section id={laptop.id} className="block try-sec try-laptop" aria-labelledby="laptop-title">
-      <div className="wrap try-sec__grid">
-        <div className="try-sec__head">
-          <div data-reveal>
-            <Eyebrow>{laptop.kicker}</Eyebrow>
-          </div>
-          <div data-reveal style={stagger(1)}>
-            <Headline head={laptop.title} id="laptop-title" className="display display--try" />
-          </div>
-        </div>
-        <ul className="try-points">
-          {laptop.points.map((p, i) => (
-            <li key={p.title} className="try-card" data-reveal style={stagger(i)}>
-              <h3 className="try-card__title">{p.title}</h3>
-              <p className="try-p">
-                <Rich text={p.body} />
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
   );
 }
 
@@ -103,24 +41,10 @@ function Steps() {
             </span>
             <div className="try-step__body">
               <h3 className="try-card__title">{s.title}</h3>
-              {s.body ? (
-                <p className="try-p">
-                  <Rich text={s.body} />
-                </p>
-              ) : null}
+              <p className="try-p">
+                <Rich text={s.body} />
+              </p>
               {s.lines ? <Lines lines={s.lines} /> : null}
-              {s.note ? (
-                <p className="note">
-                  <Rich text={s.note} />
-                </p>
-              ) : null}
-              {s.link ? (
-                <p>
-                  <a className="btn btn--ghost btn--sm" href={s.link.href}>
-                    {s.link.label}
-                  </a>
-                </p>
-              ) : null}
             </div>
           </li>
         ))}
@@ -133,33 +57,13 @@ function Prompts() {
   return (
     <Section id={prompts.id} kicker={prompts.kicker} title={prompts.title} body={prompts.lede}>
       <ol className="try-prompts">
-        {prompts.items.map((p, i) => (
-          <li key={p.say} className="try-prompt try-card" data-reveal style={stagger(0)}>
-            <div className="try-prompt__ask">
-              <p className="path__tag">
-                <span>{`Prompt ${i + 1}`}</span> {p.part}
-              </p>
-              <Lines lines={[{ text: p.say }]} say />
-              {'command' in p && p.command ? (
-                <>
-                  <p className="label">{prompts.commandLabel}</p>
-                  <Lines lines={[{ text: p.command }]} say />
-                </>
-              ) : null}
-              <p className="try-p">
-                <Rich text={p.what} />
-              </p>
-            </div>
-            <div className="try-prompt__check">
-              <p className="label">{prompts.checkLabel}</p>
-              <ul className="try-check">
-                {p.check.map((c) => (
-                  <li key={c}>
-                    <Rich text={c} />
-                  </li>
-                ))}
-              </ul>
-            </div>
+        {prompts.items.map((p) => (
+          <li key={p.say} className="try-card" data-reveal style={stagger(0)}>
+            <h3 className="try-card__title">{p.part}</h3>
+            <p className="try-p">
+              <Rich text={p.what} />
+            </p>
+            <Lines lines={p.command ? [{ text: p.say }, { text: p.command }] : [{ text: p.say }]} say />
           </li>
         ))}
       </ol>
@@ -167,41 +71,20 @@ function Prompts() {
   );
 }
 
-/** The six commands: each with the job line of its file in commands/ and the prompt it stands for. */
-function SlashCommands() {
+function Privacy() {
   return (
-    <Section id={commands.id} kicker={commands.kicker} title={commands.title} body={commands.body}>
-      <ol className="try-labelled try-card" data-reveal>
-        {commands.steps.map((s) => (
-          <li key={s.label} className="step">
-            <p className="label step__label">{s.label}</p>
-            <Lines lines={s.lines} />
-            <p className="note">
-              <Rich text={s.note} />
+    <Section id={privacy.id} kicker={privacy.kicker} title={privacy.title}>
+      <ul className="try-card try-points" data-reveal>
+        {privacy.points.map((p) => (
+          <li key={p.title}>
+            <h3 className="try-card__title">{p.title}</h3>
+            <p className="try-p">
+              <Rich text={p.body} />
             </p>
           </li>
         ))}
-      </ol>
-      <div className="try-card" data-reveal>
-        <h3 className="try-card__title">{commands.listLabel}</h3>
-        <ul className="try-slash">
-          {slash.names.map((name) => {
-            const at = prompts.items.findIndex((p) => 'command' in p && p.command?.startsWith(`/smokejumper-${name}`));
-            return (
-              <li key={name}>
-                <Lines lines={[{ text: `/smokejumper-${name}` }]} say />
-                <p className="try-p">{slash.jobs[name as keyof typeof slash.jobs]}</p>
-                <p className="note">{at >= 0 ? commands.forPrompt(at + 1) : commands.noPrompt}</p>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <div className="try-card" data-reveal>
-        <h3 className="try-card__title">{commands.tableLabel}</h3>
-        <SlashTable />
-        <p className="note">{slash.note}</p>
-      </div>
+      </ul>
+      <More link={privacy.link} />
     </Section>
   );
 }
@@ -219,56 +102,26 @@ function CliOnly() {
                 <Rich text={s.note} />
               </p>
             ) : null}
-            {s.link ? (
-              <p>
-                <a className="btn btn--ghost btn--sm" href={s.link.href}>
-                  {s.link.label}
-                </a>
-              </p>
-            ) : null}
           </li>
         ))}
       </ol>
+      <More link={cliOnly.link} />
     </Section>
   );
 }
 
-function Fallback() {
+function Help() {
   return (
-    <Section id={fallback.id} kicker={fallback.kicker} title={fallback.title} body={fallback.body}>
-      <div className="try-card" data-reveal>
-        <Lines lines={fallback.lines} />
-        <p className="note">
-          <Rich text={fallback.note} />
-        </p>
-      </div>
-    </Section>
-  );
-}
-
-function Snags() {
-  return (
-    <Section id={snags.id} kicker={snags.kicker} title={snags.title}>
-      <ul className="try-snags">
-        {snags.items.map((s, i) => (
-          <li key={s.title} className="try-card" data-reveal style={stagger(i % 2)}>
-            <h3 className="try-card__title">{s.title}</h3>
+    <Section id={help.id} kicker={help.kicker} title={help.title}>
+      <ul className="try-help">
+        {help.items.map((h, i) => (
+          <li key={h.title} className="try-card" data-reveal style={stagger(i % 2)}>
+            <h3 className="try-card__title">{h.title}</h3>
             <p className="try-p">
-              <Rich text={s.body} />
+              <Rich text={h.body} />
             </p>
-            {s.lines ? <Lines lines={s.lines} /> : null}
-            {s.after ? (
-              <p className="try-p">
-                <Rich text={s.after} />
-              </p>
-            ) : null}
-            {s.afterLines ? <Lines lines={s.afterLines} /> : null}
-            {s.last ? (
-              <p className="try-p">
-                <Rich text={s.last} />
-              </p>
-            ) : null}
-            {s.lastLines ? <Lines lines={s.lastLines} /> : null}
+            {h.lines ? <Lines lines={h.lines} /> : null}
+            <More link={h.link} />
           </li>
         ))}
       </ul>
@@ -276,51 +129,13 @@ function Snags() {
   );
 }
 
-function Remove() {
+function More({ link }: { link: { label: string; href: string } }) {
   return (
-    <Section id={remove.id} kicker={remove.kicker} title={remove.title} body={remove.body}>
-      <ol className="try-labelled try-card" data-reveal>
-        {remove.steps.map((s) => (
-          <li key={s.label} className="step">
-            <p className="label step__label">{s.label}</p>
-            {s.body ? (
-              <p className="try-p">
-                <Rich text={s.body} />
-              </p>
-            ) : null}
-            {s.lines.length ? <Lines lines={s.lines} /> : null}
-            {s.note ? (
-              <p className="note">
-                <Rich text={s.note} />
-              </p>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      <div className="try-card" data-reveal>
-        <h3 className="try-card__title">{remove.after.title}</h3>
-        <p className="try-p">
-          <Rich text={remove.after.body} />
-        </p>
-      </div>
-    </Section>
-  );
-}
-
-function Feedback() {
-  return (
-    <Section id={feedback.id} kicker={feedback.kicker} title={feedback.title} body={feedback.body}>
-      <div className="try-card" data-reveal>
-        <p>
-          <a className="btn btn--solid" href={feedback.link.href} rel="noopener">
-            {feedback.link.label}
-          </a>
-        </p>
-        <p className="note">
-          <Rich text={feedback.privacy} />
-        </p>
-      </div>
-    </Section>
+    <p>
+      <a className="btn btn--ghost btn--sm" href={link.href} rel="noopener">
+        {link.label}
+      </a>
+    </p>
   );
 }
 
@@ -331,16 +146,11 @@ export function TryApp() {
       <PageNav current="try" />
       <main id="top" ref={root} className="try">
         <Hero />
-        <Toc />
-        <Laptop />
         <Steps />
         <Prompts />
-        <SlashCommands />
+        <Privacy />
         <CliOnly />
-        <Fallback />
-        <Snags />
-        <Remove />
-        <Feedback />
+        <Help />
       </main>
       <footer className="try-foot">
         <div className="wrap">
