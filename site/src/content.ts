@@ -434,7 +434,7 @@ export const tested = {
   id: 'tested',
   kicker: 'Tested on real sites',
   title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
-  body: 'We ran smokejumper on public sites, and two independent reviewers checked its reports against what they had seen themselves. Here is what got better, and the results as they came out.',
+  body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, and the results as they came out.',
   sameLabel: 'The same nine sites, 0.4.0 and then 0.5.0',
   same: [
     { from: '49', to: '15', body: 'problems that must be fixed. About half of the 49 were false alarms. None of the 15 was.' },
@@ -471,16 +471,16 @@ export const tested = {
   found: [
     { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
     { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
-    { title: 'What a person would see', body: 'From screenshots alone, two reviewers had listed 144 and 161 problems on the nine sites. The reports named about two in three of them.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named about two in three of them.' },
   ],
   howLabel: 'How we judged',
   how: [
     { title: 'Rules first', body: 'The rules were set before the reports were read, and the labels were sealed before anything was added up.' },
-    { title: 'Blind lists', body: 'Each reviewer wrote down the problems they saw in screenshots before opening a report. What smokejumper missed counts against it.' },
+    { title: 'Blind lists', body: 'For the nine sites, earlier reviewers had listed the problems they saw in screenshots before any report existed. What smokejumper missed counts against it. The five new sites had no such lists.' },
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, at most 12 crawled pages each. On two of the nine sites 0.4.0 saw one page only. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named about 36, and the AI review none. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each. On two of the nine sites 0.4.0 saw one page only. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named 36 by our own count, and the AI review 1. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */

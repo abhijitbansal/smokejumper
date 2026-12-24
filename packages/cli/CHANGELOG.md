@@ -144,13 +144,13 @@
 
 ### Tested on public sites
 
-Two independent reviewers (Claude models) wrote down what they saw in screenshots before they opened a report. The rules were set before the reports were read. Sites and method: https://abhijitbansal.github.io/smokejumper/#tested
+Two independent reviewers (Claude models) judged what was reported against screenshots of the pages, without knowing which build a report came from. For the nine sites, earlier reviewers had listed what they saw before any report existed. The scoring rules were set before the reports were read. Sites and method: https://abhijitbansal.github.io/smokejumper/#tested
 
 - Against 0.4.0, the same nine sites, at most 12 pages each: "Must fix" problems went from 49 to 15, and all listed problems from 2,940 to 805. Of the 0.4.0 problems, the reviewers judged 48 and called 23 and 26 of them false. Of the 15, none was false; one reviewer called one of them trivial. Each site was crawled twice; the first crawl of 0.5.0 listed 17, and the two more were trivial. On two of the sites 0.4.0 saw a single page, because it spent its limit on language versions or did not follow `#/` addresses; 0.5.0 saw 12 there.
 - The score of 0.5.0 on those nine sites is 71 of 100 (72.0 and 70.1 from the two reviewers), and 64 when a repeated fault counts once (64.7 and 62.9). The faults of these sites were found and fixed during this release, so the score flatters it. A tenth site refused the crawler and has no score. 0.4.0 has no score on all nine.
 - The last fixes made the reports clearer (13.1 of 15 points, up from 10.2, better on every site). They did not raise the total beyond chance: 71.7 and 69.7 before them. The AI review may name slightly fewer problems than before them (12.9 of 20 points, 14.5 before); the test cannot tell this from chance.
 - User journeys: 61 of 62 passed on the first run. In the other one the shop itself answered with empty lists.
-- Five sites that no fix was made for: of 85 "Must fix" rows both reviewers called 36 real, 47 trivial and 2 false. No finding of the AI review was false, and a little under half were worth acting on. 30 of 33 journeys passed on the first run; a full-page advert stopped the other three.
+- Five sites that no fix was made for: of 85 "Must fix" rows both reviewers called 36 real, 47 trivial and 2 false. These sites had no lists, so nothing is said about what was missed there. No finding of the AI review was false, and a little under half were worth acting on. 30 of 33 journeys passed on the first run; a full-page advert stopped the other three.
 - What still costs the most: one insecure stylesheet became 28 rows, because the browser's message names the page; each dead link is a row of its own; a timeline that moves while you scroll is called clipped text; and the set-up steps of the AI review got no points, for the many small obstacles that agents noted.
 - After the scoring, two small things changed: the name of a run log when two commands start together, and the list of answer keys in the picture jobs.
 
