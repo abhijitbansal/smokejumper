@@ -11,7 +11,7 @@ import { coverageFacts } from '../review-coverage';
 import { coverageLine } from './compare-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { draftsLine, judgmentsLine } from './overview-explain';
+import { draftJourneys, draftsLine, judgmentsLine } from './overview-explain';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
 import { secs } from './perf-slow';
@@ -33,14 +33,19 @@ function failSentence(ctx: PageCtx): string {
   return COPY.verdict.mustFixOnly(problems);
 }
 
-/** The sentence of a passed run: clean, or how many suggestions on how many routes. */
+/**
+ * The sentence of a passed run: the failed journeys of draft specs first, so that "Passed" never stands alone beside them;
+ * then how many suggestions on how many routes, or, with neither, that the run is clean.
+ */
 function passSentence(ctx: PageCtx, routes: number): string {
   const suggestions = ctx.groups.filter((g) => {
     const level = levelOf({ gating: false, severity: g.severity, status: g.status });
     return !g.gating && (level === 'should' || level === 'look');
   });
-  if (suggestions.length === 0) return COPY.verdict.passClean(routes);
-  return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
+  const failed = draftJourneys(ctx.report);
+  if (suggestions.length === 0) return failed ?? COPY.verdict.passClean(routes);
+  const counted = COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
+  return failed === null ? counted : `${failed} ${counted}`;
 }
 
 /** The sentence and the line under it of an incomplete run (exit 3, or exit 2 after a crash): the crash that stopped it, or the cause the report records. */

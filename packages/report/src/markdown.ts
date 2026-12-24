@@ -8,6 +8,7 @@ import { COMMENT_MARKER } from './github';
 import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
+import { draftJourneys } from './html/overview-explain';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
@@ -362,7 +363,8 @@ function leadSentence(report: Report, verdict: Verdict): string {
   }
   if (verdict === 'FAIL') return `**${plural(s.gating, 'gating finding')}.**`;
   if (verdict === 'INCOMPLETE') return `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
-  return '**No gating findings.**';
+  const failed = draftJourneys(report);
+  return failed === null ? '**No gating findings.**' : `**Passed. ${failed}**`;
 }
 
 /** Every failing problem the data names that is not fixed and does not fail now, with its id and why (D423). */

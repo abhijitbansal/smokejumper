@@ -171,6 +171,11 @@ export const COPY = {
     uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
     passWithSuggestions: (suggestions: number, routes: number) =>
       `Nothing must be fixed. ${plural(suggestions, 'suggestion')} on ${plural(routes, 'route')}.`,
+    /** The first sentence of a run that passed though journeys of its draft specs failed. */
+    draftJourneys: (journeys: number) =>
+      journeys === 1
+        ? '1 journey failed; it is a draft, so it does not count yet.'
+        : `${journeys} journeys failed; they are drafts, so they do not count yet.`,
     /** Why a run of draft specs passes (D449). `all`: the specs counted are every spec that ran. */
     passForDrafts: (specs: number, all: boolean, findings: number, journeys: number) => {
       const who = specs === 1 ? `${all ? 'the' : '1'} spec is a draft` : `${all ? 'the ' : ''}${specs} specs are drafts`;

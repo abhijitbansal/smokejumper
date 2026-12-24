@@ -1,8 +1,10 @@
 /** One verdict, explained: why a run of draft specs passes, and the failed rule verdicts beside it (D449). */
 import { describe, expect, it } from 'vitest';
-import type { AskedSpec, Judgment, Report, StoredReviewJudgment } from '@smokejumper/core';
+import type { AskedSpec, Finding, Judgment, Report, StoredReviewJudgment } from '@smokejumper/core';
+import { COPY } from '../src/html/copy';
 import { CSS } from '../src/html/css';
 import { healthBlock } from '../src/html/tab-overview';
+import { renderMarkdown } from '../src/index';
 import { finding, report, textOf } from './helpers';
 import { baseRun, ctxOf, exitWith, mustFix, summaryOf, T } from './html-overview-shared';
 
@@ -48,6 +50,41 @@ describe('why a run of draft specs passes', () => {
 
   it.each([1, 3] as const)('says nothing on a run that did not pass (exit %i)', (exitCode) => {
     expect(lineOf(exitWith(drafted({ specs: 1, findings: 2, journeys: 0 }), exitCode), 'drafts')).toBeNull();
+  });
+});
+
+describe('a run that passed though journeys of draft specs failed', () => {
+  const sentenceOf = (r: Report): string => textOf(/<div data-part="verdict"[\s\S]*?<span>([\s\S]*?)<\/span>/.exec(healthBlock(ctxOf(r)))![1]!);
+  const leadOf = (r: Report): string => renderMarkdown(r).split('\n').find((text) => text.includes(' Run against ') || text.includes(' Crawl of '))!;
+  const journeys = (n: number, findings: Finding[] = []): Report =>
+    report(findings, { summary: { ...summaryOf(), exitCode: 0, gating: 0, draftFailures: { specs: 2, findings: 0, journeys: n } } });
+
+  it.each<[number, string]>([
+    [1, '1 journey failed; it is a draft, so it does not count yet.'],
+    [2, '2 journeys failed; they are drafts, so they do not count yet.'],
+  ])('says so in the first sentence, on the page and in summary.md (%i)', (n, sentence) => {
+    expect(sentenceOf(journeys(n))).toBe(sentence);
+    expect(leadOf(journeys(n))).toContain(`**Passed. ${sentence}** Crawl of `);
+  });
+
+  it('counts the suggestions after it, and never says that every check passed', () => {
+    const r = journeys(2, [finding({ gating: false, severity: 'high' })]);
+    expect(sentenceOf(r)).toBe('2 journeys failed; they are drafts, so they do not count yet. Nothing must be fixed. 1 suggestion on 1 route.');
+    expect(healthBlock(ctxOf(journeys(2)))).not.toContain('every check passed');
+  });
+
+  it.each<[string, Report]>([
+    ['no draft journey failed', journeys(0)],
+    ['the report has no count, as before it existed', report([], { summary: { ...summaryOf(), exitCode: 0, gating: 0 } })],
+  ])('keeps the usual sentences when %s', (_label, r) => {
+    expect(sentenceOf(r)).toBe(COPY.verdict.passClean(1));
+    expect(leadOf(r).startsWith('**No gating findings.**')).toBe(true);
+  });
+
+  it('keeps the sentence of a run that failed', () => {
+    const r = exitWith(journeys(2), 1);
+    expect(sentenceOf(r)).not.toContain('journeys failed');
+    expect(leadOf(r)).not.toContain('Passed.');
   });
 });
 
