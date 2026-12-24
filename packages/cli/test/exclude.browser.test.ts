@@ -303,7 +303,7 @@ describe('after a route is left out', () => {
     await runCli(['run', '--no-model'], { cwd });
     await runCli(['run', '--no-model', '--exclude', '/admin'], { cwd });
     const r = await runCli(['compare'], { cwd });
-    expect(r.stdout).toContain('not checked in this run: 1 problem');
+    expect(r.stdout).toContain('not checked in this run: 1 finding');
     expect(r.stdout).toContain('fixed: none\n');
   });
 });
