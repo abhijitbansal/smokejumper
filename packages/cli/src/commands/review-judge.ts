@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { FULL_PAGE_MAX_HEIGHT, judgeNarrowPath, redactText, type JudgeInput, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
@@ -119,7 +119,7 @@ function wholeOf(report: Report, runDir: string, screenshot: string): { screensh
 /** `of` with its full picture only when that is a file of the run, and with how far it goes when it is cut. */
 async function withWhole<T extends { screenshotFull?: string; screenshotFullTop?: number }>(of: T, runDir: string, realRunDir: string): Promise<T> {
   const { screenshotFull, screenshotFullTop: _top, ...rest } = of;
-  const whole = screenshotFull === undefined ? undefined : await wholePicture(runDir, realRunDir, relative(runDir, screenshotFull));
+  const whole = screenshotFull === undefined ? undefined : await wholePicture(runDir, realRunDir, relative(runDir, screenshotFull).split(sep).join('/'));
   return (whole === undefined ? rest : { ...rest, screenshotFull, ...(whole.top === undefined ? {} : { screenshotFullTop: whole.top }) }) as T;
 }
 

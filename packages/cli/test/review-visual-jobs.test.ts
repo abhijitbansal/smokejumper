@@ -269,6 +269,8 @@ describe('a picture job says how much of a page its pictures do not show', () =>
     ['whose end its pictures do not reach', { ...parts, slicesEnd: { at: 9999, of: 20_000 } }],
     ['with a slice left out of its list', { ...parts, screenshotParts: [`${stem}-part1.png`, `${stem}-part3.png`], slicesEnd: { at: 3600, of: 5000 } }],
     ['of a box whose end is past all of its pictures', { ...parts, innerScroller: true as const, slicesEnd: { at: 3601, of: 5000 } }],
+    ['with a slice left out and no end recorded', { ...parts, screenshotParts: [`${stem}-part1.png`, `${stem}-part3.png`] }],
+    ['whose height the full picture does not bear out', { ...parts, slicesEnd: { at: 3600, of: 7000 } }],
   ])('says no height for a page %s', async (_name, over) => {
     expect(await said(over, partHeights(5000))).toBe('There may be more of the page below the last slice.');
   });

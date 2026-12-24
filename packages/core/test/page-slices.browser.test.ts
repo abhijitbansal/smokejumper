@@ -160,6 +160,8 @@ describe('the full-page picture and its slices', () => {
     const { result, runDir } = await pass(page(block(15_000)), { width, key: `test@${width}` });
     expect(result.page.screenshotParts).toEqual(partsOf(`test@${width}`, count));
     expect(pngSize(join(runDir, `screenshots/test@${width}-part${count}.png`)).height).toBe(last);
+    // a pack quotes the end only when the pictures add up to it
+    expect((result.page.screenshotParts ?? []).reduce((sum, part) => sum + pngSize(join(runDir, part)).height, 0)).toBe(at);
     expect(result.page.slicesEnd).toEqual({ at, of: 15_000 });
     expect(result.warnings).toEqual([]);
   });
@@ -198,8 +200,9 @@ describe('the full-page picture and its slices', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  // the page turns red 2.5 s after the scroll began: pictures taken without a wait for a frame are white
-  const RED_LATER = `<script>addEventListener('scroll', () => setTimeout(() => (document.querySelectorAll('div').forEach((box) => (box.style.background = '#f00'))), 2500), { once: true })</script>`;
+  // The page turns red 2 s after it last scrolled. A wait for a frame is 3 s with the scroll standing still, so the pictures
+  // taken after one are red; with no wait they follow the way back to the top at once and are white.
+  const RED_LATER = `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => document.querySelectorAll('div').forEach((box) => (box.style.background = '#f00')), 2000); })</script>`;
   const lazyFrame = (style: string) => `<iframe loading="lazy" src="/frame" style="${style}"></iframe>`;
   const silent: Record<string, RouteHandler> = { '/frame': () => undefined };
 

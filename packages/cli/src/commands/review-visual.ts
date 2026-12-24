@@ -64,23 +64,32 @@ async function heightOf(runDir: string, realRunDir: string, file: string | undef
   return height === undefined || height > FULL_PAGE_MAX_HEIGHT ? undefined : height;
 }
 
+/** The slices are numbered from 1 with none left out: one that was left out is a part of the page nobody was shown. */
+const inTurn = (parts: readonly string[]): boolean => parts.every((file, i) => file.endsWith(`-part${i + 1}.png`));
+
 /**
- * A report is input: the end it claims for the slices is quoted only when the listed pictures bear it out. They are numbered
- * from 1 with none left out, and reach exactly that far; the pictures of a box overlap, so theirs reach at least that far.
+ * A report is input: the end it claims for the slices is quoted only when the pictures bear it out. The slices reach
+ * exactly that far (those of a box overlap, so theirs reach at least that far), and the full picture of the document is
+ * as high as the page it claims, or stops at its limit below a higher one.
  */
-const bearsOut = (parts: readonly string[], sum: number | undefined, at: number, isBoxed: boolean): boolean =>
-  sum !== undefined && parts.every((file, i) => file.endsWith(`-part${i + 1}.png`)) && (isBoxed ? at <= sum : at === sum);
+function bearsOut(end: { at: number; of: number }, sum: number | undefined, full: number | undefined, isBoxed: boolean): boolean {
+  if (sum === undefined) return false;
+  if (isBoxed) return end.at <= sum;
+  return end.at === sum && (full === undefined || (full < FULL_PAGE_MAX_HEIGHT ? end.of === full : end.of >= full));
+}
 
 /** What the pictures of one width leave out of the page, from the heights of the files themselves. */
 async function belowLine(runDir: string, realRunDir: string, page: Report['pages'][number] | undefined, screen: string, parts: string[]): Promise<string> {
   const height = (file: string | undefined): Promise<number | undefined> => heightOf(runDir, realRunDir, file);
   const shownBy = await Promise.all((parts.length > 0 ? parts : [screen]).map(height));
   const shown = shownBy.some((h) => h === undefined) ? undefined : (shownBy as number[]).reduce((sum, h) => sum + h, 0);
+  if (!inTurn(parts)) return notShown({}, 'slices');
+  // the full picture is of the document, so for a box that scrolls inside the page it says nothing of how long the box is
+  const isBoxed = page?.innerScroller === true;
+  const of = isBoxed ? undefined : await height(page?.screenshotFull);
   // slices that stop short of the page: the capture recorded where, and how high the page or the box is
   const end = page?.slicesEnd;
-  if (parts.length > 0 && end !== undefined && end.at < end.of) return notShown(bearsOut(parts, shown, end.at, page?.innerScroller === true) ? { shown: end.at, of: end.of } : {});
-  // the full picture is of the document, so for a box that scrolls inside the page it says nothing of how long the box is
-  const of = page?.innerScroller === true ? undefined : await height(page?.screenshotFull);
+  if (parts.length > 0 && end !== undefined && end.at < end.of) return notShown(bearsOut(end, shown, of, isBoxed) ? { shown: end.at, of: end.of } : {});
   return notShown({ ...(shown === undefined ? {} : { shown }), ...(of === undefined ? {} : { of }) }, parts.length > 0 ? 'slices' : 'screen');
 }
 
