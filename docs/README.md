@@ -9,7 +9,8 @@
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
 | [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.5.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
-| [Try it](https://abhijitbansal.github.io/smokejumper/try.html) | A page of the site: install the skill in your own app, start the dev server, ask your agent. Commands to copy, six prompts (the first gives a report on a fresh app), what to check, how to remove it. |
+| [Try it](https://abhijitbansal.github.io/smokejumper/try.html) | A page of the site: install the skill in your own app, start it, ask your agent. Three steps, six prompts to copy, and the CLI on its own. |
+| [uninstall.md](uninstall.md) | How to remove smokejumper, in an order that leaves no saved sign-in behind and touches no file of yours. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, the run log, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval, refreshing specs and proposals. |
 | [config.md](config.md) | Every config key and default, sign-in states (`auth`), environment variables, quoting. |

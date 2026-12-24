@@ -43,13 +43,6 @@ html:not(.js) .try .cmd__copy {
 .try .note {
   max-width: 40rem;
 }
-/* at 320 px a long address in a checklist is wider than its card: let it break there */
-@media (max-width: 24rem) {
-  .try .try-check .try-code {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 .try .note .try-code {
   font-size: 0.95em;
 }
@@ -176,20 +169,7 @@ html:not(.js) .try .cmd__copy {
   color: var(--text);
 }
 
-/* work laptop */
-
-.try-points {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
-@media (min-width: 62rem) {
-  .try-points {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* four steps */
+/* three steps */
 
 .try-steps {
   display: grid;
@@ -220,74 +200,21 @@ html:not(.js) .try .cmd__copy {
   justify-self: start;
 }
 
-/* prompts */
+/* prompts, privacy, CLI, help */
 
-.try-prompts {
+.try-prompts,
+.try-help {
   display: grid;
   gap: 1rem;
 }
-.try-prompt {
-  gap: 1.4rem 2rem;
+.try-points {
+  gap: 1.6rem;
 }
-.try-prompt__ask,
-.try-prompt__check {
-  display: grid;
-  gap: 0.8rem;
-  align-content: start;
-  min-width: 0;
-}
-.try-prompt .label {
-  margin: 0;
-}
-@media (min-width: 80rem) {
-  .try-prompt {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-}
-.try-check {
-  display: grid;
-  gap: 0.55rem;
-}
-.try-check li {
-  position: relative;
-  padding-left: 1.5rem;
-  color: var(--text-2);
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-.try-check li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0.32em;
-  width: 0.8rem;
-  height: 0.8rem;
-  border: 2px solid var(--cool);
-  border-radius: var(--r-tag);
-}
-
-/* slash commands */
-
-.try-slash {
-  display: grid;
-  gap: 1.1rem;
-}
-.try-slash li {
+.try-points li {
   display: grid;
   gap: 0.5rem;
-  min-width: 0;
-  padding-top: 1.1rem;
-  border-top: 1px solid var(--line-soft);
-}
-.try-slash li:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-.try-card .names {
-  margin-top: 0;
 }
 
-/* option B, remove */
 
 .try-labelled {
   gap: 1.6rem;
@@ -295,19 +222,6 @@ html:not(.js) .try .cmd__copy {
 .try .step__label {
   margin: 0;
   color: var(--text-2);
-}
-
-/* snags */
-
-.try-snags {
-  display: grid;
-  gap: 1rem;
-}
-
-/* feedback */
-
-.try-card .btn {
-  justify-self: start;
 }
 
 /* footer */
