@@ -66,10 +66,11 @@ describe('appVersionFromEnv', () => {
 });
 
 describe('assertConfigAppVersion', () => {
-  it('passes a config with no version and one with a version', async () => {
+  it('passes a config with no version and one with a version, which is then the app version of a run', async () => {
     const root = await projectWith(null);
     expect(() => assertConfigAppVersion(configIn(root))).not.toThrow();
     expect(() => assertConfigAppVersion(configIn(root, '1.4.2'))).not.toThrow();
+    expect(await resolveAppVersion({ env: {}, config: configIn(root, '1.4.2'), baseURL: 'http://localhost:3000' })).toEqual({ version: '1.4.2', source: 'config' });
   });
 
   it('throws the ConfigError of the config key, without the value, for a secret-shaped version', async () => {

@@ -204,7 +204,7 @@ describe('createLinkStatusCache', () => {
   it('times out into status null with an error', async () => {
     const r = await createLinkStatusCache(api, { timeoutMs: 300 }).check(`${server.url}/slow`);
     expect(r.status).toBeNull();
-    expect(r.error).toBeTruthy();
+    expect(r.error).toMatch(/timed? ?out|timeout.*300/i);
   });
 
   it('reports a connection error as status null', async () => {
@@ -213,6 +213,6 @@ describe('createLinkStatusCache', () => {
     await dead.close();
     const r = await createLinkStatusCache(api).check(url);
     expect(r.status).toBeNull();
-    expect(r.error).toBeTruthy();
+    expect(r.error).toContain('ECONNREFUSED');
   });
 });

@@ -45,9 +45,16 @@ describe('references/analyze.md: how to compare runs', () => {
     expect(section).toMatch(/no run from then[^\n]*say so/i);
   });
 
-  it.each(['fixed', 'new', 'fails the run now, and did not then', 'not checked in this run', 'not compared', 'not seen before'])('says what "%s" means', (word) => {
-    const row = section.split('\n').find((line) => line.startsWith(`| \`${word}\``));
-    expect(row, word).toBeDefined();
+  it.each([
+    ['fixed', 'looked for it again'],
+    ['new', 'the earlier run looked there and did not'],
+    ['fails the run now, and did not then', 'it gates now and did not before'],
+    ['not checked in this run', 'this run did not look'],
+    ['not compared', 'cannot be told apart'],
+    ['not seen before', 'the earlier run did not look'],
+  ])('says what "%s" means', (word, meaning) => {
+    const row = section.split('\n').find((line) => line.startsWith(`| \`${word}\``)) ?? '';
+    expect(row, word).toContain(meaning);
   });
 
   it('never has "not checked" or "not compared" reported as fixed', () => {

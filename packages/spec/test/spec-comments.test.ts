@@ -325,6 +325,9 @@ describe('the comment guard', () => {
   const guard = (next: string) => () => checkCommentChange(BEFORE, next, 'yaml', YAML_FILE);
 
   it('accepts what writeMarks wrote, and a legend that was added', () => {
+    // both texts did change: a guard is not tried on the text it started from
+    expect(GOOD).not.toBe(BEFORE);
+    expect(withLegend(BEFORE, 'yaml', YAML_FILE)).toContain(LEGEND_BEGIN);
     expect(guard(GOOD)).not.toThrow();
     expect(guard(withLegend(BEFORE, 'yaml', YAML_FILE))).not.toThrow();
   });
@@ -411,7 +414,10 @@ describe('the comment guard', () => {
 
     it('positive control: a valid spec still takes the legend', () => {
       const good = '---\nroute: /\npurpose: P\ncriticality: high\nstatus: draft\n---\nbody\n';
-      expect(() => withLegend(good, 'md', MD_FILE)).not.toThrow();
+      const next = withLegend(good, 'md', MD_FILE);
+      expect(next.startsWith(`---\n${LEGEND_BEGIN}\n`)).toBe(true);
+      // the front matter fields and the body that were there follow the legend, unchanged
+      expect(next.endsWith(good.slice('---\n'.length))).toBe(true);
     });
   });
 

@@ -23,8 +23,8 @@ function factsOf(r: Report): Record<string, string> {
 }
 
 describe('the fixtures are the real shapes of a report', () => {
-  it.each([['the example', exampleReport()], ['a report of 0.3', v03Report()], ['the hostile one', hostileReport()]] as const)('%s parses with the report schema', (_name, r) => {
-    expect(() => ReportSchema.parse(r)).not.toThrow();
+  it.each([['the example', exampleReport()], ['a report of 0.3', v03Report()], ['the hostile one', hostileReport()]] as const)('%s parses with the report schema, which drops nothing of it', (_name, r) => {
+    expect(ReportSchema.parse(r)).toEqual(r);
   });
 });
 
