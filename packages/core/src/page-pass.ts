@@ -117,7 +117,7 @@ export interface PagePassInput {
   key: string;
   /** Applied to the strings of the request log and to the page text as they are saved (`RunDeps.scrubSaved`); findings are not touched. */
   scrub?: (text: string) => string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number; logReadMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
