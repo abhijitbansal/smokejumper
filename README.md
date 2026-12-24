@@ -120,6 +120,9 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **New: layout tips and a visual pass.** The report points out a box that covers text or a button, and your agent looks at the pictures alone. Neither fails a run.
 - **New: clearer cards.** "Fix these first" names the element and the amount, such as `7 px past the edge at 375 px`, and one problem on many pages is one card.
 - **Changed: safer crawls.** A crawl skips links that act, such as `add-to-cart`, and obeys the `robots.txt` of a site that is not your base URL (`--ignore-robots` turns that off).
+- **New: worst first.** "Fix these first" starts with what breaks for a visitor. An accessibility card says what to change, and low-contrast text gets a colour that can be read.
+- **New: your agent sees the whole page.** Pictures of a long page go on to its end. A fault on several pages is one finding that names them all, and an anomaly says why it happens.
+- **Fixed: true but useless.** A slow page is loaded again before it counts, a picture is "too large" only when 100 KB can be saved, and security headers matter only where there is something to protect.
 - **Fixed: user journeys.** A click that opens a new tab is followed, `Click "Save"` presses the button and not a heading, and `URL contains /page` also holds on `/page.html`.
 - **Changed:** problems that one change would fix are one row. What you ignored stays ignored; save an `everywhere` entry again before the next release.
 - **Changed: slow pages.** A page over 10 s is loaded again, and fails only when slow both times. Full-page pictures scroll first, which adds about 2.5 seconds to a long page.
