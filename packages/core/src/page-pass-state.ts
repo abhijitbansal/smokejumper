@@ -79,6 +79,17 @@ export async function bounded<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/**
+ * Closes the page of a failed first load: that cancels a navigation that is still pending, which would swallow the retry.
+ * The retry has a page of its own, so a close that never answers (Playwright sometimes gives none right after a navigation)
+ * is waited for `readMs` and then left behind, with a warning.
+ */
+export async function closeBeforeRetry(page: Page, readMs: number, warnings: string[]): Promise<void> {
+  await bounded(page.close(), readMs).catch((closeError: unknown) => {
+    warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
+  });
+}
+
 type Sessions = Array<{ plugin: CheckPlugin; session: CheckSession }>;
 
 /** What a page pass holds from the moment its browser context is open: its inputs, its bounds and the sets its phases share. */

@@ -257,6 +257,34 @@ describe('runPagePass', () => {
     }
   });
 
+  // Playwright sometimes never answers a close that comes right after a navigation; the run then waited for it for ever
+  it('a page that never closes after its failed first load does not hold the retry, and the report says so', async () => {
+    let attempts = 0;
+    const flaky = await startServer({
+      routes: {
+        '/flaky': (req, res) => {
+          attempts++;
+          if (attempts === 1) req.socket.destroy();
+          else respond.html('<!doctype html><title>ok</title><h1>ok</h1>')(req, res);
+        },
+      },
+    });
+    const firstPageNeverCloses = async (context: BrowserContext): Promise<void> => {
+      await blockNonLoopback(context);
+      context.once('page', (page) => {
+        page.close = () => new Promise<void>(() => undefined);
+      });
+    };
+    try {
+      const r = await runPagePass(await input({ route: '/flaky', url: `${flaky.url}/flaky`, key: 'stuck@1440', checks: [], onContext: firstPageNeverCloses, timeouts: { readMs: 1000 } }));
+      expect(attempts).toBe(2);
+      expect([r.page.status, r.findings]).toEqual([200, []]);
+      expect(r.warnings).toEqual(['could not close the page before the navigation retry: no answer', expect.stringContaining('failed once and succeeded on the retry: ')]);
+    } finally {
+      await flaky.close();
+    }
+  }, 20_000);
+
   describe('the app version a page gives (D347)', () => {
     const noneHtml = readFileSync(join(pagesDir, 'app-version', 'none.html'));
     const withHeader = (value: string): RouteHandler => (_req, res) => {

@@ -18,7 +18,7 @@ import {
   saveRecording,
   suppressionsFor,
 } from './page-pass';
-import { bounded, isAnonymous } from './page-pass-state';
+import { bounded, closeBeforeRetry, isAnonymous } from './page-pass-state';
 import { recordRequests, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
@@ -276,10 +276,7 @@ async function navigate(st: FlowPassState): Promise<void> {
     } catch (e) {
       st.navigationError = (e as Error).message.split('\n')[0] as string;
       if (attempt < NAVIGATION_ATTEMPTS) {
-        // Closing the page cancels a navigation that timed out and is still pending (it would swallow a retry).
-        await st.page.close().catch((closeError: unknown) => {
-          warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
-        });
+        await closeBeforeRetry(st.page, st.input.timeouts?.readMs ?? READ_TIMEOUT_MS, warnings);
         Object.assign(st, await startAttempt(st));
       }
     }
