@@ -72,6 +72,26 @@ describe('the advice of an accessibility card, followed in a browser', () => {
     expect(await faults('color-contrast', page(false))).toEqual([]);
   });
 
+  const tabs = (between: string): string =>
+    `<main><h1>t</h1><ul role="tablist"><li ${between}><a role="tab" href="#a" aria-selected="true">One</a></li><li ${between}><a role="tab" href="#b">Two</a></li></ul></main>`;
+  const main = (inner: string): string => `<main><h1>t</h1>${inner}</main>`;
+
+  // [rule, the page with the fault, the words of the sentence that name the change, the page with that change made]
+  it.each<[string, string, string, string]>([
+    ['aria-required-parent', tabs(''), 'give that one role="presentation"', tabs('role="presentation"')],
+    ['aria-required-children', tabs(''), 'give that one role="presentation"', tabs('role="presentation"')],
+    ['label-content-name-mismatch', main('<a href="#x" aria-label="More">Read the report</a>'), 'best at its start', main('<a href="#x" aria-label="Read the report, more">Read the report</a>')],
+    ['label-content-name-mismatch', main('<a href="#x" aria-label="More">Read the report</a>'), 'remove the aria-label', main('<a href="#x">Read the report</a>')],
+    ['presentation-role-conflict', main('<ul role="none" aria-atomic="true"><li>One</li></ul>'), 'Remove role="none"', main('<ul aria-atomic="true"><li>One</li></ul>')],
+    ['landmark-no-duplicate-banner', '<header>One</header><header>Two</header><main><h1>t</h1></main>', 'inside a <section>', '<header>One</header><section><header>Two</header></section><main><h1>t</h1></main>'],
+    ['landmark-banner-is-top-level', main('<div role="banner">Banner</div>'), 'Move the banner out', `<div role="banner">Banner</div>${main('')}`],
+    ['aria-allowed-role', main('<ul role="navigation"><li>One</li></ul>'), 'Remove the role attribute', main('<ul><li>One</li></ul>')],
+    ['tabindex', main('<a href="#x" tabindex="3">One</a>'), 'Set tabindex to 0', main('<a href="#x" tabindex="0">One</a>')],
+  ])('%s: the change it names mends the page', async (rule, broken, words, mended) => {
+    expect(await sentenceFor(rule, broken)).toContain(words);
+    expect(await faults(rule, mended)).toEqual([]);
+  });
+
   it('where a fill colour paints the text, it names no colour, and darkening the fill passes while a new color would not', async () => {
     const page = (color: string, fill: string): string => `<main><h1>t</h1><p style="color:${color};-webkit-text-fill-color:${fill}">Painted text</p></main>`;
     const todo = await sentenceFor('color-contrast', page('#000000', '#aaaaaa'));

@@ -56,8 +56,14 @@ describe('the sentence of a rule', () => {
     ['aria-allowed-attr', "Remove the aria- attribute that the element's role does not allow, or change the element's role."],
     ['aria-required-attr', "Add the aria- attribute that the element's role needs, such as aria-checked on a checkbox."],
     ['aria-valid-attr-value', "Correct the value of the aria- attribute: an id it names must be on the page, and a word must be one the attribute takes."],
-    ['aria-required-parent', 'Put the element inside the parent that its role needs, such as a tab inside an element with role="tablist", or remove the role attribute.'],
-    ['aria-required-children', 'Give the element the children that its role needs, such as elements with role="tab" inside a tablist, or remove the role attribute.'],
+    ['aria-required-parent', 'Put the element inside the parent that its role needs, such as a tab inside an element with role="tablist"; when a plain element such as an <li> stands between them, give that one role="presentation".'],
+    ['aria-required-children', 'Give the element the children that its role needs, such as elements with role="tab" inside a tablist; when they are there inside a plain element such as an <li>, give that one role="presentation".'],
+    ['label-content-name-mismatch', 'Make the aria-label hold the text that shows on screen, best at its start, or remove the aria-label so that the visible text names the element.'],
+    ['presentation-role-conflict', 'Remove role="none" or role="presentation", or remove what keeps the element from being decoration only: its tabindex and its aria- attributes.'],
+    ['landmark-no-duplicate-banner', 'Keep one page banner: put the other <header> inside a <section> or an <article>, or remove its role="banner".'],
+    ['landmark-banner-is-top-level', 'Move the banner out of the <main>, <nav> or other landmark that holds it, or remove its role="banner".'],
+    ['aria-allowed-role', 'Remove the role attribute, or give that role to an element that may have it, such as a <div>.'],
+    ['tabindex', "Set tabindex to 0, or remove it, so that the keyboard follows the order of the HTML."],
   ])('%s', (ruleId, sentence) => {
     expect(todoOf({ ruleId })).toBe(sentence);
   });
@@ -78,11 +84,11 @@ describe('the sentence of a rule', () => {
 
 describe('the role that an ARIA rule names', () => {
   it.each<[string, string, string]>([
-    ['aria-required-parent', 'tab', 'Put this role="tab" element inside an element with role="tablist", or remove its role attribute.'],
-    ['aria-required-parent', 'option', 'Put this role="option" element inside an element with role="listbox", or remove its role attribute.'],
-    ['aria-required-parent', 'menuitem', 'Put this role="menuitem" element inside an element with role="menu" or role="menubar", or remove its role attribute.'],
-    ['aria-required-children', 'tablist', 'Put elements with role="tab" inside this role="tablist" element, or remove its role attribute.'],
-    ['aria-required-children', 'table', 'Put elements with role="row" or role="rowgroup" inside this role="table" element, or remove its role attribute.'],
+    ['aria-required-parent', 'tab', 'Put this role="tab" element inside an element with role="tablist"; when a plain element such as an <li> stands between them, give that one role="presentation".'],
+    ['aria-required-parent', 'option', 'Put this role="option" element inside an element with role="listbox"; when a plain element such as an <li> stands between them, give that one role="presentation".'],
+    ['aria-required-parent', 'menuitem', 'Put this role="menuitem" element inside an element with role="menu" or role="menubar"; when a plain element such as an <li> stands between them, give that one role="presentation".'],
+    ['aria-required-children', 'tablist', 'Put elements with role="tab" inside this role="tablist" element; when they are there inside a plain element such as an <li>, give that one role="presentation".'],
+    ['aria-required-children', 'table', 'Put elements with role="row" or role="rowgroup" inside this role="table" element; when they are there inside a plain element such as an <li>, give that one role="presentation".'],
   ])('%s of role %s', (ruleId, role, sentence) => {
     expect(todoOf({ ruleId, html: `<div role="${role}" class="x">` })).toBe(sentence);
   });
