@@ -26,6 +26,7 @@ const fillAll = (field: string, value: string): Action[] => [
 const pickOption = (option: string): Action[] => [
   { kind: 'check', target: { role: 'radio', name: option } },
   { kind: 'click', target: { role: 'option', name: option } },
+  { kind: 'select', target: { css: `select:has(option:text-is("${option}"))` }, value: option },
 ];
 const selectIn = (field: string, option: string): Action[] => [
   { kind: 'select', target: { label: field }, value: option },
@@ -87,6 +88,8 @@ describe('parseStepRule (D33)', () => {
     ['Select Express from Shipping method', [...selectIn('Shipping method', 'Express'), ...pickOption('Express from Shipping method')]],
     ['Select Canada from the Country dropdown', [...selectIn('Country', 'Canada'), ...pickOption('Canada from the Country dropdown')]],
     ['Select Pay in full', [...selectIn('full', 'Pay'), ...pickOption('Pay in full')]],
+    // a quote mark in the option is kept inside the string of the list's selector
+    ['Select 12" pan', [...pickOption('12" pan').slice(0, 2), { kind: 'select', target: { css: 'select:has(option:text-is("12\\" pan"))' }, value: '12" pan' }]],
     // check and uncheck
     ['Check Terms', tick('check', 'Terms')],
     ['Tick the "I agree" checkbox', tick('check', 'I agree')],

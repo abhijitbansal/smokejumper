@@ -34,8 +34,8 @@ const SYSTEM = [
   'Write each step in one of these forms where you can, with the exact visible text from the snapshot: ' +
     '"Click <button or link text>", "Fill <field label> with <value>", "Select <option>" or "Select <option> from <field label>", ' +
     '"Check <checkbox label>", "Uncheck <checkbox label>", "Press Enter" (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ' +
-    'ArrowRight, Space, Backspace) and "Go to /<path>". In a drop-down list name the list: "Select <option> from <field label>"; ' +
-    '"Select <option>" alone is for a radio button. Put a name in double quotes when it contains "with", "as", "into", ' +
+    'ArrowRight, Space, Backspace) and "Go to /<path>". "Select <option>" takes a radio button, an option that is on screen, ' +
+    'or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with "from". Put a name in double quotes when it contains "with", "as", "into", ' +
     '"in" or "from". Write "expect" as shows "<exact visible text>" or URL contains /<path>, joined with "and" when both apply. ' +
     'In "URL contains /<path>", /x also matches /x.html and /x/index.html, and a "#" part of the address counts only when the path you write has one.',
   'Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real ' +

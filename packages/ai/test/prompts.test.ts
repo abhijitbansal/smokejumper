@@ -229,7 +229,7 @@ describe('the planner is told where a rule is judged', () => {
     expect(system).toContain('An invariant can be judged on a phone picture too, so state only what holds at every screen width.');
   });
 
-  it('asks a Select of a drop-down list to name the list', () => {
-    expect(system).toContain('In a drop-down list name the list: "Select <option> from <field label>"; "Select <option>" alone is for a radio button.');
+  it('says when a Select must name its list', () => {
+    expect(system).toContain('"Select <option>" takes a radio button, an option that is on screen, or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with "from".');
   });
 });

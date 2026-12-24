@@ -1,6 +1,6 @@
 /**
  * What `plan --ingest` can tell about a flow from the page text of its pack, before any run takes a step: a `Click` that
- * names no element or several, a `Select` of a drop-down list that does not name the list, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
+ * names no element or several, a `Select` whose choice two drop-down lists have, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
  * stays accepted, and the run decides. Steps and sentences are parsed by the rules the run uses (`@smokejumper/ai`), and
  * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled, but
  * that plain links to one address count as one (`flow-places.ts` in `@smokejumper/ai`), unless the step deletes or signs
@@ -204,7 +204,6 @@ function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean, pageURL:
 /** The choice a `Select` step names with no list; `null` for any other step. */
 function choiceAlone(step: string): string | null {
   const alternatives = parseStepRule(step) ?? [];
-  if (alternatives.some((alt) => alt.kind === 'select')) return null;
   const option = alternatives.find((alt) => alt.kind === 'click' && 'role' in alt.target && alt.target.role === 'option');
   return option !== undefined && 'target' in option && option.target !== undefined && 'name' in option.target ? squeezed(option.target.name) : null;
 }
@@ -216,22 +215,28 @@ function closedListOf(node: Node): Node | undefined {
 }
 
 /**
- * A choice of a drop-down list shows only in the list: a run cannot click it, so a `Select` must name the list. Said only
- * when the page text holds every choice of that name in the closed list of a `combobox` and no radio button has the name;
- * the choices of an open list stand in a `listbox` and are clicked.
+ * A run takes the choice of a `Select` with no list named from the one list that has an option of exactly that text. Said
+ * when two have it or none has it in these letters, and only when the page text holds every choice of that name in the
+ * closed list of a `combobox` and no radio button has the name; the choices of an open list stand in a `listbox` and are
+ * clicked.
  */
 function selectWarnings(flow: Flow, nodes: readonly Node[]): string[] {
   return flow.steps.flatMap((step) => {
     const choice = choiceAlone(step);
     if (choice === null) return [];
     const named = (role: string): Node[] => nodes.filter((n) => n.role === role && n.name?.toLowerCase() === choice.toLowerCase());
-    const held = named('option').map(closedListOf);
-    if (named('radio').length > 0 || held.length === 0 || held.includes(undefined)) return [];
-    const lists = new Set(held.map((list) => list?.name));
-    const list = lists.size === 1 ? [...lists][0] : undefined;
-    const of = list === undefined ? 'a drop-down list' : `the drop-down list "${redactText(list)}"`;
+    const options = named('option');
+    if (named('radio').length > 0 || options.length === 0 || options.some((n) => closedListOf(n) === undefined)) return [];
+    const exact = options.filter((n) => n.name === choice);
+    if (exact.length === 0) {
+      const shown = redactText(options[0]?.name ?? '');
+      return [`"${step}": "${choice}" is "${shown}" in the drop-down list, and a run looks for the exact words: write Select "${shown}"`];
+    }
+    const lists = [...new Set(exact.map(closedListOf))];
+    if (lists.length < 2) return [];
+    const list = lists.find((held) => held?.name)?.name;
     const from = list === undefined ? '<the name of the list>' : redactText(list);
-    return [`"${step}": "${choice}" is a choice of ${of}, which a run cannot take by the choice alone: write Select "${choice}" from "${from}"`];
+    return [`"${step}": "${choice}" is a choice of ${lists.length} drop-down lists, and a run cannot tell which one is meant: write Select "${choice}" from "${from}"`];
   });
 }
 

@@ -17,8 +17,11 @@ export interface FlowExecutorOptions {
   log: Logger;
   /** the known secrets out of a text: an action that holds one is not kept in the action cache, which is committed (D427) */
   scrub?: (text: string) => string;
-  /** milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to settle */
-  timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number };
+  /**
+   * milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to
+   * settle, and 30000 for a page to load
+   */
+  timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number; loadMs?: number };
 }
 
 export interface ConfiguredFlowExecutor extends FlowExecutor {
@@ -74,6 +77,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   try {
     return await runSteps(ctx, a, held);
   } finally {
+    ctx.arrival?.close();
     if (a.stoppedPath() === null) for (const entry of held) cache.set(entry);
   }
 }
@@ -287,6 +291,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     actionMs: opts.timeouts?.actionMs ?? 5000,
     idleMs: opts.timeouts?.idleMs ?? 2000,
     settleMs: opts.timeouts?.settleMs ?? 300,
+    ...(opts.timeouts?.loadMs === undefined ? {} : { loadMs: opts.timeouts.loadMs }),
   };
   const warnings: string[] = [];
   const warn = (w: string): void => {

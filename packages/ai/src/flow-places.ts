@@ -34,7 +34,7 @@ const HANDLED = {
 
 /**
  * Besides `data-*`, what a person or a script can tell two links to one address apart by; `alt` is a picture's inside. An
- * empty `alt`, or one that only says the link's own name, tells nothing.
+ * empty `alt` tells nothing, and neither does an `alt`, a `title` or an `aria-label` that only says the link's own name.
  */
 const TOLD_APART = ['id', 'title', 'aria-label', 'aria-describedby', 'aria-labelledby', 'alt'];
 
@@ -79,7 +79,7 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
       nodes.map((node) => {
         const at = node.closest(selector);
         // nothing of an element that is no link is read: a page can act on a read, and the reason reads its name after this
-        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null, data: '', own: '', saidByPicture: false };
+        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null, data: '', own: '', saidAgain: false };
         const href = at.getAttribute('href')?.trim() ?? '';
         const role = at.getAttribute('role');
         const attributes = [at, ...at.querySelectorAll('*')].flatMap((e) => [...e.attributes]);
@@ -97,12 +97,23 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         /** Words compared whatever their case and the space in them. */
         const words = (text: string | null): string => (text ?? '').replace(/\s+/g, '').toLowerCase();
         const alts = attributes.filter(({ name }) => name === 'alt').map(({ value }) => words(value));
-        // the link's own name: its label, else the words written in it, else what its pictures say
-        const own = words(at.getAttribute('aria-label')) || words(at.textContent) || alts.join('');
-        const idle = (name: string, value: string): boolean => name === 'alt' && (words(value) === '' || words(value) === own);
-        const data = JSON.stringify(attributes.filter(({ name, value }) => tells(name) && !idle(name, value)).map(({ name, value }) => `${name}=${value}`).sort());
-        const saidByPicture = own !== '' && alts.includes(own);
-        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data, own, saidByPicture };
+        // what is written in the link: its words, else what its pictures say
+        const written = words(at.textContent) || alts.join('');
+        // the link's own name: its label, else what is written in it, else its title
+        const own = words(at.getAttribute('aria-label')) || written || words(at.getAttribute('title'));
+        /**
+         * Whether the attribute only says the link's name: the `alt` of a picture in it, or the link's own `title` or label.
+         * A label or title of something inside the link names a part of it. A label says the name by saying what is written,
+         * or by being all there is.
+         */
+        const again = ({ name, value, ownerElement }: Attr): boolean => {
+          if (name === 'aria-label') return ownerElement === at && (written === '' || words(value) === written);
+          return (name === 'alt' || (name === 'title' && ownerElement === at)) && own !== '' && words(value) === own;
+        };
+        const idle = (attribute: Attr): boolean => (attribute.name === 'alt' && words(attribute.value) === '') || again(attribute);
+        const data = JSON.stringify(attributes.filter((attribute) => tells(attribute.name) && !idle(attribute)).map(({ name, value }) => `${name}=${value}`).sort());
+        const saidAgain = attributes.some(again);
+        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data, own, saidAgain };
       }),
     { selector: control, handled: HANDLED, untelling: UNTELLING, apart: TOLD_APART },
   );
@@ -112,8 +123,8 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
   if (first === undefined || places.length < found.length) return 'unclear';
   if (new Set(places.map((place) => JSON.stringify(place))).size > 1) return 'different';
   if (new Set(found.map((match) => match.data)).size > 1) return 'unclear';
-  // an `alt` set aside as a link's name is nothing to set aside when the links are not under one name
-  if (found.some((match) => match.saidByPicture) && new Set(found.map((match) => match.own)).size > 1) return 'unclear';
+  // an attribute set aside as a link's name is nothing to set aside when the links are not under one name
+  if (found.some((match) => match.saidAgain) && new Set(found.map((match) => match.own)).size > 1) return 'unclear';
   const url = new URL(first.url);
   return destructiveRoute(url) !== undefined || hasListedQuery(url, listed) || hashQueryListed(url, listed) ? 'acting' : 'one';
 }

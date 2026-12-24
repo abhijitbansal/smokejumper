@@ -31,9 +31,9 @@ describe('the rules of a plan pack', () => {
     expect(lines).toContain('- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.');
   });
 
-  it('say that a Select of a drop-down list names the list', async () => {
+  it('say when a Select must name its list', async () => {
     const { md } = await packOf([planned('/a')]);
-    expect(md).toContain('In a drop-down list name the list: `Select <option> from <field label>`; `Select <option>` alone is for a radio button.');
+    expect(md).toContain('`Select <option>` takes a radio button, an option that is on screen, or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with `from`.');
   });
 
   it('say at which width flows run', async () => {

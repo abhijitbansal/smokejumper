@@ -87,7 +87,7 @@
   - `review --ingest` joins a fault that it finds on several pages under one title, with every page named and nothing left out, and prints counts by severity, joined and already known.
   - An anomaly must say why it happens and what to do. An answer without a cause is refused with a message, unless its pack was written by an earlier version. One that repeats a code check is named.
   - The packs say that spec rules are judged at phone width too, where a page text was cut, and that the start page comes on top of `--max-pages`. In a project that has smokejumper installed, "next:" lines are printed with `--no-install`.
-  - `plan --ingest` warns of a `Select` step that names no list when the page draws its own.
+  - `plan --ingest` warns of a `Select` step with no list named when two drop-down lists have that choice.
 
   For readers of `report.json`: a review finding may have `alsoOn`, and a page pass `slicesEnd`.
 - Journeys and statements on real sites:

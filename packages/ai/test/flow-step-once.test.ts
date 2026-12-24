@@ -14,11 +14,11 @@ import { ActionCache, cacheKey } from '../src/cache';
 import { createFlowExecutor } from '../src/index';
 import type { Action } from '../src/schemas';
 import { client } from './flow-executor-harness';
+import { guardHandle, pageOfOneFrame } from './helpers/fake-guard';
 import { fakeModel } from './helpers/fake-model';
 
 const APP = 'http://app.test';
 const NOTHING_ELSE = (sent: string): string => `the step had ${sent}, so nothing else was tried`;
-const UNCHANGED = 'Clicking the checkbox did not change its state';
 
 class FakeSelect {}
 beforeAll(() => {
@@ -37,6 +37,10 @@ interface Element {
   leaves?: boolean;
   /** the element found by the locator is the label of the list */
   isLabel?: boolean;
+  /** a box that is ticked */
+  checked?: boolean;
+  /** a click leaves the box as it was */
+  stays?: boolean;
 }
 
 /** How the load of an address fails. */
@@ -54,12 +58,15 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
   const onResponse = new Set<(response: unknown) => void>();
   const failed: Record<string, number> = {};
   let at = 'about:blank';
+  /** What the pointer is on: a press is made there. */
+  let pointed: Element | undefined;
   const locatorOf = (key: string): unknown => {
     const element = elements[key];
     const listeners: Array<() => void> = [];
     let left = false;
     const list = Object.assign(element?.options ? new FakeSelect() : {}, {
       isConnected: true,
+      options: (element?.options ?? []).map((text) => ({ value: text, label: text, text })),
       addEventListener: (_type: string, listener: () => void) => void listeners.push(listener),
       closest: () => null,
     });
@@ -68,28 +75,33 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
       sent.push(what);
       if (element?.fails !== undefined) throw new Error(element.fails);
     };
-    const toggle = (what: string) => async (o?: { trial?: boolean }) => void (o?.trial ? undefined : send(what));
+    // what the wait for the element and the press are asked of
+    const handle = {
+      isEnabled: async () => true,
+      hover: async () => void (pointed = element),
+      evaluateHandle: async () => guardHandle(),
+    };
     const locator = {
+      isChecked: async () => element?.checked === true,
+      elementHandle: async () => handle,
       filter: () => locator,
       and: () => locator,
       count: async () => (element === undefined ? 0 : 1),
       ariaSnapshot: async () => '- heading "Account"',
-      evaluate: async () => ['element', false],
+      evaluate: async (read: (n: unknown, words: string) => unknown, arg?: unknown) => (typeof arg === 'string' ? read(node, arg) : ['element', false]),
       evaluateHandle: async (read: (n: unknown) => unknown) => {
         const value = read(node);
         return {
           asElement: () => value,
-          evaluate: async (ask: (v: unknown) => unknown) => {
+          evaluate: async (ask: (v: unknown, arg?: unknown) => unknown, arg?: unknown) => {
             if (left) throw new Error('Execution context was destroyed');
-            return ask(value);
+            return ask(value, arg);
           },
         };
       },
-      click: toggle('click'),
-      check: toggle('check'),
-      uncheck: toggle('uncheck'),
       fill: async (value: string) => send(`fill ${value}`),
-      selectOption: async (value: string) => {
+      selectOption: async (choice: string | { value: string }) => {
+        const value = typeof choice === 'string' ? choice : choice.value;
         if (element?.options === undefined) throw new Error('Element is not a <select> element');
         if (!element.options.includes(value)) throw new Error('Timeout 100ms exceeded.');
         left = element.leaves === true;
@@ -100,10 +112,19 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
     return locator;
   };
   const context = { route: async () => undefined, on: () => undefined, off: () => undefined, pages: () => [page] };
+  const mouse = {
+    down: async () => {
+      sent.push('click');
+      if (pointed?.fails !== undefined) throw new Error(pointed.fails);
+      if (pointed !== undefined && pointed.stays !== true) pointed.checked = pointed.checked !== true;
+    },
+    up: async () => undefined,
+  };
   const page = {
+    ...pageOfOneFrame(mouse),
     context: () => context,
     url: () => at,
-    on: (_event: string, listener: (response: unknown) => void) => void onResponse.add(listener),
+    on: (event: string, listener: (response: unknown) => void) => void (event === 'response' && onResponse.add(listener)),
     off: (_event: string, listener: (response: unknown) => void) => void onResponse.delete(listener),
     goto: async (url: string) => {
       at = url;
@@ -282,10 +303,10 @@ describe('a check that leaves its box as it was', () => {
   it.each([
     ['check', 'Check "Gift wrap"'],
     ['uncheck', 'Uncheck "Gift wrap"'],
-  ])('passes the step with a warning, and %ss once', async (kind, step) => {
-    const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: `locator.${kind}: ${UNCHANGED}` } });
+  ])('passes the step with a warning, and a %s clicks once', async (kind, step) => {
+    const fake = fakePage({ 'role:checkbox:Gift wrap': { stays: true, checked: kind === 'uncheck' } });
     const { result, sent, warnings } = await runStep(step, null, fake);
-    expect(sent).toEqual([kind]);
+    expect(sent).toEqual(['click']);
     expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
     expect(warnings).toEqual([`account flow f step 0 ("${step}"): the click on the box did not change it`]);
   });
@@ -295,9 +316,9 @@ describe('a check that leaves its box as it was', () => {
     ['uncheck', fill('#name', 'Ann')],
     ['check', { kind: 'wait', ms: 0 }],
   ])('fails the step after a %s when another action follows, and does not make it', async (kind, next) => {
-    const fake = fakePage({ '#terms': { fails: `locator.${kind}: ${UNCHANGED}` }, '#order': {}, '#name': {} });
+    const fake = fakePage({ '#terms': { stays: true, checked: kind === 'uncheck' }, '#order': {}, '#name': {} });
     const { result, sent, warnings } = await runStep('Accept the terms and order', [{ kind, target: css('#terms') }, next], fake);
-    expect(sent).toEqual([kind]);
+    expect(sent).toEqual(['click']);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', resolvedBy: 'cache', error: `the box did not change; ${NOTHING_ELSE('clicked')}` }] });
     expect(warnings).toEqual([]);
   });
@@ -305,22 +326,22 @@ describe('a check that leaves its box as it was', () => {
   it('makes the action that follows when the box changes', async () => {
     const fake = fakePage({ '#terms': {}, '#order': {} });
     const { result, sent } = await runStep('Accept the terms and order', [{ kind: 'check', target: css('#terms') }, { kind: 'click', target: css('#order') }], fake);
-    expect(sent).toEqual(['check', 'click']);
+    expect(sent).toEqual(['click', 'click']);
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
   });
 
   it('passes with a warning when the check is the last action of the step', async () => {
-    const fake = fakePage({ '#order': {}, '#terms': { fails: `locator.check: ${UNCHANGED}` } });
+    const fake = fakePage({ '#order': {}, '#terms': { stays: true } });
     const { result, sent, warnings } = await runStep('Order and accept the terms', [{ kind: 'click', target: css('#order') }, { kind: 'check', target: css('#terms') }], fake);
-    expect(sent).toEqual(['click', 'check']);
+    expect(sent).toEqual(['click', 'click']);
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
     expect(warnings).toEqual(['account flow f step 0 ("Order and accept the terms"): the click on the box did not change it']);
   });
 
-  it('fails the step on any other fault after the click, and checks once', async () => {
+  it('fails the step on a fault of the click itself, and clicks once', async () => {
     const fake = fakePage({ 'role:checkbox:Gift wrap': { fails: 'locator.check: Timeout 100ms exceeded.' } });
     const { result, sent, warnings } = await runStep('Check "Gift wrap"', null, fake);
-    expect(sent).toEqual(['check']);
+    expect(sent).toEqual(['click']);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ error: expect.stringContaining(NOTHING_ELSE('clicked')) }] });
     expect(warnings).toEqual([]);
   });

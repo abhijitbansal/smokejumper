@@ -236,7 +236,7 @@ describe('a warning about a route that holds a credential', () => {
   });
 });
 
-describe('plan --ingest about a Select that names no list', () => {
+describe('plan --ingest about a Select of a drop-down list', () => {
   const FORM = `- main:
   - combobox "Size":
     - option "Small" [selected]
@@ -252,20 +252,32 @@ describe('plan --ingest about a Select that names no list', () => {
   - combobox "Country":
     - listbox:
       - option "Norway"
+  - combobox "Paper":
+    - option "Matte"
+  - combobox "Cover":
+    - option "Matte"
+  - combobox:
+    - option "Red"
+  - combobox:
+    - option "Red"
 `;
   const lines = async (steps: string[]): Promise<string[]> => (await ingest([flow(steps)], {}, FORM)).warnings;
 
   it.each([
-    ['by the option alone', 'Select "Large"', '"Large" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Large" from "Size"'],
-    ['without quotes, after another step', 'Select Small option', '"Small" is a choice of the drop-down list "Size", which a run cannot take by the choice alone: write Select "Small" from "Size"'],
-    ['in a list with no name', 'Select "Blue"', '"Blue" is a choice of a drop-down list, which a run cannot take by the choice alone: write Select "Blue" from "<the name of the list>"'],
-    ['in a group of one', 'Select "Lemon"', '"Lemon" is a choice of the drop-down list "Fruit", which a run cannot take by the choice alone: write Select "Lemon" from "Fruit"'],
-  ])('warns for a choice of a drop-down list %s', async (_what, step, words) => {
+    ['two lists have', 'Select "Matte"', '"Matte" is a choice of 2 drop-down lists, and a run cannot tell which one is meant: write Select "Matte" from "Paper"'],
+    ['two lists have, without quotes', 'Select Matte option', '"Matte" is a choice of 2 drop-down lists, and a run cannot tell which one is meant: write Select "Matte" from "Paper"'],
+    ['two lists with no name have', 'Select "Red"', '"Red" is a choice of 2 drop-down lists, and a run cannot tell which one is meant: write Select "Red" from "<the name of the list>"'],
+    ['one list has in other letters', 'Select "large"', '"large" is "Large" in the drop-down list, and a run looks for the exact words: write Select "Large"'],
+  ])('warns for a choice that %s', async (_what, step, words) => {
     expect(await lines(['Click Choose Pro', step])).toContain(`${WHERE} "${step}": ${words}`);
   });
 
   it.each([
     ['names the list', 'Select "Large" from "Size"'],
+    ['names one of two lists', 'Select "Matte" from "Cover"'],
+    ['names a choice of one list only', 'Select "Large"'],
+    ['names a choice of one list with no name', 'Select "Blue"'],
+    ['names a choice in a group of one list', 'Select "Lemon"'],
     ['picks a radio button', 'Select Express delivery'],
     ['picks from an open list, whose choices can be clicked', 'Select "Basil"'],
     ['picks from the open list of a box, whose choices can be clicked', 'Select "Norway"'],

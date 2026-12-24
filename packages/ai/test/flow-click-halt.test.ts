@@ -4,10 +4,18 @@ import type { OriginGuard } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import type { Page } from 'playwright';
 import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
+import { guardHandle, pageOfOneFrame } from './helpers/fake-guard';
 
 /** A page with one element; `onRead` runs while the element is read, as a navigation of the page could. */
-function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { page: Page; clicks: string[] } {
+function fakePage(onRead: () => void, onWait: () => void = () => undefined): { page: Page; clicks: string[] } {
   const clicks: string[] = [];
+  // what the wait for the element and the press are asked of; the wait sends nothing
+  const handle = {
+    isEnabled: async () => true,
+    hover: async () => onWait(),
+    evaluateHandle: async () => guardHandle(),
+  };
+  const mouse = { down: async () => void clicks.push('click'), up: async () => undefined };
   const element = {
     filter: () => element,
     count: async () => 1,
@@ -16,10 +24,9 @@ function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { 
       return ['button||Save||', false];
     },
     evaluateHandle: async () => ({ asElement: () => null }),
-    // a trial sends nothing
-    click: async (o?: { trial?: boolean }) => void (o?.trial ? onTrial() : clicks.push('click')),
+    elementHandle: async () => handle,
   };
-  return { page: { context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
+  return { page: { ...pageOfOneFrame(mouse), context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
 }
 
 function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope {
