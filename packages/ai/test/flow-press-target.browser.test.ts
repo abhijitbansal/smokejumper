@@ -9,6 +9,7 @@ import { parseSpec } from '@smokejumper/spec';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
 import { createFlowExecutor } from '../src/index';
 import { client, QUICK } from './flow-executor-harness';
 import { fakeModel } from './helpers/fake-model';
@@ -49,6 +50,23 @@ const ROUTES = {
   '/cover-once-looked-at': page(`${NEXT}${DELETE}${onceLookedAt('raise()')}`),
   '/frame-once-looked-at': page(`${NEXT}<iframe id="over" hidden src="/in-frame-delete" style="position: fixed; inset: 0; width: 100%; height: 100%"></iframe>${onceLookedAt(`document.querySelector('#over').hidden = false`)}`),
   '/in-frame-delete': page(`<button style="position: fixed; inset: 0; width: 100%" onclick="act('delete')">Delete</button>`),
+  // a frame that is there, with its button, in the same moment
+  '/frame-added-once-looked-at': page(`${NEXT}${onceLookedAt(`if (!window.added) {
+    window.added = document.createElement('iframe'); added.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%; border: 0'; document.body.append(added);
+    added.contentDocument.body.innerHTML = '<button style="position: fixed; inset: 0; width: 100%" onclick="parent.act(\\'delete\\')">Delete</button>';
+  }`)}`),
+  // the page says "not yet" to the look while a frame goes to another document; the look after that brings the frame up
+  '/frame-moved-on': page(`${NEXT}<iframe id="over" hidden src="/in-frame" style="position: fixed; inset: 0; width: 100%; height: 100%"></iframe>${script(`
+    const ask = document.elementFromPoint.bind(document), over = document.querySelector('#over'); let there = null;
+    document.elementFromPoint = (x, y) => {
+      if (there === null) { there = false; over.onload = () => { there = true; }; over.src = '/in-frame-delete'; }
+      if (!there) return document.body;
+      const answer = ask(x, y); queueMicrotask(() => { over.hidden = false; }); return answer;
+    };`)}`),
+  // a page that keeps every press for itself, and acts on it
+  '/handles-presses': page(`${NEXT.replace('onclick', 'data-was')}${script(`for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) window.addEventListener(type, (event) => { event.stopImmediatePropagation(); if (type === 'click') act('next'); }, true);`)}`),
+  // the pointer tells the test that it is there; the frame's server never answers
+  '/dead-frame': page(`${NEXT}<button id="other" onclick="act('other')">Other</button>${script(`document.querySelector('#next').addEventListener('mouseenter', () => console.log('there')); onload = () => { const frame = document.createElement('iframe'); frame.src = '/never'; document.body.append(frame); };`)}`),
   '/disabled-once-looked-at': page(`${NEXT}${onceLookedAt(`document.querySelector('#next').disabled = true`)}`),
   '/hidden-once-looked-at': page(`${NEXT}${onceLookedAt(`document.querySelector('#next').style.display = 'none'`)}`),
   '/redrawn-once-looked-at': page(`${NEXT}${onceLookedAt(`const next = document.querySelector('#next'); next.replaceWith(next.cloneNode(true))`)}`),
@@ -194,6 +212,52 @@ describe('a press lands on the element its step names', () => {
     expect(step?.error).toMatch(why);
     // nothing was pressed, so the flow may be tried again
     expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+
+  it('and on nothing when a frame that moved on to another document comes up over it', async () => {
+    const { result, step, acted } = await run('/frame-moved-on', 'Click "Next"', { actionMs: 5000 });
+    expect(acted).toEqual([]);
+    expect(step?.error).toMatch(/covered by .*, so it was not pressed$/);
+    expect(result).toMatchObject({ status: 'failed', attempts: 2 });
+  });
+
+  it('or on a frame that comes up in the last moment, once, and the step says that this may be so', async () => {
+    const { result, step, acted } = await run('/frame-added-once-looked-at', 'Click "Next"');
+    expect(acted).toEqual(['delete']);
+    expect(step?.error).toBe('the press may have gone to a frame of the page that could not be watched; the step had clicked, so nothing else was tried');
+    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+  });
+
+  it('once, on a page that handles each press itself and lets nothing else hear it', async () => {
+    const { result, acted } = await run('/handles-presses', 'Click "Next"');
+    expect(acted).toEqual(['next']);
+    expect(result).toMatchObject(PASSED);
+  });
+
+  it('and nothing holds back a later press on the page when the flow was stopped on the way to it', async () => {
+    const context = await browser.newContext();
+    try {
+      await blockNonLoopback(context);
+      const first = await context.newPage();
+      let there = false;
+      first.on('console', () => void (there = true));
+      await first.goto(`${server.url}/dead-frame`);
+      const stop = new SafetyStopError('/logout');
+      const scope = {
+        page: first,
+        base: new URL(server.url),
+        guard: { takeBlocked: () => null, foreignOrigin: () => null },
+        halted: () => (there ? stop : null),
+        timeouts: { ...QUICK, actionMs: 5000 },
+      } as unknown as ActionScope;
+      await expect(runActions(scope, [{ kind: 'click', target: { css: '#next' } }])).rejects.toBe(stop);
+      // longer than the step waits for a frame
+      await first.waitForTimeout(1500);
+      await first.locator('#other').click({ timeout: 5000 });
+      expect(await first.evaluate(() => localStorage.getItem('acted'))).toBe('other;');
+    } finally {
+      await context.close();
+    }
   });
 
   it('and on nothing when its row goes and the same button of the next row takes its place', async () => {

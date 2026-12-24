@@ -24,6 +24,16 @@ interface Fake {
   hit?: () => unknown;
   /** what becomes of the button going down */
   down?: () => Promise<void>;
+  /** the frames of the page beside the one of the element */
+  frames?: unknown[];
+}
+
+/** Another frame of the page, which answers after `afterMs`; `listening` says whether its guard is on. */
+function otherFrame(afterMs: number) {
+  const state = { listening: false };
+  const guard = guardHandle({ arm: () => ((state.listening = true), 'armed'), off: () => void (state.listening = false), hit: () => null });
+  const frame = { evaluateHandle: () => new Promise((resolve) => void setTimeout(resolve, afterMs, { evaluateHandle: async () => guard })) };
+  return { frame, state };
 }
 
 /** A press of a fake element with `fake`'s ways. */
@@ -49,6 +59,7 @@ function fakePress(fake: Fake, over: Partial<Press> = {}) {
         await fake.hover?.(seen.hovers.length);
       },
       evaluateHandle: async () => guardHandle(guard),
+      ownerFrame: async () => page.mainFrame(),
     };
   };
   const mouse = {
@@ -58,8 +69,10 @@ function fakePress(fake: Fake, over: Partial<Press> = {}) {
     },
     up: async () => void (seen.ups += 1),
   };
+  const alone = pageOfOneFrame(mouse);
+  const page = { ...alone, frames: () => [...alone.frames(), ...(fake.frames ?? [])] };
   const press: Press = {
-    page: pageOfOneFrame(mouse) as unknown as Page,
+    page: page as unknown as Page,
     el: { elementHandle: async () => handle() } as unknown as Locator,
     ms: 2000,
     deadline: start + 2000,
@@ -234,7 +247,6 @@ describe('the one press of a step', () => {
     ['something else', COVERED, 'the element was covered by <div id="cover"> at the moment of the press, so it was not pressed'],
     ['what holds the element', { other: '' }, 'the element was hidden, moved or gone at the moment of the press, so it was not pressed'],
     ['the element, disabled by then', 'disabled', 'the element was disabled at the moment of the press, so it was not pressed'],
-    ['nothing that hears it', null, 'nothing on the page heard the press of the element, so it was not pressed'],
   ])('fails, and says that nothing was pressed, when the press hit %s', async (_what, hit, why) => {
     const { press, seen } = fakePress({ hit: () => hit });
     const failed = expect(pressOnce(press)).rejects.toThrow(why);
@@ -254,6 +266,50 @@ describe('the one press of a step', () => {
     await done;
     expect(seen.presses).toHaveLength(1);
     expect(seen.withheld).toBe(false);
+  });
+
+  it.each<[string, unknown[]]>([
+    ['the only frame of the page', []],
+    ['every frame of the page', [otherFrame(0).frame]],
+  ])('takes the press for made when %s is watched and nothing was heard: the page took it first', async (_what, frames) => {
+    const { press, seen } = fakePress({ hit: () => null, frames });
+    const done = expect(pressOnce(press)).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(seen).toMatchObject({ presses: [1], sent: true, withheld: false });
+  });
+
+  it('says that a frame may have the press when nothing was heard and one could not be watched, with the press on record', async () => {
+    const { press, seen } = fakePress({ hit: () => null, frames: [{ evaluateHandle: never }] });
+    const failed = expect(pressOnce(press)).rejects.toThrow('the press may have gone to a frame of the page that could not be watched');
+    await vi.advanceTimersByTimeAsync(1500);
+    await failed;
+    expect(seen).toMatchObject({ presses: [1], sent: true, withheld: false });
+  });
+
+  it('waits for a frame that never answers once, not at every look', async () => {
+    let looks = 0;
+    const { press, seen } = fakePress({ look: () => ((looks += 1) < 5 ? COVERED : 'armed'), frames: [{ evaluateHandle: never }] });
+    const done = pressOnce(press);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(seen.presses).toEqual([1]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+  });
+
+  it.each([
+    ['in time', 200],
+    ['too late', 700],
+  ])('leaves no guard in a frame that answers %s, after a stop', async (_what, afterMs) => {
+    const stop = new Error('stop');
+    let stopped = false;
+    setTimeout(() => void (stopped = true), 100);
+    const { frame, state } = otherFrame(afterMs);
+    const { press } = fakePress({ frames: [frame] }, { halted: () => (stopped ? stop : null) });
+    const failed = expect(pressOnce(press)).rejects.toBe(stop);
+    await vi.advanceTimersByTimeAsync(2000);
+    await failed;
+    expect(state.listening).toBe(false);
   });
 
   it('ends the wait for a page that is busy with the press when the flow is stopped, with the press on record', async () => {

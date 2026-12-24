@@ -170,8 +170,7 @@ class Approach {
 }
 
 /** Why a press was kept from the page. */
-function whyWithheld(hit: Hit | null): string {
-  if (hit === null) return 'nothing on the page heard the press of the element, so it was not pressed';
+function whyWithheld(hit: Hit): string {
   const was = hit === 'disabled' ? 'disabled' : hit !== 'element' && hit.other ? `covered by ${named(hit.other)}` : 'hidden, moved or gone';
   return `the element was ${was} at the moment of the press, so it was not pressed`;
 }
@@ -190,9 +189,12 @@ export async function pressOnce(press: Press): Promise<boolean> {
     // both at once, as a click of Playwright: a timer of the page hardly has the time to bring something
     // under the pointer between them, and the button never stays down
     await inTime(press.loadMs, Promise.all([page.mouse.down(), page.mouse.up()]), halted);
-    // a page that does not say was left, or is busy with the press: in doubt it was made
+    // a page that does not say was left, or is busy with the press: in doubt it was made. So it was when nothing was heard
+    // though every frame is watched: a listener of the page itself took the press first
     const hit = await inTime(VERDICT_MS, guards.hit(), halted).catch(() => 'element' as const);
-    if (hit !== 'element' && halted() === null) {
+    if (hit !== 'element' && hit !== 'unheard' && halted() === null) {
+      // what no guard kept from the page may have acted, so nothing is tried after it
+      if (hit === 'unwatched') throw new Error('the press may have gone to a frame of the page that could not be watched');
       press.withheld();
       throw new Error(whyWithheld(hit));
     }

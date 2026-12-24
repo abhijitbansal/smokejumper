@@ -41,6 +41,8 @@ export async function inTime<T>(ms: number, work: Promise<T>, halted: () => Erro
 
 /** What a press hit: the element, or what is named; `disabled` is the element, which takes no press. */
 export type Hit = 'element' | 'disabled' | { other: string };
+/** No guard heard the press: a listener of the page took it first, or it went to a frame that has no guard. */
+export type Unheard = 'unheard' | 'unwatched';
 
 /**
  * Made in a frame of the page. `node` is what the press is for, the label of `control` when there is one, and null in a
@@ -57,6 +59,8 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
   const labels: Element[] = [...(box?.labels ?? [])];
   let point = at;
   let hit: Hit | null = null;
+  /** The press is over, or is not made: the guard is never armed again. */
+  let over = false;
 
   const twins = (): number => [...((target?.getRootNode() as ParentNode | undefined)?.querySelectorAll(target!.localName) ?? [])].filter((e) => e.isEqualNode(target)).length;
   /** No other element of the page was like the target when the guard was armed: one that is like it later is the same, drawn anew. */
@@ -98,6 +102,7 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
     event.stopImmediatePropagation();
   };
   function off(): void {
+    over = true;
     window.removeEventListener('pointermove', onMove, true);
     for (const type of EVENTS) window.removeEventListener(type, onPress, true);
   }
@@ -109,7 +114,7 @@ function guardPress(node: Node | null, { control, acts, at }: { control: Node | 
     where: () => point,
     /** Arms the guard when the pointer is on the element with nothing between, or `anyway`; else says what it is on. */
     arm(anyway: boolean): 'armed' | 'gone' | { other: string } {
-      if (element !== null && !element.isConnected) return 'gone';
+      if (over || (element !== null && !element.isConnected)) return 'gone';
       const seen = element === null || point === null ? 'element' : look(point);
       if (typeof seen === 'object' && !anyway) return seen;
       alone = twins() === 1;
@@ -126,19 +131,30 @@ const disarm = (guard: Guard): void => void guard.evaluate((g) => g.off()).catch
 
 /** The guards of one press: in the frame of its element, and in every other frame, which a press can go to as well. */
 export class Guards {
-  private readonly others = new Map<Frame, Guard | null>();
+  /** By frame, for the document it holds now; one that is not armed did not answer. */
+  private readonly others = new Map<Frame, { guard?: Guard; armed?: true }>();
+  private over = false;
   private constructor(
     private readonly page: Page,
     private readonly own: Guard,
     private readonly frame: Frame | null,
     private readonly holdsFrame: boolean,
-  ) {}
+  ) {
+    page.on('framenavigated', this.onNavigated);
+  }
 
   static async on(page: Page, at: ElementHandle, control: ElementHandle | null, point: Point | null): Promise<Guards> {
     const own = await at.evaluateHandle(guardPress, { control, acts: ACTS, at: point });
     const alone = page.frames().length === 1;
     return new Guards(page, own, alone ? page.mainFrame() : await at.ownerFrame(), !alone && (await own.evaluate((g) => g.holdsFrame)));
   }
+
+  /** The guard went with the document; the next look makes another. A new place in the same document counts as well. */
+  private readonly onNavigated = (frame: Frame): void => {
+    const guard = this.others.get(frame)?.guard;
+    if (guard) disarm(guard);
+    this.others.delete(frame);
+  };
 
   /** Where the pointer is in the frame of the element, or null when it is not known. */
   where(): Promise<Point | null> {
@@ -152,30 +168,39 @@ export class Guards {
 
   private async armOther(frame: Frame): Promise<void> {
     if (frame === this.frame || this.others.has(frame)) return;
-    this.others.set(frame, null);
-    const made = (async (): Promise<Guard> => {
+    const other: { guard?: Guard; armed?: true } = {};
+    this.others.set(frame, other);
+    const made = (async (): Promise<void> => {
       const nothing: JSHandle<null> = await frame.evaluateHandle(() => null);
       const guard = await nothing.evaluateHandle(guardPress, { control: null, acts: ACTS, at: null });
+      // the press can be over by now, and the frame can hold another document
+      if (this.over || this.others.get(frame) !== other) return disarm(guard);
+      other.guard = guard;
       await guard.evaluate((g) => g.arm(true));
-      return guard;
+      other.armed = true;
     })();
-    try {
-      this.others.set(frame, await inTime(FRAME_MS, made));
-    } catch {
-      made.then(disarm, () => undefined);
-    }
+    await inTime(FRAME_MS, made).catch(() => undefined);
   }
 
-  /** What the press hit, or null when nothing of it was heard. */
-  async hit(): Promise<Hit | null> {
+  async hit(): Promise<Hit | Unheard> {
     const own = await this.own.evaluate((g) => g.hit());
     if (own !== null) return own;
     if (this.holdsFrame) return 'element';
-    const heard = await Promise.all([...this.others.values()].map((guard) => guard?.evaluate((g) => g.hit()).catch(() => null)));
-    return heard.find((hit) => hit != null) ?? null;
+    const heard = await Promise.all(this.page.frames().map((frame) => (frame === this.frame ? null : this.heardIn(frame))));
+    return heard.find((hit) => hit !== null && hit !== 'unwatched') ?? (heard.includes('unwatched') ? 'unwatched' : 'unheard');
   }
 
+  private async heardIn(frame: Frame): Promise<Hit | 'unwatched' | null> {
+    const { guard, armed } = this.others.get(frame) ?? {};
+    if (!guard || !armed) return 'unwatched';
+    return inTime(FRAME_MS, guard.evaluate((g) => g.hit())).catch(() => 'unwatched' as const);
+  }
+
+  /** Nothing of the guards is left in the page, also of one that is still being made. */
   off(): void {
-    for (const guard of [this.own, ...this.others.values()]) if (guard !== null) disarm(guard);
+    this.over = true;
+    this.page.off('framenavigated', this.onNavigated);
+    disarm(this.own);
+    for (const { guard } of this.others.values()) if (guard) disarm(guard);
   }
 }
