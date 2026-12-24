@@ -480,7 +480,7 @@ export const tested = {
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, 12 crawled pages each. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named about 36, and the AI review none. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each. On two of the nine sites 0.4.0 saw one page only. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named about 36, and the AI review none. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */
