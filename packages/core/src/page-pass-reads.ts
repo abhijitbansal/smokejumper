@@ -133,7 +133,7 @@ export interface FullPageCapture {
   screenshotFull: string | undefined;
   screenshotParts: string[];
   frozenLog: RequestLogEntry[] | undefined;
-  /** the slices are of a box that scrolls inside the page */
+  /** a box scrolls inside the page: the full picture is its first screen, and slices are of the box */
   innerScroller?: true;
   /** where the slices stop short of the page */
   slicesEnd?: Slices['end'];
@@ -193,7 +193,8 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   const deadline = input.perf?.deadline;
   const short = deadline !== undefined && deadline - Date.now() < SCROLL_MIN_TIME_LEFT_MS;
   if (short) st.warnings.push(`the page was not scrolled or sliced for its full-page picture: under ${SCROLL_MIN_TIME_LEFT_MS / 1000} s of the run is left`);
-  const box = short ? null : await findScroller(st);
+  // looked for also when nothing is scrolled: a reader must know that the full picture of such a page is its first screen
+  const box = await findScroller(st);
   if (!short && !st.stalled) await scrollThrough(st, box, atAnEnd(input));
   if (st.stalled) return { screenshotFull, screenshotParts: taken.parts, frozenLog };
   const scrolledAway = movedTo(before, st.page.url());
@@ -209,7 +210,7 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   // again after the last picture: a timer, or a scroll of the slices, may have moved the page on while they were taken
   const away = movedTo(before, st.page.url());
   if (away !== undefined) return dropMoved(st, away, [...(screenshotFull === undefined ? [] : [screenshotFull]), ...taken.parts], frozenLog);
-  const boxed = box && taken.parts.length > 0 ? { innerScroller: true as const } : {};
+  const boxed = box ? { innerScroller: true as const } : {};
   return { screenshotFull, screenshotParts: taken.parts, frozenLog, ...boxed, ...(taken.end === undefined ? {} : { slicesEnd: taken.end }) };
 }
 

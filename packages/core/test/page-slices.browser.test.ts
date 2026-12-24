@@ -216,6 +216,26 @@ describe('the full-page picture and its slices', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  /** A frame a script puts into the page at the first scroll, so it is asked for while the frames are watched. */
+  const ADDED = (style: string) =>
+    `<script>addEventListener('scroll', () => { const frame = document.createElement('iframe'); frame.src = '/frame'; frame.style.cssText = '${style};width:300px;height:200px'; document.body.append(frame); }, { once: true })</script>`;
+
+  it.each([
+    ['stands left of the page', 'position:absolute;left:-9999px;top:0'],
+    ['stands above the page', 'position:absolute;left:0;top:-9999px'],
+    ['is fully see-through', 'position:absolute;left:0;top:0;opacity:0'],
+  ])('waits for no frame that %s', async (_name, style) => {
+    const { result, runDir } = await pass({ ...page(`${block(3000)}${ADDED(style)}${RED_LATER}`), ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).not.toEqual([255, 0, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  // positive control for the three above: the same frame on the page is waited for
+  it('waits for a frame a script adds on the page', async () => {
+    const { runDir } = await pass({ ...page(`${block(3000)}${ADDED('position:absolute;left:0;top:0')}${RED_LATER}`), ...silent });
+    expect(topLeft(join(runDir, 'screenshots/test@1440-part2.png'))).toEqual([255, 0, 0]);
+  });
+
   it('waits for no frame at a width that gets no slices', async () => {
     const framedPage = page(`${block(3000)}${lazyFrame('display:block')}${RED_LATER}`);
     const { result, runDir } = await pass({ ...framedPage, ...silent }, { width: 768, key: 'test@768', runWidths: [375, 768, 1440] });
@@ -299,6 +319,17 @@ describe('the full-page picture and its slices', () => {
     expect(result.page.slicesEnd).toEqual({ at: 4500, of: 8710 });
     expect(asked(server)).toContain('/foot.gif');
     expect(left).toBe(0);
+  });
+
+  // a reader of the report must know that the full-page picture of such a page is its first screen
+  it.each([
+    ['at a width that gets no slices', { width: 768, key: 'test@768', runWidths: [375, 768, 1440] }],
+    ['when too little of the run is left to slice it', { perf: { thresholds: DEFAULT_PERF, widest: true, deadline: Date.now() + 29_000 } }],
+  ])('marks a page that scrolls inside a box %s', async (_name, over) => {
+    const { result } = await pass(shell(), over);
+    expect(result.page.screenshotFull).toBeDefined();
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(result.page.innerScroller).toBe(true);
   });
 
   /** A box of `width` px and 900 px high that holds `content` px, and `below` px of page under it. */

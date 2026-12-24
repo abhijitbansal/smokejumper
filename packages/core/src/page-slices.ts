@@ -129,7 +129,9 @@ async function inScrolledPart(box: Scroller, frame: Frame, reached: number): Pro
       const node = held as Element;
       const at = node.getBoundingClientRect();
       const offset = scroller ? scroller.scrollTop - scroller.getBoundingClientRect().top : window.scrollY;
-      return node.checkVisibility({ visibilityProperty: true }) && at.width > 1 && at.height > 1 && at.top + offset < bottom;
+      // a frame for tracking or sign-in often stands off the page to the left or above it, or is fully see-through
+      const onPage = at.right + window.scrollX > 0 && at.bottom + offset > 0;
+      return node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && at.width > 1 && at.height > 1 && onPage && at.top + offset < bottom;
     },
     { scroller: box, bottom: reached },
   );
