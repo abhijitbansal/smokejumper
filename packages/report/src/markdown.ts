@@ -363,8 +363,16 @@ function failing(report: Report): string {
   return must === 0 ? plural(gating, 'gating finding') : `${COPY.verdict.mustFixOnly(must)} (${plural(gating, 'finding')})`;
 }
 
-/** The bold sentence that opens the summary, by the verdict and the cause. */
+/**
+ * The bold sentence that opens the summary, by the verdict and the cause. An incomplete run says after it that journeys of
+ * draft specs failed: its sentence is about why it is incomplete.
+ */
 function leadSentence(report: Report, verdict: Verdict): string {
+  const journeys = verdict === 'INCOMPLETE' ? draftJourneys(report) : null;
+  return journeys === null ? verdictSentence(report, verdict) : `${verdictSentence(report, verdict)} ${journeys}`;
+}
+
+function verdictSentence(report: Report, verdict: Verdict): string {
   const s = report.summary;
   if (s.exitCode === 2) {
     const found = s.gating > 0 ? failing(report) : 'No gating findings';

@@ -86,6 +86,21 @@ describe('a run that passed though journeys of draft specs failed', () => {
     expect(leadOf(r).startsWith('**No gating findings.**')).toBe(true);
   });
 
+  // the verdict sentence of such a run says why it is incomplete, so the failed journeys stand on a line of their own
+  it.each([2, 3] as const)('names the failed journeys of drafts under an incomplete verdict too, on the page and in summary.md (exit %i)', (exitCode) => {
+    const r = exitWith(journeys(2), exitCode);
+    const sentence = '2 journeys failed; they are drafts, so they do not count yet.';
+    expect(sentenceOf(r)).not.toContain('journeys failed'); // control: the verdict sentence is that of the incomplete run
+    expect(textOf(/<p class="cause" data-field="draft-journeys">(.*?)<\/p>/s.exec(healthBlock(ctxOf(r)))?.[1] ?? '')).toBe(sentence);
+    const lead = renderMarkdown(r).split('\n').find((text) => text.includes(' Run against ') || text.includes(' Crawl of '))!;
+    expect(lead).toContain(`** ${sentence} `);
+    expect(lead).not.toContain('Passed.');
+  });
+
+  it.each([0, 1, 3] as const)('has no such line where the verdict sentence says them or the run failed (exit %i)', (exitCode) => {
+    expect(healthBlock(ctxOf(exitWith(journeys(exitCode === 3 ? 0 : 2), exitCode)))).not.toContain('draft-journeys');
+  });
+
   it('keeps the sentence of a run that failed', () => {
     const r = exitWith(journeys(2), 1);
     expect(sentenceOf(r)).not.toContain('journeys failed');

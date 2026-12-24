@@ -17,10 +17,19 @@ function areAllOfTheRun(report: Report, drafts: number): boolean {
   return ran.length === drafts && ran.every((s) => s.status === 'draft');
 }
 
-/** On a run that passed: the sentence that says journeys of draft specs failed, or null when the report counts none. */
+/**
+ * The sentence that says journeys of draft specs failed, or null when the report counts none. A passed run opens with it; an
+ * incomplete one adds it under the sentence that says why (`journeysLine`).
+ */
 export function draftJourneys(report: Report): string | null {
   const failed = countOf(report.summary.draftFailures?.journeys);
   return failed === 0 ? null : COPY.verdict.draftJourneys(failed);
+}
+
+/** The same sentence as a line of its own, for an incomplete run; empty when the report counts none. */
+export function journeysLine(report: Report): string {
+  const failed = draftJourneys(report);
+  return failed === null ? '' : line('draft-journeys', failed);
 }
 
 /**
