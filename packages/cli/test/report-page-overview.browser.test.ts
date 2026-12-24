@@ -387,17 +387,6 @@ describe('the Overview of report.html after the finish review', () => {
 });
 
 /**
- * The reference report as the fold tests measure it. A page that did not load stands first in the fix list, so its route is
- * marked high here: the measured first card holds a criticality chip, the taller of the two shapes of a card.
- */
-function measuredReport(name: Parameters<typeof referenceReport>[0]): ReturnType<typeof referenceReport> {
-  const { report, extras } = referenceReport(name);
-  if (name !== 'buggy-shop') return { report, extras };
-  const specs = (extras.specs ?? []).map((s) => (s.route === '/slow' ? { ...s, criticality: 'high' as const } : s));
-  return { report, extras: { ...extras, specs } };
-}
-
-/**
  * Task 15: the built page of each reference report, measured. These are the acceptance rule of the redesign (spec 8.8): the first screen
  * holds the verdict and the first fix at 1280 and at 390, on the reports whose extras hold the spec fields, the run facts and the limits
  * (10 tags, a 1000-character summary). A fold test is never loosened: when one fails, the layout in css.ts or theme.ts is what changes.
@@ -409,7 +398,7 @@ describe('the first screen of the reference reports', () => {
   beforeAll(async () => {
     browser = await connectBrowser();
     for (const name of NAMES) {
-      const { report, extras } = measuredReport(name);
+      const { report, extras } = referenceReport(name);
       servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-ref-${name}-`), report, extras) }));
     }
   });
@@ -564,7 +553,7 @@ describe('the first screen when the verdict is explained', () => {
   beforeAll(async () => {
     browser = await connectBrowser();
     for (const name of [...NAMES, 'two-long'] as const) {
-      const { report, extras } = measuredReport(name === 'two-long' ? 'buggy-shop' : name);
+      const { report, extras } = referenceReport(name === 'two-long' ? 'buggy-shop' : name);
       const statements = name === 'two-long' ? LONG : ['The total is the sum of the lines'];
       const explained: Report = {
         ...report,

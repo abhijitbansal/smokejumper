@@ -6052,7 +6052,8 @@
     },
     {
       "route": "/slow",
-      "purpose": "Planted case, a page whose response never finishes loading."
+      "purpose": "Planted case, a page whose response never finishes loading.",
+      "criticality": "high"
     }
   ],
   "perf": {
