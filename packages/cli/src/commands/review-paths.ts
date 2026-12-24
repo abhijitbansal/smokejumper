@@ -1,6 +1,6 @@
-import { lstat, realpath } from 'node:fs/promises';
-import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
-import { showHiddenCharacters, type Report } from '@smokejumper/core';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { FULL_PAGE_MAX_HEIGHT, pngHeight, showHiddenCharacters, type Report } from '@smokejumper/core';
 import { plainLine } from '../text';
 
 export const UNSAFE_PATH = 'unsafe path in report.json';
@@ -139,3 +139,27 @@ export function siteValue(text: string): string {
   const one = plainLine(showHiddenCharacters(text)).replace(/`/g, "'");
   return `\`${one.trim() === '' ? '(empty)' : one}\``;
 }
+
+/** `file` when the pack may name it and it is a file of the run. */
+export async function fileOfRun(runDir: string, realRunDir: string, file: string | undefined, kind: 'screenshot' | 'snapshot'): Promise<string | undefined> {
+  const named = checkNamedPath(file, kind);
+  if (named === undefined || !('path' in named) || (await resolvesOutsideRun(realRunDir, runDir, named.path))) return undefined;
+  return (await stat(join(runDir, named.path)).then((s) => s.isFile(), () => false)) ? named.path : undefined;
+}
+
+/** The full picture of a page pass and, when it is cut at the limit of such a picture, how much of the page it holds. */
+export interface WholePicture {
+  file: string;
+  top?: number;
+}
+
+/** `file` as the full picture of a page; `undefined` when it is not a file of the run or its height cannot be read. */
+export async function wholePicture(runDir: string, realRunDir: string, file: string | undefined): Promise<WholePicture | undefined> {
+  const named = await fileOfRun(runDir, realRunDir, file, 'screenshot');
+  const height = named === undefined ? undefined : await pngHeight(join(runDir, named));
+  if (named === undefined || height === undefined) return undefined;
+  return height < FULL_PAGE_MAX_HEIGHT ? { file: named } : { file: named, top: FULL_PAGE_MAX_HEIGHT };
+}
+
+/** What the full picture is called: "whole page" only where it is one. */
+export const wholeLabel = (top: number | undefined): string => (top === undefined ? 'whole page' : `the top ${top} px in one picture`);

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerSchema, savedPageText, type Finding, type PageResult, type Report } from '@smokejumper/core';
@@ -264,6 +264,22 @@ describe('a picture job says how much of a page its pictures do not show', () =>
     expect(await said({}, { [`${stem}.png`]: 812 })).toBe('There may be more of the page below the screen.');
   });
 
+  // a report is input: an end it claims is quoted only when the listed pictures bear it out
+  it.each([
+    ['whose end its pictures do not reach', { ...parts, slicesEnd: { at: 9999, of: 20_000 } }],
+    ['with a slice left out of its list', { ...parts, screenshotParts: [`${stem}-part1.png`, `${stem}-part3.png`], slicesEnd: { at: 3600, of: 5000 } }],
+    ['of a box whose end is past all of its pictures', { ...parts, innerScroller: true as const, slicesEnd: { at: 3601, of: 5000 } }],
+  ])('says no height for a page %s', async (_name, over) => {
+    expect(await said(over, partHeights(5000))).toBe('There may be more of the page below the last slice.');
+  });
+
+  it.each([
+    ['of the document', {}, 3600],
+    ['of a box, which its pictures overlap', { innerScroller: true as const }, 3000],
+  ])('says where the slices %s end when the pictures bear it out', async (_name, over, at) => {
+    expect(await said({ ...parts, ...over, slicesEnd: { at, of: 5000 } }, partHeights(5000))).toBe(`The slices show the top ${at} px of a page 5000 px high: the last ${5000 - at} px are not shown.`);
+  });
+
   it('says only that there may be more below the slices of a box that scrolls inside the page', async () => {
     expect(await said({ ...parts, innerScroller: true }, partHeights(812))).toBe('There may be more of the page below the last slice.');
   });
@@ -285,11 +301,11 @@ describe('a picture job names every picture of a long page', () => {
   const stem = 'screenshots/long@375';
   const partsOf = (n: number): string[] => Array.from({ length: n }, (_v, i) => `${stem}-part${i + 1}.png`);
 
-  /** A run of `/long` at 375 px with the screen, the whole page and `n` slices, all of them files of the run. */
-  async function long(n: number, over: Partial<PageResult> = {}) {
+  /** A run of `/long` at 375 px with the screen, the full picture and `n` slices, all of them files of the run. */
+  async function long(n: number, over: Partial<PageResult> = {}, fullHeight = 12_000) {
     const p = await project(report([pg('/long', 375, { screenshotFull: `${stem}-full.png`, screenshotParts: partsOf(n), ...over })]));
     await writeFile(join(p.dir, `${stem}.png`), png(812));
-    await writeFile(join(p.dir, `${stem}-full.png`), png(12_000));
+    await writeFile(join(p.dir, `${stem}-full.png`), png(fullHeight));
     for (const file of partsOf(n)) await writeFile(join(p.dir, file), png(1200));
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
@@ -297,9 +313,12 @@ describe('a picture job names every picture of a long page', () => {
   }
   const pictures = (md: string): string[] => md.split('\n').filter((line) => /^ {2}- (screen|part\d+|whole page): /.test(line));
 
-  it('lists ten slices and the whole page, in order', async () => {
+  // one picture of a long page is too small to read once scaled: the slices show the order and the spacing
+  it('lists ten slices in order, and no picture of the whole page', async () => {
     const { job } = await long(10);
-    expect(pictures(job)).toEqual([`  - screen: ${stem}.png`, ...partsOf(10).map((file, i) => `  - part${i + 1}: ${file}`), `  - whole page: ${stem}-full.png`]);
+    expect(pictures(job)).toEqual([`  - screen: ${stem}.png`, ...partsOf(10).map((file, i) => `  - part${i + 1}: ${file}`)]);
+    expect(job).not.toContain('whole page`');
+    expect(job).not.toContain('long@375-full.png');
   });
 
   it('names no part that no page has', async () => {
@@ -308,9 +327,18 @@ describe('a picture job names every picture of a long page', () => {
     expect(job).toContain('as many `part` pictures as are listed under it');
   });
 
-  it('names the whole page in pack.md too, beside the slices', async () => {
-    const { pack } = await long(2);
-    expect(pack).toContain(`    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png\n    - whole page, in the same folder: long@375-full.png\n`);
+  it.each([
+    [11_999, 'whole page'],
+    [12_000, 'the top 12000 px in one picture'],
+  ])('names the full picture of %i px in pack.md as "%s"', async (height, label) => {
+    const { pack } = await long(2, {}, height);
+    expect(pack).toContain(`    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png\n    - ${label}, in the same folder: long@375-full.png\n`);
+  });
+
+  it('names no full picture of a page that scrolls inside a box, whose picture is its first screen', async () => {
+    const { pack } = await long(2, { innerScroller: true }, 812);
+    expect(pack).toContain('long@375-part2.png');
+    expect(pack).not.toContain('long@375-full.png');
   });
 
   it('names no whole page that is a link out of the run', async () => {
@@ -329,6 +357,15 @@ describe('a picture job names every picture of a long page', () => {
   ])('says where the slices of %s end and how high it is', async (_name, over, n, line) => {
     const { job } = await long(n, over);
     expect(job).toContain(`  - ${line}\n`);
+  });
+
+  it('names no page text that is not a file of the run', async () => {
+    const p = await project(report([pg('/long', 375, { snapshot: 'snapshots/long@375.yml' })]));
+    await rm(join(p.dir, 'snapshots/long@375.yml'), { force: true });
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+    const job = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
+    expect(job).toContain('  - screen: screenshots/long@375.png\n');
+    expect(job).not.toContain('long@375.yml');
   });
 
   it('asks to look in the page text before an area is called empty, and names that file', async () => {

@@ -317,9 +317,13 @@ function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
   }
 }
 
-/** Each finding's route is a route of the run and its viewport, when given, a width of it. */
+/**
+ * Each finding's route is a route of the run and its viewport, when given, a width of it. A route of `alsoOn` counts as a
+ * page with the fault, so it is one the pack showed; a pack of invariants only holds no route and says nothing here.
+ */
 function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
   let badRoute = false;
+  const shown = ctx.pack?.routes.map((r) => r.route) ?? [];
   findings.forEach((item: unknown, index) => {
     const f = (typeof item === 'object' && item !== null ? item : {}) as { route?: unknown; alsoOn?: unknown; viewport?: unknown };
     const notOfRun = (path: string, route: unknown) => {
@@ -328,7 +332,16 @@ function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found
       found.push({ group: 'findings', index, text: `findings[${index}].${path}: ${JSON.stringify(route)} is not a route of this run` });
     };
     notOfRun('route', f.route);
-    if (Array.isArray(f.alsoOn)) f.alsoOn.forEach((route: unknown, i) => notOfRun(`alsoOn[${i}]`, route));
+    const notShown = (path: string, route: unknown) => {
+      if (shown.length === 0 || typeof route !== 'string' || !ctx.routes.includes(route) || shown.includes(route)) return;
+      found.push({ group: 'findings', index, text: `findings[${index}].${path}: ${JSON.stringify(route)} is not a route of the pack` });
+    };
+    if (Array.isArray(f.alsoOn)) {
+      f.alsoOn.forEach((route: unknown, i) => {
+        notOfRun(`alsoOn[${i}]`, route);
+        notShown(`alsoOn[${i}]`, route);
+      });
+    }
     if (typeof f.viewport === 'number' && Number.isInteger(f.viewport) && f.viewport >= 1 && !ctx.widths.includes(f.viewport)) {
       found.push({ group: 'findings', index, text: `findings[${index}].viewport: ${f.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})` });
     }

@@ -16,7 +16,7 @@ import { siteValue } from './review-paths';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
-import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
+import { buildJudgeSection, judgedPictures, readPackedJudge, type PackedJudge } from './review-judge';
 import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
@@ -653,7 +653,8 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   // pack.md names the slices too, with --no-visual as well; a judge-only pack has no route
   const pictures = await pagePictures(plan.linked.report, pack, cut);
   const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
-  const whole = jobs.length > 0 ? { ...pack, visualJobs: jobs.map(jobRecord) } : pack;
+  const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
+  const whole = jobs.length > 0 ? { ...checked, visualJobs: jobs.map(jobRecord) } : checked;
   const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
   const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared)] as const);
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)

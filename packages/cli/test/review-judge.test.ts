@@ -294,6 +294,19 @@ describe('the pack with an invariants section', () => {
     expect(md).toContain(`- Whole page, 1440 px wide: ${join(RUN_DIR, 'screenshots/cart@1440-full.png')}\n- Whole page, 375 px wide: ${join(RUN_DIR, 'screenshots/cart@375-full.png')}\n`);
   });
 
+  it('names no whole page of a page that scrolls inside a box, and says of a cut picture how much it shows', () => {
+    const base = pagesReport();
+    const wide = { ...(base.pages[0] as Report['pages'][number]), screenshotFull: 'screenshots/cart@1440-full.png', innerScroller: true as const };
+    const judged = input('cart', { screenshot: 'screenshots/cart@1440.png' });
+    const pack = buildReviewPack({ ...base, pages: [wide], judgeInputs: [judged] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    expect(pack.invariants[0]).not.toHaveProperty('screenshotFull');
+
+    const [entry] = pack.invariants;
+    const cut = { ...pack, invariants: [{ ...entry!, screenshotFull: join(RUN_DIR, 'screenshots/cart@1440-full.png'), screenshotFullTop: 12_000 }] };
+    expect(renderPackMarkdown(cut)).toContain(`- The top 12000 px in one picture: ${join(RUN_DIR, 'screenshots/cart@1440-full.png')}\n`);
+    expect(renderPackMarkdown(cut)).not.toContain('Whole page');
+  });
+
   it('claims no second picture for an entry with one', () => {
     const pack = packOf();
     expect(pack.invariants[0]).not.toHaveProperty('narrow');

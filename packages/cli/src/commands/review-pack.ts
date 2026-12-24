@@ -8,7 +8,7 @@ import { codeFindingLines, renderCodeFinding, splitShared, type CodeFindingLine 
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
-import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
+import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 
@@ -535,7 +535,7 @@ function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualP
       const screen = `  - ${width} px: ${abs(file)}`;
       // the slices stand beside the screenshot: their names are enough, and the folder is not said three times more
       const full = byWidth.get(width)?.full;
-      const whole = full === undefined ? [] : [`    - whole page, in the same folder: ${basename(full)}`];
+      const whole = full === undefined ? [] : [`    - ${wholeLabel(full.top)}, in the same folder: ${basename(full.file)}`];
       return at === undefined ? [screen, ...whole] : [screen, `    - further down, from the top, in the same folder: ${at.parts.map((part) => basename(part)).join(', ')}`, ...whole, `    - ${at.below}`];
     }),
   ];
