@@ -87,7 +87,6 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
       filter: () => locator,
       and: () => locator,
       count: async () => (element === undefined ? 0 : 1),
-      ariaSnapshot: async () => '- heading "Account"',
       evaluate: async (read: (n: unknown, words: string) => unknown, arg?: unknown) => (typeof arg === 'string' ? read(node, arg) : ['element', false]),
       evaluateHandle: async (read: (n: unknown) => unknown) => {
         const value = read(node);
@@ -121,6 +120,8 @@ function fakePage(elements: Record<string, Element>, loads: Record<string, Load>
     up: async () => undefined,
   };
   const page = {
+    ariaSnapshot: async () => '- heading "Account"',
+    evaluate: async () => false,
     ...pageOfOneFrame(mouse),
     context: () => context,
     url: () => at,
