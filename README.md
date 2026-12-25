@@ -111,14 +111,14 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.6.0
 
-- **Score: 71 of 100 on the same nine public sites, no better than 0.5.0,** which got 72 when both were judged again side by side. We tuned on these sites, so expect less elsewhere: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **Score: 71 of 100, no better than 0.5.0,** which got 72 in the same sitting. We tuned on these nine sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
 - **It finds fewer of the known problems there:** 57 of 100, 65 before. The AI review makes fewer suggestions, and more of them are useful: 67 of 100, 60 before.
-- **On four other sites it had never seen,** 11 or 12 of 18 "Must fix" rows were real (7 or 8 different faults) and 4 were false. Of the AI suggestions 45 of 100 were real. A fifth site turned the browser away, and the tool wrongly called that a broken page.
-- **New: a summary on top of the report.** After an AI review your agent writes up to 5 bullets: what was found and what to do first. It never changes pass or fail. It can leave out or overstate a problem, so read the list below it too.
+- **On four sites it had never seen,** 11 or 12 of 18 "Must fix" rows and 45 of 100 AI suggestions were real; 4 rows were false. A fifth site refused the browser and was wrongly called broken.
+- **New: a summary on top of the report.** After an AI review your agent writes what was found and what to do first. It can leave out or overstate a problem, so read the list too.
 - **New: see what a suggestion is about.** It shows its screenshot, with a box round the text when the tool is sure of the place.
 - **New:** each screenshot on the Routes tab names its screen width, counts are links to the findings, and one button opens the file to send.
 - **Fixed: one fault, one row.** A browser message that repeats on every page is one problem with its pages, and five or more dead links on the same page are one card.
-- **Fixed: three kinds of false failure:** a report-only security policy, a script or stylesheet of another site that fails once and then loads, and a row of cards that moves sideways while you scroll.
+- **Fixed: false failures** from a report-only security policy, from another site's script or stylesheet that fails once and then loads, and from a row of cards that moves sideways while you scroll.
 - **Fixed: runs that hang.** A page that cannot be closed no longer holds the whole run, and a page that answers with nothing no longer waits 10 s.
 - **New: check a review before it is saved.** `smokejumper review --ingest <file> --check` writes nothing and shows findings that may be one problem.
 - **New: hide a cookie notice.** `capture.hide` in the config leaves boxes out of the full-page pictures. The checks still see them.

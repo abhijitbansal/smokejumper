@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0** or **New in 0.5.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0** or **New in 0.6.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -144,6 +144,13 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 - A page over the load limit is loaded a second time and fails only when it is over both times. The second load sends only `GET` and `HEAD`.
 - Accessibility problems that one change would fix are one row. A contrast finding says what was measured and what is needed.
 
+**New in 0.6.0.**
+
+- One fault is one row: a browser message that names the page it was written on is one problem with its pages, and five or more dead links on the same page are one card.
+- Three things no longer fail a run: a browser message about a report-only security policy, a script or stylesheet of another site that fails once and then loads, and a row of cards that moves sideways while the page scrolls.
+- `layout` also points out a page whose data calls came back empty and that says nothing about it.
+- A page that cannot be closed, or that answers a navigation with nothing, no longer holds the run.
+
 Reference: [checks.md](checks.md).
 
 ## 8. The report
@@ -174,6 +181,14 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 - When an AI reviewed the pages, the Overview shows its three strongest suggestions under that list, marked advisory. A finding can say what a visitor loses.
 - The Review tab folds its `low` findings under `Small things`.
 
+**New in 0.6.0.**
+
+- After an AI review, a short summary stands on top: what was found and what to do first. It can leave out or overstate a problem, so read the list too.
+- A suggestion shows its screenshot, with a box round the text when the tool is sure of the place.
+- On the Routes tab each screenshot names its screen width, and counts are links to the findings.
+- A button at the top opens the one file to send, and says how large it is and what it holds.
+- `capture.hide` in the config leaves boxes, such as a cookie notice, out of the full-page pictures. The checks still see them.
+
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
 ## 9. AI review and analysis: `review` and `analyze`
@@ -195,6 +210,12 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `review --ingest` takes several answer files and merges them. `review` and `analyze` say what they attached.
 - The packs are much shorter, and a full-page picture is taken after the page was scrolled, so lazy content is in it.
 - A spec rule is judged on a narrow screen as well as a wide one and passes only when it holds in both.
+
+**New in 0.6.0.**
+
+- `review --ingest <file> --check` checks an answer without writing anything, lists the problems of the code checks with their ids, and shows findings that may be one problem.
+- The answer may hold a `summary` of up to 5 bullets for the top of the report.
+- The pack holds as many routes as `--max-pages` says, and slices of a wide page go to 12,000 px (7,000 before).
 
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 
