@@ -42,6 +42,17 @@ describe('what covers the page of a journey', () => {
     expect(note).not.toContain(token);
   });
 
+  it('masks a token that the end of the shown words would cut in two', async () => {
+    const token = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+    const note = await noteOf(`${TEXT}<div id="x" role="dialog" style="${OVER}">Welcome back to the shop, your own token is ${token}</div>`);
+    expect(note).toContain('Welcome back to the shop');
+    expect(note).not.toContain('a1B2c3');
+  });
+
+  it('puts the name of a box on one line', async () => {
+    expect(await noteOf(`${TEXT}<div role="dialog" aria-label="Join\n  our list" style="${OVER}">Mail</div>`)).toBe('; the page is covered by <div> "Join our list"');
+  });
+
   it.each([
     ['a page with nothing over it', TEXT],
     ['a fixed header', `<header style="position:fixed;inset:0 0 auto 0;height:60px">Shop</header>${TEXT}`],

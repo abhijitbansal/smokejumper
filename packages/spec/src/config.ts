@@ -369,7 +369,7 @@ function isClosed(text: string): boolean {
 const hiddenSelector = z
   .string()
   .max(200)
-  .regex(/^[^{}<\\@]+$/, 'must be a CSS selector, without { } < @ and backslash')
+  .regex(/^[^{}<\\@\r\n\f]+$/, 'must be a CSS selector on one line, without { } < @ and backslash')
   .refine((text) => text.trim() !== '' && !text.includes('/*'), 'must be a CSS selector, without a comment')
   // an open bracket or quote would take in the rules of the selectors after it
   .refine((text) => isClosed(text), 'must be a CSS selector that closes each bracket and quote it opens');

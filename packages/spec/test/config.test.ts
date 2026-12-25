@@ -60,7 +60,7 @@ describe('resolveConfig', () => {
 
   it('capture.hide takes CSS selectors, and nothing that would end the rule they are put in', () => {
     expect(resolve({ capture: { hide: ['#cookie-bar', '[aria-label="Cookies, please"]'] } }).capture.hide).toEqual(['#cookie-bar', '[aria-label="Cookies, please"]']);
-    for (const bad of ['', '  ', 'p{color:red}', 'a}', '@import "x"', 'a /* b', 'a<b', 'p:is(', 'a[b', 'a)', '[a="b]', 'a\\']) {
+    for (const bad of ['', '  ', 'p{color:red}', 'a}', '@import "x"', 'a /* b', 'a<b', 'p:is(', 'a[b', 'a)', '[a="b]', 'a\\', '[a="b\nc"]']) {
       expect(() => resolve({ capture: { hide: [bad] } }), bad).toThrow(/invalid config key "capture\.hide/);
     }
   });

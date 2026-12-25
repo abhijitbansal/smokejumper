@@ -519,7 +519,7 @@
               {
                 "type": "string",
                 "maxLength": 200,
-                "pattern": "^[^{}<\\\\@]+$"
+                "pattern": "^[^{}<\\\\@\\r\\n\\f]+$"
               },
               {
                 "type": "string",

@@ -26,8 +26,9 @@ function boxOverWindow(): string | null {
   // a backdrop and its dialog are two boxes: the dialog is the one with words
   const shown = boxes.find((el) => el.matches(DIALOG)) ?? boxes.find((el) => words(el) !== '') ?? (boxes[0] as Element);
   const id = shown.id === '' ? '' : ` id="${shown.id}"`;
-  const said = shown.getAttribute('aria-label') ?? words(shown);
-  return `<${shown.localName}${id}>${said === '' ? '' : ` "${said.slice(0, 60)}"`}`;
+  const said = (shown.getAttribute('aria-label') ?? words(shown)).replace(/\s+/g, ' ').trim();
+  // cut far above what is shown: the text is masked first, and a token cut in two is not seen as one
+  return `<${shown.localName}${id}>${said === '' ? '' : ` "${said.slice(0, 5000)}"`}`;
 }
 
 /** What an error adds when a box covers the page, such as a full-page advert; empty when none does, or the page cannot say. */
