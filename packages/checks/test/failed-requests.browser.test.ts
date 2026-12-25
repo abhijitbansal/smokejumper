@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fingerprint } from '@smokejumper/core';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { failedRequests } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
@@ -51,6 +51,61 @@ describe('failed-requests check', () => {
 
   const run = (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) =>
     env.run({ path: `/failed-requests/${path}`, checks: [failedRequests], ...extra });
+
+  describe('a script or stylesheet of another site that answers with a server error', () => {
+    /** How often each address was asked for. */
+    const asked = new Map<string, number>();
+    let flaky: TestServer;
+    let own: Env;
+    beforeAll(async () => {
+      /** Answers 503 the first `times` times it is asked, and then the file. */
+      const busy = (path: string, times: number, type = 'text/javascript'): [string, RouteHandler] => [path, (req, res) => {
+        const n = (asked.get(path) ?? 0) + 1;
+        asked.set(path, n);
+        return (n <= times ? respond.status(503) : respond.text(200, '', type))(req, res);
+      }];
+      flaky = await startServer({ routes: Object.fromEntries([busy('/once.js', 1), busy('/once.css', 1, 'text/css'), busy('/down.js', 99), busy('/api-once.js', 1), ['/cut.js', (req, res) => {
+        const n = (asked.get('/cut.js') ?? 0) + 1;
+        asked.set('/cut.js', n);
+        if (n > 1) req.socket.destroy();
+        else respond.status(503)(req, res);
+      }]]) });
+      const page = (name: string, tag: string): [string, RouteHandler] => [`/failed-requests/${name}.html`, respond.html(`<!doctype html><html lang="en"><head><title>t</title>${tag}</head><body><h1>Page</h1></body></html>`)];
+      const script = (path: string): string => `<script src="${flaky.url}${path}"></script>`;
+      own = await createEnv({
+        routes: Object.fromEntries([
+          page('clean-busy-once', `${script('/once.js')}<link rel="stylesheet" href="${flaky.url}/once.css">`),
+          page('trigger-down', script('/down.js')),
+          page('trigger-api-origin', script('/api-once.js')),
+          page('trigger-cut', script('/cut.js')),
+        ]),
+      });
+    });
+    afterAll(() => Promise.all([own.close(), flaky.close()]));
+    const gates = async (name: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => {
+      const r = await own.run({ path: `/failed-requests/${name}.html`, checks: [failedRequests], ...extra });
+      return [r.warnings, r.findings.map((f) => [f.target.replace(/^GET [^/]+/, ''), f.gating, f.message.includes('(not gating: the other site gave the file when it was asked again)')]).sort()];
+    };
+
+    it('is advice when the file comes at the second request', async () => {
+      expect(await gates('clean-busy-once')).toEqual([[], [['/once.css 503', false, true], ['/once.js 503', false, true]]]);
+    });
+
+    it('fails the run when the file does not come at the second request either', async () => {
+      expect(await gates('trigger-down')).toEqual([[], [['/down.js 503', true, false]]]);
+      expect(asked.get('/down.js')).toBe(2);
+    });
+
+    it('fails the run when the host is one the config names as its own', async () => {
+      expect(await gates('trigger-api-origin', { apiOrigins: [flaky.url] })).toEqual([[], [['/api-once.js 503', true, false]]]);
+      expect(asked.get('/api-once.js')).toBe(1);
+    });
+
+    it('fails the run when the second request gets no answer', async () => {
+      expect(await gates('trigger-cut')).toEqual([[], [['/cut.js 503', true, false]]]);
+      expect(asked.get('/cut.js')).toBe(2);
+    });
+  });
 
   it('flags a 404 image as medium and gating', async () => {
     const r = await run('trigger-image-404.html');
