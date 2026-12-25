@@ -197,6 +197,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOf
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),
+    ...(s.site ? { site: s.site } : {}),
     looked: judged.looked,
     startedAt,
     durationMs: Date.now() - started,

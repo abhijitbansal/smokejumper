@@ -344,6 +344,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
     ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     ...(meta.app !== undefined ? { app: meta.app } : {}),
+    ...(outcome.site !== undefined ? { site: outcome.site } : {}),
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
     ...(meta.asked !== undefined ? { asked: boundedAsked(meta.asked) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),

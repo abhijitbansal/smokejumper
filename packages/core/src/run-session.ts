@@ -71,6 +71,7 @@ export interface RunSession {
   budgetExhausted: boolean;
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
+  site: RunOutcome['site'];
   keyOwners: Map<string, string>;
   /** The origins that carry the http options (D154): a page of a spec that names another site's URL gets none. */
   trustedOrigins: Set<string>;
@@ -111,6 +112,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     robotsLinks: new Set(),
     budgetExhausted: false,
     appVersion: undefined,
+    site: undefined,
     keyOwners: new Map(),
     trustedOrigins: new Set([new URL(plan.baseURL).origin]),
     movedFrom: new Set(),

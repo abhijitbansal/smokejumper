@@ -87,6 +87,46 @@ describe('the header names what was scanned, right under the title', () => {
   });
 });
 
+describe('the header shows the site: its icon, its title and its tagline (D543)', () => {
+  const withSite = (site: Report['run']['site']): string => {
+    const base = withBase('https://shop.test');
+    return headerOf(renderHtml({ ...base, run: { ...base.run, ...(site === undefined ? {} : { site }) } }));
+  };
+  const lineOf = (head: string): string | undefined => /<p class="site" data-part="site"[^>]*>([\s\S]*?)<\/p>/.exec(head)?.[1];
+
+  it('has the icon in front of the address, as decoration, and the words of the site in quotes under it', () => {
+    const head = withSite({ title: 'Acme Shop', tagline: 'Tools for small teams.', icon: 'screenshots/site-icon.png' });
+    expect(head).toContain('<img class="site-icon" src="screenshots/site-icon.png" alt="" width="24" height="24">');
+    expect(head.indexOf('site-icon')).toBeLessThan(head.indexOf('scanned-url'));
+    expect(textOf(lineOf(head) ?? '')).toBe('“Acme Shop” “Tools for small teams.”');
+  });
+
+  it.each([
+    ['a report without the key', undefined],
+    ['a site with no icon', { title: 'Acme Shop' }],
+    ['a file outside the run folder', { icon: '../../secret.png' }],
+    ['an address', { icon: 'https://evil.test/x.png' }],
+  ])('has a neutral mark and no picture for %s', (_what, site) => {
+    const head = withSite(site);
+    expect(head).not.toContain('<img');
+    expect(head).toContain('<svg class="site-icon"');
+  });
+
+  it('has only the words there are, and no line when there are none', () => {
+    expect(textOf(lineOf(withSite({ title: 'Acme Shop' })) ?? '')).toBe('“Acme Shop”');
+    expect(textOf(lineOf(withSite({ tagline: 'Tools.' })) ?? '')).toBe('“Tools.”');
+    expect(lineOf(withSite({ icon: 'screenshots/site-icon.png' }))).toBeUndefined();
+    expect(lineOf(withSite(undefined))).toBeUndefined();
+  });
+
+  it('writes hostile words as text, in the line and in its title', () => {
+    const head = withSite({ title: '<img src=x onerror=alert(1)>', tagline: '" onmouseover="alert(1)' });
+    expect(head).not.toContain('<img src=x');
+    expect(head).not.toContain('" onmouseover="');
+    expect(textOf(lineOf(head) ?? '')).toContain('onerror=alert(1)');
+  });
+});
+
 describe('the stats line under the URL', () => {
   const findings = [
     // one defect on 20 routes is one Must fix (the page counts fixes, as the Findings tab does)

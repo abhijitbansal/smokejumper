@@ -147,7 +147,8 @@ export function shareRankOf(report: Report): (path: string) => number {
   const whole = new Set(report.pages.flatMap((p) => (p.screenshotFull ? [p.screenshotFull] : [])));
   const cleanLogs = new Set(report.pages.flatMap((p) => [p.requestLog, p.snapshot].filter((path): path is string => path !== undefined && !problem.has(path))));
   return (path) => {
-    if (boxed.has(path)) return RANK.boxed;
+    // the icon of the site is small and stands at the top of the page
+    if (boxed.has(path) || path === report.run.site?.icon) return RANK.boxed;
     if (reviewed.has(path)) return RANK.reviewed;
     if (whole.has(path)) return RANK.wholePage;
     if (shareKindOf(path) === 'picture') return viewport.has(path) && !problem.has(path) ? RANK.cleanShot : RANK.otherShot;

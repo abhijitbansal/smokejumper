@@ -44,6 +44,9 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .scanned-label{display:block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .scanned-url,.scanned-none{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-width:100%;font-size:24px;font-weight:600;line-height:1.2;overflow-wrap:anywhere;word-break:break-all;color:var(--ink)}
 .scanned-none{font-weight:400;color:var(--muted)}
+.scanned-at{display:flex;align-items:center;gap:8px;min-width:0}
+.site-icon{flex:none;object-fit:contain;color:var(--muted)}
+.site{margin:2px 0 0;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
 .stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
 .stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
@@ -509,6 +512,9 @@ h1{font-size:22px}
 /* on a phone the caption sits on the line of the address, which takes the rest of the width */
 .scanned{display:flex;gap:8px;align-items:baseline;margin-top:6px}
 .scanned-label{flex:none;font-size:11px}
+.scanned-at{flex:1}
+.site-icon{width:18px;height:18px}
+.site{font-size:12px}
 .scanned-url,.scanned-none{flex:1;min-width:0;font-size:18px}
 .stats{margin-top:4px;font-size:13px}
 .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}

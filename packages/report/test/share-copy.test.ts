@@ -97,6 +97,13 @@ describe('shareRankOf', () => {
     ['screenshots/about@375-full.png', 6],
   ])('%s is kept in place %i (0 is kept longest)', (path, rank) => expect(shareRankOf(run())(path)).toBe(rank));
 
+  it('keeps the icon of the site longest, and no picture that only has its name', () => {
+    const path = 'screenshots/site-icon.png';
+    const base = run();
+    expect(shareRankOf({ ...base, run: { ...base.run, site: { icon: path } } })(path)).toBe(0);
+    expect(shareRankOf(base)(path)).toBe(4); // control: no report names it
+  });
+
   it('counts a page whose only finding is ignored as a page with no problem', () => {
     const ignored = run();
     ignored.findings[0]!.status = 'suppressed';
