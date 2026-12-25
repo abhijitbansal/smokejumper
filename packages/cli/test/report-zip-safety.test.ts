@@ -63,7 +63,7 @@ describe('report --zip, a run folder that is input', () => {
     const page = files.find((f) => f.name === inRun('report.html'))?.data.toString('utf8') ?? '';
     const copy = files.find((f) => f.name === inRun(COPY))?.data.toString('utf8') ?? '';
     expect(page).toContain('<title>');
-    expect(page).toContain(`send the file <code>${COPY}</code>`);
+    expect(page).toContain(`<a class="send-open" href="${COPY}">`);
     expect(copy).toContain('data-sc-file="report.json"');
     expect(heldFiles(copy).get('report.json')?.toString('utf8')).toBe(REPORT_JSON);
     for (const text of [page, copy]) {

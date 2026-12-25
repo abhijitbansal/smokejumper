@@ -185,7 +185,7 @@ describe('analyze --ingest attaches an answer', () => {
       const copy = `smokejumper-${id(p.dir)}.html`;
       await writeFile(join(p.dir, copy), 'the page as the run wrote it');
       expect((await analyze(p.cwd, [p.dir, '--print'])).code).toBe(0);
-      expect(await read(p.dir, copy)).toContain('Copy to send');
+      expect(await read(p.dir, copy)).toContain('This is the file to send');
       expect(heldReport(await read(p.dir, copy))).toEqual(redactedReport(await read(p.dir, 'report.json')));
       expect(await copiesOf(p.dir)).toEqual([copy]);
     });

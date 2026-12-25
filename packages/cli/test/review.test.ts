@@ -395,7 +395,7 @@ describe('review and the shareable copy of a run (D339)', () => {
     const { cwd, dir, answer } = await runWithCopies([WITH_NAME, WITHOUT_NAME]);
     expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
     const copy = await readFile(join(dir, WITH_NAME), 'utf8');
-    expect(copy).toContain('Copy to send');
+    expect(copy).toContain('This is the file to send');
     expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(copy);
     await expectRedrawn(dir, WITH_NAME);
     expect(await copiesOf(dir)).toEqual([WITH_NAME, WITHOUT_NAME].sort());

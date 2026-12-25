@@ -152,6 +152,48 @@ describe('a card of several pages in a browser', () => {
     }
   });
 
+  it('opens as many cards from each count of the Routes tab as the count says, also with cards of several pages and ignored findings', async () => {
+    const { page, close } = await open('#routes');
+    try {
+      const links = await page.locator('#routes .items a').evaluateAll((all) => all.map((a) => ({ href: a.getAttribute('href') ?? '', n: Number.parseInt(a.textContent ?? '', 10) })));
+      expect(links.length).toBeGreaterThan(5); // control: /a, /b, /aa and the pages of the shared error are all tried
+      const opened: typeof links = [];
+      for (const { href } of links) {
+        await page.evaluate(() => { location.hash = '#routes'; });
+        await page.locator(`#routes .items a[href="${href}"]`).evaluate((a) => (a as HTMLElement).click());
+        const [route, level] = [decodeURIComponent(/route=([^&]*)/.exec(href)?.[1] ?? ''), /level=(\w+)/.exec(href)?.[1]];
+        await page.waitForFunction(([r, l]) => (document.getElementById('f-route') as HTMLSelectElement).value === r && location.hash.includes(`level=${l}`), [route, level]);
+        opened.push({ href, n: await page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.checkVisibility()).length) });
+      }
+      expect(opened).toEqual(links);
+    } finally {
+      await close();
+    }
+  });
+
+  it('counts and opens a card on the routes where it is not ignored only', async () => {
+    const openOn = (route: 'a' | 'b', id: string, width: number): Finding => member(route, id, width);
+    const ignored: Finding = { ...openOn('a', A, 1440), status: 'suppressed', gating: false, suppression: { pattern: 'x', reason: 'known' } };
+    const mixed = report([ignored, openOn('b', B, 375), own(SINGLE, { route: '/a', url: 'http://localhost:3100/a', viewports: [1440], message: 'Clipped' })]);
+    const own2 = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-mixed-'), mixed, {}) });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      const shown = async (query: string): Promise<Array<string | null>> => {
+        await page.goto('about:blank');
+        await page.goto(`${own2.url}/report.html#findings?${query}`);
+        return page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.checkVisibility()).map((card) => card.getAttribute('data-finding')));
+      };
+      expect(await shown('route=%2Fa')).toEqual([SINGLE]);
+      expect(await shown('route=%2Fb')).toHaveLength(1);
+      expect(await shown('route=%2Fa&sup=1')).toHaveLength(2); // control: the ignored one is there to be seen
+    } finally {
+      await context.close();
+      await own2.close();
+    }
+  });
+
   it('asks one page to have both the route and the width', async () => {
     const { page, close } = await open('#findings?route=%2Fa&w=375');
     try {

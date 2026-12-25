@@ -47,7 +47,10 @@ export {
   type ReviewSummaryBullet,
   type StoredReviewKnown,
   type StoredReviewSummary,
+  type StoredReviewFinding,
+  type StoredReviewPlace,
 } from './review-schema';
+export { pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText } from './page-places';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';

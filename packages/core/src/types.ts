@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -522,6 +522,8 @@ export interface RunOutcome {
    * `cleanAppVersion` (D347). Absent when none was asked or none was found.
    */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** The words and the icon of the site, from the pass that reads the version (D543). Absent when none was read. */
+  site?: RunSite;
   /** What the run looked at, written by the run itself from what it did (`lookedOf`); `buildReport` writes it as `run.looked`. */
   looked?: RunLooked;
   startedAt: string;
@@ -698,6 +700,14 @@ export interface ReportMeta {
   crash?: string;
 }
 
+/** What the site says of itself (D543): its title and its description, masked and cut, and its icon as a PNG the tool drew. */
+export interface RunSite {
+  title?: string;
+  tagline?: string;
+  /** relative to the run folder */
+  icon?: string;
+}
+
 export interface Report {
   schemaVersion: 1;
   tool: { name: 'smokejumper'; version: string };
@@ -732,6 +742,8 @@ export interface Report {
     gitReason?: GitReason;
     /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
     app?: RunApp;
+    /** What the site says of itself on the first page of the run, and its icon (D543). Absent when it says nothing, and in a report written before 0.6.0. */
+    site?: RunSite;
     /** The config and the flags of the run, as it ran (v0.4). Absent in a report written before 0.4.0 and where the caller stored none. */
     config?: RunConfig;
     /** What the run looked at, so a later comparison can tell "fixed" from "not looked for" (v0.4). Absent in a report written before 0.4.0. */
@@ -787,7 +799,7 @@ export interface Report {
     ingestedAt: string;
     /** `pages`: a review of a pack of routes; `judge-only`: verdicts only, no page reviewed (D314). Absent in a review stored before 0.3.0. */
     kind?: 'pages' | 'judge-only';
-    findings: ReviewFinding[];
+    findings: StoredReviewFinding[];
     /** what the pack offered and what the reviewer said it looked at (D314); absent for a judge-only review and when the run had no readable `review/pack.json` */
     coverage?: StoredReviewCoverage;
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */

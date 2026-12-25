@@ -27,6 +27,8 @@ export interface FindingRowMember {
   text: string;
   /** set when this member gets no Ignore button */
   off?: true;
+  /** set when this member is ignored; its card is ignored only when all of them are */
+  sup?: true;
   /** set for a member past the ones the card renders: what the script writes for it */
   far?: { sizes: string; message: string; url: string; selector: string };
 }
@@ -70,6 +72,7 @@ function searchText(routes: readonly string[], members: readonly Finding[]): str
 function memberOf(ctx: PageCtx, m: Finding, isFar: boolean): FindingRowMember {
   const member: FindingRowMember = { id: m.id, route: m.route, widths: m.viewports, text: searchText([m.route], [m]) };
   if (!canIgnore(m)) member.off = true;
+  if (m.status === 'suppressed') member.sup = true;
   if (isFar) member.far = { sizes: sizesOf(ctx, m), message: m.message, url: m.url, selector: m.selector ?? '' };
   return member;
 }
