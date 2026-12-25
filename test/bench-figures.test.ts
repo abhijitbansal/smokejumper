@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { figuresOf, verdictOf, type Gain, type ScoringData } from '../bench/figures';
+import type { SiteLabels } from '../bench/labels';
+
+/** Two invented sites; `after` finds one more listed problem on alpha and is clearer on both. */
+const labels = (site: 'alpha' | 'beta'): SiteLabels => ({
+  rows: site === 'alpha' ? [{ id: 'alpha-r1', label: 'real', defect: 1001 }] : [],
+  pool: [
+    { id: 'R1', label: 'real', defect: 1, code: false },
+    { id: 'R2', label: 'trivial', defect: 2, code: false },
+    { id: 'N1', label: 'real', defect: 3, code: false, explained: true },
+    { id: 'N2', label: 'real', defect: 3, code: false, explained: true },
+  ],
+  blind: [
+    { list: 'A', item: 'A1', ids: ['R1'], severity: 'high' },
+    { list: 'A', item: 'A2', ids: site === 'alpha' ? ['R2'] : [], severity: 'low' },
+    { list: 'B', item: 'B1', ids: ['C1'], severity: 'low' },
+  ],
+  clarity: { X: [2, 2, 2, 2, 2], Y: [3, 3, 3, 3, 3] },
+});
+const crawl = (counted: Array<[string, boolean]>) => ({ counted: new Map(counted), end: { keys: counted.filter(([, must]) => must).map(([key]) => key), incomplete: 0, exitCode: 0 } });
+const reviewer = () => ({ sites: { alpha: labels('alpha'), beta: labels('beta') }, setup: { notes: [{ id: 'S1', kind: 'tool' as const, obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3 }] } });
+const variantsOf = { R1: ['before', 'after'], R2: ['after'], N1: ['before'], N2: ['after'], C1: ['before', 'after'] } as const;
+const data = (): ScoringData => ({
+  sites: ['alpha', 'beta'],
+  repeats: [],
+  reviewers: { A: reviewer(), B: reviewer() },
+  key: {
+    letters: { alpha: { X: 'before', Y: 'after' }, beta: { X: 'before', Y: 'after' } },
+    findings: { alpha: { ...variantsOf, 'alpha-r1': ['after'] }, beta: variantsOf } as unknown as ScoringData['key']['findings'],
+    rows: { alpha: { 'alpha-r1': 'new-key' }, beta: {} },
+    notes: { S1: { site: 'alpha', variant: 'before' } },
+  },
+  ledger: { A: [{ site: 'alpha', groupKey: 'known', label: 'trivial', defect: 1 }], B: [{ site: 'alpha', groupKey: 'known', label: 'real', defect: 1 }] },
+  gone: [],
+  crawls: {
+    before: { alpha: [crawl([['known', true]]), crawl([['known', true]])], beta: [crawl([]), crawl([])] },
+    after: { alpha: [crawl([['new-key', true]]), crawl([['new-key', true]])], beta: [crawl([]), crawl([])] },
+  },
+});
+
+describe('figuresOf', () => {
+  it('scores both builds from the labels of each reviewer', () => {
+    const { A, B } = figuresOf(data()).reviewers;
+    // before: must fix 0 of 1 real for A, 1 of 1 for B, advice empty; listed 2 of 4 and 2 of 2; AI 2 of 2, anomalies 2 of 2
+    expect(A.before.every.parts).toEqual([9, 15, 15, 10, 10, 10 - 15 / 9]);
+    expect(A.before.every.total).toBe('67.3');
+    expect(B.before.every.parts[0]).toBe(30);
+    // after: the new row is real; listed 3 of 4 and 2 of 2; AI 2 of 4
+    expect(A.after.every.parts).toEqual([30, 17.5, 10, 15, 10, 10]);
+    expect(A.after.every.total).toBe('92.5');
+  });
+
+  it('keeps the first label of a problem that is shown again, and says how often the reviewer agrees with it', () => {
+    const d = data();
+    d.key.rows.alpha!['alpha-r2'] = 'known';
+    d.reviewers.A.sites.alpha!.rows.push({ id: 'alpha-r2', label: 'real', defect: 1 });
+    const { A } = figuresOf(d).reviewers;
+    expect(A.before.every.parts[0]).toBe(9);
+    expect(A.controls).toEqual([0, 1]);
+  });
+
+  it('refuses to score while a counted problem has no label', () => {
+    const d = data();
+    d.crawls.after.beta![1] = crawl([['nobody-saw-this', false]]);
+    expect(() => figuresOf(d)).toThrow('reviewer A: 1 counted problem has no label: beta nobody-saw-this');
+  });
+
+  it('leaves a listed problem that the site has fixed out of the count of both builds, and gives the total with it beside', () => {
+    const d = data();
+    d.gone = [{ site: 'alpha', list: 'A', item: 'A2', why: 'the section is no longer on the page' }];
+    const { before, after } = figuresOf(d).reviewers.A;
+    expect(before.every.parts[1]).toBeCloseTo(20 * ((2 / 3 + 1) / 2), 10);
+    expect(after.every.parts[1]).toBeCloseTo(20 * ((2 / 3 + 1) / 2), 10);
+    expect(after.every.withGone).toEqual({ partTwo: 17.5, total: '92.5' });
+    expect(before.every.withGone).toEqual({ partTwo: 15, total: '67.3' });
+  });
+
+  it('refuses a fixed problem that no list holds', () => {
+    const d = data();
+    d.gone = [{ site: 'alpha', list: 'B', item: 'B9', why: 'x' }];
+    expect(() => figuresOf(d)).toThrow('gone: alpha B B9 is in no blind list');
+  });
+
+  it('compares the builds per site, for each reviewer and for the mean of both', () => {
+    const gains = figuresOf(data()).gains;
+    expect(gains.map((gain) => gain.name)).toEqual(['parts 1 to 5', 'part 2', 'part 3', 'part 4']);
+    const partFour = gains[3]!;
+    expect(partFour.both).toEqual({ differences: [5, 5], mean: 5, p: 0.5 });
+    // part 2: alpha 1 of 2 to 2 of 2 in list A is +5, beta none
+    expect(gains[1]!.A.differences).toEqual([5, 0]);
+    // parts 1 to 5 of alpha: A +21 +5 -5 +5 = 26, B 0 +5 -5 +5 = 5
+    expect([gains[0]!.A.differences[0], gains[0]!.B.differences[0], gains[0]!.both.differences[0]]).toEqual([26, 5, 15.5]);
+  });
+
+  it('gives part 4 with the summary shown beside the hidden one, and never in the total', () => {
+    const d = data();
+    for (const who of ['A', 'B'] as const) for (const site of ['alpha', 'beta']) d.reviewers[who].sites[site]!.clarityShown = { Y: [3, 3, 3, 3, 1] };
+    const { A } = figuresOf(d).reviewers;
+    expect(A.after.shown).toEqual({ partFour: 13, total: '90.5' });
+    expect(A.after.every.total).toBe('92.5');
+    expect(A.before.shown).toBeUndefined();
+  });
+
+  it('gives parts 2 and 3 of the repeats, to show how far chance moves them', () => {
+    const d = data();
+    d.repeats = ['beta'];
+    d.key.findings.beta = { R1: ['before', 'before2'], R2: ['after2'], N1: ['before'], N2: ['after'], C1: ['before'] };
+    const spread = figuresOf(d).reviewers.A.spread;
+    expect(spread.map((s) => [s.site, s.variant])).toEqual([['beta', 'before'], ['beta', 'before2'], ['beta', 'after'], ['beta', 'after2']]);
+    expect(spread[1]).toMatchObject({ partTwo: 10 * 0.5, partThree: 10 });
+  });
+});
+
+describe('verdictOf', () => {
+  const gain = (mean: number, p: number): Gain => {
+    const one = { differences: [], mean, p };
+    return { name: 'part 4', A: one, B: one, both: one };
+  };
+  it.each([
+    [2.89, 2 / 512, 'better (+2.9 a site, p = 0.004)'],
+    [-3, 0.04, 'worse (-3.0 a site, p = 0.040)'],
+    [4, 0.05, 'no difference shown (+4.0 a site, p = 0.050)'],
+    [-1.76, 0.0625, 'no difference shown (-1.8 a site, p = 0.062)'],
+  ])('a mean of %d with p %d reads "%s"', (mean, p, want) => expect(verdictOf(gain(mean, p))).toBe(want));
+});

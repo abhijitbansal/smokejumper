@@ -1,0 +1,82 @@
+# Protocol of a scoring
+
+The rubric (`RUBRIC.md`) says what is counted. This file says how, so that two scorings can be compared. It is fixed before the first crawl. A change needs an entry in `docs/DECISIONS.md`, made before any figure it touches is known, and both the old and the new total are given. The score of a build is never raised by a change of rule.
+
+## What never changes
+
+- Nine public sites, 12 pages each. They and their addresses, routes and excluded paths stand in the private `scoring.json`.
+- The blind lists of the two first reviewers: 144 and 161 problems. Nobody edits, adds or drops an item.
+- Every label once given to a problem of the code checks. It is carried on by `ledger`. A label is only added, by a reviewer who does not know the build.
+- Both ways of counting, always given together: every row counts; and a repeat of a defect counts as trivial.
+
+These nine sites are where the faults of the tool were found and fixed, so the score flatters the tool. Every text that gives the score says so. The unseen sites (below) show how it does elsewhere.
+
+## Builds
+
+- The new build is packed from one commit after all gates have passed. The commit is written down before the first crawl, and the code is frozen until the settlement.
+- The build before is judged again in the same sitting, from its frozen reports and answers. Only so is a difference not a difference between reviewers: a new pair of reviewers moved the same frozen answers by 0.2 and 0.6 points. It was crawled on another day, and the settlement says so.
+- Both use the same version of Playwright and of Lighthouse, or the settlement names the difference.
+
+## Crawls
+
+- The same config for every build: address, concurrency 2, at most 12 pages, at most 20 minutes, and the excluded paths of the site. No other setting, also where one would help. No specs in the folder.
+- Two crawls per site, at least 60 seconds apart, the second with Lighthouse. Three sites at a time, one crawl per site at a time, never more than five browsers on the computer.
+- **Load rule.** A crawl counts when its median page load is at most 1.25 times the median of both crawls of the build before. When one of the two is slower, both are set aside before anybody reads them, and the site is crawled twice again. Findings are not looked at for this.
+- **Refusal.** A site that answers 403 or 429 on a page or on its start, or 429 on three links or more, gets no further request in this scoring. It is not replaced. The settlement names it as a site with no result.
+- Sites are only read: no cart, order, sign-up, sign-in, comment or post.
+- A run is not repeated because its result is bad. A site that answers with empty lists on the day counts as it is, and is named.
+
+## Agents
+
+| Work | Model and effort | Runs |
+|---|---|---|
+| Site agent, one per site | Sonnet, high | 9, and 2 repeats |
+| Its picture readers, one per picture job of a pack | Sonnet, high | about 6 per site agent |
+| Unseen sites, the same | Sonnet, high | 5 agents, about 7 runs each |
+| Blind reviewers | Opus, medium | 2, and 2 for the unseen sites |
+| Reader of what a site has fixed | Opus, medium | 1 |
+
+- At most 135 agent runs: 90 for the nine sites, 40 for the five unseen ones, 5 for the readers and reviewers. The exact ids of the models go into the settlement.
+- Two sites have their AI part done twice, from a copy of the same crawl and the same spec pack. Their difference is the chance in parts 2 and 3; it is printed beside the score.
+- Each site agent gets `briefs/site-agent.md` and the prompts of `README.md` word for word, whatever the build. A better wording is a new brief and a new protocol.
+- The spec packs of a site hold the same routes with every build.
+- The drafts of a site agent are accepted only after its last message of stage 1, as they are written, and run once. The lead reads them before, only to see that they read and do not write. No draft is corrected.
+- When all agents are done the reports, answers and notes are frozen. Nothing of them changes after that.
+
+## The sitting
+
+- Two fresh reviewers judge both builds together, without knowing which is which and without seeing each other's files. Order of rows and the letters X and Y are drawn per site.
+- What tells a build is taken out: names, versions, commits, days, run ids, the detail fields that only one build writes. Two things cannot be hidden: the wording of a message, and the look of the report in part 4.
+- Rows that need a label are the problems without one, with as many old ones mixed in. An old row keeps its old label whatever is said now; how often both agree is printed.
+- The labels of a reviewer are checked and sealed before anything is computed. The scripts refuse to score when a seal is missing or broken, or when a run, an answer or `scoring.json` changed since.
+- The scripts are not changed after the labels are opened. A fault in them is fixed with a test, and the settlement names it with the figures before and after.
+
+## Counting
+
+- **Total.** The sum of the six parts, each rounded to one decimal first. Exact halves go to the even digit.
+- **Part 1.** Every must-fix problem, and up to 10 pieces of advice per site: the first of each check, then the first of each further rule. The mean of both crawls. A counted problem without a label stops the score.
+- **Part 2.** An item is found when any row of the build names it: code checks, AI review, analysis, crawl or journeys. A finding that a build no longer reports earns nothing.
+- **Part 3.** Nothing to judge gives 0 points for that share.
+- **Part 4.** A summary that a release shows on top of the report is **hidden** for the score, because the build before has none. The reviewers then answer the five questions again with it shown; that figure stands beside the score and never in it.
+- **Part 5.** A page the tool marks as not checked, and a page that answered 403 or 429, count as incomplete.
+- **Part 6.** Each distinct obstacle once, at the weight 1 (a message of the tool solved it), 2 (it needed the docs) or 3 (no setting solves it). The sum times 5/9, taken from 10, not below 0. Because about eleven agents write down every obstacle, this part has been 0 for every build. So two figures stand beside it: the sum without the floor, and how many obstacles that the build before met were not met again by any run of the new one.
+- **A listed problem that its site has fixed** leaves part 2 for both builds. The total with it still counted is given beside. A fresh reader who knows no label decides this from the pictures and page texts of the new crawls, before the labels are opened, and the list is sealed. The problem stays when the place was not reached.
+
+## When a release is better
+
+Fixed on 2026-12-24, before any figure of the build it will judge first.
+
+- The question is answered once, over parts 1 to 5 of each site, the mean of both reviewers: every row counted, with the listed problems left out that their site has fixed: an exact two-sided sign-flip test over the nine sites. A gain is claimed for a mean above 0 with p below 0.05, and a loss for a mean below 0. Otherwise the text says that no difference was shown.
+- The same test on parts 2, 3 and 4 explains where a difference comes from. Four tests find something by chance more often than one, so none of these three is announced as a gain of the release alone.
+- Part 6 is no part of the test, because it has no figure per site.
+- Target: 80 of 100. One scoring at the end of a release, then the numbers go out as they come, both ways of counting.
+
+## Unseen sites
+
+They show whether the reports are true on sites that nobody tuned the tool to. There is no build to compare with, no blind list and no score of 100.
+
+- Five sites that no earlier round, fixture, test or decision has used, one of each kind: a published list of faults, a large company, a public service, the documentation of a framework, a demo shop.
+- Per kind the candidates are written down in order before one is opened. The first is taken that was never crawled by us, needs no sign-in, lets any robot read its start page in robots.txt, and answers it with 200. None is dropped for what a crawl finds.
+- One crawl per site, robots.txt obeyed. The spec pack holds the first four routes of the crawl report.
+- Two fresh reviewers label every must-fix problem, the drawn advice, every AI finding and every anomaly. Given are the shares that are real, each defect once beside it, the journeys that passed, refusals and incomplete pages.
+- The build is final before the first of these crawls. Nothing is tuned to what they show. A site used once is never unseen again.

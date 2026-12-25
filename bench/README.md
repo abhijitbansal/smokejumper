@@ -1,0 +1,88 @@
+# The benchmark
+
+Every release of smokejumper is scored the same way: by `RUBRIC.md` (what counts) and `PROTOCOL.md` (how). Read both first. This page gives the steps. Nobody writes a new rubric for a release.
+
+The scripts are here, and everything about the sites is in a private folder outside the repository: their names, their faults, the blind lists, the labels and the keys. Nothing of it goes into this repository, into a commit message or into a pull request (D450). The scripts refuse a private folder that lies inside any git repository.
+
+They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit codes: 0 done, 1 something is missing or wrong, 2 the call was wrong.
+
+## The private folder of one scoring
+
+`scoring.json` names everything. Paths in it start at its own folder.
+
+```json
+{
+  "rubric": 1,
+  "sites": [{ "id": "alpha", "url": "https://alpha.example/start", "routes": ["/", "/about"], "exclude": ["/admin/**"] }],
+  "repeats": ["alpha"],
+  "builds": {
+    "before": { "folder": "b098", "runs": "../../builds/0.9.8", "frozen": "../0.9.8/frozen-after.sha256" },
+    "after": { "folder": "b099", "runs": "../../builds/0.9.9", "tool": "../../tools/0.9.9" }
+  },
+  "hide": [],
+  "lists": "../../lists",
+  "ledger": "../../ledger.json"
+}
+```
+
+- `sites`: `baseURL` is the origin of `url` unless it is given.
+- `repeats`: the sites whose AI part is done twice. The second run lies in `<folder>-repeat`; `repeat` in a build names another folder.
+- `builds`: the runs of a site are in `<runs>/<site>/<folder>/`. The folder name must hold a digit, so that it can be hidden in a text. `frozen` is the seal that the scoring of the build before made of it. `tool` is the folder in which `npm install` put the packed build.
+- `hide`: further words that would tell a reviewer the build, such as the name of a script that the notes of the build before mention, or the path of the skill copies. The folders named here are hidden without it.
+- `lists`: the frozen blind lists, `<site>-A.md` and `<site>-B.md`, with their seal `<lists>.sha256` beside the folder.
+- `ledger`: the labels of all earlier sittings. `ledger` writes the next one and its seal `<file>.sha256`.
+
+## Steps
+
+`P` is the private folder of the scoring.
+
+1. **Prepare.** Pack the build from its commit (`npm pack` in `packages/cli`) and install the file in a folder of its own, with the Playwright and Lighthouse versions of the build before. Copy its `skills/smokejumper` too: the site agents read that copy. Write `scoring.json`. Write the commit into a copy of `SETTLEMENT.md`.
+2. **Crawl.** `node bench/bench.ts crawl P after`, then `node bench/bench.ts load P`. When a crawl is too slow, move both crawls of the site out of `runs/full`, outside the folder of the build and unread, and run `crawl` again for that site. When a site refused, in this step or a later one before the freeze, take it out of `sites` and `repeats` in `scoring.json`: it has no result, for either build. Do not run the nine sites and the unseen ones at the same time: each folder counts its own browsers, five at most.
+3. **Packs.** `node bench/bench.ts pack P after`. This makes the copies of the repeat sites too. A pack that lacks a route is set aside; try once more later. When the page is gone for good, treat the site as one that refused.
+4. **Site agents, stage 1.** One per site and one per repeat, with the start prompt below. Read their drafts when their last message is there: they may only read. Then `node bench/bench.ts accept P <site> after` (`after2` for a repeat). After a crash call it again.
+5. **Site agents, stage 2.** The message below, to the same agent. An agent with nothing to note leaves no `friction.md`: put an empty one there.
+6. **Freeze.** `node bench/bench.ts freeze P before`, which checks the older build against its earlier seal (`frozen`; it says so when none is named), and `node bench/bench.ts freeze P after`. From here on neither the runs nor `scoring.json` may change, and `tool` runs nothing more in them.
+7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. Look at one report and at ten setup notes yourself all the same.
+8. **What the sites have fixed.** One reader (Opus, medium) with `briefs/gone-reader.md`, `P/review` as R and the runs of the new build. The file is `P/lead/gone/gone.json`, `[]` when nothing is gone. Seal it before the labels: `node bench/bench.ts seal P gone`.
+9. **Reviewers.** Two at the same time, with the reviewer prompt below. `node bench/bench.ts check P A` says what is missing in a file; send that back to the reviewer and change nothing yourself.
+10. **Seal and score.** `node bench/bench.ts seal P A`, `node bench/bench.ts seal P B`, then `node bench/bench.ts score P`. The figures are also in `P/lead/figures.json`.
+11. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
+
+The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`.
+
+## Prompts
+
+Only the words in angle brackets change. The same text goes to every build.
+
+Start of a site agent (Sonnet, high):
+
+> Read `<repository>/bench/briefs/site-agent.md` and do stage 1.
+> site: `<site>` (`<url>`), TOOL = `node <repository>/bench/bench.ts tool <P> <site> <after or after2>`, QA = `<folder of the site and build>`, RUN = `<second crawl>`, PACK = `<run of the spec pack>/plan/pack.md`, SKILL = `<copy of the skill of this build>`.
+> In your report, also give the number of subagents you started.
+
+Stage 2, to the same agent:
+
+> Stage 2: do the full review of the spec run, as your brief says (its routes only, visual pass included, invariants judged in the same answer).
+> RUN2 = `<run>`
+> Your specs were accepted as drafted and run: `<n>` of `<n>` journeys passed`<, and which did not, with the message of the tool>`. Add new friction to QA/friction.md and a "Stage 2" section to QA/agent-report.md. Same rules as in stage 1. Send one final message only when everything is attached: findings by severity, invariants passed, failed and unsure (with why), top friction, ending with END OF REPORT.
+
+Blind reviewer (Opus, medium), one as A and one as B:
+
+> You are blind reviewer `<A or B>`. Read `<P>/review/BRIEF.md` and do it, then `<P>/review/BRIEF-setup.md`. Your letter is `<A or B>`.
+
+For the unseen sites there is only `BRIEF.md`.
+
+## The files
+
+| File | What it does |
+|---|---|
+| `bench.ts` | the commands |
+| `config.ts`, `seal.ts` | `scoring.json`, the folders of runs, the hashes |
+| `tool.ts` | runs one command of a build; stops at a refusal and at five browsers |
+| `run.ts` | crawls, load rule, packs, accepting drafts, freeze |
+| `layout.ts`, `pool.ts`, `hide.ts` | what the reviewers get |
+| `labels.ts`, `material.ts` | checks of the files of a reviewer, and reading a sealed sitting |
+| `report.ts`, `score.ts`, `figures.ts`, `numbers.ts`, `print.ts` | the figures |
+| `unseen.ts` | the unseen sites |
+
+`test/bench-*.test.ts` tests them on invented sites. The scripts were accepted when they printed every figure of the last scoring of 0.5.0 and of the build before it from their sealed labels (D525).
