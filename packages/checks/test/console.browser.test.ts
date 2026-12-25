@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { consoleCheck } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
 // built from parts, so no committed file holds a secret-shaped string; it starts at character 461 of the message
+/** Chromium's own words for a frame that a report-only policy names; `trigger-report-only-words.html` writes them by script. */
+const REPORT_ONLY = `violates the following report-only Content Security Policy directive: "frame-src 'none'". The violation has been logged, but no further action has been taken.`;
 const LONG_JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0', 'c2lnbmF0dXJlc2lnbmF0dXJl'].join('.');
 
 describe('console check', () => {
@@ -20,10 +22,19 @@ describe('console check', () => {
     });
     const page = (body: string) =>
       respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`);
+    /** A page with one frame, whose policy `header` allows no frame. */
+    const framing = (header: string): RouteHandler => (req, res) => {
+      res.setHeader(header, "frame-src 'none'");
+      return page('<iframe src="/console/framed.html"></iframe>')(req, res);
+    };
     env = await createEnv({
       routes: {
         '/console/clean-cors.html': page(`<script>fetch('${other.url}/data').catch(function () {});</script>`),
         '/console/trigger-long-secret.html': page(`<script>console.error('${'x '.repeat(230)}${LONG_JWT} tail');</script>`),
+        '/console/clean-report-only-frame.html': framing('content-security-policy-report-only'),
+        '/console/trigger-enforced-frame.html': framing('content-security-policy'),
+        '/console/framed.html': page('framed'),
+        '/console/trigger-report-only-words.html': page(`<script>console.error(${JSON.stringify(`Framing 'http://a.test/' ${REPORT_ONLY}`)})</script>`),
         '/console/trigger-script-error.html': page(`<script src="${other.url}/throws.js"></script>`),
         '/console/trigger-same-message-both-origins.html': page(`<script src="${other.url}/throws-dup.js"></script><script>throw new Error('dup boom');</script>`),
         '/console/trigger-callback-through-third-party.html': page(`<script src="${other.url}/lib.js"></script><script>callIt(function () { throw new Error('app callback boom'); });</script>`),
@@ -45,6 +56,19 @@ describe('console check', () => {
     const { message } = r.findings[0]!;
     expect(message).toContain(`${'x '.repeat(230)}eyJh`);
     expect(message).not.toContain(LONG_JWT.slice(5, 25));
+  });
+
+  it('gives the message on a report-only policy as advice, because nothing was blocked', async () => {
+    const r = await run('clean-report-only-frame.html');
+    expect(r.findings.map((f) => [f.gating, f.message.includes(REPORT_ONLY), f.message.endsWith('(not gating: a report-only policy blocks nothing; it says what an enforced one would block)')])).toEqual([[false, true, true]]);
+  });
+
+  it.each([
+    ['a policy that blocks the frame', 'trigger-enforced-frame.html'],
+    ['a script that writes the same words', 'trigger-report-only-words.html'],
+  ])('still fails the run for %s', async (_name, path) => {
+    const r = await run(path);
+    expect(r.findings.map((f) => f.gating)).toEqual([true]);
   });
 
   it('flags console.error as medium and gating, merging repeats of the same message', async () => {

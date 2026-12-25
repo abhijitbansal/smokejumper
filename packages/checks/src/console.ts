@@ -16,6 +16,9 @@ const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 // Chromium's whole sentence when an answer forbids the frame. Other wording gates: a fault is not lowered on a guess (D454)
 // It names the origin of the frame and never more, so the pattern takes nothing longer
 const REFUSED_FRAME = /^Refused to display '(https?:\/\/[^/']+\/?)' in a frame because it set 'X-Frame-Options' to '[^']*'\.$/;
+// Chromium's words, as an error, for a frame that a report-only policy names; what else such a policy names is logged as
+// information. The browser went on, so nothing is broken (D530)
+const REPORT_ONLY = /^Framing '[^']*' violates the following report-only Content Security Policy directive: "/;
 const PAGE_CONTENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
 /** A document that answered one of these refused this browser. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
@@ -44,16 +47,18 @@ type Proof =
    */
   | { kind: 'untied'; url: string; origin: string; blank: boolean }
   /** The browser refused a frame of another origin: not the app's if every document of it answered 403 or 429. */
-  | { kind: 'refused'; origin: string };
+  | { kind: 'refused'; origin: string }
+  /** The browser says what a report-only policy would have blocked. */
+  | { kind: 'report-only' };
 
 const OWN: Proof = { kind: 'own' };
 
 /** Whether nothing that is seen later can make this proof the app's own: leaving one out at a limit loses nothing. */
-const isNeverOwn = (proof: Proof): boolean => proof.kind === 'unasked' || (proof.kind === 'untied' && proof.blank);
+const isNeverOwn = (proof: Proof): boolean => proof.kind === 'unasked' || proof.kind === 'report-only' || (proof.kind === 'untied' && proof.blank);
 
 /** What tells two proofs of one text apart. Blank frames are one for each origin: their address changes nothing. */
 function keyOf(proof: Proof): string {
-  if (proof.kind === 'own') return 'own';
+  if (proof.kind === 'own' || proof.kind === 'report-only') return proof.kind;
   if (proof.kind === 'frame' || (proof.kind === 'untied' && !proof.blank)) return `${proof.kind} ${proof.url}`;
   return `${proof.kind} ${proof.origin}`;
 }
@@ -262,7 +267,9 @@ class ConsoleSession implements CheckSession {
    * and then its words say nothing.
    */
   private proofOf(text: string, { url, lineNumber, columnNumber }: ReturnType<ConsoleMessage['location']>): Proof {
-    const refused = lineNumber > 0 || columnNumber > 0 ? undefined : webAddress(REFUSED_FRAME.exec(text)?.[1]);
+    const isBrowsers = lineNumber === 0 && columnNumber === 0;
+    if (isBrowsers && REPORT_ONLY.test(text)) return { kind: 'report-only' };
+    const refused = isBrowsers ? webAddress(REFUSED_FRAME.exec(text)?.[1]) : undefined;
     if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
     const at = webAddress(url);
     return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
@@ -275,7 +282,7 @@ class ConsoleSession implements CheckSession {
 
   private isAppsOwn(proof: Proof): boolean {
     if (proof.kind === 'own') return true;
-    if (proof.kind === 'script' || proof.kind === 'unasked') return false;
+    if (proof.kind === 'script' || proof.kind === 'unasked' || proof.kind === 'report-only') return false;
     if (proof.kind === 'frame') return !this.isFrameDocument(proof.url);
     // with no frame on the page that may be another party's, what no document can be asked about can only be the page's own
     if (proof.kind === 'untied') return !proof.blank && (this.tooManyFramed || !this.heldFrameOfAnother);
@@ -344,6 +351,7 @@ class ConsoleSession implements CheckSession {
       return `written at an address of ${proof.origin}, another site, ${who}`;
     }
     if (proof.kind === 'unasked') return `written at an address of ${proof.origin}, another site; only the first ${MAX_DOCUMENT_READS} such messages of a page are asked which frame wrote them`;
+    if (proof.kind === 'report-only') return 'a report-only policy blocks nothing; it says what an enforced one would block';
     if (proof.kind !== 'refused') return undefined;
     return `${proof.origin} answered ${this.refusalOf(proof.origin)} to this browser and may refuse automated browsers; open the page yourself to check`;
   }
