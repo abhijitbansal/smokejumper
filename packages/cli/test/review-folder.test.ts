@@ -9,6 +9,7 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { withoutAttachedLine } from './attached-line';
 import { TWO_ROUTES, project, review } from './review-shared';
 import { configYaml } from './helpers';
 
@@ -212,7 +213,7 @@ describe('review writes its run log (D344)', () => {
   async function reviewWith(cwd: string, env: Record<string, string>) {
     const f = fakeIo(cwd, env);
     const code = await runCli(['review'], f.io);
-    return { code, stderr: f.stderr() };
+    return { code, stderr: withoutAttachedLine(f.stderr()) };
   }
 
   it('writes one log of a start and an end with exit code 0', async () => {

@@ -129,7 +129,7 @@ function attachLines(pack: AnalysisPack): string[] {
     pack.ingestCommand,
     '```',
     '',
-    'Run it the way you ran `analyze`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
+    'It starts as you started `analyze`; when it does not run, start it the way you did.',
     '',
   ];
 }
@@ -328,7 +328,26 @@ function saidBy(group: readonly PackFlag[], stats: AnalysisStats, detail: Detail
   return { shown: widest, words: words.join('; ') };
 }
 
-function flagLine(group: readonly PackFlag[], stats: AnalysisStats, detail: Detail): string {
+/** The groups that say one thing of one call or kind on several routes: one cause, so one line that names the routes. */
+function causeGroups(groups: readonly PackFlag[][], stats: AnalysisStats, detail: Detail): PackFlag[][][] {
+  const causes = new Map<string, PackFlag[][]>();
+  for (const [i, group] of groups.entries()) {
+    const [first] = group as [PackFlag];
+    const key = first.thirdParty === true || first.endpoint === undefined ? String(i) : [first.kind, first.endpoint, widthsOf(group), saidBy(group, stats, detail).words, ttfbWords(first)].join('\n');
+    causes.set(key, [...(causes.get(key) ?? []), group]);
+  }
+  return [...causes.values()];
+}
+
+const widthsOf = (group: readonly PackFlag[]): string => [...new Set(group.map((f) => f.viewport))].sort((a, b) => a - b).join(', ');
+
+function flagLine(groups: readonly PackFlag[][], stats: AnalysisStats, detail: Detail): string {
+  const group = groups[0] as PackFlag[];
+  if (groups.length > 1) {
+    const { shown, words } = saidBy(group, stats, detail);
+    const routes = [...new Set(groups.flat().map((f) => f.route))];
+    return `- ${idRuns(groups.flat().map((f) => f.id))} [${plainLine(shown.kind)}] on ${routes.length} ${plural(routes.length, 'route', 'routes')} (${routeList(routes, detail.pathChars)}) at ${widthsOf(group)} px: ${words}`;
+  }
   const ids = group.map((f) => plainLine(f.id)).join(', ');
   const [first] = group as [PackFlag];
   if (first.thirdParty === true) {
@@ -336,7 +355,7 @@ function flagLine(group: readonly PackFlag[], stats: AnalysisStats, detail: Deta
     return `- ${ids} [${kinds}] ${group.map((f) => siteValue(clip(f.message, detail.messageChars))).join('; ')}`;
   }
   const { shown, words } = saidBy(group, stats, detail);
-  const widths = [...new Set(group.map((f) => f.viewport))].sort((a, b) => a - b).join(', ');
+  const widths = widthsOf(group);
   const path = stats.pages.find((p) => p.key === shown.page)?.path;
   const page = path === undefined || path === shown.route ? '' : ` (page ${siteValue(clip(path, detail.pathChars))})`;
   return `- ${ids} [${plainLine(shown.kind)}] ${shownRoute(shown.route, detail.pathChars)}${page} at ${widths} px: ${words}${ttfbWords(shown)}`;
@@ -358,9 +377,9 @@ function idRuns(ids: readonly string[]): string {
 function flagLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail, max: number): string[] {
   const out = [`## Flagged items (${pack.flags.length})`, ''];
   if (pack.flags.length === 0) return [...out, 'None.', ''];
-  const groups = flagGroups(pack.flags, stats);
+  const groups = causeGroups(flagGroups(pack.flags, stats), stats, detail);
   out.push(...groups.slice(0, max).map((group) => flagLine(group, stats, detail)));
-  const rest = groups.slice(max).flat();
+  const rest = groups.slice(max).flat(2);
   if (rest.length > 0) {
     out.push(`- ${rest.length} more flagged items, ${idRuns(rest.map((f) => f.id))}, are not listed here: cite them by their id from \`${plainLine(pack.statsPath)}\`.`);
   }

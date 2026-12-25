@@ -509,6 +509,25 @@
           "default": true,
           "type": "boolean",
           "description": "Save a full-page screenshot with each page pass."
+        },
+        "hide": {
+          "default": [],
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[^{}<\\\\@]+$"
+              },
+              {
+                "type": "string",
+                "pattern": "\\$\\{"
+              }
+            ]
+          },
+          "description": "CSS selectors of boxes, such as a cookie notice, to leave out of the full-page pictures."
         }
       },
       "additionalProperties": false

@@ -538,6 +538,17 @@ async function captureNarrow(st: FlowPassState): Promise<void> {
 }
 
 /**
+ * The page a journey left may have only begun to load: its last step is done as soon as what it expects holds. The picture
+ * waits as a page pass does (D534). A page that never falls quiet is pictured as it stands: nothing is judged by this wait.
+ */
+async function settleAfterFlows(st: FlowPassState): Promise<void> {
+  if (st.flows.length === 0) return;
+  await st.page.waitForLoadState('load', { timeout: st.networkIdleMs }).catch(() => undefined);
+  await st.page.waitForLoadState('networkidle', { timeout: st.networkIdleMs }).catch(() => undefined);
+  await st.page.waitForTimeout(st.settleMs).catch(() => undefined);
+}
+
+/**
  * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
  * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
  */
@@ -578,6 +589,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const stopped = stoppedRequestWarning(st.stoppedRequests, raw);
   if (stopped !== undefined) st.warnings.push(stopped);
 
+  await settleAfterFlows(st);
   const screenshot = await takeScreenshot(st);
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;

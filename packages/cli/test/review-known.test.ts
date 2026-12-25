@@ -54,6 +54,7 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(md).toContain(lines);
     expect(job).toContain(lines);
     expect(md.split('Pricing is misspelled')).toHaveLength(2);
+    expect(md).toContain('counts for every route here: do not report it again for a route that does not list it.');
     expect(md).toContain('- `gone` (optional): `{ route, title }` of a known one that is no longer there');
     expect(job).not.toContain('`gone`');
     expect(known).toEqual([
@@ -65,6 +66,7 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
   it('says nothing of `gone` when nothing is known', async () => {
     const { md } = await packedAfter(specRun(), []);
     expect(md).not.toContain('`gone`');
+    expect(md).not.toContain('counts for every route here');
   });
 
   it('leaves a pack that the ingest still reads', async () => {

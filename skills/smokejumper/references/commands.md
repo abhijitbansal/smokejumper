@@ -416,7 +416,7 @@ Arguments:
                       "latest" (default)
 
 Options:
-  --max-pages <n>     review at most this many routes, and the start page on top
+  --max-pages <n>     review at most this many routes, the start page among them
                       (default 25)
   --widths <w,w>      screen sizes to review, comma-separated: widths or names
                       of the run's screens (default: the smallest and the

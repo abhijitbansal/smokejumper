@@ -10,8 +10,8 @@ const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }
 
 describe('resolveConfig', () => {
   it('capture.fullPage defaults to true and takes false', () => {
-    expect(resolve({}).capture).toEqual({ fullPage: true });
-    expect(resolve({ capture: { fullPage: false } }).capture).toEqual({ fullPage: false });
+    expect(resolve({}).capture).toEqual({ fullPage: true, hide: [] });
+    expect(resolve({ capture: { fullPage: false } }).capture).toEqual({ fullPage: false, hide: [] });
   });
 
   it('lighthouse defaults to off with the mobile form factor, and takes both settings', () => {
@@ -58,8 +58,15 @@ describe('resolveConfig', () => {
     expect(() => resolve({ runIdhost: false })).toThrow(/unknown config key "runIdhost"; accepted keys: .*\brunIdHost\b/);
   });
 
+  it('capture.hide takes CSS selectors, and nothing that would end the rule they are put in', () => {
+    expect(resolve({ capture: { hide: ['#cookie-bar', '[aria-label="Cookies, please"]'] } }).capture.hide).toEqual(['#cookie-bar', '[aria-label="Cookies, please"]']);
+    for (const bad of ['', '  ', 'p{color:red}', 'a}', '@import "x"', 'a /* b', 'a<b', 'p:is(', 'a[b', 'a)', '[a="b]', 'a\\']) {
+      expect(() => resolve({ capture: { hide: [bad] } }), bad).toThrow(/invalid config key "capture\.hide/);
+    }
+  });
+
   it('rejects an unknown capture key and a non-boolean value', () => {
-    expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
+    expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage, hide/);
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);
   });
 

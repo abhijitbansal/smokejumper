@@ -399,10 +399,10 @@ describe('a picture job and the page text it may open', () => {
 });
 
 describe('a picture job and a page text the run cut', () => {
-  const NOTE = '(cut at 50,000 characters)';
+  const NOTE = '(cut at 200,000 characters)';
 
   it.each([
-    ['says so beside a page text the run cut', savedPageText('x'.repeat(50_001), 50_000), true],
+    ['says so beside a page text the run cut', savedPageText('x'.repeat(200_001), 200_000), true],
     ['says nothing beside a whole one that ends with the same words', 'short\n[truncated]', false],
   ])('%s', async (_name, text, isCut) => {
     const p = await project(report([pg('/long', 375, { snapshot: 'snapshots/long@375.yml' })]));

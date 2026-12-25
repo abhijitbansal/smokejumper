@@ -119,7 +119,7 @@ export interface ReviewFacts {
   mode: 'pack' | 'ingest' | 'check' | 'not-run';
   /** `<name>/<id>` or `<id>` of the run reviewed */
   runRef: string | null;
-  /** how many `specUpdates` the answer of an accepted ingest had; 0 otherwise */
+  /** how many spec edits an accepted ingest left as proposals; 0 otherwise */
   specUpdates: number;
 }
 

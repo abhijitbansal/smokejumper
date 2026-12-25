@@ -1,3 +1,4 @@
+import { startedAs } from '../next-steps/launcher';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
@@ -310,7 +311,7 @@ async function writeAnalysis(
   if (!print) {
     const journeys = await readJourneyLogs(run.dir, report);
     for (const text of journeys.warnings) io.err(`warning: ${plainLine(text)}\n`);
-    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs);
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs, await startedAs(io));
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],

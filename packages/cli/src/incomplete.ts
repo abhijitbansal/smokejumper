@@ -1,4 +1,5 @@
 import { isCheckId, LOST_SIGN_IN, REFUSAL_PREFIX, REFUSED, UNREAD_LINKS, type Report } from '@smokejumper/core';
+import { plainLine } from './text';
 
 const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
 
@@ -25,6 +26,16 @@ export function incompleteReasons(report: Report): string[] {
   return reasons;
 }
 
+/** The first step that no rule could take, and why: "needs a model" alone does not say that rewording the step may do. */
+function skipReason(report: Report): string {
+  for (const flow of report.flows) {
+    if (flow.status !== 'skipped-no-model') continue;
+    const step = flow.steps.find((s) => s.reason !== undefined);
+    if (step !== undefined) return ` (${plainLine(flow.specId)}/${plainLine(flow.flowId)} step ${step.index + 1} "${plainLine(step.text)}": ${plainLine(step.reason as string)})`;
+  }
+  return '';
+}
+
 /**
  * The lines that say a run is incomplete or flaky, in the order the plain summary prints them: the flows that need a model, the
  * reasons the run is incomplete, and the flows that passed only on a retry. The plain summary and the summary box both print
@@ -36,7 +47,7 @@ export function incompleteLines(report: Report): string[] {
   const flaky = flows.flaky ?? 0;
   const lines: string[] = [];
   if (exitCode === 3 && needModel > 0) {
-    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action`);
+    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action${skipReason(report)}`);
   }
   // exit 3 means nothing gates (exit 1 wins), so the reasons are exactly why the run is incomplete
   if (exitCode === 3) {

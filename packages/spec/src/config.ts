@@ -116,7 +116,7 @@ export interface ResolvedConfig {
   crawl: { maxPages: number; sameOrigin: true; exclude: string[]; excludeQuery: string[]; robots: 'auto' | 'respect' | 'ignore'; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
-  capture: { fullPage: boolean };
+  capture: { fullPage: boolean; hide: string[] };
   checks: { security: { enabled: boolean; rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
@@ -176,7 +176,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   crawl: ['maxPages', 'sameOrigin', 'exclude', 'excludeQuery', 'robots', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
-  capture: ['fullPage'],
+  capture: ['fullPage', 'hide'],
   checks: ['security', 'a11y'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
@@ -354,6 +354,26 @@ const httpSchema = z.object({
   ignoreHTTPSErrors: z.boolean().optional(),
 });
 /** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
+/** Whether each bracket and quote of a selector is closed. */
+function isClosed(text: string): boolean {
+  const bare = text.replace(/"[^"]*"|'[^']*'/g, '');
+  const open: string[] = [];
+  for (const char of bare.replace(/[^()[\]"']/g, '')) {
+    if (char === '(' || char === '[') open.push(char === '(' ? ')' : ']');
+    else if (open.pop() !== char) return false;
+  }
+  return open.length === 0;
+}
+
+/** A selector of `capture.hide` goes into a style sheet as it is, so it holds nothing that ends its rule, starts another or escapes. */
+const hiddenSelector = z
+  .string()
+  .max(200)
+  .regex(/^[^{}<\\@]+$/, 'must be a CSS selector, without { } < @ and backslash')
+  .refine((text) => text.trim() !== '' && !text.includes('/*'), 'must be a CSS selector, without a comment')
+  // an open bracket or quote would take in the rules of the selectors after it
+  .refine((text) => isClosed(text), 'must be a CSS selector that closes each bracket and quote it opens');
+
 const pathText = z
   .string()
   .min(1)
@@ -420,7 +440,7 @@ export const ConfigSchema = z.object({
   impact: z
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
-  capture: z.object({ fullPage: z.boolean().default(true) }).prefault({}),
+  capture: z.object({ fullPage: z.boolean().default(true), hide: z.array(hiddenSelector).max(20).default([]) }).prefault({}),
   checks: checksSchema,
   perf: z
     .object({

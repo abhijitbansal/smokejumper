@@ -77,8 +77,8 @@ describe('the "already reported" list of a pack (D441)', () => {
   });
 });
 
-/** The page text as a run cuts it (D232): 50,000 characters, then the mark. */
-const CUT_TEXT = `${'x'.repeat(50_000)}\n[truncated]`;
+/** The page text as a run cuts it (D232): 200,000 characters, then the mark. */
+const CUT_TEXT = `${'x'.repeat(200_000)}\n[truncated]`;
 const onePage = (): Report => report([pg('/pricing', 1440)]);
 
 describe('a cut page text (D441)', () => {
@@ -88,7 +88,7 @@ describe('a cut page text (D441)', () => {
     const run = await review(cwd, []);
     expect(run.code).toBe(0);
     const markdown = await readFile(join(dir, 'review/pack.md'), 'utf8');
-    expect(markdown).toContain(`- Page text: ${join(dir, 'snapshots/pricing@1440.yml')} (cut at 50,000 characters)\n`);
+    expect(markdown).toContain(`- Page text: ${join(dir, 'snapshots/pricing@1440.yml')} (cut at 200,000 characters)\n`);
   });
 
   it.each([

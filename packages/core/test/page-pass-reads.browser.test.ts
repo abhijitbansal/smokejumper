@@ -26,7 +26,7 @@ describe('runPagePass', () => {
   });
 
   describe('page text snapshot (D232)', () => {
-    const SNAPSHOT_CAP = 50_000;
+    const SNAPSHOT_CAP = 200_000;
     const html = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body>${body}</body></html>`;
 
     async function passOver(body: string, over: Partial<PagePassInput> = {}) {
@@ -58,8 +58,8 @@ describe('runPagePass', () => {
       expect(readFileSync(join(dir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello\\u{E0067}\\u{E006F}"');
     });
 
-    it('cuts a 60,000 character page at 50,000 characters plus a marker and does not mark the page incomplete', async () => {
-      const { r, dir } = await passOver(`<main><p>${'word '.repeat(12_000)}</p></main>`);
+    it('cuts a 240,000 character page at 200,000 characters plus a marker and does not mark the page incomplete', async () => {
+      const { r, dir } = await passOver(`<main><p>${'word '.repeat(48_000)}</p></main>`);
       const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');
       expect(text.length).toBe(SNAPSHOT_CAP + '\n[truncated]'.length);
       expect(text.endsWith('\n[truncated]')).toBe(true);
@@ -67,7 +67,7 @@ describe('runPagePass', () => {
       expect(r.warnings).toEqual([]);
     });
 
-    it('redacts a user-info password that the 50,000 character cut would otherwise split before its "@"', async () => {
+    it('redacts a user-info password that the 200,000 character cut would otherwise split before its "@"', async () => {
       const url = 'https://ci:hunter2secret@host.example/x';
       const prefix = 'https://ci:hunter2se'; // the cut falls after this, before the "@"
       // Where the URL starts in the snapshot depends on Playwright's format, so measure it: the same markup with a one-word run.

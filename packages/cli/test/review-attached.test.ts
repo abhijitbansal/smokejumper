@@ -48,6 +48,16 @@ describe('review --ingest says what it attached (D441)', () => {
   });
 });
 
+describe('review says what its pack holds (D533)', () => {
+  it('counts the routes and the picture jobs, on stderr, and nothing with --quiet', async () => {
+    const { cwd, dir } = await project(report([pg('/pricing', 1440), pg('/about', 1440), pg('/faq', 1440)]));
+    const out = `${join(dir, 'review', 'pack.md')}\n`;
+    expect(await review(cwd, [dir])).toEqual({ code: 0, stderr: 'packed 3 routes, 2 picture jobs\n', stdout: out });
+    expect(await review(cwd, [dir, '--no-visual', '--max-pages', '1'])).toMatchObject({ code: 0, stderr: expect.stringMatching(/^packed 1 of 3 routes\n/m) });
+    expect(await review(cwd, [dir, '--quiet'])).toEqual({ code: 0, stderr: '', stdout: out });
+  });
+});
+
 /** The facts `review --ingest` leaves for its `next:` lines. */
 async function outcomeAfter(specUpdates: unknown[] | undefined) {
   const fx = await withPack();
@@ -58,12 +68,13 @@ async function outcomeAfter(specUpdates: unknown[] | undefined) {
   return f.invocation.outcome;
 }
 
-describe('the hint about spec edits follows the answer (D441)', () => {
+describe('the hint about spec edits follows what is left as a proposal (D533)', () => {
   it.each([
     ['has no specUpdates', undefined, 0],
     ['has an empty list', [], 0],
-    ['updates one spec', [{ specId: 'pricing', summary: 'Plans.' }], 1],
-  ])('counts the updates of an answer that %s', async (_name, updates, count) => {
+    ['updates a draft, which is written at once', [{ specId: 'pricing', summary: 'Plans.' }], 0],
+    ['updates an approved spec', [{ specId: 'contact', purpose: 'How to write to us' }], 1],
+  ])('counts the proposals of an answer that %s', async (_name, updates, count) => {
     expect(await outcomeAfter(updates)).toMatchObject({ command: 'review', mode: 'ingest', specUpdates: count });
   });
 });

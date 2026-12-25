@@ -13,9 +13,6 @@ export const FULL_PAGE_MAX_HEIGHT = 12_000;
 
 /** The slices of a long page: the page from the top down, at a size a model can read. */
 const NARROW_WIDTH = 768;
-/** How far down the slices of a width under `NARROW_WIDTH`, and of a wider one, go: a wide slice costs far more to read. */
-const NARROW_SLICES_MAX_HEIGHT = FULL_PAGE_MAX_HEIGHT;
-const WIDE_SLICES_MAX_HEIGHT = 7000;
 const NARROW_SLICE_HEIGHT = 1200;
 const WIDE_SLICE_HEIGHT = 1400;
 const SLICE_TIMEOUT_MS = 15_000;
@@ -175,8 +172,15 @@ const sliceHeightOf = (st: PagePassState): number => (st.input.width < NARROW_WI
 
 const withEnd = (parts: string[], at: number, of: number): Slices => (parts.length > 0 && at < of ? { parts, end: { at, of } } : { parts });
 
-/** As many slices as reach the limit of the width: 10 of 1,200 px, 5 of 1,400 px. */
-const mostSlices = (st: PagePassState): number => Math.ceil((st.input.width < NARROW_WIDTH ? NARROW_SLICES_MAX_HEIGHT : WIDE_SLICES_MAX_HEIGHT) / sliceHeightOf(st));
+/**
+ * What `capture.hide` leaves out of a picture: a style of the picture alone, so no check sees it. A rule for each selector:
+ * one that the browser cannot read then drops itself only.
+ */
+export const hiddenIn = (st: PagePassState): { style?: string } =>
+  st.input.hide === undefined || st.input.hide.length === 0 ? {} : { style: st.input.hide.map((selector) => `${selector} { visibility: hidden !important; }`).join('\n') };
+
+/** As many slices as reach the end of the whole-page picture: 10 of 1,200 px, 9 of 1,400 px (D534). */
+const mostSlices = (st: PagePassState): number => Math.ceil(FULL_PAGE_MAX_HEIGHT / sliceHeightOf(st));
 
 /**
  * The slices of a run go to `screenshots/<key>-part<n>.png`; this takes them in turn until `take` returns false or throws,
@@ -220,6 +224,7 @@ export async function takeSlices(st: PagePassState, doc: { width: number; height
       scale: 'css',
       clip: { x: 0, y, width: doc.width, height: Math.min(sliceHeight, doc.height - y) },
       timeout: SLICE_TIMEOUT_MS,
+      ...hiddenIn(st),
     });
     return true;
   });
@@ -241,7 +246,7 @@ export async function takeScrollerSlices(st: PagePassState, box: NonNullable<Scr
     ) as [number, number, number];
     if (top >= height) return false;
     await wait(SCROLL_STEP_MS);
-    await st.page.screenshot({ path, scale: 'css', timeout: SLICE_TIMEOUT_MS });
+    await st.page.screenshot({ path, scale: 'css', timeout: SLICE_TIMEOUT_MS, ...hiddenIn(st) });
     [reached, of] = [Math.min(top + shown, height), height];
     return true;
   });

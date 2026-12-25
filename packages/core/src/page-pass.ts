@@ -77,6 +77,8 @@ export interface PagePassInput {
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
+  /** CSS selectors of boxes that the full-page picture and its slices leave out (`capture.hide`). */
+  hide?: readonly string[];
   /** The widths of the run: with `fullPage`, slices are saved at the narrowest and the widest only. Absent: at this one. */
   runWidths?: readonly number[];
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */

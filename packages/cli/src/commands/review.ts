@@ -8,6 +8,7 @@ import { renderHtml } from '../report-page';
 import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { cutSnapshots } from './review-cut';
@@ -254,18 +255,21 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
+  let proposed = 0;
   const refreshing = {
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
     run: async (): Promise<SpecRefreshRun> => {
       const access = runSignedIn(report);
       const readSpecIds = [...pageSpecIds(report), ...refresh.refreshable.map((o) => o.specId)];
-      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: merged.updates, reviewer: merged.answer.reviewer, io, options, access, readSpecIds });
+      const { proposals, changed, proposed: count = 0 } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: merged.updates, reviewer: merged.answer.reviewer, io, options, access, readSpecIds });
+      proposed = count;
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
   const code = await writeReport(dir, place, next, io, options, refreshing);
   if (code !== 0) return code;
-  setOutcome(io, 'review', { specUpdates: merged.updates.length });
+  // the hint about proposals is given only when there are some: an update of a draft is written at once
+  setOutcome(io, 'review', { specUpdates: proposed });
   // never silent: what was dropped is said also with --quiet, and counts with what was attached
   for (const warning of merged.warnings ?? []) io.err(`warning: ${plainLine(warning)}\n`);
   const tooLong = judgeOnly ? 0 : (packed?.knownTooLong ?? 0);
@@ -600,9 +604,10 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
 }
 
 /** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
-function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined): ReturnType<typeof buildReviewPack> {
+function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string): ReturnType<typeof buildReviewPack> {
   const { judge, tagged } = plan;
   return buildReviewPack(plan.scoped, dir, {
+    startedAs: started,
     maxPages: flags.maxPages,
     variants: flags.variants,
     ...(widths ? { widths } : {}),
@@ -659,7 +664,7 @@ async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io:
 }
 
 /** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
-async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
+async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io, quiet: boolean): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
   const cut = await cutSnapshots(plan.linked.report, pack.runDir);
@@ -686,8 +691,23 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   if (!written.ok) return usageError(io, written.message);
   for (const path of written.removed) io.err(removedAnswerWarning(path));
   await clearVisualPass(pack.runDir, new Set(jobFiles.map(([name]) => name)), io);
+  if (!quiet) io.err(`${packedLine(pack, jobs.length)}\n`);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
+}
+
+/** What the pack holds, in numbers: the size of the work before the file is opened (D533). */
+function packedLine(pack: ReturnType<typeof buildReviewPack>, jobs: number): string {
+  const all = pack.routes.length + pack.leftOutRoutes.length;
+  const routes = all > pack.routes.length ? `${pack.routes.length} of ${counted(all, 'route')}` : counted(pack.routes.length, 'route');
+  const known = pack.routes.reduce((sum, r) => sum + (r.known?.findings.length ?? 0), 0);
+  const parts = [
+    ...(pack.routes.length > 0 ? [routes] : []),
+    ...(jobs > 0 ? [counted(jobs, 'picture job')] : []),
+    ...(known > 0 ? [`${known} known ${known === 1 ? 'finding' : 'findings'}`] : []),
+    ...(pack.invariants.length > 0 ? [`the invariants of ${counted(pack.invariants.length, 'page')}`] : []),
+  ];
+  return `packed ${parts.join(', ')}`;
 }
 
 /** The widths `--widths` asks for, a name being one of the run's screens or a preset; undefined without the flag. */
@@ -709,7 +729,7 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const planned = await planPack(io, options, report, dir);
   if (typeof planned === 'number') return planned;
   const plan = planned.value;
-  const pack = packOf(plan, dir, flags, widths);
+  const pack = packOf(plan, dir, flags, widths, await startedAs(io));
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
@@ -718,7 +738,7 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
   const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
-  return writePack({ ...pack, routes }, note, plan, io);
+  return writePack({ ...pack, routes }, note, plan, io, options.quiet === true);
 }
 
 /**
@@ -764,7 +784,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('review')
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
-    .option('--max-pages <n>', `review at most this many routes, and the start page on top (default ${DEFAULT_MAX_PAGES})`)
+    .option('--max-pages <n>', `review at most this many routes, the start page among them (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')

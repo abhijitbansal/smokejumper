@@ -1,3 +1,4 @@
+import { startedAs } from '../next-steps/launcher';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { clipLine, parseStepRule } from '@smokejumper/ai';
@@ -187,7 +188,7 @@ const EXAMPLE_ANSWER = `{
 /** The steps of a flow, as the spec runner reads them (the rules of the planner prompt, `prompts/planner.ts`, for an agent). */
 const RULES = [
   '- `purpose`: one sentence, at most 300 characters, saying what the page is for from its user\'s point of view.',
-  '- `flows`: at most 5 user journeys worth testing on the page (`[]` when none is clear). Each is an object with `id` (lowercase letters, digits and hyphens, starting with a letter or a digit, unique within the draft, for example `place-order`), `steps` (1 to 12 plain-English steps, in order, each at most 300 characters) and an optional `expect` (one sentence, at most 300 characters, saying what must be true after the last step).',
+  '- `flows`: at most 5 user journeys worth testing on the page (`[]` when none is clear). Each is an object with `id` (lowercase letters, digits and hyphens, starting with a letter or a digit, unique within the draft, for example `place-order`), `steps` (1 to 12 plain-English steps, in order, each at most 300 characters) and an optional `expect` (one sentence, at most 300 characters, saying what must be true after the last step and is not true before the first: one that the page meets already proves nothing, and `plan --ingest` warns of it).',
   '- `invariants`: at most 8 short statements (each at most 300 characters) that should always be true on the page and can be checked from the page alone, for example "The order total equals the sum of the line items plus shipping".',
   `- \`summary\` (optional): what the page shows and does, in a few sentences, 1 to ${MAX_SUMMARY_CHARS} characters. It is saved in the spec for the next reader; leave it out when the page gives you too little to say.`,
   '- `criticality` (optional): `high`, `normal` or `low`, how much it matters when this page breaks. Leave it out when you cannot tell; a spec without it reads as `normal`.',
@@ -234,7 +235,7 @@ function attachLines(pack: PlanPack): string[] {
     pack.ingestCommand,
     '```',
     '',
-    'Run it from the folder, and with the `--cwd` or `--config` you gave `plan --pack`: the ingest refuses a project other than the one the pack was built for. Run it the way you ran `plan --pack`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise. It validates every draft, lists every problem and writes nothing when any is found; otherwise it writes each draft as a spec with `status: draft` (never over a file that exists) and prints one line per route.',
+    'Run it from the folder, and with the `--cwd` or `--config` you gave `plan --pack`: the ingest refuses a project other than the one the pack was built for. It starts as you started `plan --pack`; when it does not run, start it the way you did. It validates every draft, lists every problem and writes nothing when any is found; otherwise it writes each draft as a spec with `status: draft` (never over a file that exists) and prints one line per route.',
     '',
   ];
 }
@@ -386,7 +387,7 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
     widths: screensOf(config.viewports).map((screen) => screen.width),
     routes,
     answerPath,
-    ingestCommand: `smokejumper plan --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${await startedAs(io)} plan --ingest ${shellQuote(answerPath)}`,
   };
   await writeFile(join(planDir, 'pack.md'), renderPlanPackMarkdown(pack));
   await writeFile(join(planDir, 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);

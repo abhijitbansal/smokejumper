@@ -11,6 +11,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { shellQuote } from '../src/commands/review-pack';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { withoutAttachedLine } from './attached-line';
 import { richReport } from './report-fixture';
 import { configYaml } from './helpers';
 
@@ -103,7 +104,7 @@ async function fixture(updates: unknown[], over: { yaml?: string; md?: string; c
   await writeFile(join(specsDir, 'specs.yaml'), over.yaml ?? SPECS_YAML);
   await writeFile(join(specsDir, 'contact.md'), over.md ?? CONTACT_MD);
   const packed = await run(cwd, ['review', dir]);
-  expect(packed, packed.stderr).toMatchObject({ code: 0, stderr: '' });
+  expect({ ...packed, stderr: withoutAttachedLine(packed.stderr) }).toMatchObject({ code: 0, stderr: '' });
   const answer = join(dir, 'review', 'answer.json');
   await writeFile(answer, JSON.stringify({ reviewer: REVIEWER, findings: [], specUpdates: updates }));
   const ingested = await run(cwd, ['review', dir, '--ingest', answer]);

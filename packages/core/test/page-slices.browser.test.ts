@@ -119,6 +119,16 @@ describe('the full-page picture and its slices', () => {
     expect(paths).toEqual(['/page']);
   });
 
+  it('leaves a hidden box out of the whole page and its slices, and in the first screen and the page', async () => {
+    const notice = '<div id="notice" style="position:fixed;inset:0 0 auto 0;height:300px;background:#f00">We use cookies</div>';
+    const { result, runDir } = await pass(page(`${notice}${block(3000, '#00f')}`), { hide: ['p:not-a-selector', '#notice'] });
+    expect(result.warnings).toEqual([]);
+    const at = (name: string): number[] => topLeft(join(runDir, `screenshots/test@1440${name}.png`));
+    expect([at('-full'), at('-part1')]).toEqual([[0, 0, 255], [0, 0, 255]]);
+    expect(at('')).toEqual([255, 0, 0]);
+    expect(readFileSync(join(runDir, result.page.snapshot as string), 'utf8')).toContain('We use cookies');
+  });
+
   it('scrolls at most 15 screens down', async () => {
     const { result, server } = await pass({
       ...page(`${block(9000)}${lazy('/near.gif')}${block(31_000)}${lazy('/far.gif')}${block(2000)}`),
@@ -150,12 +160,12 @@ describe('the full-page picture and its slices', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  // a phone is scrolled far, so its slices go as far as the whole-page picture; a wide page costs more per slice
+  // an invariant on the lower half of a page cannot be judged from pictures that stop above it (D534)
   it.each([
     [375, 10, 1200, 12_000],
     [767, 10, 1200, 12_000],
-    [768, 5, 1400, 7_000],
-    [1440, 5, 1400, 7_000],
+    [768, 9, 800, 12_000],
+    [1440, 9, 800, 12_000],
   ])('at %i px ends the slices of a longer page at its limit, and says where and how high the page is', async (width, count, last, at) => {
     const { result, runDir } = await pass(page(block(15_000)), { width, key: `test@${width}` });
     expect(result.page.screenshotParts).toEqual(partsOf(`test@${width}`, count));
@@ -168,7 +178,7 @@ describe('the full-page picture and its slices', () => {
 
   it.each([
     [375, 12_000, 10],
-    [1440, 7_000, 5],
+    [1440, 12_000, 9],
   ])('at %i px says nothing of an end for a page of exactly %i px', async (width, height, count) => {
     const { result } = await pass(page(block(height)), { width, key: `test@${width}` });
     expect(result.page.screenshotParts).toHaveLength(count);
@@ -315,8 +325,8 @@ describe('the full-page picture and its slices', () => {
     const parts = (result.page.screenshotParts ?? []).map((p) => join(runDir, p));
     expect(parts.slice(0, 3).map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
     // as many pictures as a wide document gets, each as high as the window
-    expect(parts.map(pngSize)).toEqual(Array.from({ length: 5 }, () => ({ width: 1440, height: 900 })));
-    expect(result.page.slicesEnd).toEqual({ at: 4500, of: 8710 });
+    expect(parts.map(pngSize)).toEqual(Array.from({ length: 9 }, () => ({ width: 1440, height: 900 })));
+    expect(result.page.slicesEnd).toEqual({ at: 8100, of: 8710 });
     expect(asked(server)).toContain('/foot.gif');
     expect(left).toBe(0);
   });

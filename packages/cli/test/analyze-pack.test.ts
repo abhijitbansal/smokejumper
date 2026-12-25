@@ -231,7 +231,7 @@ describe('renderAnalysisPackMarkdown', () => {
     const lines = markdown(statsOf([page()])).split('\n');
     const fence = lines.indexOf('```sh');
     expect(lines.slice(fence, fence + 3)).toEqual(['```sh', "smokejumper analyze '/tmp/it'\\''s a run' --ingest '/tmp/it'\\''s a run/analysis/answer.json'", '```']);
-    expect(lines).toContain('Run it the way you ran `analyze`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.');
+    expect(lines).toContain('It starts as you started `analyze`; when it does not run, start it the way you did.');
   });
 
   it('gives the run folder once, the pattern of the files, and one worked example', () => {
@@ -304,6 +304,15 @@ describe('renderAnalysisPackMarkdown', () => {
     const flags = [375, 1440].map((viewport, i) => flag(`F${i + 1}`, '/a', { kind: 'endpoint-new', endpoint: 'GET /x', viewport, page: `a@${viewport}`, message: 'x is new' }));
     const lines = flagLinesOf(markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)));
     expect(lines).toEqual(['- F1, F2 [endpoint-new] `/a` at 375, 1440 px: `x is new`']);
+  });
+
+  it('says a cause that several routes share once, and keeps two causes apart', () => {
+    const on = (id: string, route: string, message: string): Flag => flag(id, route, { kind: 'repeated-data', endpoint: 'GET /api/me', page: `${route.slice(1)}@1440`, message });
+    const flags = [on('F1', '/a', 'asked 3 times'), on('F2', '/b', 'asked 3 times'), on('F3', '/c', 'asked 3 times'), on('F4', '/d', 'asked 9 times')];
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a' }), page({ route: '/b' }), page({ route: '/c' }), page({ route: '/d' })], flags)));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('- F1 to F3 [repeated-data] on 3 routes (`/a`, `/b`, `/c`) at 1440 px: `asked 3 times`');
+    expect(lines[1]).toMatch(/^- F4 \[repeated-data\] `\/d`/);
   });
 
   it('keeps flags of two endpoints apart', () => {

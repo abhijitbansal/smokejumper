@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { Browser, BrowserContext } from 'playwright';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -9,6 +10,15 @@ import { respond, startServer, type TestServer } from '../../../test/helpers/sta
 import { parseSpec } from '@smokejumper/spec';
 import { executeRun, runFlowPass, silentLogger, type CheckPlugin, type FlowExecutor, type Judge, type RunPlan } from '../src/index';
 import { countFailedRequests, createRun, FLOWS, flowResult, nonListener, phaseRecorder, spec, startDroppedFirstLoadServer, startShopServer } from './flow-pass-harness';
+
+/** The RGB of the top left pixel of a PNG. Every PNG filter leaves the first pixel of the first row as it is. */
+function firstPixel(bytes: Buffer): number[] {
+  const data: Buffer[] = [];
+  for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    if (bytes.toString('ascii', at + 4, at + 8) === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
+  }
+  return [...inflateSync(Buffer.concat(data)).subarray(1, 4)];
+}
 
 describe('flow pass', () => {
   let browser: Browser;
@@ -22,6 +32,28 @@ describe('flow pass', () => {
     await server.close();
   });
   const run = createRun(() => ({ browser, server }));
+
+  it('pictures the page a flow left once its late content is there', async () => {
+    const own = await startServer({
+      routes: {
+        '/shop': respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>'),
+        '/done': respond.html(`<!doctype html><html lang="en"><title>d</title><body><script>fetch('/slow').then((r) => r.text()).then(() => { document.documentElement.style.background = '#00ff00'; })</script></body></html>`),
+        '/slow': respond.delay(1500, respond.status(200, 'x')),
+      },
+    });
+    try {
+      const flows: FlowExecutor = {
+        async run(page, input) {
+          await page.goto(`${own.url}/done`, { waitUntil: 'commit' });
+          return flowResult(input.flow.id, 'passed');
+        },
+      };
+      const { runDir } = await createRun(() => ({ browser, server: own }))(spec('  - id: buy\n    steps: [Click buy]\n'), flows);
+      expect(firstPixel(await readFile(join(runDir, 'screenshots/shop@1440-flows.png')))).toEqual([0, 255, 0]);
+    } finally {
+      await own.close();
+    }
+  });
 
   it('runs each flow once at the widest viewport on a fresh page, in order, and keeps the results', async () => {
     const order: string[] = [];

@@ -162,6 +162,8 @@ const rerunOf = (source: RefreshInput['source'], dir: string): string => (source
 export interface RefreshOutcome {
   proposals: string | null;
   changed: string[];
+  /** how many edits of this answer are proposals now; absent when it had none to look at */
+  proposed?: number;
 }
 
 const MAX_NAMED_SPECS = 5;
@@ -344,5 +346,5 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
   const { lines, changed, finals } = await settleItems(items, doWrite, results, specs, ctx);
   for (const item of items) say(item.specId, lines.get(item) as string);
   if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
-  return { proposals: await proposalsOnly(stamp, finals), changed };
+  return { proposals: await proposalsOnly(stamp, finals), changed, proposed: finals.filter((item) => item.outcome === 'propose').length };
 }

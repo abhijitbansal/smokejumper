@@ -412,7 +412,7 @@ describe('report and review take the same reference', () => {
     await mkdir(join(dir, 'screenshots'), { recursive: true });
     await writeFile(join(dir, 'report.json'), JSON.stringify(report));
     await writeFile(join(dir, 'screenshots', 'pricing@375.png'), TINY_PNG);
-    expect(await run(cwd, ['review', 'pr-42'])).toEqual({ code: 0, stdout: `${join(dir, 'review', 'pack.md')}\n`, stderr: '' });
+    expect(await run(cwd, ['review', 'pr-42'])).toEqual({ code: 0, stdout: `${join(dir, 'review', 'pack.md')}\n`, stderr: expect.stringMatching(/^packed 1 route[^\n]*\n$/) });
   });
 
   it('review <name> reads the newest run of the group: a report that is not one is named by its path', async () => {
