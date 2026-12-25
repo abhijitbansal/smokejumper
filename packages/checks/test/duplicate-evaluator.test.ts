@@ -108,6 +108,27 @@ describe('findDuplicateRequests', () => {
     expect(findDuplicateRequests([0, 100, 700, 2000].map((t) => entry(t)), opts)).toHaveLength(1);
   });
 
+  // measured in Chromium: `setInterval` of 300 ms on a page whose own thread is busy for 80, 120, 200 and 250 ms now and then
+  it.each([
+    ['80 ms', [0, 299, 599, 898, 1259, 1500, 1799]],
+    ['120 ms', [0, 297, 598, 928, 1296, 1496, 1798]],
+    ['200 ms, once', [0, 293, 743, 892, 1193, 1493, 1794]],
+    ['250 ms', [0, 298, 847, 896, 1201, 1746, 1796]],
+  ])('ignores a poll that a busy page sends late, when the next one is back on the schedule: busy for %s', (_busy, times) => {
+    expect(findDuplicateRequests(times.map((t) => entry(t)), opts)).toEqual([]);
+  });
+
+  it.each([
+    ['a second call at the start of a poll', [0, 10, 300, 600, 900, 1200, 1500]],
+    ['a second call a little before the poll began', [0, 50, 350, 650, 950, 1250]],
+    ['a second call in the middle of a poll', [0, 300, 600, 750, 900, 1200, 1500]],
+    ['two polls of one address, 200 ms apart', [0, 200, 600, 800, 1200, 1400, 1800]],
+    ['too few calls to show a schedule', [0, 300, 700, 900]],
+    ['most calls off the schedule', [0, 300, 750, 1080, 1400, 1650, 1800]],
+  ])('still flags %s', (_what, times) => {
+    expect(findDuplicateRequests(times.map((t) => entry(t)), opts)).toHaveLength(1);
+  });
+
   it('does not treat fast repeats as polling (median under 200 ms)', () => {
     expect(findDuplicateRequests([0, 100, 200, 300].map((t) => entry(t)), opts)).toHaveLength(1);
   });
