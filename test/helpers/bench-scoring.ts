@@ -19,6 +19,6 @@ export const SCORING = {
     { id: 'beta', url: 'https://beta.example/', routes: ['/'] },
   ],
   repeats: ['alpha'],
-  builds: { before: { folder: 'old', runs: 'runs', tool: 'tools/old' }, after: { folder: 'new', runs: 'runs', tool: 'tools/new' } },
-  hide: ['9.8.7', '9.9.0'],
+  builds: { before: { folder: 'b987', runs: 'runs', tool: 'tools/b987' }, after: { folder: 'b990', runs: 'runs', tool: 'tools/b990' } },
+  hide: ['the old one'],
 };

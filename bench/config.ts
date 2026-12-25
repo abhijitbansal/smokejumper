@@ -14,8 +14,10 @@ export interface Site {
 }
 
 export interface Build {
-  /** the folder of the build beside the other builds of a site; its repeat has a 2 behind the name */
+  /** the folder of the build beside the other builds of a site */
   folder: string;
+  /** the folder of its second run on a repeat site; default: the folder with `-repeat` behind it */
+  repeat: string;
   /** the folder that holds `<site>/<folder>/.smokejumper/runs` */
   runs: string;
   /** the folder the build is installed in (`node_modules/smokejumper`); only the crawls need it */
@@ -38,7 +40,14 @@ export interface Scoring {
   builds: { before?: Build; after: Build };
   /** words that would tell a reviewer which build it is, such as both version numbers */
   hide: string[];
+  /** the folder with the frozen blind lists, `<site>-A.md` and `<site>-B.md`; only the lay-out needs it */
+  lists?: string;
+  /** the labels of earlier sittings, as `ledger` writes them; only the lay-out needs it */
+  ledger?: string;
 }
+
+/** `scoring.json` as it is written: paths from its folder, and the repeat folders optional. */
+type Written = Omit<Scoring, 'folder' | 'builds'> & { builds?: Partial<Record<Role, Omit<Build, 'repeat'> & { repeat?: string }>> };
 
 export const REVIEWERS = ['A', 'B'] as const;
 export type Reviewer = (typeof REVIEWERS)[number];
@@ -65,11 +74,14 @@ function siteOf(site: Site, where: string): Site {
   return site;
 }
 
-function buildOf(build: Build, folder: string, where: string): Build {
-  known(build, ['folder', 'runs', 'tool'], where);
-  if (typeof build.folder !== 'string' || !/^[A-Za-z0-9._-]*[A-Za-z_-]$/.test(build.folder)) throw new Error(`${where}.folder: ${JSON.stringify(build.folder)} must be a plain name that ends in a letter`);
+const isPlainName = (name: unknown): boolean => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name);
+
+function buildOf(build: NonNullable<NonNullable<Written['builds']>[Role]>, folder: string, where: string): Build {
+  known(build, ['folder', 'repeat', 'runs', 'tool'], where);
+  const repeat = build.repeat ?? `${build.folder}-repeat`;
+  for (const name of [build.folder, repeat]) if (!isPlainName(name)) throw new Error(`${where}: ${JSON.stringify(name)} is no plain folder name`);
   if (typeof build.runs !== 'string') throw new Error(`${where}.runs is needed`);
-  return { folder: build.folder, runs: resolve(folder, build.runs), ...(build.tool === undefined ? {} : { tool: resolve(folder, build.tool) }) };
+  return { folder: build.folder, repeat, runs: resolve(folder, build.runs), ...(build.tool === undefined ? {} : { tool: resolve(folder, build.tool) }) };
 }
 
 /** Reads and checks `scoring.json`. The folder must lie outside this repository, which is public. */
@@ -77,8 +89,8 @@ export function readScoring(folderArgument: string): Scoring {
   const folder = existsSync(folderArgument) ? realpathSync(folderArgument) : resolve(folderArgument);
   const repository = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
   if (folder === repository || folder.startsWith(repository + sep)) throw new Error(`${folder} is inside the public repository: the private half stays outside`);
-  const raw = readJson<Scoring>(join(folder, 'scoring.json'));
-  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide'], 'scoring.json');
+  const raw = readJson<Written>(join(folder, 'scoring.json'));
+  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger'], 'scoring.json');
   if (raw.rubric !== RUBRIC) throw new Error(`rubric ${raw.rubric} is not the rubric of these scripts (${RUBRIC})`);
   if (!Array.isArray(raw.sites) || raw.sites.length === 0) throw new Error('sites: at least one is needed');
   const sites = raw.sites.map((site, i) => siteOf(site, `sites[${i}]`));
@@ -91,7 +103,8 @@ export function readScoring(folderArgument: string): Scoring {
   const after = buildOf(raw.builds.after, folder, 'builds.after');
   const before = raw.builds.before === undefined ? undefined : buildOf(raw.builds.before, folder, 'builds.before');
   if (before !== undefined && join(before.runs, before.folder) === join(after.runs, after.folder)) throw new Error('builds: before and after are the same folder');
-  return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [] };
+  const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, resolve(folder, raw[key])]])));
+  return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths };
 }
 
 /** The folder of one build on one site, or of its repeat. */
@@ -99,7 +112,7 @@ export function folderOf(scoring: Scoring, site: string, variant: Variant): stri
   const role = variant.replace('2', '') as Role;
   const build = scoring.builds[role];
   if (build === undefined) throw new Error(`this scoring has no build "${role}"`);
-  return join(build.runs, site, `${build.folder}${variant.endsWith('2') ? '2' : ''}`);
+  return join(build.runs, site, variant.endsWith('2') ? build.repeat : build.folder);
 }
 
 /** The runs of one kind that have a report, oldest first (a run id starts with its time). */

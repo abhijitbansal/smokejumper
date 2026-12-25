@@ -15,12 +15,12 @@ describe('readScoring', () => {
     const folder = written(SCORING);
     const scoring = readScoring(folder);
     expect(scoring.folder).toBe(folder);
-    expect(scoring.builds.before).toEqual({ folder: 'old', runs: join(folder, 'runs'), tool: join(folder, 'tools/old') });
+    expect(scoring.builds.before).toEqual({ folder: 'b987', repeat: 'b987-repeat', runs: join(folder, 'runs'), tool: join(folder, 'tools/b987') });
     expect(scoring.sites.map((site) => site.id)).toEqual(['alpha', 'beta']);
   });
 
   it.each([
-    ['an unknown key', { ...SCORING, reviewer: 'A' }, 'scoring.json: unknown key "reviewer"; accepted: rubric, sites, repeats, builds, hide'],
+    ['an unknown key', { ...SCORING, reviewer: 'A' }, 'scoring.json: unknown key "reviewer"; accepted: rubric, sites, repeats, builds, hide, lists, ledger'],
     ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, routes, exclude'],
     ['another rubric', { ...SCORING, rubric: 2 }, 'rubric 2 is not the rubric of these scripts (1)'],
     ['no site', { ...SCORING, sites: [] }, 'sites: at least one is needed'],
@@ -28,6 +28,7 @@ describe('readScoring', () => {
     ['a site id that leaves the folder', { ...SCORING, sites: [{ id: '../alpha', url: 'https://alpha.example/', routes: [] }] }, 'sites[0].id: "../alpha" is not made of a-z, 0-9 and -'],
     ['a repeat that is no site', { ...SCORING, repeats: ['gamma'] }, 'repeats: "gamma" is no site of this scoring'],
     ['no build after', { ...SCORING, builds: { before: SCORING.builds.before } }, 'builds.after is needed'],
+    ['a build folder that leaves the runs', { ...SCORING, builds: { ...SCORING.builds, before: { folder: '..', runs: 'runs' } } }, 'builds.before: ".." is no plain folder name'],
     ['both builds in one folder', { ...SCORING, builds: { before: SCORING.builds.after, after: SCORING.builds.after } }, 'builds: before and after are the same folder'],
   ])('refuses %s', (_, value, message) => {
     expect(() => readScoring(written(value))).toThrow(message);
@@ -46,7 +47,7 @@ describe('readScoring', () => {
 describe('runsOf', () => {
   it('lists the finished runs of a variant in the order of their time, and leaves out what has no report', () => {
     const folder = written(SCORING);
-    const base = 'runs/alpha/new/.smokejumper/runs/full';
+    const base = 'runs/alpha/b990/.smokejumper/runs/full';
     put(folder, `${base}/20270102-000000-bbbb/report.json`, {});
     put(folder, `${base}/20270101-000000-aaaa/report.json`, {});
     put(folder, `${base}/20270103-000000-cccc/junit.xml`, '');
@@ -54,9 +55,9 @@ describe('runsOf', () => {
     expect(runsOf(readScoring(folder), 'alpha', 'after', 'full')).toEqual([join(folder, base, '20270101-000000-aaaa'), join(folder, base, '20270102-000000-bbbb')]);
   });
 
-  it('finds the repeat of a build in the folder with a 2 behind its name', () => {
+  it('finds the repeat of a build in its own folder', () => {
     const folder = written(SCORING);
-    put(folder, 'runs/alpha/old2/.smokejumper/runs/specrun/20270101-000000-aaaa/report.json', {});
+    put(folder, 'runs/alpha/b987-repeat/.smokejumper/runs/specrun/20270101-000000-aaaa/report.json', {});
     expect(runsOf(readScoring(folder), 'alpha', 'before2', 'specrun')).toHaveLength(1);
     expect(runsOf(readScoring(folder), 'alpha', 'before', 'specrun')).toEqual([]);
   });

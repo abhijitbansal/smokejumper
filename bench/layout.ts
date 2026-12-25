@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto';
+import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REVIEWERS, folderOf, readJson, runsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
+import type { Key, Known } from './figures.ts';
+import { hiderOf, type Hider, type RunFacts } from './hide.ts';
+import { itemsOf } from './material.ts';
+import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
+import type { Report } from './report.ts';
+import { filesUnder, seal } from './seal.ts';
+
+/** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
+
+interface FoundRun extends Run {
+  folder: string;
+}
+interface SiteRuns {
+  id: string;
+  /** the reviewed crawl and the reviewed journeys of every variant */
+  reviewed: FoundRun[];
+  /** both crawls of both builds */
+  crawls: CrawlRun[];
+}
+
+const KINDS: ReadonlyArray<{ kind: RunKind; run: Run['run'] }> = [{ kind: 'full', run: 'crawl' }, { kind: 'specrun', run: 'journeys' }];
+const ROLES: readonly Role[] = ['before', 'after'];
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const reportOf = (folder: string): Report => readJson<Report>(join(folder, 'report.json'));
+
+/** The last run of a kind that the site agent reviewed. */
+function reviewedRun(scoring: Scoring, site: string, variant: Variant, { kind, run }: (typeof KINDS)[number]): FoundRun {
+  const found = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined);
+  const last = found.at(-1);
+  if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${run}`);
+  return last;
+}
+
+function crawlsOf(scoring: Scoring, site: string, role: Role): CrawlRun[] {
+  const runs = runsOf(scoring, site, role, 'full');
+  if (runs.length !== 2) throw new Error(`${site}: the build ${role} has ${runs.length} finished crawl${runs.length === 1 ? '' : 's'}, two are needed`);
+  return runs.map((folder) => ({ variant: role, folder, report: reportOf(folder) }));
+}
+
+const variantsOf = (scoring: Scoring, site: string): Variant[] => (scoring.repeats.includes(site) ? ['before', 'before2', 'after', 'after2'] : ['before', 'after']);
+
+const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
+  id,
+  crawls: ROLES.flatMap((role) => crawlsOf(scoring, id, role)),
+  reviewed: variantsOf(scoring, id).flatMap((variant) => KINDS.map((kind) => reviewedRun(scoring, id, variant, kind))),
+});
+
+function write(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof value === 'string' ? value : `${JSON.stringify(value, null, 1)}\n`);
+}
+
+/** Copies the pictures of the rows beside them, under names that say nothing. */
+function withPictures(rows: readonly RowToLabel[], siteFolder: string): RowToLabel[] {
+  mkdirSync(join(siteFolder, 'pictures'), { recursive: true });
+  return rows.map((row) => {
+    if (row.picture === undefined) return row;
+    if (!existsSync(row.picture)) throw new Error(`a picture is missing: ${row.picture}`);
+    const picture = `pictures/${row.id}${extname(row.picture)}`;
+    copyFileSync(row.picture, join(siteFolder, picture), constants.COPYFILE_FICLONE);
+    return { ...row, picture };
+  });
+}
+
+/** The report a user would share, or the plain one. */
+function pageOf(folder: string): string {
+  const shared = readdirSync(folder).find((name) => /^smokejumper-.*\.html$/.test(name));
+  return join(folder, shared ?? 'report.html');
+}
+
+function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: string, hider: Hider): void {
+  for (const [letter, role] of Object.entries(letters)) {
+    for (const { run, folder } of runs.reviewed.filter((r) => r.variant === role)) {
+      const out = join(siteFolder, 'reports', letter, run);
+      write(join(out, 'summary.md'), hider.hide(readFileSync(join(folder, 'summary.md'), 'utf8')));
+      write(join(out, 'report.html'), hider.hide(readFileSync(pageOf(folder), 'utf8')));
+      for (const part of ['screenshots', 'snapshots']) {
+        const from = join(folder, part);
+        if (!existsSync(from)) throw new Error(`the evidence is missing: ${from}`);
+        cpSync(from, join(siteFolder, 'evidence', `${run}-${letter}`, part), { recursive: true, mode: constants.COPYFILE_FICLONE });
+      }
+    }
+  }
+}
+
+interface Sitting {
+  scoring: Scoring;
+  review: string;
+  random: Random;
+  ledger: Record<Reviewer, Known[]>;
+  details: ReturnType<typeof sharedKeys>;
+  key: Key;
+}
+
+function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
+  const builds = ROLES.map((role) => scoring.builds[role]!);
+  return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), scoring.hide, builds.flatMap((build) => [build.folder, build.repeat]));
+}
+
+function putLists(scoring: Scoring, site: string, siteFolder: string): void {
+  for (const who of REVIEWERS) {
+    const file = join(scoring.lists!, `${site}-${who}.md`);
+    const list = readFileSync(file, 'utf8');
+    if (itemsOf(list).length === 0) throw new Error(`${file} names no problem`);
+    write(join(siteFolder, `blind-${who}.md`), list);
+  }
+}
+
+/** Only what a tell would give away in the reports and the pools: the evidence is the page itself, the same for both builds. */
+function refuseTells(siteFolder: string, site: string, hider: Hider): void {
+  for (const name of filesUnder(siteFolder)) {
+    if (name.startsWith('evidence/') || name.startsWith('pictures/')) continue;
+    const words = hider.tells(readFileSync(join(siteFolder, name), 'utf8'));
+    if (words.length > 0) throw new Error(`${site}/${name} still says ${words.join(', ')}`);
+  }
+}
+
+function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
+  const { scoring, random, ledger, key } = sitting;
+  const { id } = runs;
+  const folder = join(sitting.review, id);
+  const pool = aiPool(runs.reviewed, random);
+  const code = codePool(runs.reviewed);
+  const isKnown = (groupKey: string): boolean => REVIEWERS.every((who) => ledger[who].some((k) => k.site === id && k.groupKey === groupKey));
+  const rows = rowsToLabel({ site: id, crawls: runs.crawls, isKnown, details: sitting.details, random });
+  const hidden = (value: unknown): string => hider.hide(`${JSON.stringify(value, null, 1)}\n`);
+  write(join(folder, 'pool.json'), hidden({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: code.code }));
+  write(join(folder, 'rows.json'), hidden(withPictures(rows.rows, folder)));
+  for (const who of REVIEWERS) write(join(folder, `defects-${who}.json`), hidden(knownDefects(ledger[who], id, runs.crawls.map((c) => c.report))));
+  const [x, y] = shuffled(ROLES, random);
+  key.letters[id] = { X: x!, Y: y! };
+  key.findings[id] = { ...pool.key, ...code.key, ...rows.key };
+  key.rows[id] = rows.groupKeys;
+  putLists(scoring, id, folder);
+  putReports(runs, key.letters[id], folder, hider);
+  refuseTells(folder, id, hider);
+}
+
+function putNotes(sitting: Sitting, hiders: ReadonlyMap<string, Hider>): void {
+  const { scoring, random, review, key } = sitting;
+  const notes = scoring.sites.flatMap(({ id }) =>
+    variantsOf(scoring, id).flatMap((variant) => {
+      const log = readFileSync(join(folderOf(scoring, id, variant), 'friction.md'), 'utf8');
+      return notesIn(log).map((text) => ({ site: id, variant, text: hiders.get(id)!.hide(text) }));
+    }),
+  );
+  const shown = shuffled(notes, random).map(({ site, variant, text }, i) => {
+    const id = `S${String(i + 1).padStart(3, '0')}`;
+    key.notes[id] = { site, variant };
+    return { id, text };
+  });
+  write(join(review, 'setup.json'), shown);
+}
+
+function putBriefs(scoring: Scoring, review: string): void {
+  const fill = (text: string): string =>
+    text.replaceAll('{{REVIEW}}', join(scoring.folder, 'review')).replaceAll('{{LABELS}}', join(scoring.folder, 'labels')).replaceAll('{{SITES}}', scoring.sites.map((site) => site.id).join(', '));
+  write(join(review, 'BRIEF.md'), fill(readFileSync(join(HERE, 'briefs', 'reviewer.md'), 'utf8')));
+  write(join(review, 'BRIEF-setup.md'), fill(readFileSync(join(HERE, 'briefs', 'reviewer-setup.md'), 'utf8')));
+  write(join(review, 'RUBRIC.md'), readFileSync(join(HERE, 'RUBRIC.md'), 'utf8'));
+}
+
+export interface LaidOut {
+  sites: Array<{ site: string; ai: number; anomalies: number; rows: number }>;
+  notes: number;
+}
+
+function build(scoring: Scoring, seed: string, work: string): LaidOut {
+  const runs = scoring.sites.map((site) => runsOfSite(scoring, site.id));
+  const reports = (role: Role): Report[] => runs.flatMap((site) => site.crawls.filter((c) => c.variant === role).map((c) => c.report));
+  const sitting: Sitting = {
+    scoring,
+    review: join(work, 'review'),
+    random: randomOf(seed),
+    ledger: readJson<Record<Reviewer, Known[]>>(scoring.ledger!),
+    details: sharedKeys(reports('before'), reports('after')),
+    key: { letters: {}, findings: {}, rows: {}, notes: {} },
+  };
+  const hiders = new Map(runs.map((site) => [site.id, hiderFor(scoring, site)]));
+  for (const site of runs) putSite(sitting, site, hiders.get(site.id)!);
+  putNotes(sitting, hiders);
+  putBriefs(scoring, sitting.review);
+  write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
+  write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);
+  seal(sitting.review, join(work, 'lead', 'material.sha256'));
+  seal(join(work, 'lead', 'sealed'), join(work, 'lead', 'lead.sha256'));
+  const count = (site: string, prefix: string): number => Object.keys(sitting.key.findings[site]!).filter((id) => id.startsWith(prefix)).length;
+  return { sites: runs.map(({ id }) => ({ site: id, ai: count(id, 'R'), anomalies: count(id, 'N'), rows: Object.keys(sitting.key.rows[id]!).length })), notes: Object.keys(sitting.key.notes).length };
+}
+
+/** Once per scoring. Built in a folder of its own and moved into place at the end, so a refusal leaves nothing half made. */
+export function layOut(scoring: Scoring, seed: string = randomUUID()): LaidOut {
+  for (const name of ['review', 'lead', 'labels']) if (existsSync(join(scoring.folder, name))) throw new Error(`${name} exists: a sitting is laid out once`);
+  if (scoring.lists === undefined || scoring.ledger === undefined) throw new Error('scoring.json: the lay-out needs `lists` and `ledger`');
+  if (scoring.builds.before === undefined) throw new Error('scoring.json: the lay-out needs builds.before');
+  const work = join(scoring.folder, `.layout-${randomUUID()}`);
+  try {
+    const made = build(scoring, seed, work);
+    for (const name of ['review', 'lead']) renameSync(join(work, name), join(scoring.folder, name));
+    for (const who of REVIEWERS) mkdirSync(join(scoring.folder, 'labels', who), { recursive: true });
+    return made;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}

@@ -41,7 +41,7 @@ function sitting(): string {
   put(folder, 'scoring.json', { ...SCORING, repeats: [] });
   const finding = (groupKey: string) => ({ groupKey, source: 'links', message: groupKey, status: 'new', gating: true, route: '/' });
   for (const site of ['alpha', 'beta']) {
-    for (const build of ['old', 'new']) {
+    for (const build of ['b987', 'b990']) {
       for (const id of ['20270101-000000-aaaa', '20270102-000000-bbbb']) {
         put(folder, `runs/${site}/${build}/.smokejumper/runs/full/${id}/report.json`, { findings: site === 'alpha' ? [finding(`key-${build}`)] : [], pages: [{}], summary: { exitCode: 1 } });
       }
@@ -59,10 +59,10 @@ function sitting(): string {
   put(folder, 'lead/sealed/key.json', {
     letters: { alpha: letters, beta: letters },
     findings: { alpha: { R001: both, N001: both, 'alpha-r01': ['after'] }, beta: { R001: both, N001: both } },
-    rows: { alpha: { 'alpha-r01': 'key-new' }, beta: {} },
+    rows: { alpha: { 'alpha-r01': 'key-b990' }, beta: {} },
     notes: { S001: { site: 'alpha', variant: 'before' } },
   });
-  const known = [{ site: 'alpha', groupKey: 'key-old', label: 'trivial', defect: 1 }];
+  const known = [{ site: 'alpha', groupKey: 'key-b987', label: 'trivial', defect: 1 }];
   put(folder, 'lead/sealed/ledger.json', { A: known, B: known });
   put(folder, 'lead/gone/gone.json', []);
   return folder;
@@ -114,7 +114,7 @@ describe('bench', () => {
 
   it.each([['a third crawl', 3], ['one crawl', 1]])('refuses to score a build with %s, because two count', async (_, crawls) => {
     const folder = sitting();
-    const runs = 'runs/beta/new/.smokejumper/runs/full';
+    const runs = 'runs/beta/b990/.smokejumper/runs/full';
     if (crawls === 3) put(folder, `${runs}/20270103-000000-cccc/report.json`, { findings: [], pages: [], summary: { exitCode: 0 } });
     else rmSync(join(folder, runs, '20270102-000000-bbbb'), { recursive: true });
     await sealAll(folder);
