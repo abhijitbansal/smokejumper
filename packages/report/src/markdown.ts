@@ -14,7 +14,7 @@ import { failSentence } from './html/overview-health';
 import { shownReport } from './html/shown';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
-import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
+import { renderReviewBlock, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
   /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
@@ -432,10 +432,10 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
-  const reviewLine = renderReviewLine(report);
-  if (reviewLine !== null) {
+  const review = renderReviewBlock(report);
+  if (review !== null) {
     // one block, dropped whole by a size cut: one marker without the other would break `spliceReview`
-    const block = [REVIEW_START, reviewLine, REVIEW_END];
+    const block = [REVIEW_START, review, REVIEW_END];
     blocks.push(block);
     whole.add(block);
   }

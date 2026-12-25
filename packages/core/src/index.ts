@@ -25,6 +25,9 @@ export {
   REVIEW_LEVELS,
   REVIEW_VERDICTS,
   MAX_COVERAGE_LEFT_OUT,
+  MAX_SUMMARY_BULLETS,
+  MIN_SUMMARY_BULLETS,
+  MAX_SUMMARY_TEXT,
   jsonPath,
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
@@ -41,7 +44,9 @@ export {
   type ReviewJudgment,
   type StoredReviewCoverage,
   type StoredReviewJudgment,
+  type ReviewSummaryBullet,
   type StoredReviewKnown,
+  type StoredReviewSummary,
 } from './review-schema';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';

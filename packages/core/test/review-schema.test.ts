@@ -40,7 +40,7 @@ const valid = { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
  * A validator for the few JSON Schema keywords the answer schema uses, written here so that the check does not
  * depend on how the schema was produced. A new keyword in the schema must fail loudly, not pass silently.
  */
-const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'minLength', 'maxLength', 'pattern', 'maxItems', 'items', 'minimum', 'maximum']);
+const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'items', 'minimum', 'maximum']);
 function jsonSchemaAccepts(schema: any, value: unknown): boolean {
   for (const key of Object.keys(schema)) if (!HANDLED.has(key)) throw new Error(`the test validator does not know the keyword "${key}"`);
   if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
@@ -54,7 +54,7 @@ function jsonSchemaAccepts(schema: any, value: unknown): boolean {
     case 'integer':
       return typeof value === 'number' && Number.isInteger(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity);
     case 'array':
-      if (!Array.isArray(value) || value.length > (schema.maxItems ?? Infinity)) return false;
+      if (!Array.isArray(value) || value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)) return false;
       return value.every((item) => jsonSchemaAccepts(schema.items, item));
     case 'object': {
       if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -89,7 +89,20 @@ const without = (key: string) => {
   return { ...valid, findings: [rest] };
 };
 
+const withSummary = (over: Record<string, unknown>, bullets = 1) => ({ ...valid, summary: Array.from({ length: bullets }, () => ({ text: 'Fix the form first.', findings: ['3f9a1c0b2d4e', 'answer.json#0'], ...over })) });
+
 const CASES: Array<[string, unknown, boolean]> = [
+  ['a summary', withSummary({}), true],
+  ['a summary of five bullets', withSummary({}, 5), true],
+  ['a summary of six bullets', withSummary({}, 6), false],
+  ['a bullet of 300 characters', withSummary({ text: 'x'.repeat(300) }), true],
+  ['a bullet of 301 characters', withSummary({ text: 'x'.repeat(301) }), false],
+  ['an empty bullet', withSummary({ text: '' }), false],
+  ['a bullet that names nothing', withSummary({ findings: [] }), false],
+  ['a bullet with a count of its own', withSummary({ count: 2 }), false],
+  ['a bullet that names a finding by its title', withSummary({ findings: ['The form'] }), false],
+  ['a bullet that names a place without a file', withSummary({ findings: ['#0'] }), false],
+  ['an id of 11 characters', withSummary({ findings: ['3f9a1c0b2d4'] }), false],
   ['a full answer', valid, true],
   ['an answer with no findings', { reviewer: {}, findings: [] }, true],
   ['a finding without viewport and suggestion', { reviewer: {}, findings: [minimalFinding] }, true],
@@ -220,13 +233,18 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry and one of `leaveOut`
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(8);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, one of `leaveOut` and a bullet of the summary
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(9);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });
 
 describe('the review stored in a report', () => {
+  it('keeps the summary, whatever its length: the limits are those of the answer', () => {
+    const summary = [{ text: 'x'.repeat(400), findings: ['3f9a1c0b2d4e'], review: [0] }];
+    expect(ReportSchema.shape.review.parse({ reviewer: {}, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [], summary })?.summary).toEqual(summary);
+  });
+
   const stored = { reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [{ ...finding, addedByANewerWriter: 1 }] };
 
   it('drops a key it does not know, like the rest of the report, instead of rejecting the report', () => {

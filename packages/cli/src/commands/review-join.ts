@@ -137,9 +137,9 @@ function folded(group: readonly ReviewFinding[]): Array<{ finding: ReviewFinding
 
 /**
  * The findings with those of one fault on several pages joined, in the order of the first of each, and what was joined. Those
- * of `settled` stay as they are: the reader already said what belongs to them.
+ * of `settled` stay as they are: the reader already said what belongs to them. `members` holds, for each finding, those it was made of.
  */
-export function joinAcrossPages(findings: readonly ReviewFinding[], settled: ReadonlySet<ReviewFinding> = new Set()): { findings: ReviewFinding[]; joins: Join[] } {
+export function joinAcrossPages(findings: readonly ReviewFinding[], settled: ReadonlySet<ReviewFinding> = new Set()): { findings: ReviewFinding[]; joins: Join[]; members: ReviewFinding[][] } {
   const groups = new Map<string, ReviewFinding[]>();
   for (const finding of findings) {
     if (settled.has(finding)) continue;
@@ -152,5 +152,5 @@ export function joinAcrossPages(findings: readonly ReviewFinding[], settled: Rea
   const firstPlace = (members: readonly ReviewFinding[]): number => Math.min(...members.map((m) => place.get(m) as number));
   const asSettled = findings.filter((finding) => settled.has(finding)).map((finding) => ({ finding, members: [finding] }));
   const out = [...[...groups.values()].flatMap(folded), ...asSettled].sort((a, b) => firstPlace(a.members) - firstPlace(b.members));
-  return { findings: out.map((o) => o.finding), joins: out.filter((o) => o.members.length > 1).map((o) => ({ into: o.finding, joined: o.members.length })) };
+  return { findings: out.map((o) => o.finding), joins: out.filter((o) => o.members.length > 1).map((o) => ({ into: o.finding, joined: o.members.length })), members: out.map((o) => o.members) };
 }

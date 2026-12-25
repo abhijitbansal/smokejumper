@@ -771,6 +771,7 @@ export const COPY = {
     route: 'The routes with the most problems. A problem on three routes counts once on each of the three. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
+    aiSummary: 'An AI agent wrote these lines after it read the report. They can be wrong, and they do not change pass or fail. The numbers and links behind each line come from the report.',
     aiSuggest: 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
     details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',

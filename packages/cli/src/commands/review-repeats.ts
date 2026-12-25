@@ -21,6 +21,8 @@ export interface Dropped extends Placed {
   reason: string;
   /** the finding of an earlier file it repeats; absent when it repeats a code check */
   of?: Placed;
+  /** the id of the finding of a code check it repeats */
+  check?: string;
 }
 
 type Kind = 'covered' | 'cut' | 'contrast' | 'alignment' | 'spacing' | 'spelling' | 'missing-picture' | 'sideways' | 'stretched';
@@ -343,7 +345,7 @@ export function dropRepeats(
     findings.forEach((finding, i) => {
       const index = places?.[i] ?? i;
       const check = checkThatHas(finding, code, widths);
-      if (check !== undefined) return void dropped.push({ file, index, finding, reason: `repeats the code check ${check.source}: ${siteValue(check.message)}` });
+      if (check !== undefined) return void dropped.push({ file, index, finding, check: check.id, reason: `repeats the code check ${check.source}: ${siteValue(check.message)}` });
       for (const of of earlier) {
         const why = repeats(of.finding, finding);
         if (why === undefined) continue;

@@ -172,6 +172,20 @@ const reviewRefSchema = z.string().max(300).regex(/^[^#\n]+#\d{1,4}$/, 'must be 
 /** A finding of an answer file that the reviewer does not report, with the reason, which the ingest prints (D532). */
 export const reviewLeaveOutSchema = z.object({ finding: reviewRefSchema, why: z.string().min(1).max(300) }).strict();
 
+/** The bullets of a summary, the characters of one, and the findings one may name (D541). */
+export const MAX_SUMMARY_BULLETS = 5;
+export const MIN_SUMMARY_BULLETS = 3;
+export const MAX_SUMMARY_TEXT = 300;
+export const MAX_SUMMARY_FINDINGS = 50;
+
+const summaryRefSchema = z.string().max(300).regex(/^(?:[0-9a-f]{12}|[^#\n]+#\d{1,4})$/, 'must be the id of a finding of the code checks, such as 3f9a1c0b2d4e, or a file name and the place of a finding, such as answer.json#0');
+
+/** A bullet of the summary as the answer writes it. What it names and counts is checked by the ingest, which knows the run. */
+export const reviewSummarySchema = z.object({ text: z.string().trim().min(1).max(MAX_SUMMARY_TEXT), findings: z.array(summaryRefSchema).min(1).max(MAX_SUMMARY_FINDINGS) }).strict();
+
+/** A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`. */
+export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)) });
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
@@ -184,6 +198,8 @@ export const reviewAnswerSchema = z
     /** Findings of the answer files that are one problem, the one to keep first (D532). Not stored. */
     same: z.array(z.array(reviewRefSchema).min(2).max(MAX_REVIEW_DECISIONS)).max(MAX_REVIEW_DECISIONS).optional(),
     leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
+    /** What was found and what to do first, for a reader who opens nothing else (D541). Stored as `StoredReviewSummary`. */
+    summary: z.array(reviewSummarySchema).max(MAX_SUMMARY_BULLETS).optional(),
   })
   .strict();
 
@@ -194,6 +210,8 @@ export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
 export type StoredReviewPageAnswer = z.infer<typeof storedReviewPageAnswerSchema>;
 export type StoredReviewKnown = z.infer<typeof storedReviewKnownSchema>;
+export type ReviewSummaryBullet = z.infer<typeof reviewSummarySchema>;
+export type StoredReviewSummary = z.infer<typeof storedReviewSummarySchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
