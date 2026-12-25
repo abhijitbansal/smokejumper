@@ -11,7 +11,7 @@ import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedK
 import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
-import { hasSummary, withoutSummary } from './shown.ts';
+import { hasSummary, withoutPacked, withoutSummary } from './shown.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
 
@@ -99,8 +99,9 @@ function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: s
     for (const { run, folder } of runs.reviewed.filter((r) => r.variant === role)) {
       const out = join(siteFolder, 'reports', letter, run);
       for (const [name, from] of REPORT_FILES) {
-        const text = hider.hide(readFileSync(from(folder), 'utf8'));
-        write(join(out, name), withoutSummary(text, `${runs.id}/${run}/${name}`));
+        const where = `${runs.id}/${run}/${name}`;
+        const text = hider.hide(withoutPacked(readFileSync(from(folder), 'utf8'), where));
+        write(join(out, name), withoutSummary(text, where));
         if (shown.roles.includes(role)) write(join(shown.folder, letter, run, name), text);
       }
       putEvidence(folder, join(siteFolder, 'evidence', `${run}-${letter}`));

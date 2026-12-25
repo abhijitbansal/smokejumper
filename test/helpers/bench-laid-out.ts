@@ -10,7 +10,7 @@ const COMMITS = { b987: 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334', b990: 'ffeed
 const VERSIONS = { b987: '9.8.7', b990: '9.9.0' };
 
 /** One finished run of an invented site, with every trace of its build in the report, the summary and the notes. */
-export function putRun(folder: string, site: string, build: 'b987' | 'b990', kind: 'full' | 'specrun', day: string, reviewed: boolean, at: string = build, summaryOf?: string): void {
+export function putRun(folder: string, site: string, build: 'b987' | 'b990', kind: 'full' | 'specrun', day: string, reviewed: boolean, at: string = build, { summaryOf, packed = '' }: Made = {}): void {
   const id = `${day.replaceAll('-', '')}-030405-ab12`;
   const base = `runs/${site}/${at}/.smokejumper/runs/${kind}/${id}`;
   const finding = (groupKey: string) => ({ groupKey, source: 'links', message: `${groupKey} is broken`, status: 'new', gating: true, route: '/', viewports: [375], evidence: { screenshot: 'screenshots/p.png' } });
@@ -24,7 +24,7 @@ export function putRun(folder: string, site: string, build: 'b987' | 'b990', kin
   });
   const top = summaryOf === build && reviewed ? '<!-- smokejumper:summary:start -->\nTHE SUMMARY\n<!-- smokejumper:summary:end -->\n' : '';
   put(folder, `${base}/summary.md`, `${top}# ${id}\nCommit \`${COMMITS[build].slice(0, 7)}\` on \`feat/branch-name\`.\nsmokejumper ${VERSIONS[build]} ${day}\n`);
-  put(folder, `${base}/report.html`, `<html>${top}<p>smokejumper ${VERSIONS[build]}, ${day} 03:04 UTC, ${join(folder, base)}</p></html>`);
+  put(folder, `${base}/report.html`, `<html>${top}${packed}<p>smokejumper ${VERSIONS[build]}, ${day} 03:04 UTC, ${join(folder, base)}</p></html>`);
   put(folder, `${base}/screenshots/p.png`, `picture of ${site}`);
   put(folder, `${base}/snapshots/index.txt`, 'text');
 }
@@ -32,17 +32,19 @@ export function putRun(folder: string, site: string, build: 'b987' | 'b990', kin
 export interface Made {
   /** the build whose reviewed reports have a summary on top */
   summaryOf?: string;
+  /** what the pages hold beside their text */
+  packed?: string;
 }
 
-export function prepared({ summaryOf }: Made = {}): string {
+export function prepared(made: Made = {}): string {
   const folder = newFolder();
   put(folder, 'scoring.json', { ...SCORING, lists: 'lists', ledger: 'ledger.json' });
   for (const site of ['alpha', 'beta']) {
     for (const build of ['b987', 'b990'] as const) {
       const day = build === 'b987' ? '2027-01-02' : '2027-02-20';
       putRun(folder, site, build, 'full', day, false);
-      putRun(folder, site, build, 'full', day.replace(/\d$/, (d) => String(Number(d) + 1)), true, build, summaryOf);
-      putRun(folder, site, build, 'specrun', day, true, build, summaryOf);
+      putRun(folder, site, build, 'full', day.replace(/\d$/, (d) => String(Number(d) + 1)), true, build, made);
+      putRun(folder, site, build, 'specrun', day, true, build, made);
       put(folder, `runs/${site}/${build}/friction.md`, `- ${VERSIONS[build]} in runs/${site}/${build} was slow\n- bench.ts tool x ${site} ${build === 'b987' ? 'before' : 'after'} review said nothing\n## Worked well\n- all\n`);
     }
     for (const who of ['A', 'B']) put(folder, `lists/${site}-${who}.md`, `# Blind list ${who}\n- ${who}1. one\n`);

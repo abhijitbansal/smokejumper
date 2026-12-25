@@ -32,6 +32,23 @@ describe('what stands behind each bullet', () => {
   });
 });
 
+describe('what a report that somebody edited may hold', () => {
+  it('is cut to what an answer may hold, so the findings of the comment are not pushed out', () => {
+    const long = withSummary(Array.from({ length: 9 }, () => bullet('x'.repeat(61_000), [MUST.id])));
+    expect(summaryLines(long).map((l) => l.length)).toEqual(Array.from({ length: 5 }, () => 300 + ' (1 must fix)'.length));
+    expect(renderMarkdown(long)).toContain('| ');
+  });
+
+  it.each([['# Fine', '- \\# Fine ('], ['- x', '- \\- x ('], ['+ x', '- \\+ x ('], ['1. x', '- 1\\. x ('], ['1) x', '- 1\\) x ('], ['1.5 s', '- 1\\.5 s ('], ['  x', '- x (']])('starts no heading and no list with %j', (text, line) => {
+    expect(renderMarkdown(withSummary([bullet(text, [MUST.id])]))).toContain(`\n${line}`);
+  });
+
+  it('counts a page that did not load apart, as the verdict does', () => {
+    const gone = finding({ id: 'aaaaaaaaaaa5', groupKey: 'gone', source: 'page', gating: true, message: 'Page did not load' });
+    expect(summaryLines(withSummary([bullet('x', [MUST.id, gone.id])], [MUST, gone]))).toEqual(['x (1 must fix, 1 page not checked)']);
+  });
+});
+
 describe('a report without a summary', () => {
   it.each([['none', undefined], ['an empty one', []], ['one that names nothing any more', [bullet('x', ['ffffffffffff'])]]])('is the same page and the same Markdown: %s', (_name, summary) => {
     const [without, other] = [withSummary(undefined), withSummary(summary)];

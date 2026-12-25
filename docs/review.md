@@ -208,7 +208,7 @@ Run each job on its own, by another agent or in a fresh context, so the page tex
 
 The last step of the review: the agent writes 3 to 5 bullets that say what was found and what to do first. They stand under the verdict on the Overview tab, at the top of `summary.md` and of the pull request comment, and in the terminal after the review is attached, marked "AI summary (advisory)". Your agent writes them; Smokejumper calls no model and needs no key for it.
 
-A model can be wrong, so each bullet has to name the findings it rests on, and Smokejumper checks them before anything is written: a finding that is not in the run, a wrong count of problems or pages, or a number that none of its findings holds refuses the answer. Behind each bullet stand the number and the level of its findings, counted by the tool, and in the page links to them. What is not checked is a claim without a number: follow the links before you rely on one. The bullets never change pass or fail. Without a review, or without a summary in its answer, the report looks as it did before.
+A model can be wrong, so each bullet has to name the findings it rests on, and Smokejumper checks them before anything is written: a finding that is not in the run, a wrong count of problems or pages, or a number that none of its findings holds refuses the answer. Behind each bullet stand the number and the level of its findings, counted by the tool, and in the page links to them. What is not checked is everything else a bullet says, a number written as a word before another noun ("four bugs") included: follow the links before you rely on it. The bullets never change pass or fail. Without a review, or without a summary in its answer, the report looks as it did before.
 
 ### Attaching the files
 

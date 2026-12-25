@@ -17,6 +17,15 @@ import { brokenSeals, seal } from './seal.ts';
 const SUMMARY = /<!-- smokejumper:summary:start -->[^]*?<!-- smokejumper:summary:end -->\n?/g;
 const TRACE = 'smokejumper:summary:';
 
+// the copy for sharing holds report.json, the logs and the page texts packed in its own page: the summary, and the build, unread by any search
+const PACKED = /<script type="text\/plain" data-sc-file="[^"]*" data-sc-type="[^"]*" data-sc-gzip>[^<]*<\/script>\n?/g;
+/** The page without the files packed in it, which nobody could check for what tells the build. The pictures stay. */
+export function withoutPacked(text: string, name: string): string {
+  const cut = text.replace(PACKED, '');
+  if (/<script[^>]*\sdata-sc-gzip[\s>]/.test(cut)) throw new Error(`${name}: a packed file is left in the page`);
+  return cut;
+}
+
 export const hasSummary = (text: string): boolean => text.includes(TRACE);
 
 /** The report without its summary, as the tool writes it when there is none. */
@@ -66,7 +75,7 @@ export function shownProblems(scoring: Scoring, who: Reviewer): string[] {
     const file = answersFile(scoring, who, id);
     if (!existsSync(file)) return [`shown: there is no file ${id}.json`];
     const answers = readJson<{ clarityShown?: Answers }>(file).clarityShown;
-    const letters = readdirSync(join(waiting(scoring), id));
+    const letters = readdirSync(join(waiting(scoring), id)).filter((name) => /^[A-Z]$/.test(name));
     return letters.filter((letter) => !isWholeAnswer(answers?.[letter])).map((letter) => `shown: ${id}: clarityShown ${letter}: five numbers from 0 to 3 are needed`);
   });
 }

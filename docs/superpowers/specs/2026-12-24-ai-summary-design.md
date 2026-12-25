@@ -23,7 +23,7 @@ Nothing is written, and each line names the bullet (`answer.json: summary[1].fin
 
 1. A name that is no finding, one that was left out, one that is ignored in the report, and one dropped because a code check already has it (the line gives the name of that check's finding).
 2. A number of bullets outside 3 to 5. A run with one or two problems takes that many or more; a run with none takes no summary.
-3. A wrong count. A problem is a card of the report (a defect on 20 pages is one) or a finding of the AI review. "Four problems", "2 must-fix problems" and "5 pages" in a bullet must be what its findings are. "3 of 12 pages" may name the pages of the run.
+3. A wrong count. A problem is a card of the report (a defect on 20 pages is one) or a finding of the AI review. "Four problems", "2 must-fix problems" and "5 pages" in a bullet must be what its findings are. "3 of 12 pages" may name the pages of the run, and parts may add up ("2 layout problems and 1 wording problem" for three). A page that did not load may be counted with the problems or apart, as the report does both.
 4. Any other number in digits that no named finding holds, such as an invented time or percentage.
 5. A first bullet that names no Must fix problem when the run has one: a summary that starts elsewhere would hide why the run failed.
 
@@ -43,7 +43,7 @@ What cannot be checked: words without a number. So every bullet shows the level 
 | `summary.md` and the pull request comment | inside the block of the AI review, over its line, right under the sentence of the verdict |
 | Terminal | what `review --ingest` prints on stderr after it attached; stdout stays the path of the page. Nothing with `--quiet` |
 
-Between two marker comments in the page and in Markdown, so that `bench` can take it out. A report without a summary is byte for byte what it was.
+Between two marker comments in the page and in Markdown, so that `bench` can take it out. A report without a summary has the same `summary.md` byte for byte, and a page that looks the same (the style sheet of every page has the rules of the summary).
 
 ## Data, not instructions
 
@@ -51,4 +51,4 @@ The bullets are written by a model that read page text, so they are treated as p
 
 ## The benchmark
 
-`layout` takes the summary out of the reports of both builds. The reports with it wait under the seal of the lead. After the labels of both reviewers are sealed, `show` lays them out with a brief of their own; the reviewers answer the five questions again, and `score` prints that figure beside the score (P44) and refuses to run without it.
+`layout` takes the summary out of the reports of both builds, and the files that a copy for sharing packs in its page, `report.json` among them. The reports with it wait under the seal of the lead. After the labels of both reviewers are sealed, `show` lays them out with a brief of their own; the reviewers answer the five questions again, and `score` prints that figure beside the score (P44) and refuses to run without it.

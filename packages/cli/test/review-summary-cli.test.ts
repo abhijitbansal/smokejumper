@@ -122,6 +122,19 @@ describe('review --ingest --check', () => {
     expect((await r.cli('--ingest', await r.answer({ summary: SUMMARY.slice(1) }), '--check')).exit).toBe(2);
   });
 
+  it('gives a card the name and the pages that a bullet can use, when a finding of it is ignored', async () => {
+    const r = await run([MUST, code('aaaaaaaaaaa5', { status: 'suppressed', groupKey: 'both', severity: 'critical' }), code('aaaaaaaaaaa6', { groupKey: 'both', route: '/about' })]);
+    const { stdout } = await r.cli('--ingest', await r.answer({}), '--check');
+    expect(stdout).toContain('\naaaaaaaaaaa6  should fix  /about  message');
+    expect(stdout).not.toContain('aaaaaaaaaaa5');
+  });
+
+  it('prints no line for an id that is none', async () => {
+    const r = await run([MUST, code('::error::x')]);
+    const { exit, stdout } = await r.cli('--ingest', await r.answer({}), '--check');
+    expect([exit, stdout.includes('::error')]).toEqual([0, false]);
+  });
+
   it('names 40 problems and counts the rest', async () => {
     const r = await run(Array.from({ length: 43 }, (_, i) => code(`bbbbbbbbbb${String(i).padStart(2, '0')}`)));
     const { stdout } = await r.cli('--ingest', await r.answer({}), '--check');

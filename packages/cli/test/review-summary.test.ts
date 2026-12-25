@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '@smokejumper/core';
+import { numberProblems } from '../src/commands/review-summary-numbers';
 import { mergeAnswers } from '../src/commands/review-merge';
 import { gatingFinding } from './review-shared';
 
@@ -210,5 +211,52 @@ describe('a count in a bullet', () => {
 
   it('names every wrong bullet at once', () => {
     expect(errorsOf([FIRST, bullet('9 problems.', ID.price), bullet('x', 'answer.json#7')])).toHaveLength(2);
+  });
+});
+
+describe('the numbers of a sentence, for a bullet of 3 problems (2 Must fix, 1 Should fix) on 2 pages, in a run of 9 (4 Must fix) on 120 pages', () => {
+  const FACTS = {
+    problem: { named: [3], all: [9] }, must: { named: [2], all: [4] }, should: { named: [1], all: [5] }, page: { named: [2], all: [120] },
+    texts: ['/cart', '375', '1440', 'The cart answered 503 after 1200 ms', '404'], counts: [4, 3, 2],
+  };
+  it.each([
+    'Seen on 2 of 120 pages.', '2 out of 120 pages.', '2/120 pages.', '2 of the 4 must-fix problems.', '2 of these 4 must-fix problems.', '3 of 9 problems.', 'The other 118 pages are fine.', 'None of the 120 pages has a heading.',
+    '2 accessibility problems and 1 layout problem.', '2 accessibility problems and one layout problem.', '1 problem on the cart and 2 problems on checkout.', '2 must-fix problems and 1 should-fix problem.',
+    'Two forms have issues.', 'Two buttons cause problems on a phone.', 'It leads to a 404 page.', 'It is a 404 link problem.', '404 pages have no way back.', 'All three problems are on two pages.', 'The cart took 1200ms.', 'One page after the other fails.',
+  ])('takes: %s', (text) => {
+    expect(numberProblems(text, FACTS)).toEqual([]);
+  });
+
+  it.each([
+    ['Twenty problems.', '"Twenty problems": this bullet names 3 problems'],
+    ['Thirteen pages fail.', '"Thirteen pages": this bullet names findings on 2 pages'],
+    ['A dozen problems.', '"dozen problems": this bullet names 3 problems'],
+    ['A hundred pages fail.', '"hundred pages": this bullet names findings on 2 pages'],
+    ['Five of the pages fail.', '"Five of the pages": this bullet names findings on 2 pages'],
+    ['Eight of its problems block the sale.', '"Eight of its problems": this bullet names 3 problems'],
+    ['375 problems on the cart.', '"375 problems": this bullet names 3 problems'],
+    ['1,200 pages fail.', '"1,200 pages": this bullet names findings on 2 pages'],
+    ['Seven very serious accessibility problems.', '"Seven very serious accessibility problems": this bullet names 3 problems'],
+    ['Seven "layout" problems.', '"Seven "layout" problems": this bullet names 3 problems'],
+    ['Seven UX/layout problems.', '"Seven UX/layout problems": this bullet names 3 problems'],
+    ['One of the 120 pages fails.', '"One of the 120 pages": this bullet names findings on 2 pages'],
+    ['2 of 9 must-fix problems.', '"2 of 9 must-fix problems": this run has 4 Must fix problems'],
+    ['The other 10 pages are fine.', '"other 10 pages": this run has 118 other pages'],
+    ['None of the 12 pages has a heading.', '"None of the 12 pages": this run has 120 pages'],
+  ])('refuses: %s', (text, error) => {
+    expect(numberProblems(text, FACTS)).toEqual([error]);
+  });
+
+  it('refuses parts that do not add up', () => {
+    expect(numberProblems('2 accessibility problems and 2 layout problems.', FACTS)).toHaveLength(2);
+  });
+});
+
+describe('a page that did not load', () => {
+  // the verdict counts it apart ("1 problem must be fixed; 1 route could not be checked"), and the header with the others
+  const gone = code('aaaaaaaaaaa6', { source: 'page', gating: true, route: '/b', message: 'Page did not load' });
+  it('may be counted with the problems or apart', () => {
+    for (const text of ['1 must-fix problem.', '2 must-fix problems.', '2 problems.']) expect(errorsOf([bullet(text, ID.cart, gone.id), ...REST], {}, [MUST, gone, CODE[1]!, CODE[2]!])).toEqual([]);
+    expect(errorsOf([bullet('3 must-fix problems.', ID.cart, gone.id), ...REST], {}, [MUST, gone, CODE[1]!, CODE[2]!])).toHaveLength(1);
   });
 });

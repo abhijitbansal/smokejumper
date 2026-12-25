@@ -333,7 +333,7 @@ async function writeReport(
     const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place, onWarning: (text) => io.err(text) }));
     const files: Array<readonly [string, string]> = [];
     // the AI summary and the one AI review line (D317, D541); a run with no summary.md gets none, and no summary.md is created
-    if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewBlock(parsed))]);
+    if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewBlock(shown))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
     // every shareable copy the folder already holds gets the new page; none is made here, and the user's name is not read (D339)
     const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files, (text) => io.err(`warning: ${text}\n`)));

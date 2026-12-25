@@ -78,17 +78,23 @@ const wordsOf = ({ route, urls, url, viewports, message, selector, request, deta
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
+/** The findings of a card that are not ignored: a card may hold both. */
+export const liveMembers = (card: FindingGroup): Finding[] => card.members.filter((m) => m.status !== 'suppressed');
+
+const ofLevel = (cards: readonly FindingGroup[], level: ReturnType<typeof levelOf>): FindingGroup[] => cards.filter((card) => levelOf(card) === level);
+
+/** The verdict counts a page that did not load apart from the problems, the header with them: a bullet may do either. */
+const twoWays = (cards: readonly FindingGroup[], more = 0): number[] => unique([cards.filter((card) => card.first.source !== 'page').length + more, cards.length + more]);
+
 /** What a bullet names, for the check of its numbers. */
-function factsOf(cards: readonly FindingGroup[], reviewed: readonly ReviewFinding[], allProblems: number, allPages: number): NamedFacts {
-  const members = cards.flatMap((card) => card.members.filter((m) => m.status !== 'suppressed'));
+function factsOf(cards: readonly FindingGroup[], reviewed: readonly ReviewFinding[], run: { cards: readonly FindingGroup[]; reviewed: number; pages: number }): NamedFacts {
+  const members = cards.flatMap(liveMembers);
   const pages = unique([...members.map((m) => m.route), ...reviewed.flatMap((f) => [f.route, ...(f.alsoOn ?? [])])]);
   return {
-    problems: cards.length + reviewed.length,
-    mustFix: cards.filter((card) => levelOf(card) === 'must').length,
-    shouldFix: cards.filter((card) => levelOf(card) === 'should').length,
-    pages: pages.length,
-    allProblems,
-    allPages,
+    problem: { named: twoWays(cards, reviewed.length), all: twoWays(run.cards, run.reviewed) },
+    must: { named: twoWays(ofLevel(cards, 'must')), all: twoWays(ofLevel(run.cards, 'must')) },
+    should: { named: twoWays(ofLevel(cards, 'should')), all: twoWays(ofLevel(run.cards, 'should')) },
+    page: { named: [pages.length], all: [run.pages] },
     texts: [...members.flatMap(wordsOf), ...reviewed.flatMap(leavesOf)],
     // "3 articles" for three pages: a count of what it names is true under any noun
     counts: [members.length, cards.length + reviewed.length, pages.length],
@@ -136,9 +142,9 @@ export function settleSummary(files: readonly AnswerFile[], merging: Merging): {
     const must = i === 0 ? cards.find((card) => levelOf(card) === 'must') : undefined;
     // the counts of a bullet with a wrong name would be wrong for that reason alone
     if (unknown.length === 0) {
-      const facts = factsOf(named, review.map((at) => merging.findings[at] as ReviewFinding), problems, unique(merging.routes).length);
+      const facts = factsOf(named, review.map((at) => merging.findings[at] as ReviewFinding), { cards, reviewed: merging.findings.length, pages: unique(merging.routes).length });
       for (const problem of numberProblems(text, facts)) say(`[${i}].text: ${problem}`);
-      if (must !== undefined && facts.mustFix === 0) say(`[0]: this run has a Must fix problem, and the first bullet names none; start with one, such as ${must.first.id}`);
+      if (must !== undefined && ofLevel(named, 'must').length === 0) say(`[0]: this run has a Must fix problem, and the first bullet names none; start with one, such as ${liveMembers(must)[0]?.id}`);
     }
     return { text, findings: code, review };
   });

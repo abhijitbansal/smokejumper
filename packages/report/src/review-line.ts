@@ -69,7 +69,7 @@ function reviewStateLine(report: Report): string | null {
 
 /**
  * `summary` with `line` (`renderReviewBlock`) between the review markers: in place of an earlier block, else after the summary sentence, else at the
- * end; both markers and the line are removed when `line` is null. Pure text: every other byte of `summary` comes back as it was.
+ * end. It does not cut: near the size limit of a comment the file may be longer than a render, by the summary at most. Both markers and the line are removed when `line` is null. Pure text: every other byte of `summary` comes back as it was.
  */
 export function spliceReview(summary: string, line: string | null): string {
   const block = `${REVIEW_START}\n${line}\n${REVIEW_END}`;

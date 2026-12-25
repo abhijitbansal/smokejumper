@@ -5,7 +5,8 @@ import { renderHtml, renderMarkdown } from '../packages/report/src/index';
 import { readScoring } from '../bench/config';
 import type { Key } from '../bench/figures';
 import { filesUnder, seal } from '../bench/seal';
-import { hasSummary, sealShown, show, shownAnswers, shownBroken, shownProblems, withoutSummary } from '../bench/shown';
+import { hasSummary, sealShown, show, shownAnswers, shownBroken, shownProblems, withoutPacked, withoutSummary } from '../bench/shown';
+import { shareElement } from '../packages/report/src/html/share-copy';
 import { finding, report } from '../packages/report/test/helpers';
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 import { laidOut } from './helpers/bench-laid-out';
@@ -27,6 +28,25 @@ describe('withoutSummary', () => {
 
   it('refuses a text with half a summary', () => {
     expect(() => withoutSummary('a <!-- smokejumper:summary:start --> b', 'alpha/report.html')).toThrow('alpha/report.html: a part of the summary is left');
+  });
+});
+
+describe('withoutPacked', () => {
+  it('takes the packed files out of a copy for sharing, as the tool writes them, and leaves the pictures', () => {
+    const picture = shareElement('screenshots/a.png', 'image/png', 'AAAA');
+    const page = `<p>a</p>${shareElement('report.json', 'application/json', 'H4sIAAA=', true)}${picture}${shareElement('requests/a.json', 'application/json', 'H4sIBBB=', true)}<p>b</p>`;
+    expect(withoutPacked(page, 'x')).toBe(`<p>a</p>${picture}<p>b</p>`);
+  });
+
+  it('refuses a page that packs a file in another way', () => {
+    expect(() => withoutPacked('<script data-sc-file="report.json" data-sc-gzip>x</script>', 'alpha/report.html')).toThrow('alpha/report.html: a packed file is left in the page');
+  });
+
+  it('is done to the copy that the reviewers get', () => {
+    const folder = laidOut({ packed: shareElement('report.json', 'application/json', 'H4sIAAA=', true) });
+    const pages = filesUnder(join(folder, 'review')).filter((name) => name.endsWith('report.html'));
+    expect(pages.filter((name) => read(folder, `review/${name}`).includes('H4sI'))).toEqual([]);
+    expect(pages).toHaveLength(8);
   });
 });
 
@@ -92,6 +112,8 @@ describe('the second answers', () => {
     expect(shownProblems(scoring, 'A')).toEqual(['shown: alpha: clarityShown X: five numbers from 0 to 3 are needed', 'shown: there is no file beta.json']);
     expect(() => sealShown(scoring, 'A')).toThrow('the second answers of A are not complete');
     answer(folder, 'A');
+    // a file that the Finder leaves is no letter
+    put(folder, 'lead/sealed/shown/alpha/.DS_Store', 'x');
     expect(shownProblems(scoring, 'A')).toEqual([]);
     expect(sealShown(scoring, 'A')).toBe(2);
   });

@@ -4,7 +4,7 @@ import { levelOf, SUMMARY_TITLE, summaryLines, type FindingGroup } from '@smokej
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
-import { problemCards } from './review-summary';
+import { liveMembers, problemCards } from './review-summary';
 import { quotesOf, wordsOf, type Placed } from './review-repeats';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
@@ -68,13 +68,19 @@ const MAX_CODE_LINES = 40;
 const LEVELS = ['must', 'should', 'look'] as const;
 const LEVEL_WORDS: Record<(typeof LEVELS)[number], string> = { must: 'must fix', should: 'should fix', look: 'worth a look' };
 
-const codeLine = ({ first, routes }: FindingGroup, level: string): string =>
-  `${first.id}  ${level}  ${first.route}${routes.length > 1 ? ` and ${counted(routes.length - 1, 'more page')}` : ''}  ${first.message}`;
+/** A card under the first name a bullet can give it. A report is input: an id that is none cannot be named, and would start a line of a CI log. */
+function codeLine(card: FindingGroup, level: string): string[] {
+  const live = liveMembers(card);
+  const first = live.find((m) => /^[0-9a-f]{12}$/.test(m.id));
+  if (first === undefined) return [];
+  const pages = new Set(live.map((m) => m.route)).size;
+  return [`${first.id}  ${level}  ${first.route}${pages > 1 ? ` and ${counted(pages - 1, 'more page')}` : ''}  ${first.message}`];
+}
 
 /** What a summary may name beside the findings of the files (D541): a line for each problem of the code checks, the worst first. */
 function codeLines(cards: readonly FindingGroup[]): string[] {
   if (cards.length === 0) return [];
-  const lines = LEVELS.flatMap((level) => cards.filter((card) => levelOf(card) === level).map((card) => codeLine(card, LEVEL_WORDS[level])));
+  const lines = LEVELS.flatMap((level) => cards.filter((card) => levelOf(card) === level).flatMap((card) => codeLine(card, LEVEL_WORDS[level])));
   const more = lines.length - MAX_CODE_LINES;
   return ['problems of the code checks:', ...lines.slice(0, MAX_CODE_LINES), ...(more > 0 ? [`and ${more} more, in report.json`] : []), ''];
 }
