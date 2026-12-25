@@ -21,7 +21,9 @@ describe('readScoring', () => {
 
   it.each([
     ['an unknown key', { ...SCORING, reviewer: 'A' }, 'scoring.json: unknown key "reviewer"; accepted: rubric, sites, repeats, builds, hide, lists, ledger'],
-    ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, baseURL, routes, exclude'],
+    ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, baseURL, routes, exclude, crawlOnly'],
+    ['a site of a comparison that is judged by its crawl alone', { ...SCORING, sites: [{ ...SCORING.sites[0], crawlOnly: true }, SCORING.sites[1]] }, 'sites[0].crawlOnly: only an unseen site can be judged by its crawl alone'],
+    ['a word where true or false is needed', { ...SCORING, repeats: [], builds: { after: SCORING.builds.after }, sites: [{ ...SCORING.sites[0], crawlOnly: 'yes' }] }, 'sites[0].crawlOnly: true or false is needed'],
     ['another rubric', { ...SCORING, rubric: 2 }, 'rubric 2 is not the rubric of these scripts (1)'],
     ['a start that is no address', { ...SCORING, sites: [{ id: 'alpha', url: 'file:///etc', routes: [] }] }, 'sites[0].url: "file:///etc" is not an http address'],
     ['a text where a list of words is needed', { ...SCORING, hide: 'abc' }, 'hide: a list of words is needed'],
