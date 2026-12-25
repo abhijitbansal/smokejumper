@@ -11,12 +11,14 @@ import type { Report } from './report.ts';
 
 const REFUSED_LINKS = 3;
 
+/** The messages of the links that answered 429. */
+export const links429 = (report: Pick<Report, 'findings'>): Set<string> => new Set(report.findings.map((finding) => finding.message).filter((message) => message.includes('returns 429')));
+
 /** A page or the start address answered 403 or 429, or three links or more answered 429. */
 export function isRefused(errors: string, report: Pick<Report, 'pages' | 'findings'> | undefined): boolean {
   if (/status (403|429)/.test(errors)) return true;
   if (report === undefined) return false;
-  const links = new Set(report.findings.map((finding) => finding.message).filter((message) => message.includes('returns 429')));
-  return report.pages.some((page) => page.status === 403 || page.status === 429) || links.size >= REFUSED_LINKS;
+  return report.pages.some((page) => page.status === 403 || page.status === 429) || links429(report).size >= REFUSED_LINKS;
 }
 
 const refusalFile = (scoring: Scoring, site: string): string => join(scoring.folder, 'refused', site);

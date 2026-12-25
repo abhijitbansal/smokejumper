@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { REVIEWERS, readJson, type Reviewer, type Scoring, type Site } from './config.ts';
+import { REVIEWERS, readJson, runsOf, type Reviewer, type Scoring, type Site } from './config.ts';
 import { hiderOf, type RunFacts } from './hide.ts';
 import type { FindingLabel, Label, SiteLabels } from './labels.ts';
 import { inPlace, KINDS, putBriefs, putEvidence, refuseTells, reviewedRun, withPictures, write } from './layout.ts';
@@ -18,6 +18,7 @@ export type FindingKind = (typeof FINDING_KINDS)[number];
 type Kinds = Record<string, FindingKind>;
 
 function putSite(scoring: Scoring, { id, crawlOnly }: Site, review: string, random: Random): Kinds {
+  if (crawlOnly && runsOf(scoring, id, 'after', 'specrun').length > 0) throw new Error(`${id}: marked crawlOnly, but its journeys have run: their findings would be left out`);
   const runs = KINDS.filter(({ kind }) => kind === 'full' || !crawlOnly).map((kind) => reviewedRun(scoring, id, 'after', kind));
   const { folder, repeat } = scoring.builds.after;
   const hider = hiderOf(runs.map((run) => run.report as RunFacts), scoring.hide, [folder, repeat]);
@@ -91,7 +92,8 @@ function cell(tally: UnseenTally): string {
   return `${tally.real} real (${tally.once} defects), ${tally.trivial} trivial, ${tally.false} false, ${tally.unverified} unverified: ${share}`;
 }
 
-export function printedUnseen(figures: UnseenFigures): string {
+/** `alone`: the sites that were judged by their crawl alone. */
+export function printedUnseen(figures: UnseenFigures, alone: readonly string[] = []): string {
   return REVIEWERS.flatMap((who) => [
     `## Reviewer ${who}`,
     '',
@@ -99,7 +101,7 @@ export function printedUnseen(figures: UnseenFigures): string {
     '|---|---|',
     ...FINDING_KINDS.map((kind) => `| ${kind} | ${cell(figures[who].all[kind])} |`),
     '',
-    ...Object.entries(figures[who].sites).map(([site, tally]) => `- ${site}: ${FINDING_KINDS.map((kind) => `${kind} ${cell(tally[kind])}`).join('; ')}`),
+    ...Object.entries(figures[who].sites).map(([site, tally]) => `- ${site}${alone.includes(site) ? ' (crawl only)' : ''}: ${FINDING_KINDS.map((kind) => `${kind} ${cell(tally[kind])}`).join('; ')}`),
     '',
   ]).join('\n');
 }

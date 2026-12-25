@@ -214,7 +214,7 @@ const LATER: Record<string, Command> = {
     run: (scoring) => {
       const figures = scoreUnseen(scoring);
       writeFileSync(join(scoring.folder, 'lead', 'figures.json'), `${JSON.stringify(figures, null, 1)}\n`);
-      say(printedUnseen(figures));
+      say(printedUnseen(figures, scoring.sites.filter((site) => site.crawlOnly).map((site) => site.id)));
       return 0;
     },
   },
