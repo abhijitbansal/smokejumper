@@ -112,7 +112,11 @@ describe('one run, one number: the header, the table of earlier runs, the Routes
   it('each row of the Routes tab counts the cards that have a finding on the route', () => {
     const rows = [...page().matchAll(/<article data-route-row.*?<\/article>/gs)].map((m) => m[0]);
     expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(row).toContain(COPY.routes.items(1, 1, 0));
+    for (const row of rows) {
+      const route = /data-route-row="([^"]*)"/.exec(row)?.[1] ?? '';
+      const counts = [...row.matchAll(/<a href="#findings\?route=([^"&]*)&(?:amp;)?level=(\w+)">([^<]*)<\/a>/g)].map((m) => [decodeURIComponent(m[1] ?? ''), m[2], m[3]]);
+      expect(counts).toEqual([[route, 'must', '1 must fix'], [route, 'should', '1 should fix']]);
+    }
   });
 
   it('summary.md and the pull request comment open with the problems, the findings in brackets, and have one row for each card', () => {

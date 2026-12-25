@@ -70,8 +70,8 @@ function specRefreshRow(ctx: PageCtx): string {
 /** The "Did an AI look?" block: the review, the analysis, and the spec-refresh row when specs are known. */
 export function aiStatus(ctx: PageCtx): string {
   const { report } = ctx;
-  const review = `<li data-state="${reviewState(report)}"><b>${e(COPY.overview.aiReview)}</b> ${e(reviewSentence(report))}${coverageLine(report)}</li>`;
-  const analysis = `<li data-state="${analysisState(report)}"><b>${e(COPY.overview.aiAnalysis)}</b> ${e(analysisSentence(report))}</li>`;
+  const review = `<li data-state="${reviewState(report)}"><b><a href="#review">${e(COPY.overview.aiReview)}</a></b> ${e(reviewSentence(report))}${coverageLine(report)}</li>`;
+  const analysis = `<li data-state="${analysisState(report)}"><b><a href="#anomalies">${e(COPY.overview.aiAnalysis)}</a></b> ${e(analysisSentence(report))}</li>`;
   const body = `<ul class="ai-rows">${review}${analysis}${specRefreshRow(ctx)}</ul>`;
   return `<div data-part="ai-status">${panel(COPY.overview.aiTitle, body, { hint: COPY.hint.ai })}</div>`;
 }

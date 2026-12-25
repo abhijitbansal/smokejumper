@@ -334,6 +334,13 @@ describe('the page limit a crawl met (D309)', () => {
     expect(() => build({ crawl })).toThrow(/crawl/); // buildReport parses its own output
   });
 
+  it('writes run.site when the outcome holds what the site says of itself, and none otherwise', () => {
+    const site = { title: 'Acme Shop', tagline: 'Tools.', icon: 'screenshots/site-icon.png' };
+    const parsed = ReportSchema.safeParse(build({ site }));
+    expect(parsed.success && parsed.data.run.site).toEqual(site);
+    expect('site' in build({}).run).toBe(false);
+  });
+
   it('writes run.startRoute when the outcome names the start page, and none otherwise', () => {
     const parsed = ReportSchema.safeParse(build({ startRoute: '/docs' }));
     expect(parsed.success && parsed.data.run.startRoute).toBe('/docs');

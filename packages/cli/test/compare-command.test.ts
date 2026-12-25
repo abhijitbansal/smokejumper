@@ -65,7 +65,7 @@ describe('smokejumper compare: the latest run with the run the report would pick
     await writeFile(copy, 'old copy');
     await compare(cwd, []);
     const sent = await readFile(copy, 'utf8');
-    expect(sent).toContain('Copy to send');
+    expect(sent).toContain('This is the file to send');
     // drawn from the report of this run, with the comparison that report.html now shows
     expect(heldReport(sent)).toEqual(redactedReport(await readFile(join(dirs.get(9) as string, 'report.json'), 'utf8')));
     expect(tab(sent, 'compare').replaceAll(/<[^>]*>|\(not in this copy\)/g, '')).toContain(id(5));

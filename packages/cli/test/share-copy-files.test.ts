@@ -321,8 +321,8 @@ describe('writeReportFiles', () => {
     expect(holds(copy).get(BOXED)?.equals(await readFile(join(dir, BOXED)))).toBe(true);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
     expect(holds(page).size).toBe(0);
-    expect(page).toContain('send the file <code>smokejumper-20261203-120000-abcd.html</code>');
-    expect(page).toContain(`It is one file of ${sizeText(Buffer.byteLength(copy), 'up')} that holds the pictures and logs, and it shows the screens of your app`);
+    expect(page).toContain('<a class="send-open" href="smokejumper-20261203-120000-abcd.html">');
+    expect(page).toContain(`is one file of ${sizeText(Buffer.byteLength(copy), 'up')} with the pictures and logs inside. It shows the screens of your app`);
     expect(page).toContain(`href="${BOXED}"`); // the light page keeps its links
   });
 });
@@ -345,8 +345,8 @@ describe('withShareCopies', () => {
     expect(holds(copy).has(BOXED)).toBe(true);
     expect(holds(copy).get('report.json')?.toString('utf8')).not.toContain('hunter2pw');
     expect(holds(copy).get('report.json')?.toString('utf8')).toContain('could not open http://REDACTED@localhost:3100/');
-    expect(files.get('report.html')).toContain(`send the file <code>${NAME}</code>`);
-    expect(files.get('report.html')).toContain(`It is one file of ${sizeText(Buffer.byteLength(copy), 'up')} that holds`);
+    expect(files.get('report.html')).toContain(`<a class="send-open" href="${NAME}">`);
+    expect(files.get('report.html')).toContain(`is one file of ${sizeText(Buffer.byteLength(copy), 'up')} with the pictures`);
   });
 
   it('reads report.json from the folder when the redraw writes none', async () => {
@@ -365,7 +365,7 @@ describe('withShareCopies', () => {
     const page = new Map(files).get('report.html') as string;
     expect(warnings.join(' '), 'control: the copy failed').toContain('could not be added');
     expect(holds(new Map(files).get(NAME) as string).size, 'control: it holds none').toBe(0);
-    expect(page).toContain('and it holds no pictures or logs');
+    expect(page).toContain('without pictures or logs: the note at its top says why');
     expect(page).not.toContain('that holds the pictures and logs');
   });
 

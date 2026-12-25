@@ -60,7 +60,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
   "reviewer": { "model": "the model you are", "harness": "the program you run in" },
   "answers": [{ "route": "/pricing", "question": 1, "found": true }],
   "findings": [
-    { "route": "/pricing", "viewport": ${narrow ?? 375}, "category": "layout", "severity": "medium", "confidence": "high", "title": "The price is cut off", "detail": "The price in the \\"Pro\\" card ends at the edge of the card.", "loss": "A visitor cannot read the price.", "evidence": "the screen picture" }
+    { "route": "/pricing", "viewport": ${narrow ?? 375}, "category": "layout", "severity": "medium", "confidence": "high", "title": "The price is cut off", "detail": "The price in the \\"Pro\\" card ends at the edge of the card.", "loss": "A visitor cannot read the price.", "evidence": "the screen picture", "at": "$12 / month" }
   ]
 }
 \`\`\`
@@ -68,6 +68,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 - \`reviewer\`: an object. Its two keys, \`model\` and \`harness\`, are strings and both optional, so \`{}\` is valid.
 - \`answers\`: one entry per page and question, not per width. \`route\` is a string, \`question\` a whole number from 1 to ${two ? 10 : 9}, \`found\` true or false. \`found\` is true only when one of your findings holds what you saw.
 - \`findings\`: \`route\`, \`title\`, \`detail\`, \`loss\` and \`evidence\` are strings; \`category\` is \`"visual"\`, \`"layout"\`, for question 9 \`"wording"\` or, for what colour alone says, \`"accessibility"\`; \`severity\` and \`confidence\` are \`"high"\`, \`"medium"\` or \`"low"\`; ${viewport}${alsoOn}.
+- \`at\` (a string, optional): the visible text of the one element the finding is about, copied from the page exactly, up to 200 characters. The report then draws a box round it. Leave it out when no single text names the element.
 - \`title\` is 1 to 120 characters, \`detail\` 1 to 1000, \`evidence\` and \`loss\` 1 to 500. Unknown keys are rejected.
 - Do not attach it: whoever reviews pack.md attaches the answers.
 

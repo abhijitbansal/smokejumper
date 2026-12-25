@@ -244,6 +244,7 @@ export const ReportSchema = z.object({
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
+    site: z.object({ title: z.string().optional(), tagline: z.string().optional(), icon: reportName.optional() }).optional(),
     config: runConfig.optional(),
     looked: runLooked.optional(),
     asked: runAsked.optional(),

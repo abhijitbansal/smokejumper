@@ -190,7 +190,7 @@ describe('the counts by kind and by route', () => {
   it('by route lists at most the routes of the Overview, and links each to its findings', () => {
     const findings = times(OVERVIEW_ROUTES + 3, (i) => finding({ id: `r${i}`, groupKey: `r${i}`, route: `/r${i}` }));
     const html = asks(kindTable(ctxOf(report(findings))), 'by-route');
-    expect(html.match(/href="#findings\?route=/g)).toHaveLength(OVERVIEW_ROUTES);
+    expect(html.match(/<th scope="row"><a href="#findings\?route=/g)).toHaveLength(OVERVIEW_ROUTES);
     expect(html).toContain('href="#findings?route=%2Fr0"');
   });
 
@@ -405,6 +405,6 @@ describe('the Overview of a 300-route crawl', () => {
     expect(tabKb(html, 'overview')).toBeLessThan(TAB_BUDGET_KB.overview);
     const overview = tab(html, 'overview');
     expect(dataValues(overview, 'fix')).toHaveLength(THEME.layout.fixesShown);
-    expect(partOf(overview, 'by-route').match(/href="#findings\?route=/g)?.length ?? 0).toBeLessThanOrEqual(OVERVIEW_ROUTES);
+    expect(partOf(overview, 'by-route').match(/<th scope="row"><a href="#findings\?route=/g)?.length ?? 0).toBeLessThanOrEqual(OVERVIEW_ROUTES);
   });
 });

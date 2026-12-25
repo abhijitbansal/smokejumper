@@ -179,7 +179,7 @@ describe('executeRun', () => {
             { checks: [], log: silentLogger, browser },
           );
           expect(outcome.pages.map((p) => p.url).sort()).toEqual([`http://www.localhost:${site.port}/`, `http://www.localhost:${site.port}/inner`]);
-          expect(contexts).toEqual([true, true]); // one browser context per page, each with the opt-out
+          expect(contexts).toEqual([true, true, true]); // one browser context per page and one for the icon, each with the opt-out
         } finally {
           spy.mockRestore();
           await site.close();

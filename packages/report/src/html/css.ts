@@ -44,12 +44,18 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .scanned-label{display:block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .scanned-url,.scanned-none{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-width:100%;font-size:24px;font-weight:600;line-height:1.2;overflow-wrap:anywhere;word-break:break-all;color:var(--ink)}
 .scanned-none{font-weight:400;color:var(--muted)}
+.scanned-at{display:flex;align-items:center;gap:8px;min-width:0}
+.site-icon{flex:none;object-fit:contain;color:var(--muted)}
+.site{margin:2px 0 0;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
 .stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
 .stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
 /* the switch and the verdict share a column at the right of the title; on a phone they wrap under it */
 .side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
 .mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+.send{display:flex;align-items:center;gap:6px 14px;margin:12px 0 0}
+.send p{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.send-open{flex:none;padding:7px 14px;border:1px solid var(--ink);background:var(--ink);color:var(--ground);font-size:14px;font-weight:600;text-decoration:none}
 .mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
 .mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
 /* "How this run was set up" (v0.4): the facts in as many columns as fit, then one expander. A value, a key, a path and an address are text of the report
@@ -235,7 +241,7 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 .shot img{display:block;width:auto;max-width:100%;height:auto;max-height:520px;border:1px solid var(--hair);color:var(--muted);font-size:.875rem}
 .shot figcaption{margin-top:4px;color:var(--muted);font-size:.875rem}
 /* Routes: one row per route on the surface colour, a box for each screen size of the run and thumbnails that hold their box (the theme's width, 3 to 2) before the lazy image loads, so the row keeps its height.
-   A mark is its number in a box; its state is the border and a glyph (a tick, !, ? or a dash), so it reads without colour, and the Must fix colour is never used here. */
+   Each picture has its width and state over it; the state is words and a glyph in a box (a tick, !, ? or a dash), so it reads without colour, and the Must fix colour is never used here. */
 #routes [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #routes [data-part="checked"]{margin:6px 0 10px;font-weight:600}
 #routes [data-part="tag-filter"]{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
@@ -257,17 +263,21 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #routes [data-ai-mark] b{color:var(--sj-ai)}
 #routes article>small{display:block;margin-top:2px;color:var(--muted)}
 #routes .status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px}
-#routes .marks{display:inline-flex;flex-wrap:wrap;gap:6px}
-#routes [data-width-mark]{position:relative;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--muted);font:600 13px/1.4 "Segoe UI","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--ground)}
-#routes [data-width-mark]::before{content:"\\2713" / "";font-size:12px}
-#routes [data-mark="problem"]{border-width:2px;border-color:var(--ink);background:var(--ink);color:var(--ground)}
-#routes [data-mark="problem"]::before{content:"!" / ""}
-#routes [data-mark="unchecked"]{border-style:dashed;border-width:2px}
-#routes [data-mark="unchecked"]::before{content:"?" / ""}
-#routes [data-mark="skipped"]{border-style:dotted;border-width:2px;color:var(--muted)}
-#routes [data-mark="skipped"]::before{content:"\\2013" / ""}
+#routes [data-width-mark]{display:block;position:relative;margin-bottom:5px;padding-left:24px;font:13px/1.35 "Segoe UI","Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+#routes [data-width-mark]::before{content:"\\2713" / "";position:absolute;left:0;top:0;box-sizing:border-box;width:18px;height:18px;border:1px solid var(--muted);font-size:12px;font-weight:700;line-height:16px;text-align:center;background:var(--ground)}
+#routes [data-mark="problem"]::before{content:"!" / "";border-color:var(--ink);background:var(--ink);color:var(--ground)}
+#routes [data-mark="unchecked"]::before{content:"?" / "";border:2px dashed var(--ink);line-height:14px}
+#routes [data-mark="skipped"]{color:var(--muted)}
+#routes [data-mark="skipped"]::before{content:"\\2013" / "";border:2px dotted var(--muted);line-height:14px}
 #routes .items{color:var(--muted)}
-#routes .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#routes .items a{color:var(--ink)}
+#routes .sizes{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 14px;margin-top:10px}
+#routes .sizes>div{width:${THEME.layout.thumbWidth}px;max-width:100%}
+@media (max-width:720px){
+#routes .sizes{gap:12px 10px}
+#routes .sizes>div{width:calc(50% - 5px)}
+#routes .thumb,#routes .thumb img{width:100%}
+}
 #routes .more{margin-top:8px}
 #routes .more summary{cursor:pointer}
 #routes .more p{margin:4px 0}
@@ -304,6 +314,17 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 /* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
    clipped, not removed, for a screen reader. */
 .stack-narrow{display:none}
+/* the pictures of a finding stand under its row, side by side; they belong to it, so no line is between them */
+#review .stack tr:has(+.pics) td{border-bottom:0}
+/* the kind may take two lines, at a space only, so that the evidence fits beside it */
+#review .stack-findings td:nth-child(2){min-width:10.5rem;white-space:normal;overflow-wrap:normal}
+#review .pics .shots{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:0}
+#review .pics figure{max-width:340px;margin-top:0}
+#review .pics details figure{margin-top:6px}
+#review .pics img{max-height:420px}
+#review .marked{position:relative;display:block;width:340px;max-width:100%;overflow:hidden;border:1px solid var(--hair)}
+#review .marked img{position:absolute;max-width:none;max-height:none;border:0}
+#review .marked i{position:absolute;box-sizing:content-box;margin:-4px;padding:2px;border:2px solid var(--crit);outline:2px solid var(--ground)}
 @media screen and (max-width:899px){
 #review table.stack{display:block;min-width:0}
 #review table.stack caption,#review table.stack tbody{display:block}
@@ -318,6 +339,9 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 /* a suggestion: its title first, then route and kind on one line where they fit */
 #review table.stack-findings td:nth-child(3){order:-2;font-size:1rem;font-weight:700}
 #review table.stack-findings td:nth-child(-n+2){order:-1;flex:0 1 auto}
+#review table.stack tr:has(+.pics){padding-bottom:4px;border-bottom:0}
+#review table.stack tr.pics{margin-top:0;padding-top:4px;border-top:0}
+#review table.stack-findings tr.pics td{order:0;flex:0 0 100%}
 #review table.stack-findings td:nth-child(5)::before{content:"Evidence: " / ""}
 /* a verdict: its invariant first, then route and verdict */
 #review table.stack-verdicts td:nth-child(2){order:-2;font-weight:700}
@@ -491,10 +515,14 @@ h1{font-size:22px}
 /* on a phone the caption sits on the line of the address, which takes the rest of the width */
 .scanned{display:flex;gap:8px;align-items:baseline;margin-top:6px}
 .scanned-label{flex:none;font-size:11px}
+.scanned-at{flex:1}
+.site-icon{width:18px;height:18px}
+.site{font-size:12px}
 .scanned-url,.scanned-none{flex:1;min-width:0;font-size:18px}
 .stats{margin-top:4px;font-size:13px}
 .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}
 .mode{padding:2px 10px;font-size:13px}
+.send{flex-wrap:wrap}
 .verdict{padding:2px 10px}
 .verdict strong{font-size:22px}
 .verdict span{font-size:13px}

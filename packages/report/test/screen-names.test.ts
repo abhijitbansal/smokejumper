@@ -49,9 +49,9 @@ describe('screen names in the words of a report (D411)', () => {
     expect(whereOf(tab(html, 'findings'))).toContain('on 16-inch MacBook Pro');
   });
 
-  it('names the sizes of a route on the Routes tab for a screen reader and on hover, with the width in the box', () => {
+  it('names the sizes of a route on the Routes tab in words and on hover, after the width', () => {
     const routes = tab(renderHtml(reportOf(FOUR, [finding()])), 'routes');
-    expect(routes).toContain('data-width-mark="1728" data-mark="ok" data-w="1728" title="16-inch MacBook Pro (1728 x 1117)">1728<span class="vh"> px, 16-inch MacBook Pro: ');
+    expect(routes).toContain('data-width-mark="1728" data-mark="ok" data-w="1728" title="16-inch MacBook Pro (1728 x 1117)"><b>1728 px</b>, 16-inch MacBook Pro: ');
   });
 
   it('escapes the name of a screen wherever it is shown, in the page and in the markdown', () => {

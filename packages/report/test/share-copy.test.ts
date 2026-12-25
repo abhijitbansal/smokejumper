@@ -89,19 +89,26 @@ describe('shareRankOf', () => {
     ['report.json', 1],
     ['requests/products@375.json', 1],
     ['snapshots/products@375.yml', 1],
-    ['requests/about@375.json', 2],
-    ['snapshots/about@375.yml', 2],
-    ['screenshots/products@375.png', 3],
-    ['screenshots/about@375.png', 4],
-    ['screenshots/products@375-full.png', 5],
-    ['screenshots/about@375-full.png', 5],
+    ['requests/about@375.json', 3],
+    ['snapshots/about@375.yml', 3],
+    ['screenshots/products@375.png', 4],
+    ['screenshots/about@375.png', 5],
+    ['screenshots/products@375-full.png', 6],
+    ['screenshots/about@375-full.png', 6],
   ])('%s is kept in place %i (0 is kept longest)', (path, rank) => expect(shareRankOf(run())(path)).toBe(rank));
+
+  it('keeps the icon of the site longest, and no picture that only has its name', () => {
+    const path = 'screenshots/site-icon.png';
+    const base = run();
+    expect(shareRankOf({ ...base, run: { ...base.run, site: { icon: path } } })(path)).toBe(0);
+    expect(shareRankOf(base)(path)).toBe(4); // control: no report names it
+  });
 
   it('counts a page whose only finding is ignored as a page with no problem', () => {
     const ignored = run();
     ignored.findings[0]!.status = 'suppressed';
-    expect(shareRankOf(ignored)('screenshots/products@375.png')).toBe(4);
-    expect(shareRankOf(ignored)('requests/products@375.json')).toBe(2);
+    expect(shareRankOf(ignored)('screenshots/products@375.png')).toBe(5);
+    expect(shareRankOf(ignored)('requests/products@375.json')).toBe(3);
   });
 
   it('gives a file with two roles the role that keeps it longest', () => {
@@ -156,6 +163,11 @@ describe('renderShareCopy', () => {
   it('turns the link of a held picture into a control of the file, and the picture waits for the script', () => {
     const copy = renderShareCopy(renderHtml(run()), parts({ files: new Map([held(BOXED)]) }));
     expect(copy).toContain(`data-sc="${BOXED}"><img loading="lazy" alt="/products at 375 px: a box round the element" data-sc-img="${BOXED}"></a>`);
+  });
+
+  it('says nothing in the place of a missing icon of the site, which is decoration', () => {
+    const page = '<p>before<img class="site-icon" src="screenshots/site-icon.png" alt="" width="24" height="24">after</p>';
+    expect(renderShareCopy(`<html><head></head><body>${page}</body></html>`, parts())).toContain('<p>beforeafter</p>');
   });
 
   it('says not in this copy at each place that has no file', () => {
@@ -328,24 +340,37 @@ describe('renderShareCopy and the size it says', () => {
 
 describe('withSendNote', () => {
   const NAME = 'smokejumper-20261203-120000-abcd.html';
+  const sendBox = (page: string): string => /<div class="send no-print" data-part="send">[\s\S]*?<\/div>/.exec(page)?.[0] ?? '';
 
-  it('says near the tools which file to send, how large it is and what it holds, and that it shows the screens of the app', () => {
+  it('has a button near the tools that opens the file to send, with what it is, how large it is, what it holds and that it shows the screens of the app', () => {
     const page = withSendNote(renderHtml(run()), NAME, 3_212_345);
-    expect(textOf(markup(page))).toContain(
-      `To send this report, send the file ${NAME} from the same folder. It is one file of 3.3 MB that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.`,
-    );
+    expect(sendBox(page)).toContain(`<a class="send-open" href="${NAME}">Open the file to send</a>`);
+    expect(textOf(sendBox(page))).toContain(`${NAME} is one file of 3.3 MB with the pictures and logs inside. It shows the screens of your app: look at it before you send it.`);
     expect(page.indexOf('data-part="send"')).toBeLessThan(page.indexOf('<nav class="tabs"'));
   });
 
   it('says the copy holds no pictures or logs when it holds none, and does not say it shows the screens', () => {
-    const text = textOf(markup(withSendNote(renderHtml(run()), NAME, 33_300_000, false)));
-    expect(text).toContain(`To send this report, send the file ${NAME} from the same folder. It is one file of 33.3 MB and it holds no pictures or logs: the note at the top of that file says why.`);
-    expect(text).toContain('smokejumper report --zip');
-    expect(text).not.toContain('holds the pictures and logs');
+    const text = textOf(sendBox(withSendNote(renderHtml(run()), NAME, 33_300_000, false)));
+    expect(text).toContain(`${NAME} is one file of 33.3 MB without pictures or logs: the note at its top says why. To send them too, run smokejumper report --zip.`);
+    expect(text).not.toContain('logs inside');
     expect(text).not.toContain('shows the screens of your app');
   });
 
   it('does not say up to 25 MB, which a file over the limit is not', () => {
     expect(textOf(markup(withSendNote(renderHtml(run()), NAME, 41_400_001)))).not.toContain('25 MB');
+  });
+
+  it('names the file as an address and as text, whatever the name holds', () => {
+    const box = sendBox(withSendNote(renderHtml(run()), 'smokejumper-a b"<c>#1?.html', 1000));
+    expect(box).toContain('href="smokejumper-a%20b%22%3Cc%3E%231%3F.html"');
+    expect(box).toContain('<code>smokejumper-a b&quot;&lt;c&gt;#1?.html</code>');
+  });
+
+  it('is not in a page that has no copy, nor in the copy, which says that it is the file to send', () => {
+    const page = renderHtml(run());
+    expect(page).not.toContain('data-part="send"');
+    const copy = renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [] });
+    expect(copy).not.toContain('data-part="send"');
+    expect(copy).toContain('<h2>This is the file to send</h2>');
   });
 });

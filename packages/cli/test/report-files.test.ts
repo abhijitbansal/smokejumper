@@ -66,7 +66,7 @@ describe('writeReportFiles', () => {
     const copies = (await readdir(dir)).filter((n) => n.startsWith('smokejumper-'));
     expect(copies).toEqual(['smokejumper-pat-tester-20261206-090000-abcd.html']);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
-    expect(page).toContain(`send the file <code>${copies[0]}</code>`);
+    expect(page).toContain(`<a class="send-open" href="${copies[0]}">`);
     const copy = await readFile(join(dir, copies[0] as string), 'utf8');
     expect(heldReport(copy)).toEqual(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')));
     expect(/<title>[^<]*<\/title>/.exec(copy)?.[0]).toBe(/<title>[^<]*<\/title>/.exec(page)?.[0]);

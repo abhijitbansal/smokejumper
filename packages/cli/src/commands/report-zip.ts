@@ -113,7 +113,8 @@ async function takeFolder(runDir: string, folder: string, allowed: RegExp, conte
   for (const entry of await readdir(join(runDir, folder), { withFileTypes: true })) {
     const rel = `${folder}/${entry.name}`;
     if (entry.isFile() && isPlainName(entry.name) && allowed.test(entry.name)) await take(runDir, rel, contents);
-    else contents.leftOut.push(`${folder}/${nameOf(entry)}`);
+    // the places of the texts serve `review --ingest` on this machine alone, so nobody misses them
+    else if (!(folder === 'snapshots' && entry.name.endsWith('.places.json'))) contents.leftOut.push(`${folder}/${nameOf(entry)}`);
   }
 }
 

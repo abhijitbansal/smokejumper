@@ -168,7 +168,7 @@ export interface Slices {
   end?: { at: number; of: number };
 }
 
-const sliceHeightOf = (st: PagePassState): number => (st.input.width < NARROW_WIDTH ? NARROW_SLICE_HEIGHT : WIDE_SLICE_HEIGHT);
+export const sliceHeightOf = (st: PagePassState): number => (st.input.width < NARROW_WIDTH ? NARROW_SLICE_HEIGHT : WIDE_SLICE_HEIGHT);
 
 const withEnd = (parts: string[], at: number, of: number): Slices => (parts.length > 0 && at < of ? { parts, end: { at, of } } : { parts });
 

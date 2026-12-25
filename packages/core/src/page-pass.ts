@@ -11,6 +11,8 @@ import { isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
+import { readPlaces, savePlaces } from './page-places';
+import { readSite, siteOf } from './site-mark';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
   bounded,
@@ -31,7 +33,7 @@ import type { PerfContext } from './perf';
 import { idleWarning } from './timeouts';
 import { isLongRequest, requestLogText, type RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
-import type { A11yContext, CheckPlugin, Evidence, LinkStatusCache, PageResult, RawFinding, RunOutcome } from './types';
+import type { A11yContext, CheckPlugin, Evidence, LinkStatusCache, PageResult, RawFinding, RunOutcome, RunSite } from './types';
 
 export {
   DEFAULT_EXCLUDES,
@@ -102,7 +104,8 @@ export interface PagePassInput {
    * Read the app's version off this page, after the checks (D347): the `content` of `meta[name="version"]`,
    * `meta[name="app-version"]` and `meta[name="build"]`, the `buildId` of `script#__NEXT_DATA__`, then the `x-app-version`
    * header of the document response. Only when the page loaded on its own origin and did not stall. The read makes no
-   * request, and any failure of it gives no result and no warning. Absent means off.
+   * request, and any failure of it gives no result and no warning. Absent means off. The same pass reads the title, the
+   * description and the icon of the site (`site-mark.ts`), whose one request comes after the recording is saved.
    */
   readAppVersion?: boolean;
   /**
@@ -121,7 +124,7 @@ export interface PagePassInput {
   key: string;
   /** Applied to the strings of the request log and to the page text as they are saved (`RunDeps.scrubSaved`); findings are not touched. */
   scrub?: (text: string) => string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number; logReadMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number; logReadMs?: number; iconMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -145,6 +148,8 @@ export interface PagePassResult {
   longLinks?: true;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** The words and the icon of the site, read by the pass that reads the version (D543). Absent when it was not asked for or the page has none. */
+  site?: RunSite;
   /** What the checks say this page shows about the run (`CheckPlugin.runRules`). Not part of the report. Absent when none. */
   runFacts?: string[];
   warnings: string[];
@@ -417,9 +422,11 @@ export async function saveRecording(
 async function readPage(st: PagePassState) {
   const links = await readLinks(st);
   const screenshot = await takePageScreenshot(st);
+  const first = await readPlaces(st);
   const full = await takeFullPageScreenshot(st);
   // a page that moved on while it was pictured is not the one asked for: its text is not taken either
   const snapshot = full.moved ? undefined : await takeSnapshot(st);
+  if (snapshot !== undefined) await savePlaces(st, { first, last: await readPlaces(st) }, { snapshot, screenshot, pictures: full.pictured ?? [] });
   return { ...links, screenshot, ...full, snapshot };
 }
 
@@ -454,8 +461,10 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
   const unpictured = attachEvidence(st, raw, rels, hasReal);
   const appVersion = await readAppVersion(st);
+  const siteRead = await readSite(st);
   const { logSaved, traceSaved } = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
   const findings = await addPictures(st, unpictured);
+  const site = await siteOf(st, siteRead);
 
   const result: PageResult = {
     route: input.route,
@@ -486,6 +495,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     ...(read.longLinks ? { longLinks: true as const } : {}),
     ...(read.excludedLinks.size > 0 ? { excludedPaths: [...read.excludedLinks].sort() } : {}),
     ...(appVersion ? { appVersion } : {}),
+    ...(site ? { site } : {}),
     ...(st.runFacts.size > 0 ? { runFacts: [...st.runFacts].sort() } : {}),
     warnings: st.warnings,
   };

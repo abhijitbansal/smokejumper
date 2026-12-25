@@ -12,6 +12,7 @@ import { COPY, titleOf, whatToDo } from './copy';
 import { cardDetails } from './copy-a11y';
 import { lossOf } from './fix-order';
 import { criticalityChip, levelChip, panel } from './parts';
+import { countLinks, routeQuery } from './route-counts';
 import { THEME } from './theme';
 import { moreLikeIt, thingOf } from './thing';
 
@@ -211,9 +212,6 @@ function kindRows(groups: readonly FindingGroup[]): string {
 }
 
 
-/** A route as the value of a filter link. Half of a surrogate pair (a hand-edited report) cannot be encoded, so U+FFFD stands for it. */
-export const routeQuery = (route: string): string =>encodeURIComponent(route.replace(/\p{Surrogate}/gu, '\ufffd'));
-
 /**
  * The routes with the most problems, most first, a more critical route before a less critical one on a tie. A problem counts
  * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (`routeCounts`).
@@ -226,7 +224,7 @@ function routeTable(ctx: PageCtx): string {
   const rows = listed
     .map(
       ({ route, c, criticality }) =>
-        `<tr><th scope="row"><a href="#findings?route=${routeQuery(route)}"><code>${e(route)}</code></a>${criticalityChip(criticality)}</th><td>${e(COPY.routes.items(c.must, c.should, c.look))}</td></tr>`,
+        `<tr><th scope="row"><a href="#findings?route=${routeQuery(route)}"><code>${e(route)}</code></a>${criticalityChip(criticality)}</th><td>${countLinks(route, c)}</td></tr>`,
     )
     .join('');
   return `<div data-part="by-route">${panel(COPY.overview.routeTitle, `<table class="routes-count"><tbody>${rows}</tbody></table>`, { hint: COPY.hint.route })}</div>`;

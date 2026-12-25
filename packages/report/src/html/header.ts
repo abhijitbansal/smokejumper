@@ -1,9 +1,9 @@
-import { countRun } from '@smokejumper/core';
+import { countRun, type Report } from '@smokejumper/core';
 import { levelOf } from '../classify';
-import { escapeHtml as e } from '../escape';
+import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { fmtCollected, fmtDuration, verdictOf } from './parts';
+import { fmtCollected, fmtDuration, isRunPath, verdictOf } from './parts';
 
 /** Only an address a browser opens as a page is a link: a hand-edited report may hold `javascript:` or `data:` text. */
 function isWebAddress(text: string): boolean {
@@ -15,15 +15,29 @@ function isWebAddress(text: string): boolean {
   }
 }
 
+/** The icon of the site as the run drew it, or a globe: decoration, since the address beside it says what the site is. */
+function siteIcon(icon: string | undefined): string {
+  if (isRunPath(icon)) return `<img class="site-icon" src="${relativeHref(icon)}" alt="" width="24" height="24">`;
+  return '<svg class="site-icon" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c-7 6-7 13 0 19c7-6 7-13 0-19"/></svg>';
+}
+
+/** What the site says of itself (D543), in quotes: these are its words and not the tool's, and a site can write what it likes. */
+function siteWords({ title, tagline }: NonNullable<Report['run']['site']>): string {
+  const said = [title, tagline].filter((words) => words !== undefined && words !== '').map((words) => `“${words}”`);
+  if (said.length === 0) return '';
+  return `\n<p class="site" data-part="site" title="${e(said.join(' '))}">${said.map((words) => `<bdi>${e(words)}</bdi>`).join(' ')}</p>`;
+}
+
 /**
- * The address that was scanned, large, right under the title. An http(s) address is a link to a new tab; it is written whole (the
- * style clamps a very long one to two lines) and its title holds the full text. Any other text is shown as text only.
+ * The address that was scanned, large, right under the title, behind the icon of the site and over its words. An http(s) address is
+ * a link to a new tab; it is written whole (the style clamps a very long one to two lines) and its title holds the full text. Any
+ * other text is shown as text only.
  */
-function scanned(baseURL: string): string {
-  const label = `<span class="scanned-label">${e(COPY.shell.scanned)}</span>`;
-  if (baseURL === '') return `<p class="scanned" data-part="scanned">${label} <span class="scanned-none">${e(COPY.shell.scannedNone)}</span></p>`;
-  if (!isWebAddress(baseURL)) return `<p class="scanned" data-part="scanned">${label} <span class="scanned-url" title="${e(baseURL)}">${e(baseURL)}</span></p>`;
-  return `<p class="scanned" data-part="scanned">${label} <a class="scanned-url" href="${e(baseURL)}" title="${e(baseURL)}" target="_blank" rel="noopener noreferrer">${e(baseURL)}</a></p>`;
+function scanned({ baseURL, site = {} }: Report['run']): string {
+  const at = (address: string): string => `<p class="scanned" data-part="scanned"><span class="scanned-label">${e(COPY.shell.scanned)}</span> <span class="scanned-at">${siteIcon(site.icon)}${address}</span></p>${siteWords(site)}`;
+  if (baseURL === '') return at(`<span class="scanned-none">${e(COPY.shell.scannedNone)}</span>`);
+  if (!isWebAddress(baseURL)) return at(`<span class="scanned-url" title="${e(baseURL)}">${e(baseURL)}</span>`);
+  return at(`<a class="scanned-url" href="${e(baseURL)}" title="${e(baseURL)}" target="_blank" rel="noopener noreferrer">${e(baseURL)}</a>`);
 }
 
 /**
@@ -55,7 +69,7 @@ export function header(ctx: PageCtx): string {
   const v = verdictOf(report);
   const gating = groups.filter((g) => g.gating).length;
   return `<header class="top"><div class="ident"><p class="mark">smokejumper</p><h1>Run result report</h1>
-${scanned(report.run.baseURL)}
+${scanned(report.run)}
 ${stats(ctx)}</div>
 <div class="side"><button type="button" class="mode no-print" data-part="mode-toggle" aria-pressed="false" hidden>${e(COPY.shell.modeToggle)}</button>
 <p class="verdict verdict-${v.cls}" data-part="verdict" data-verdict="${v.cls}"><strong>${v.label}</strong> <span>exit ${e(report.summary.exitCode)} · ${e(gating)} gating</span></p></div></header>`;

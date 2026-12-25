@@ -32,7 +32,8 @@ export const MEMBERS_PART = `  var fmPin = null;
   function fmChoose(row, width, q) {
     var pinned = fmPin && fmPin.row === row ? row.members.filter(function (m) { return m.id === fmPin.id; })[0] : undefined;
     if (pinned && fmPasses(pinned, width, q)) return pinned;
-    return row.members.filter(function (m) { return fmPasses(m, width, q); })[0] || null;
+    // an ignored page of a card that is not ignored is chosen only with the ignored ones on, as the counts of a route have it
+    return row.members.filter(function (m) { return (!m.sup || row.d.sup || state.sup === '1') && fmPasses(m, width, q); })[0] || null;
   }
 
   function fmAsk(row, id) {
