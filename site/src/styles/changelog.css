@@ -1,0 +1,55 @@
+/* The Changelog page: the reading layout of the Try it page (try.css), with the changes of a release as grouped lists. */
+.log__hero {
+  padding: clamp(7rem, 14vw, 10rem) 0 clamp(2rem, 5vw, 3.5rem);
+}
+.log__intro {
+  display: grid;
+  gap: 1.4rem;
+}
+.log .try-sec {
+  scroll-margin-top: 3.5rem;
+  padding-block: clamp(2.5rem, 6vw, 4.5rem);
+}
+.log__day {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.log__groups {
+  display: grid;
+  gap: 2.25rem;
+  min-width: 0;
+}
+.log__group {
+  display: grid;
+  gap: 0.9rem;
+}
+.log__kind {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.log__group--new .log__kind {
+  color: var(--accent);
+}
+.log__items {
+  display: grid;
+  gap: 0.85rem;
+  max-width: 44rem;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.log__items strong {
+  font-weight: 650;
+  color: var(--text);
+}
+.log .try-code--long {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 62rem) {
+  .log .log__grid {
+    grid-template-columns: 3fr 9fr;
+  }
+}

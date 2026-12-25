@@ -1,6 +1,6 @@
-// Writes the text of the Try it and How it works pages into dist/try.html and dist/how.html, so every step and
+// Writes the text of the Try it, How it works and Changelog pages into their files in dist/, so every step and
 // command reads with scripts off. Run after `vite build` (npm run build does it). Each page then wakes up with
-// hydrateRoot in src/try-main.tsx or src/how-main.tsx. (The file keeps its name: npm scripts and docs call it.)
+// hydrateRoot in its own src/*-main.tsx. (The file keeps its name: npm scripts and docs call it.)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ const marker = '<div id="root"></div>';
 const pages = [
   { file: 'try.html', module: '/src/try/TryApp.tsx', app: 'TryApp' },
   { file: 'how.html', module: '/src/how/HowApp.tsx', app: 'HowApp' },
+  { file: 'changelog.html', module: '/src/changelog/ChangelogApp.tsx', app: 'ChangelogApp' },
 ];
 
 const server = await createServer({
