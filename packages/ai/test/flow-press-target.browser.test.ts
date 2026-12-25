@@ -142,6 +142,7 @@ const ROUTES = {
     <div style="position: fixed; inset: 0"></div>${script(`let looks = 0; const ask = document.elementFromPoint.bind(document); document.elementFromPoint = (x, y) => { if ((looks += 1) === 2) location.href = '/never'; return ask(x, y); };`)}`),
   '/never': () => undefined,
   '/to-reloads': page('<a href="/reloads" onclick="act(\'next\')">Next</a>'),
+  '/quiet': respond.html('<!doctype html><title>quiet</title>'),
   '/reloads': respond.html('<!doctype html><html lang="en"><title>t</title><h1>Arrived</h1><script>setInterval(() => fetch("/ping"), 50); setTimeout(() => location.reload(), 200);</script>'),
   '/ping': respond.html(''),
   '/to-image': page('<a href="/image" onclick="act(\'next\')">Next</a>'),
@@ -192,7 +193,13 @@ describe('a press lands on the element its step names', () => {
       const executor = createFlowExecutor({ cacheDir: await makeTempDir('sj-target-'), client: model, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, actionMs } });
       const result = await executor.run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: server.url, setPhase: () => undefined, runDir: '/unused' });
       const read = (frame: (typeof first)['mainFrame'] extends () => infer F ? F : never) => frame.evaluate(() => (localStorage.getItem('acted') ?? '').split(';').filter(Boolean));
-      const acted = leaving ? [] : await read(first.mainFrame());
+      // read in a tab of its own: the page under test may be loading itself anew at this moment, which breaks a read in it
+      const readBeside = async () => {
+        const quiet = await context.newPage();
+        await quiet.goto(new URL('/quiet', server.url).href);
+        return read(quiet.mainFrame());
+      };
+      const acted = leaving ? [] : await readBeside();
       const elsewhere = first.frames().find((frame) => frame.url().startsWith(other.url));
       return { result, step: result.steps[0], acted: elsewhere === undefined ? acted : [...acted, ...(await read(elsewhere))], warnings: executor.warnings() };
     } finally {
