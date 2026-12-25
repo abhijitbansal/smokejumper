@@ -21,7 +21,7 @@ if (command === 'crawl' && plan.crashAt === n) process.exit(1);
 if (command === 'crawl' && plan.err) { console.error(plan.err); process.exit(2); }
 if (rest.includes('--run-id')) { fs.mkdirSync(run, { recursive: true });
   if (command === 'plan') { fs.mkdirSync(run + '/plan'); fs.writeFileSync(run + '/plan/pack.md', 'answer in ' + run); }
-  else fs.writeFileSync(run + '/report.json', JSON.stringify({ findings: [], pages: plan.pages || [{ metrics: { loadMs: 100 } }], summary: { exitCode: 0 } })); }
+  else fs.writeFileSync(run + '/report.json', JSON.stringify({ findings: plan.findings || [], pages: plan.pages || [{ metrics: { loadMs: 100 } }], summary: { exitCode: 0 } })); }
 if (rest[1] === 'proposals') console.log(JSON.stringify({ proposals: [{ specId: 'home', digest: 'd1', state: fs.existsSync(path.join(cwd, 'accepted')) ? 'accepted' : 'pending' }, { specId: 'about', digest: 'd2', state: plan.second || 'pending' }] }));
 if (rest[1] === 'accept') fs.writeFileSync(path.join(cwd, 'accepted'), 'x');
 if (command === 'review') console.log('host=' + process.env.SMOKEJUMPER_RUN_ID_HOST + ' key=' + process.env.SMOKEJUMPER_API_KEY);
@@ -48,6 +48,27 @@ describe('crawlSite', () => {
     expect(calls(s, 'alpha/b990')).toEqual(['crawl https://alpha.example/ --run-id full', 'crawl https://alpha.example/ --run-id full --lighthouse']);
     expect(list).toEqual([60_000]);
     expect(readFileSync(join(s.folder, 'runs/alpha/b990/smokejumper.config.yaml'), 'utf8')).toBe('baseURL: https://alpha.example\nconcurrency: 2\nrunIdHost: false\ncrawl:\n  maxPages: 12\nbudget:\n  maxMinutes: 20\n');
+  });
+  it('sends no request to a site that is judged by its crawl alone, and still answers the site agent', async () => {
+    const s = scoring();
+    s.sites[0]!.crawlOnly = true;
+    await expect(tool(s, 'alpha', 'after', ['run', '--run-id', 'specrun'])).rejects.toThrow('alpha is judged by its crawl alone');
+    expect(existsSync(join(s.folder, 'runs/alpha/b990/calls.txt'))).toBe(false);
+    expect(await tool(s, 'alpha', 'after', ['review', 'x'])).toBe(0);
+  });
+  it('asks nothing more of an unseen site whose crawl met a link that answered 429, marked or not', async () => {
+    const s = scoring({ findings: [{ message: 'Link to /old returns 429' }] });
+    s.builds = { after: s.builds.after };
+    s.repeats = [];
+    expect(await crawlSite(s, 'alpha', 'after', waits().wait)).toEqual({ site: 'alpha', refused: false, crawls: 1 });
+    const asked = calls(s, 'alpha/b990');
+    await expect(packSite(s, 'alpha', 'after')).rejects.toThrow('alpha: a link answered 429 in its crawl: write "crawlOnly": true beside it in scoring.json');
+    await expect(accept(s, 'alpha', 'after')).rejects.toThrow('alpha: a link answered 429 in its crawl');
+    s.sites[0]!.crawlOnly = true;
+    await expect(packSite(s, 'alpha', 'after')).rejects.toThrow('alpha is judged by its crawl alone');
+    await expect(accept(s, 'alpha', 'after')).rejects.toThrow('alpha is judged by its crawl alone');
+    await expect(crawlSite(s, 'alpha', 'after', waits().wait)).rejects.toThrow('alpha is judged by its crawl alone');
+    expect(calls(s, 'alpha/b990')).toEqual(asked);
   });
   it('writes the paths a site keeps out into the config', async () => {
     const s = scoring();

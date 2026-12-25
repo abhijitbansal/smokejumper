@@ -5,7 +5,7 @@ import { refuseWords } from './hide.ts';
 import { median } from './numbers.ts';
 import type { Report } from './report.ts';
 import { brokenSeals, filesUnder, seal } from './seal.ts';
-import { hasRefused, refuseRefused, TAKE_OUT, tool } from './tool.ts';
+import { hasRefused, links429, refuseRefused, TAKE_OUT, tool } from './tool.ts';
 
 /** The steps that run a build on a site: crawls, spec packs, journeys. Sites are only read. */
 
@@ -129,8 +129,17 @@ function setAside(pack: string): void {
   renameSync(pack, join(to, basename(pack)));
 }
 
+/** An unseen site that answered 429 on a link asked for fewer requests: nothing opens it any more (D548). */
+function refuseAsked(scoring: Scoring, id: string, role: Role): void {
+  refuseRefused(scoring, id);
+  if (!isUnseen(scoring)) return;
+  const asked = runsOf(scoring, id, role, 'full').some((run) => links429(readJson<Report>(join(run, 'report.json'))).size > 0);
+  if (asked) throw new Error(`${id}: a link answered 429 in its crawl: write "crawlOnly": true beside it in scoring.json; it gets no further request (README.md, unseen sites)`);
+}
+
 /** The spec pack of one site, for the same routes with every build, and the copies of a repeat site. */
 export async function packSite(scoring: Scoring, id: string, role: Role): Promise<void> {
+  refuseAsked(scoring, id, role);
   const copy = scoring.repeats.includes(id) ? folderOf(scoring, id, `${role}2`) : undefined;
   if (copy !== undefined && existsSync(copy)) throw new Error(`${copy} exists: the pack of a repeat site is made once`);
   const before = packsOf(scoring, id, role).at(-1);
@@ -169,7 +178,7 @@ function proposalsIn(value: unknown): Draft[] {
  * could not be accepted. After a crash it can be called again: the tool takes a draft that is accepted already as done.
  */
 export async function accept(scoring: Scoring, id: string, variant: Variant): Promise<string[]> {
-  refuseRefused(scoring, id);
+  refuseAsked(scoring, id, variant === 'before' || variant === 'before2' ? 'before' : 'after');
   if (runsOf(scoring, id, variant, 'specrun').length > 0) throw new Error(`${id}: the journeys of the build ${variant} have run already`);
   const pack = lastOf(packsOf(scoring, id, variant), `spec pack of ${id}`);
   await tool(scoring, id, variant, ['spec', 'proposals', pack, '--json']);

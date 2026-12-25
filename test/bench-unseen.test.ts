@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readScoring, type Scoring } from '../bench/config';
@@ -45,6 +45,21 @@ describe('the unseen sites', () => {
     expect(readFileSync(join(scoring.folder, 'review/alpha/evidence/journeys/snapshots/p.txt'), 'utf8')).toBe('x');
   });
 
+  it('judges the crawl alone of a site that got no further request', () => {
+    const scoring = prepared();
+    const beta = join(scoring.folder, 'runs/beta/b990/.smokejumper/runs/specrun');
+    rmSync(beta, { recursive: true });
+    rmSync(join(scoring.folder, 'frozen-after.sha256'));
+    freeze(scoring, 'after');
+    expect(() => layOutUnseen(scoring, 'seed')).toThrow('beta: the build after has no reviewed journeys');
+    const marked: Scoring = { ...scoring, sites: scoring.sites.map((site) => (site.id === 'beta' ? { ...site, crawlOnly: true } : site)) };
+    expect(() => layOutUnseen({ ...marked, sites: marked.sites.map((site) => ({ ...site, crawlOnly: true })) }, 'seed')).toThrow('alpha: marked crawlOnly, but its journeys have run');
+    layOutUnseen(marked, 'seed');
+    const titles = (site: string): string[] => read<{ ai: Array<{ title: string }> }>(scoring, `review/${site}/pool.json`).ai.map((row) => row.title).sort();
+    expect([titles('alpha'), titles('beta')]).toEqual([['full', 'specrun'], ['full']]);
+    expect(existsSync(join(scoring.folder, 'review/beta/evidence/journeys'))).toBe(false);
+  });
+
   it('stops when a pool still names the build', () => {
     expect(() => layOutUnseen({ ...prepared('/secret<span data-part="dirty">x</span>/place'), hide: ['/secret/place'] }, 'seed')).toThrow('alpha/pool.json still says /secret/place');
   });
@@ -64,6 +79,9 @@ describe('the unseen sites', () => {
     expect(all['must fix']).toEqual({ real: 2, trivial: 0, false: 0, unverified: 0, once: 2 });
     expect(all['AI finding']).toEqual({ real: 2, trivial: 0, false: 2, unverified: 0, once: 2 });
     expect(printedUnseen(scoreUnseen(scoring))).toContain('| AI finding | 2 real (2 defects), 0 trivial, 2 false, 0 unverified: 50 percent real |');
+    const printed = printedUnseen(scoreUnseen(scoring), ['beta']);
+    expect(printed).toContain('- beta (crawl only): must fix');
+    expect(printed).toContain('- alpha: must fix');
   });
 });
 
