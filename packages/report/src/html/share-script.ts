@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 
 export const SHARE_WORDS = {
-  head: 'Copy to send',
+  head: 'This is the file to send',
   noScript: 'The pictures and logs open only with the script of this page, which is not running here.',
   failed: 'The pictures and logs could not be added to this file.',
   zip: 'The command smokejumper report --zip packs the run into one zip file.',
@@ -20,7 +20,7 @@ export const SHARE_WORDS = {
 
 export const SHARE_CSS = `
 .sc-note{margin:12px 0 0;padding:10px 14px;border:1px solid var(--ink);font-size:14px}
-.sc-note p,.send{margin:0 0 4px}
+.sc-note p{margin:0 0 4px}
 .sc-note h2{margin:0 0 4px}
 .sc-note summary{cursor:pointer}
 .sc-note ul{margin:6px 0 0;padding-left:20px}

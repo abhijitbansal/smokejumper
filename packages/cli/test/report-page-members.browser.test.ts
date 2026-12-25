@@ -152,6 +152,25 @@ describe('a card of several pages in a browser', () => {
     }
   });
 
+  it('opens as many cards from each count of the Routes tab as the count says, also with cards of several pages and ignored findings', async () => {
+    const { page, close } = await open('#routes');
+    try {
+      const links = await page.locator('#routes .items a').evaluateAll((all) => all.map((a) => ({ href: a.getAttribute('href') ?? '', n: Number.parseInt(a.textContent ?? '', 10) })));
+      expect(links.length).toBeGreaterThan(5); // control: /a, /b, /aa and the pages of the shared error are all tried
+      const opened: typeof links = [];
+      for (const { href } of links) {
+        await page.evaluate(() => { location.hash = '#routes'; });
+        await page.locator(`#routes .items a[href="${href}"]`).evaluate((a) => (a as HTMLElement).click());
+        const [route, level] = [decodeURIComponent(/route=([^&]*)/.exec(href)?.[1] ?? ''), /level=(\w+)/.exec(href)?.[1]];
+        await page.waitForFunction(([r, l]) => (document.getElementById('f-route') as HTMLSelectElement).value === r && location.hash.includes(`level=${l}`), [route, level]);
+        opened.push({ href, n: await page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.checkVisibility()).length) });
+      }
+      expect(opened).toEqual(links);
+    } finally {
+      await close();
+    }
+  });
+
   it('asks one page to have both the route and the width', async () => {
     const { page, close } = await open('#findings?route=%2Fa&w=375');
     try {

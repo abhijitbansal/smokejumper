@@ -298,14 +298,15 @@ export function renderShareCopy(page: string, parts: ShareParts): string {
 }
 
 /**
- * `report.html` with one line that says which file to send, how large it is (`copyBytes`) and that it shows the screens of the app.
- * A copy that holds no pictures or logs (`holdsFiles` false: over the limit, or the files could not be added) says so, and how to
- * send them.
+ * `report.html` with the button that opens the file to send. A page cannot make that file from the folder it lies in, so the run
+ * writes it, and the words beside the button say how large it is (`copyBytes`), what it holds and that it shows the screens of
+ * the app. A copy that holds no pictures or logs (`holdsFiles` false: over the limit, or the files could not be added) says so,
+ * and how to send them. Not on paper, where nothing opens.
  */
 export const withSendNote = (page: string, name: string, copyBytes: number, holdsFiles = true): string => {
-  const lead = `To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file of ${sizeText(copyBytes, 'up')}`;
-  const text = holdsFiles
-    ? `${lead} that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.`
-    : `${lead} and it holds no pictures or logs: the note at the top of that file says why. To send them, run <code>smokejumper report --zip</code>.`;
-  return beforeTabs(page, `<p data-part="send">${text}</p>\n`);
+  const what = holdsFiles
+    ? 'with the pictures and logs inside. It shows the screens of your app: look at it before you send it.'
+    : 'without pictures or logs: the note at its top says why. To send them too, run <code>smokejumper report --zip</code>.';
+  const text = `<code>${e(name)}</code> is one file of ${sizeText(copyBytes, 'up')} ${what}`;
+  return beforeTabs(page, `<div class="send no-print" data-part="send"><a class="send-open" href="${e(encodeURIComponent(name))}">Open the file to send</a><p>${text}</p></div>\n`);
 };

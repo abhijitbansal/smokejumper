@@ -50,6 +50,9 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 /* the switch and the verdict share a column at the right of the title; on a phone they wrap under it */
 .side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
 .mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+.send{display:flex;align-items:center;gap:6px 14px;margin:12px 0 0}
+.send p{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.send-open{flex:none;padding:7px 14px;border:1px solid var(--ink);background:var(--ink);color:var(--ground);font-size:14px;font-weight:600;text-decoration:none}
 .mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
 .mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
 /* "How this run was set up" (v0.4): the facts in as many columns as fit, then one expander. A value, a key, a path and an address are text of the report
@@ -510,6 +513,7 @@ h1{font-size:22px}
 .stats{margin-top:4px;font-size:13px}
 .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}
 .mode{padding:2px 10px;font-size:13px}
+.send{flex-wrap:wrap}
 .verdict{padding:2px 10px}
 .verdict strong{font-size:22px}
 .verdict span{font-size:13px}
