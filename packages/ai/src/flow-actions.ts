@@ -4,6 +4,7 @@ import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppe
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
 import { watchArrival, type Arrival } from './flow-arrival';
+import { coverNote } from './flow-cover';
 import { pressOnce, type Press } from './flow-press';
 import type { TabEffect } from './flow-tabs';
 import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
@@ -701,8 +702,11 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));
     return severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none');
   }
-  return `no visible element is named "${name}"`;
+  return `no visible element is named "${name}"${await cover(scope.page)}`;
 }
+
+/** The box that lies over the page, for an error that says something is not there. */
+const cover = async (page: Page): Promise<string> => (await within(REASON_MS, coverNote(page))) ?? '';
 
 /** Polls what holds on the page the flow is on, which is another one when a tab opens late. */
 function holds(scope: ActionScope, probe: (page: Page) => Promise<boolean>): Promise<true | null> {
@@ -727,10 +731,10 @@ async function checkEach(scope: ActionScope, assertions: Assertion[]): Promise<v
     const visible = (page: Page): PwLocator => locate(page, a.target).filter({ visible: true });
     if (a.kind === 'visible') {
       const ok = await holds(scope, async (page) => (await visible(page).count()) > 0);
-      if (!ok) throw new Error(`no visible element matches ${JSON.stringify(a.target)}`);
+      if (!ok) throw new Error(`no visible element matches ${JSON.stringify(a.target)}${await cover(scope.page)}`);
     } else {
       const ok = await holds(scope, async (page) => (await visible(page).count()) > 0 && (await visible(page).first().innerText()).includes(a.contains));
-      if (!ok) throw new Error(`no visible element matching ${JSON.stringify(a.target)} contains ${JSON.stringify(a.contains)}`);
+      if (!ok) throw new Error(`no visible element matching ${JSON.stringify(a.target)} contains ${JSON.stringify(a.contains)}${await cover(scope.page)}`);
     }
   }
 }
