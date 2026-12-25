@@ -57,6 +57,21 @@ describe('overflow check', () => {
     expect(r.findings.map((f) => [f.target, f.gating])).toEqual([['clip:div.timeline', true]]);
   });
 
+  it.each([
+    ['is cut in the second of two cards with one selector', 'trigger-clipped-second-card.html'],
+    ['a scroll script moves out to the left', 'trigger-moved-out.html'],
+    ['a scroll script fades out', 'trigger-faded-out.html'],
+  ])('still flags text that %s', async (_name, path) => {
+    const r = await run(path, 375);
+    expect(r.findings.map((f) => [(f.details as { kind: string }).kind, f.gating])).toEqual([['clip', true]]);
+  });
+
+  it('keeps every finding when the scroll step cannot read the page', async () => {
+    const r = await run('trigger-long-selector.html', 375);
+    expect(r.findings.map((f) => [(f.details as { kind: string }).kind, f.gating]).sort()).toEqual([['clip', true], ['page-scroll', true]]);
+    expect(r.page.incomplete).toBeUndefined();
+  });
+
   it('reports the page itself when the element that makes it scroll sideways is drawn anew between the two scans', async () => {
     const r = await run('trigger-redrawn.html', 375);
     expect(summarize(r)).toEqual([{ check: 'overflow', severity: 'high', gating: true, target: 'page-scroll:html', selector: 'html', suppressed: false }]);

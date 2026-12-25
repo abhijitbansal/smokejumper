@@ -379,9 +379,14 @@ function wholePageScroll(first: ScanResult, second: ScanResult, ignoredStays: bo
   return [{ kind: 'page-scroll', selector: 'html', ignoreIdx: ignored ? (now[0] as Candidate).ignoreIdx : -1, right: Math.max(...now.map((c) => c.right ?? 0)) }];
 }
 
-/** How far each text of `el` reaches past its right edge, by its place among them; null for one that is not drawn. */
+/**
+ * How far each text of `el` ends outside its edges, by its place among them: past the right one, or out to the left where a
+ * script moved it. Null for one that is not drawn; a faded one counts as far outside, since nobody can read it.
+ */
 function pastEdge(el: Element, max: number): Array<number | null> {
-  const limit = el.getBoundingClientRect().right - (parseFloat(styleOf(el).borderRightWidth) || 0);
+  const box = el.getBoundingClientRect();
+  const limit = box.right - (parseFloat(styleOf(el).borderRightWidth) || 0);
+  const FADED = 9999;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const past: Array<number | null> = [];
   for (let n = walker.nextNode(); n && past.length < max; n = walker.nextNode()) {
@@ -389,7 +394,8 @@ function pastEdge(el: Element, max: number): Array<number | null> {
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
-    past.push(r.width > 0 ? r.right - limit : null);
+    const isFaded = n.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) === false;
+    past.push(r.width === 0 ? null : isFaded ? FADED : Math.max(r.right - limit, box.left - r.right + 2));
   }
   return past;
 }
@@ -403,7 +409,11 @@ interface Step {
 
 /** Where the texts of the boxes stand now; then the page goes on: to just above the first box, and half a window at a time. */
 function atStep(arg: { selectors: string[]; first: boolean; max: number }): Step {
-  const found = arg.selectors.map((selector) => document.querySelector(selector));
+  // a selector that fits several boxes does not say which one was measured, so none of them is judged
+  const found = arg.selectors.map((selector) => {
+    const all = document.querySelectorAll(selector);
+    return all.length === 1 ? (all[0] as Element) : null;
+  });
   const boxes = found.map((el) => (el === null ? [] : pastEdge(el, arg.max)));
   const rects = found.flatMap((el) => (el === null ? [] : [el.getBoundingClientRect()]));
   const y = window.scrollY;
@@ -441,25 +451,28 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
   const start = await look(true);
   const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
   // a box whose text list was cut has texts nobody looked at
-  const judged = start.boxes.map((texts) => texts.length > 0 && texts.length < MAX_SCROLLED_TEXTS);
+  const judged = start.boxes.map((texts, box) => texts.length > 0 && texts.length < MAX_SCROLLED_TEXTS && (hidden[box]?.size ?? 0) > 0);
   const see = (step: Step): void =>
     step.boxes.forEach((texts, box) => {
       if (texts.length !== start.boxes[box]?.length) judged[box] = false;
       texts.forEach((past, i) => past !== null && !isPast(past) && hidden[box]?.delete(i));
     });
   const isOpen = (): boolean => hidden.some((left, box) => judged[box] === true && left.size > 0);
-  let over = start.over;
-  for (let n = 0; n < MAX_SCROLL_STEPS && !over && isOpen(); n++) {
-    await page.waitForTimeout(SCROLL_STEP_MS);
-    const step = await look(false);
-    see(step);
-    over = step.over;
+  try {
+    let over = start.over;
+    for (let n = 0; n < MAX_SCROLL_STEPS && !over && isOpen(); n++) {
+      await page.waitForTimeout(SCROLL_STEP_MS);
+      const step = await look(false);
+      see(step);
+      over = step.over;
+    }
+    if (isOpen() && !start.over) {
+      await page.waitForTimeout(GLIDE_MS);
+      see(await look(false));
+    }
+  } finally {
+    await evalInPage(page, backTo, start.y);
   }
-  if (isOpen() && !start.over) {
-    await page.waitForTimeout(GLIDE_MS);
-    see(await look(false));
-  }
-  await evalInPage(page, backTo, start.y);
   return new Set(asked.filter((_, box) => judged[box] === true && hidden[box]?.size === 0));
 }
 
@@ -485,7 +498,8 @@ class OverflowSession implements CheckSession {
     const stable = new Set(first.candidates.map((c) => `${c.kind}:${c.selector}`));
     const kept = second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`));
     const stays = kept.filter((c) => c.kind === 'page-scroll');
-    const shown = await shownByScroll(page, kept.flatMap((c) => (c.kind === 'clip' && c.ignoreIdx < 0 ? [c.selector] : [])));
+    // a page that cannot be read on the way down shows nothing: every finding stays
+    const shown = await shownByScroll(page, kept.flatMap((c) => (c.kind === 'clip' && c.ignoreIdx < 0 ? [c.selector] : []))).catch(() => new Set<string>());
     const whole = stays.some((c) => c.ignoreIdx < 0) ? [] : wholePageScroll(first, second, stays.length > 0);
     this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept.filter((c) => c.kind !== 'clip' || !shown.has(c.selector))] };
   }

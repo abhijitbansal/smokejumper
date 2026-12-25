@@ -56,6 +56,7 @@ describe('failed-requests check', () => {
     /** How often each address was asked for. */
     const asked = new Map<string, number>();
     let flaky: TestServer;
+    let elsewhere: TestServer;
     let own: Env;
     beforeAll(async () => {
       /** Answers 503 the first `times` times it is asked, and then the file. */
@@ -69,7 +70,21 @@ describe('failed-requests check', () => {
         asked.set('/cut.js', n);
         if (n > 1) req.socket.destroy();
         else respond.status(503)(req, res);
-      }]]) });
+      }], ['/moved.js', (req, res) => {
+        const n = (asked.get('/moved.js') ?? 0) + 1;
+        asked.set('/moved.js', n);
+        if (n === 1) respond.status(503)(req, res);
+        else res.writeHead(302, { location: `${elsewhere.url}/admin/delete?id=1` }).end();
+      }], ['/latest.js', (req, res) => {
+        const n = (asked.get('/latest.js') ?? 0) + 1;
+        asked.set('/latest.js', n);
+        if (n === 1) respond.status(503)(req, res);
+        else res.writeHead(302, { location: '/v2.js' }).end();
+      }], ['/v2.js', respond.text(200, '', 'text/javascript')]]) });
+      elsewhere = await startServer({ routes: { '/admin/delete': (req, res) => {
+        asked.set('/admin/delete', 1);
+        respond.text(200, 'gone')(req, res);
+      } } });
       const page = (name: string, tag: string): [string, RouteHandler] => [`/failed-requests/${name}.html`, respond.html(`<!doctype html><html lang="en"><head><title>t</title>${tag}</head><body><h1>Page</h1></body></html>`)];
       const script = (path: string): string => `<script src="${flaky.url}${path}"></script>`;
       own = await createEnv({
@@ -78,10 +93,12 @@ describe('failed-requests check', () => {
           page('trigger-down', script('/down.js')),
           page('trigger-api-origin', script('/api-once.js')),
           page('trigger-cut', script('/cut.js')),
+          page('trigger-moved', script('/moved.js')),
+          page('clean-moved-on-site', script('/latest.js')),
         ]),
       });
     });
-    afterAll(() => Promise.all([own.close(), flaky.close()]));
+    afterAll(() => Promise.all([own.close(), flaky.close(), elsewhere.close()]));
     const gates = async (name: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => {
       const r = await own.run({ path: `/failed-requests/${name}.html`, checks: [failedRequests], ...extra });
       return [r.warnings, r.findings.map((f) => [f.target.replace(/^GET [^/]+/, ''), f.gating, f.message.includes('(not gating: the other site gave the file when it was asked again)')]).sort()];
@@ -99,6 +116,15 @@ describe('failed-requests check', () => {
     it('fails the run when the host is one the config names as its own', async () => {
       expect(await gates('trigger-api-origin', { apiOrigins: [flaky.url] })).toEqual([[], [['/api-once.js 503', true, false]]]);
       expect(asked.get('/api-once.js')).toBe(1);
+    });
+
+    it('is advice when the second request is sent on to a file of the same host', async () => {
+      expect(await gates('clean-moved-on-site')).toEqual([[], [['/latest.js 503', false, true]]]);
+    });
+
+    it('fails the run, and follows nothing, when the second request is sent elsewhere', async () => {
+      expect(await gates('trigger-moved')).toEqual([[], [['/moved.js 503', true, false]]]);
+      expect([asked.get('/moved.js'), asked.get('/admin/delete')]).toEqual([2, undefined]);
     });
 
     it('fails the run when the second request gets no answer', async () => {

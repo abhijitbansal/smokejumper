@@ -90,15 +90,28 @@ function askedFor(req: Request): string {
   return first.url();
 }
 
+/** The most redirects the second request goes along with. */
+const MAX_MOVES = 5;
+
 /**
  * Whether the file at `url` comes now. It is asked for outside the browser, so no other check hears of it, and without a
- * cookie or any other header of the visitor.
+ * cookie or any other header of the visitor. The guards of the browser do not hold there, so it stays on the origin that the
+ * page asked: a redirect to another one is not followed and counts as no file.
  */
 async function comesNow(url: string, userAgent: string | undefined): Promise<boolean> {
   try {
-    const res = await fetch(url, { headers: userAgent === undefined ? {} : { 'user-agent': userAgent }, signal: AbortSignal.timeout(ASK_AGAIN_MS) });
-    await res.body?.cancel();
-    return res.ok;
+    const signal = AbortSignal.timeout(ASK_AGAIN_MS);
+    let at = new URL(url);
+    for (let moves = 0; moves <= MAX_MOVES; moves++) {
+      const res = await fetch(at, { headers: userAgent === undefined ? {} : { 'user-agent': userAgent }, signal, redirect: 'manual' });
+      await res.body?.cancel();
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (to === null) return res.ok;
+      const next = new URL(to, at);
+      if (next.origin !== at.origin) return false;
+      at = next;
+    }
+    return false;
   } catch {
     // no answer is a second failure, and the finding stays as it is
     return false;
