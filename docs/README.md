@@ -5,10 +5,10 @@
 | Doc | What it is |
 | --- | --- |
 | [../README.md](../README.md) | The overview, and the page npm shows. |
-| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0, 0.4.0 and 0.5.0 marked on each part. |
+| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0, 0.4.0, 0.5.0 and 0.6.0 marked on each part. |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
-| [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.5.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
+| [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.6.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
 | [Try it](https://abhijitbansal.github.io/smokejumper/try.html) | A page of the site: install the skill in your own app, start it, ask your agent. Three steps, six prompts to copy, and the CLI on its own. |
 | [uninstall.md](uninstall.md) | How to remove smokejumper, in an order that leaves no saved sign-in behind and touches no file of yours. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, the run log, exit codes, environment variables. |
@@ -30,7 +30,7 @@
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, comparing runs, CI run (planned, unreleased), how a crawl finds pages, what is written on disk; design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
-| [releasing.md](releasing.md) | Versioning with changesets and publishing the package, with the 0.5.0 note. |
+| [releasing.md](releasing.md) | Versioning with changesets and publishing the package, with the 0.6.0 note. |
 | [ci/README.md](ci/README.md) | How long our own CI takes, before and after 0.6.0, and the tests that sometimes failed. |
 | [going-public.md](going-public.md) | Branch protection on `main`, and the owner's steps to make the repository public, in order. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building, numbered D1 onward (binding). |

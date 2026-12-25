@@ -1,9 +1,9 @@
 {
   "name": "smokejumper-site",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Showcase site for smokejumper 0.5.0. Not part of the workspace and not published to npm.",
+  "description": "Showcase site for smokejumper 0.6.0. Not part of the workspace and not published to npm.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/prerender-try.mjs",
