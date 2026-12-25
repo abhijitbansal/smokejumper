@@ -1,0 +1,108 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { REVIEWERS, readJson, runsOf, type Reviewer, type Role, type Scoring } from './config.ts';
+import type { Gone, Key, Known, ScoringData } from './figures.ts';
+import { problemsOf, problemsOfSetup, type SetupLabels, type SiteLabels, type SiteMaterial } from './labels.ts';
+import { crawlOf, type Report } from './report.ts';
+import { brokenSeals, seal } from './seal.ts';
+
+/**
+ * The files of one sitting, in the private folder:
+ *   review/            what both reviewers read: the pools, the blind lists, the reports and the evidence
+ *   labels/A, labels/B what each of them writes
+ *   lead/sealed/       which build is behind what, and the labels of earlier sittings
+ *   lead/gone/         the listed problems that a site has fixed
+ *   lead/*.sha256      the seals
+ */
+export const SEALS = ['material', 'lead', 'gone', 'A', 'B'] as const;
+export type Sealed = (typeof SEALS)[number];
+
+const FOLDERS: Record<Sealed, string[]> = { material: ['review'], lead: ['lead', 'sealed'], gone: ['lead', 'gone'], A: ['labels', 'A'], B: ['labels', 'B'] };
+const sealedFolder = (scoring: Scoring, what: Sealed): string => join(scoring.folder, ...FOLDERS[what]);
+const sealFile = (scoring: Scoring, what: Sealed): string => join(scoring.folder, 'lead', `${what}.sha256`);
+
+/** The names of the problems of a blind list: `- R1. text`, `1. F1. text`, `7. text` or `**B2.** text`. */
+export const itemsOf = (list: string): string[] => [...list.matchAll(/^(?:[-*] )?(?:\d+\. )?(?:\*\*)?([A-Z]{0,3}\d+)[.:)]/gm)].map((match) => match[1] as string);
+
+interface Pool {
+  ai: Array<{ id: string }>;
+  anomaly: Array<{ id: string }>;
+  code: Array<{ id: string }>;
+}
+const ids = (rows: ReadonlyArray<{ id: string }>): string[] => rows.map((row) => row.id);
+
+export function materialOf(scoring: Scoring, site: string, who: Reviewer): SiteMaterial {
+  const folder = join(scoring.folder, 'review', site);
+  const pool = readJson<Pool>(join(folder, 'pool.json'));
+  const defects = join(folder, `defects-${who}.json`);
+  const list = (name: Reviewer): string[] => itemsOf(readFileSync(join(folder, `blind-${name}.md`), 'utf8'));
+  return {
+    rows: ids(readJson<Array<{ id: string }>>(join(folder, 'rows.json'))),
+    pool: [...ids(pool.ai), ...ids(pool.anomaly)],
+    code: ids(pool.code),
+    blind: { A: list('A'), B: list('B') },
+    letters: ['X', 'Y'],
+    ...(existsSync(defects) ? { defects: readJson<Array<{ defect: number }>>(defects).map((d) => d.defect) } : {}),
+  };
+}
+
+const labelsFile = (scoring: Scoring, who: Reviewer, name: string): string => join(scoring.folder, 'labels', who, `${name}.json`);
+const setupIds = (scoring: Scoring): string[] => ids(readJson<Array<{ id: string }>>(join(scoring.folder, 'review', 'setup.json')));
+
+/** What is missing or wrong in the files of one reviewer, one line each. */
+export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
+  const perSite = scoring.sites.flatMap(({ id }) => {
+    const file = labelsFile(scoring, who, id);
+    if (!existsSync(file)) return [`${id}: there is no file ${id}.json`];
+    return problemsOf(readJson<SiteLabels>(file), materialOf(scoring, id, who)).map((problem) => `${id}: ${problem}`);
+  });
+  const file = labelsFile(scoring, who, 'setup');
+  return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring)) : ['setup: there is no file setup.json'])];
+}
+
+/** Seals one part. The labels of a reviewer are sealed only when they are complete. */
+export function sealPart(scoring: Scoring, what: Sealed): number {
+  if (what === 'A' || what === 'B') {
+    const problems = checkReviewer(scoring, what);
+    if (problems.length > 0) throw new Error(`the labels of ${what} are not complete, so they are not sealed:\n  ${problems.join('\n  ')}`);
+  }
+  return seal(sealedFolder(scoring, what), sealFile(scoring, what)).length;
+}
+
+export function brokenParts(scoring: Scoring): string[] {
+  return SEALS.flatMap((what) => {
+    const broken = brokenSeals(sealedFolder(scoring, what), sealFile(scoring, what));
+    return broken.length === 0 ? [] : [`the seal "${what}" does not hold: ${broken.slice(0, 5).join(', ')}${broken.length > 5 ? ` and ${broken.length - 5} more` : ''}`];
+  });
+}
+
+/** Reads a sealed sitting. Refuses when a seal is missing or broken, or a site has not two crawls of each build. */
+export function readSitting(scoring: Scoring): ScoringData {
+  const broken = brokenParts(scoring);
+  if (broken.length > 0) throw new Error(broken.join('\n'));
+  const incomplete = REVIEWERS.flatMap((who) => checkReviewer(scoring, who).map((problem) => `${who}: ${problem}`));
+  if (incomplete.length > 0) throw new Error(`the labels are not complete:\n  ${incomplete.join('\n  ')}`);
+  const sites = scoring.sites.map((site) => site.id);
+  const lead = <T>(...name: string[]): T => readJson<T>(join(scoring.folder, 'lead', ...name));
+  const crawls = (role: Role): ScoringData['crawls'][Role] =>
+    Object.fromEntries(
+      sites.map((site) => {
+        const runs = runsOf(scoring, site, role, 'full');
+        if (runs.length !== 2) throw new Error(`${site}: the build ${role} has ${runs.length} finished crawls; the two that count are needed, and no other`);
+        return [site, runs.map((run) => crawlOf(readJson<Report>(join(run, 'report.json'))))];
+      }),
+    );
+  const reviewer = (who: Reviewer): ScoringData['reviewers'][Reviewer] => ({
+    sites: Object.fromEntries(sites.map((site) => [site, readJson<SiteLabels>(labelsFile(scoring, who, site))])),
+    setup: readJson<SetupLabels>(labelsFile(scoring, who, 'setup')),
+  });
+  return {
+    sites,
+    repeats: scoring.repeats,
+    reviewers: { A: reviewer('A'), B: reviewer('B') },
+    key: lead<Key>('sealed', 'key.json'),
+    ledger: lead<Record<Reviewer, Known[]>>('sealed', 'ledger.json'),
+    gone: lead<Gone[]>('gone', 'gone.json'),
+    crawls: { before: crawls('before'), after: crawls('after') },
+  };
+}

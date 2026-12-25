@@ -1,0 +1,77 @@
+import { REVIEWERS, type Role } from './config.ts';
+import { verdictOf, type BuildFigures, type Figures } from './figures.ts';
+import { fixed } from './numbers.ts';
+import type { Share, Tally } from './score.ts';
+
+/** The figures as Markdown, ready for `SETTLEMENT.md`. */
+
+const PARTS = ['1 findings are true (30)', '2 real problems are found (20)', '3 AI review adds value (15)', '4 next fix is clear (15)', '5 runs finish and repeat (10)', '6 setup is easy (10)'];
+const COLUMNS = REVIEWERS.flatMap((who) => (['before', 'after'] as const).map((role) => ({ who, role })));
+const QUESTIONS = ['the verdict is clear in 10 seconds', 'the first item is the right first item', 'each card says what to do', 'the evidence is enough to act', 'the volume is manageable'];
+
+const row = (name: string, cells: readonly string[]): string => `| ${name} | ${cells.join(' | ')} |`;
+const share = ([hits, of]: Share): string => `${hits}/${of}`;
+const tally = (t: Tally): string => `${t.real} real, ${t.trivial} trivial, ${t.false} false`;
+const list = (values: readonly number[]): string => values.map((v) => fixed(v, 1)).join(', ');
+
+export function printed(figures: Figures, goneCount: number): string {
+  const cells = (take: (build: BuildFigures) => string): string[] => COLUMNS.map(({ who, role }) => take(figures.reviewers[who][role]));
+  const setupCells = (take: (who: (typeof COLUMNS)[number]) => string): string[] => COLUMNS.map(take);
+  const setupOf = (who: 'A' | 'B', role: Role) => figures.reviewers[who].setup[role]!;
+  const bold = (values: string[]): string[] => values.map((value) => `**${value}**`);
+  const shown = cells((b) => (b.shown === undefined ? 'none' : `${fixed(b.shown.partFour, 1)} (total ${b.shown.total})`));
+  return [
+    '| Part (points) | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    ...PARTS.map((name, i) => row(name, cells((b) => fixed(b.every.parts[i]!, 1)))),
+    row('**every row counts**', bold(cells((b) => b.every.total))),
+    row('**a repeat counts as trivial**', bold(cells((b) => b.once.total))),
+    row('part 1, a repeat counts as trivial', cells((b) => fixed(b.once.parts[0]!, 1))),
+    row('part 3, a repeat counts as trivial', cells((b) => fixed(b.once.parts[2]!, 1))),
+    '',
+    `${goneCount} listed problems are fixed by their site and left out above. With them, every row: ${cells((b) => b.every.withGone.total).join(', ')}; a repeat as trivial: ${cells((b) => b.once.withGone.total).join(', ')}.`,
+    '',
+    '## Better or not',
+    '',
+    'Exact sign-flip test over the sites, mean of both reviewers, two-sided, limit 0.05. The first line decides, the others explain.',
+    '',
+    ...figures.gains.map((gain) => `- ${gain.name}: ${verdictOf(gain)}. Per site: ${list(gain.both.differences)}. A ${fixed(gain.A.mean, 2)} (p ${fixed(gain.A.p, 3)}), B ${fixed(gain.B.mean, 2)} (p ${fixed(gain.B.p, 3)}).`),
+    '',
+    '## Behind the parts',
+    '',
+    '| | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    row('must fix, crawl 1', cells((b) => tally(b.one.every.crawls[0]!.mustFix))),
+    row('must fix, crawl 2', cells((b) => tally(b.one.every.crawls[1]!.mustFix))),
+    row('advice drawn, crawl 1', cells((b) => tally(b.one.every.crawls[0]!.advice))),
+    row('advice drawn, crawl 2', cells((b) => tally(b.one.every.crawls[1]!.advice))),
+    row('listed problems found, list A', cells((b) => share(b.two.lists.A))),
+    row('listed problems found, list B', cells((b) => share(b.two.lists.B))),
+    row('of these, medium or higher', cells((b) => share(b.two.mediumUp))),
+    row('AI findings that add value', cells((b) => share(b.three.every.ai))),
+    row('the same, each defect once', cells((b) => share(b.three.once.ai))),
+    row('AI findings: real, trivial, false, unverified', cells((b) => Object.values(b.three.every.labels.ai).join(', '))),
+    row('AI findings a code check had said', cells((b) => String(b.three.every.codeSaid))),
+    row('anomalies that add value', cells((b) => share(b.three.every.anomalies))),
+    ...QUESTIONS.map((question, i) => row(question, cells((b) => fixed(b.four.questions[i]!, 2)))),
+    row('part 4 with the summary shown', shown),
+    row('sites whose crawls did not end well', cells((b) => b.five.sites.filter((s) => !s.clean).map((s) => s.site).join(', ') || 'none')),
+    row('sites whose crawls differ in must fix', cells((b) => b.five.sites.filter((s) => s.same < 1).map((s) => `${s.site} ${fixed(s.same, 2)}`).join(', ') || 'none')),
+    row('obstacles met', setupCells(({ who, role }) => String(setupOf(who, role).met.length))),
+    row('sum of their weights', setupCells(({ who, role }) => String(setupOf(who, role).weight))),
+    row('part 6 without the limit at 0', setupCells(({ who, role }) => fixed(setupOf(who, role).uncapped, 1))),
+    '',
+    ...REVIEWERS.flatMap((who) => {
+      const { setup, controls, spread } = figures.reviewers[who];
+      return [
+        `## Reviewer ${who}`,
+        '',
+        `- Obstacles of the build before that no run of the build after met: ${setup.notMetAgain.names.length} of ${setup.notMetAgain.of}. ${setup.notMetAgain.names.join('; ')}`,
+        `- Obstacles only the build after met: ${setup.metNewly.length}. ${setup.metNewly.join('; ')}`,
+        `- Rows with an earlier label, labelled the same again: ${controls[0]} of ${controls[1]}.`,
+        ...spread.map((s) => `- Chance, ${s.site} ${s.variant}: part 2 ${fixed(s.partTwo, 1)}, part 3 ${fixed(s.partThree, 1)}`),
+        '',
+      ];
+    }),
+  ].join('\n');
+}

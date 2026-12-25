@@ -1,0 +1,131 @@
+import { execFile } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { newFolder, put, SCORING } from './helpers/bench-scoring';
+import { root } from './helpers/cli-docs';
+
+const exec = promisify(execFile);
+interface Ended {
+  code: number;
+  out: string;
+  err: string;
+}
+async function bench(...args: string[]): Promise<Ended> {
+  try {
+    const { stdout, stderr } = await exec(process.execPath, [join(root, 'bench', 'bench.ts'), ...args]);
+    return { code: 0, out: stdout, err: stderr };
+  } catch (e) {
+    const failed = e as { code: number; stdout: string; stderr: string };
+    return { code: failed.code, out: failed.stdout, err: failed.stderr };
+  }
+}
+
+const labels = (row: boolean) => ({
+  rows: row ? [{ id: 'alpha-r01', label: 'real', defect: 1001 }] : [],
+  pool: [
+    { id: 'R001', label: 'real', defect: 1, code: false },
+    { id: 'N001', label: 'real', defect: 2, code: false, explained: true },
+  ],
+  blind: [
+    { list: 'A', item: 'A1', ids: ['R001'], severity: 'high' },
+    { list: 'B', item: 'B1', ids: [], severity: 'low' },
+  ],
+  clarity: { X: [2, 2, 2, 2, 2], Y: [3, 3, 3, 3, 3] },
+});
+
+/** A finished sitting over two invented sites: everything but the seals of the labels. */
+function sitting(): string {
+  const folder = newFolder();
+  put(folder, 'scoring.json', { ...SCORING, repeats: [] });
+  const finding = (groupKey: string) => ({ groupKey, source: 'links', message: groupKey, status: 'new', gating: true, route: '/' });
+  for (const site of ['alpha', 'beta']) {
+    for (const build of ['old', 'new']) {
+      for (const id of ['20270101-000000-aaaa', '20270102-000000-bbbb']) {
+        put(folder, `runs/${site}/${build}/.smokejumper/runs/full/${id}/report.json`, { findings: site === 'alpha' ? [finding(`key-${build}`)] : [], pages: [{}], summary: { exitCode: 1 } });
+      }
+    }
+    put(folder, `review/${site}/pool.json`, { site, ai: [{ id: 'R001' }], anomaly: [{ id: 'N001' }], code: [] });
+    put(folder, `review/${site}/rows.json`, site === 'alpha' ? [{ id: 'alpha-r01' }] : []);
+    put(folder, `review/${site}/blind-A.md`, '# Blind list A\n\n- A1. one problem\n');
+    put(folder, `review/${site}/blind-B.md`, '# Blind list B\n\n- B1. another problem\n');
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/${site}.json`, labels(site === 'alpha'));
+  }
+  put(folder, 'review/setup.json', [{ id: 'S001', text: 'a note' }]);
+  for (const who of ['A', 'B']) put(folder, `labels/${who}/setup.json`, { notes: [{ id: 'S001', kind: 'tool', obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3 }] });
+  const both = ['before', 'after'];
+  const letters = { X: 'before', Y: 'after' };
+  put(folder, 'lead/sealed/key.json', {
+    letters: { alpha: letters, beta: letters },
+    findings: { alpha: { R001: both, N001: both, 'alpha-r01': ['after'] }, beta: { R001: both, N001: both } },
+    rows: { alpha: { 'alpha-r01': 'key-new' }, beta: {} },
+    notes: { S001: { site: 'alpha', variant: 'before' } },
+  });
+  const known = [{ site: 'alpha', groupKey: 'key-old', label: 'trivial', defect: 1 }];
+  put(folder, 'lead/sealed/ledger.json', { A: known, B: known });
+  put(folder, 'lead/gone/gone.json', []);
+  return folder;
+}
+
+async function sealAll(folder: string): Promise<void> {
+  for (const what of ['material', 'lead', 'gone', 'A', 'B']) expect(await bench('seal', folder, what)).toMatchObject({ code: 0 });
+}
+
+describe('bench', () => {
+  it('without a command lists the commands and ends with 2', async () => {
+    const { code, err } = await bench();
+    expect(code).toBe(2);
+    for (const command of ['check', 'seal', 'score']) expect(err).toContain(`  ${command} <folder>`);
+  });
+  it('names an unknown command, and a folder that is missing', async () => {
+    expect(await bench('scroe', '/x')).toMatchObject({ code: 2, err: expect.stringContaining('unknown command "scroe"') });
+    expect(await bench('score')).toMatchObject({ code: 2, err: expect.stringContaining('score needs the private folder of the scoring') });
+  });
+
+  it('scores a sealed sitting and prints both ways of counting', async () => {
+    const folder = sitting();
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    // before: must fix trivial (9), one list of two (10), AI 15, clarity 10, runs 10, setup 10 - 15/9
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    expect(out).toContain('| 1 findings are true (30) | 9.0 | 30.0 | 9.0 | 30.0 |');
+    expect(out).toContain('parts 1 to 5: no difference shown (+15.5 a site, p = 0.500)');
+    expect(out).toContain('0 listed problems are fixed by their site');
+    expect(JSON.parse(readFileSync(join(folder, 'lead', 'figures.json'), 'utf8')).reviewers.A.after.every.total).toBe('90.0');
+  });
+
+  it.each([['A', 'labels/A/alpha.json'], ['lead', 'lead/sealed/key.json']])('refuses to score when a file behind the seal %s was changed', async (what, file) => {
+    const folder = sitting();
+    await sealAll(folder);
+    writeFileSync(join(folder, file), `${readFileSync(join(folder, file), 'utf8')} `);
+    const { code, err, out } = await bench('score', folder);
+    expect([code, out]).toEqual([1, '']);
+    expect(err).toContain(`the seal "${what}" does not hold: ${file.split('/').pop()} changed`);
+  });
+
+  it('refuses to score before the labels are sealed', async () => {
+    const folder = sitting();
+    await bench('seal', folder, 'material');
+    await bench('seal', folder, 'lead');
+    expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining('the seal "gone" does not hold: there is no seal gone.sha256') });
+  });
+
+  it.each([['a third crawl', 3], ['one crawl', 1]])('refuses to score a build with %s, because two count', async (_, crawls) => {
+    const folder = sitting();
+    const runs = 'runs/beta/new/.smokejumper/runs/full';
+    if (crawls === 3) put(folder, `${runs}/20270103-000000-cccc/report.json`, { findings: [], pages: [], summary: { exitCode: 0 } });
+    else rmSync(join(folder, runs, '20270102-000000-bbbb'), { recursive: true });
+    await sealAll(folder);
+    expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining(`beta: the build after has ${crawls} finished crawls; the two that count are needed`) });
+  });
+
+  it('refuses to seal labels that are not complete, and says what is missing', async () => {
+    const folder = sitting();
+    put(folder, 'labels/B/beta.json', { ...labels(false), pool: [] });
+    expect(await bench('check', folder, 'B')).toMatchObject({ code: 1, out: expect.stringContaining('beta: pool: R001 has no label') });
+    expect(await bench('seal', folder, 'B')).toMatchObject({ code: 1, err: expect.stringContaining('beta: pool: R001 has no label') });
+    expect(await bench('check', folder, 'A')).toMatchObject({ code: 0, out: expect.stringContaining('A: complete') });
+  });
+});

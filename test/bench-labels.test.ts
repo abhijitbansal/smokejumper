@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { problemsOf, problemsOfSetup, type SiteLabels, type SiteMaterial } from '../bench/labels';
+
+const MATERIAL: SiteMaterial = { rows: ['alpha-r01'], pool: ['R001', 'N001'], code: ['C001'], blind: { A: ['A1', 'A2'], B: ['B1'] }, letters: ['X', 'Y'] };
+const LABELS: SiteLabels = {
+  rows: [{ id: 'alpha-r01', label: 'real', defect: 1001 }],
+  pool: [
+    { id: 'R001', label: 'trivial', defect: 1002, code: false },
+    { id: 'N001', label: 'real', defect: 1003, code: false, explained: true },
+  ],
+  blind: [
+    { list: 'A', item: 'A1', ids: ['R001', 'alpha-r01'], severity: 'high' },
+    { list: 'A', item: 'A2', ids: [], severity: 'low' },
+    { list: 'B', item: 'B1', ids: ['C001'], severity: 'medium' },
+  ],
+  clarity: { X: [3, 2, 1, 0, 3], Y: [3, 3, 3, 3, 3] },
+};
+const but = (change: (labels: SiteLabels) => void): SiteLabels => {
+  const labels = structuredClone(LABELS);
+  change(labels);
+  return labels;
+};
+
+describe('problemsOf a reviewer’s file', () => {
+  it('finds none in a complete file', () => expect(problemsOf(LABELS, MATERIAL)).toEqual([]));
+
+  it.each<[string, (labels: SiteLabels) => void, string]>([
+    ['a finding without a label', (l) => l.pool.pop(), 'pool: N001 has no label'],
+    ['a finding labelled twice', (l) => l.pool.push(l.pool[0]!), 'pool: R001 stands twice'],
+    ['a finding that was never shown', (l) => l.pool.push({ ...l.pool[0]!, id: 'R999' }), 'pool: R999 is not in the material'],
+    ['a row without a label', (l) => l.rows.pop(), 'rows: alpha-r01 has no label'],
+    ['a label that does not exist', (l) => (l.rows[0]!.label = 'maybe' as never), 'rows: alpha-r01 has the label "maybe"; accepted: real, trivial, false, unverified'],
+    ['a finding without a defect number', (l) => (l.pool[0]!.defect = undefined as never), 'pool: R001 has no defect number'],
+    ['an anomaly that does not say whether it explains', (l) => delete l.pool[1]!.explained, 'pool: N001 does not say `explained`'],
+    ['a listed problem that is left out', (l) => l.blind.pop(), 'blind B: B1 is not there'],
+    ['a listed problem matched with an unknown id', (l) => (l.blind[0]!.ids = ['R777']), 'blind A: A1 names R777, which is not in the material'],
+    ['a severity that does not exist', (l) => (l.blind[0]!.severity = 'big' as never), 'blind A: A1 has the severity "big"; accepted: critical, high, medium, low'],
+    ['four answers instead of five', (l) => l.clarity!.X!.pop(), 'clarity X: five numbers from 0 to 3 are needed'],
+    ['an answer above 3', (l) => (l.clarity!.Y![0] = 4), 'clarity Y: five numbers from 0 to 3 are needed'],
+    ['no clarity for a letter', (l) => delete l.clarity!.Y, 'clarity Y: five numbers from 0 to 3 are needed'],
+    ['a shown clarity that is not whole', (l) => (l.clarityShown = { X: [1] }), 'clarityShown X: five numbers from 0 to 3 are needed'],
+  ])('names %s', (_, change, message) => expect(problemsOf(but(change), MATERIAL)).toEqual([message]));
+
+  it('a row must take the number of a known defect or a new one from 1001 on', () => {
+    const material = { ...MATERIAL, defects: [4] };
+    expect(problemsOf(but((l) => (l.rows[0]!.defect = 4)), material)).toEqual([]);
+    expect(problemsOf(but((l) => (l.rows[0]!.defect = 5)), material)).toEqual(['rows: alpha-r01 has the defect 5, which is not in the list of known defects; new ones start at 1001']);
+    expect(problemsOf(but((l) => (l.rows[0]!.defect = 1000)), material)).toHaveLength(1);
+  });
+});
+
+describe('problemsOfSetup', () => {
+  const setup = { notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }, { id: 'S002', kind: 'none' as const, obstacle: [] }], obstacles: [{ n: 1, name: 'one', weight: 2 }] };
+  it('finds none in a complete file', () => expect(problemsOfSetup(setup, ['S001', 'S002'])).toEqual([]));
+  it('names a note without an answer, an obstacle that is not defined, a wrong weight and a tool note without an obstacle', () => {
+    const bad = { notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [2] }, { id: 'S003', kind: 'tool' as const, obstacle: [] }], obstacles: [{ n: 1, name: 'one', weight: 4 }] };
+    expect(problemsOfSetup(bad, ['S001', 'S002', 'S003'])).toEqual([
+      'setup: S002 has no label',
+      'setup: S001 names the obstacle 2, which is not defined',
+      'setup: S003 is about the tool and names no obstacle',
+      'setup: the obstacle 1 has the weight 4; accepted: 1, 2, 3',
+    ]);
+  });
+});
