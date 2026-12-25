@@ -6,6 +6,7 @@ import { problemsOf, problemsOfSetup, type SetupLabels, type SiteLabels, type Si
 import { crawlOf, type Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { brokenSeals, seal } from './seal.ts';
+import { isShown, sealShown, shownAnswers, shownBroken, shownProblems } from './shown.ts';
 
 /**
  * The files of one sitting, in the private folder:
@@ -13,12 +14,15 @@ import { brokenSeals, seal } from './seal.ts';
  *   labels/A, labels/B what each of them writes
  *   lead/sealed/       which build is behind what, and the labels of earlier sittings
  *   lead/gone/         the listed problems that a site has fixed
+ *   shown/, labels-shown/  part 4 with the summary shown (`shown.ts`)
  *   lead/*.sha256      the seals
  */
 export const SEALS = ['material', 'lead', 'gone', 'A', 'B'] as const;
 /** The copy of `scoring.json` under the seal of the lead. */
 export const SEALED_SCORING = 'scoring.json';
 export type Sealed = (typeof SEALS)[number];
+/** The second answers of each reviewer, sealed apart: their first ones are sealed before they see the summary. */
+export const SHOWN_SEALS = ['shown-A', 'shown-B'] as const;
 
 const FOLDERS: Record<Sealed, string[]> = { material: ['review'], lead: ['lead', 'sealed'], gone: ['lead', 'gone'], A: ['labels', 'A'], B: ['labels', 'B'] };
 const sealedFolder = (scoring: Scoring, what: Sealed): string => join(scoring.folder, ...FOLDERS[what]);
@@ -79,8 +83,12 @@ export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
   return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring)) : ['setup: there is no file setup.json'])];
 }
 
+/** What `check` says: the labels, and the second answers once the reports with their summary are laid out. */
+export const checkAll = (scoring: Scoring, who: Reviewer): string[] => [...checkReviewer(scoring, who), ...(isShown(scoring) ? shownProblems(scoring, who) : [])];
+
 /** Seals one part. The labels of a reviewer are sealed only when they are complete. */
-export function sealPart(scoring: Scoring, what: Sealed): number {
+export function sealPart(scoring: Scoring, what: Sealed | (typeof SHOWN_SEALS)[number]): number {
+  if (what === 'shown-A' || what === 'shown-B') return sealShown(scoring, what === 'shown-A' ? 'A' : 'B');
   if (what === 'gone') {
     const problems = goneProblems(scoring);
     if (problems.length > 0) throw new Error(`the list is wrong, so it is not sealed:\n  ${problems.join('\n  ')}`);
@@ -101,6 +109,7 @@ export function refuseBroken(scoring: Scoring): void {
     const broken = brokenSeals(sealedFolder(scoring, what), sealFile(scoring, what));
     return broken.length === 0 ? [] : [`the seal "${what}" does not hold: ${broken.slice(0, 5).join(', ')}${broken.length > 5 ? ` and ${broken.length - 5} more` : ''}`];
   });
+  if (scoring.builds.before !== undefined) broken.push(...shownBroken(scoring));
   if (broken.length > 0) throw new Error(broken.join('\n'));
   const written = (...name: string[]): string => readFileSync(join(scoring.folder, ...name), 'utf8');
   if (written('scoring.json') !== written('lead', 'sealed', SEALED_SCORING)) throw new Error('scoring.json changed since the lay-out');
@@ -123,7 +132,7 @@ export function readSitting(scoring: Scoring): ScoringData {
       }),
     );
   const reviewer = (who: Reviewer): ScoringData['reviewers'][Reviewer] => ({
-    sites: Object.fromEntries(sites.map((site) => [site, readJson<SiteLabels>(labelsFile(scoring, who, site))])),
+    sites: Object.fromEntries(sites.map((site) => [site, { ...readJson<SiteLabels>(labelsFile(scoring, who, site)), ...shownAnswers(scoring, who, site) }])),
     setup: readJson<SetupLabels>(labelsFile(scoring, who, 'setup')),
   });
   return {

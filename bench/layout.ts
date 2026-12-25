@@ -11,6 +11,7 @@ import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedK
 import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
+import { hasSummary, withoutSummary } from './shown.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
 
@@ -86,12 +87,22 @@ export function putEvidence(run: string, to: string): void {
   }
 }
 
-function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: string, hider: Hider): void {
+const REPORT_FILES: ReadonlyArray<[string, (folder: string) => string]> = [['summary.md', (folder) => join(folder, 'summary.md')], ['report.html', pageOf]];
+
+/** Whether a report of this build has a summary on any site: then all its reports are judged a second time. */
+const writesSummary = (sites: readonly SiteRuns[], role: Role): boolean =>
+  sites.some((site) => site.reviewed.some((r) => r.variant === role && REPORT_FILES.some(([, from]) => hasSummary(readFileSync(from(r.folder), 'utf8')))));
+
+/** The reports without their summary, for the score; those of a build that writes one also as they are, in `shown`. */
+function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: string, hider: Hider, shown: { folder: string; roles: readonly Role[] }): void {
   for (const [letter, role] of Object.entries(letters)) {
     for (const { run, folder } of runs.reviewed.filter((r) => r.variant === role)) {
       const out = join(siteFolder, 'reports', letter, run);
-      write(join(out, 'summary.md'), hider.hide(readFileSync(join(folder, 'summary.md'), 'utf8')));
-      write(join(out, 'report.html'), hider.hide(readFileSync(pageOf(folder), 'utf8')));
+      for (const [name, from] of REPORT_FILES) {
+        const text = hider.hide(readFileSync(from(folder), 'utf8'));
+        write(join(out, name), withoutSummary(text, `${runs.id}/${run}/${name}`));
+        if (shown.roles.includes(role)) write(join(shown.folder, letter, run, name), text);
+      }
       putEvidence(folder, join(siteFolder, 'evidence', `${run}-${letter}`));
     }
   }
@@ -100,6 +111,8 @@ function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: s
 interface Sitting {
   scoring: Scoring;
   review: string;
+  /** where the reports with their summary wait, and the builds that write one */
+  shown: { folder: string; roles: readonly Role[] };
   random: Random;
   ledger: Record<Reviewer, Known[]>;
   details: ReturnType<typeof sharedKeys>;
@@ -154,8 +167,10 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   key.findings[id] = { ...pool.key, ...code.key, ...rows.key };
   key.rows[id] = rows.groupKeys;
   putLists(scoring, id, folder);
-  putReports(runs, key.letters[id], folder, hider);
+  const shown = join(sitting.shown.folder, id);
+  putReports(runs, key.letters[id], folder, hider, { ...sitting.shown, folder: shown });
   refuseTells(folder, id, hider);
+  if (existsSync(shown)) refuseTells(shown, `shown/${id}`, hider);
 }
 
 function putNotes(sitting: Sitting, hiders: ReadonlyMap<string, Hider>): void {
@@ -198,6 +213,7 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   const sitting: Sitting = {
     scoring,
     review: join(work, 'review'),
+    shown: { folder: join(work, 'lead', 'sealed', 'shown'), roles: ROLES.filter((role) => writesSummary(runs, role)) },
     random: randomOf(seed),
     ledger: readJson<Record<Reviewer, Known[]>>(scoring.ledger!),
     details: sharedKeys(reports('before'), reports('after')),

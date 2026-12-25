@@ -3,11 +3,12 @@ import { join, resolve } from 'node:path';
 import { REVIEWERS, readScoring, refuseGit, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
 import { figuresOf, nextLedger } from './figures.ts';
 import { layOut } from './layout.ts';
-import { checkReviewer, readSitting, SEALS, sealPart, type Sealed } from './material.ts';
+import { checkAll, readSitting, SEALS, sealPart, SHOWN_SEALS } from './material.ts';
 import { fixed } from './numbers.ts';
 import { printed } from './print.ts';
 import { accept, brokenFreeze, crawlSite, freeze, isFrozen, loadRatios, packSite } from './run.ts';
 import { sealFile } from './seal.ts';
+import { isAskedAgain, show } from './shown.ts';
 import { hasRefused, TAKE_OUT, tool } from './tool.ts';
 import { layOutUnseen, printedUnseen, scoreUnseen } from './unseen.ts';
 
@@ -142,6 +143,7 @@ const JUDGING: Record<string, Command> = {
       const { sites, notes, listed } = layOut(scoring);
       for (const { site, ai, anomalies, rows } of sites) say(`${site}: ${ai} AI findings, ${anomalies} anomalies, ${rows} rows of the code checks`);
       say(`${notes} setup notes, ${listed.A} and ${listed.B} listed problems`);
+      if (isAskedAgain(scoring)) say('a build writes a summary: it is taken out of review/, and `show` lays it out after the labels are sealed');
       return 0;
     },
   },
@@ -150,17 +152,25 @@ const JUDGING: Record<string, Command> = {
     help: 'say what is missing or wrong in the files of one reviewer',
     run: (scoring, [who]) => {
       const reviewer: Reviewer = oneOf(who, REVIEWERS, 'reviewer');
-      const problems = checkReviewer(scoring, reviewer);
+      const problems = checkAll(scoring, reviewer);
       say(problems.length === 0 ? `${reviewer}: complete` : problems.join('\n'));
       return problems.length === 0 ? 0 : 1;
     },
   },
   seal: {
-    args: `<${SEALS.join('|')}>`,
+    args: `<${[...SEALS, ...SHOWN_SEALS].join('|')}>`,
     help: 'write the hashes of one part, once; labels only when they are complete',
     run: (scoring, [what]) => {
-      const part: Sealed = oneOf(what, SEALS, 'part');
+      const part = oneOf(what, [...SEALS, ...SHOWN_SEALS], 'part');
       say(`${part}: ${sealPart(scoring, part)} files sealed`);
+      return 0;
+    },
+  },
+  show: {
+    args: '',
+    help: 'lay out the reports with their summary for the second answers of part 4, once',
+    run: (scoring) => {
+      say(`${show(scoring)} files in shown/; the reviewers read BRIEF-shown.md`);
       return 0;
     },
   },
@@ -211,7 +221,7 @@ const LATER: Record<string, Command> = {
 };
 
 const COMMANDS: Record<string, Command> = { ...RUNNING, ...JUDGING, ...LATER };
-const MOST_ARGS: Record<string, number> = { check: 1, seal: 1, score: 0, layout: 0, ledger: 1, 'unseen-layout': 0, 'unseen-score': 0, accept: 2, freeze: 1 };
+const MOST_ARGS: Record<string, number> = { check: 1, seal: 1, show: 0, score: 0, layout: 0, ledger: 1, 'unseen-layout': 0, 'unseen-score': 0, accept: 2, freeze: 1 };
 
 const usage = (): string =>
   ['usage: node bench/bench.ts <command> <folder> [arguments]', 'The folder is the private folder of one scoring; it holds scoring.json. The steps are in bench/README.md.', '', ...Object.entries(COMMANDS).map(([name, c]) => `  ${`${name} <folder> ${c.args}`.trimEnd().padEnd(46)} ${c.help}`)].join('\n');
