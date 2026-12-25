@@ -8,7 +8,7 @@ import { layOutUnseen, printedUnseen, scoreUnseen, tallyUnseen } from '../bench/
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 
 const DAY = '2027-01-02';
-function prepared(): Scoring {
+function prepared(detail = `by 9.9.0 on ${DAY}`): Scoring {
   const folder = newFolder();
   put(folder, 'scoring.json', { ...SCORING, repeats: [], builds: { after: SCORING.builds.after } });
   const finding = (groupKey: string, gating: boolean) => ({ groupKey, source: groupKey, message: `${groupKey} is wrong`, status: 'new', gating, route: '/' });
@@ -21,7 +21,7 @@ function prepared(): Scoring {
         findings: [finding('must', true), finding('advice', false)],
         pages: [],
         summary: { exitCode: 1 },
-        review: { findings: [{ title: kind, detail: `by 9.9.0 on ${DAY}` }] },
+        review: { findings: [{ title: kind, detail }] },
       });
       for (const part of ['screenshots/p.png', 'snapshots/p.txt']) put(folder, `${run}/${part}`, 'x');
     }
@@ -43,6 +43,10 @@ describe('the unseen sites', () => {
     expect(readFileSync(join(scoring.folder, 'review/alpha/pool.json'), 'utf8')).not.toMatch(/9\.9\.0|2027-01-02/);
     expect(readFileSync(join(scoring.folder, 'review/BRIEF.md'), 'utf8')).toContain('alpha, beta');
     expect(readFileSync(join(scoring.folder, 'review/alpha/evidence/journeys/snapshots/p.txt'), 'utf8')).toBe('x');
+  });
+
+  it('stops when a pool still names the build', () => {
+    expect(() => layOutUnseen(prepared('x9.9.0y'), 'seed')).toThrow('alpha/pool.json still says 9.9.0');
   });
 
   it('scores sealed labels: each kind of finding for itself, over all sites', () => {
