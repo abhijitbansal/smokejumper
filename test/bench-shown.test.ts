@@ -38,8 +38,8 @@ describe('withoutPacked', () => {
     expect(withoutPacked(page, 'x')).toBe(`<p>a</p>${picture}<p>b</p>`);
   });
 
-  it('refuses a page that packs a file in another way', () => {
-    expect(() => withoutPacked('<script data-sc-file="report.json" data-sc-gzip>x</script>', 'alpha/report.html')).toThrow('alpha/report.html: a packed file is left in the page');
+  it.each(['<script data-sc-file="report.json" data-sc-gzip>x</script>', '<script type="text/plain" data-sc-file="report.json" data-sc-type="application/json">x</script>'])('refuses a page that packs a file in another way: %s', (packed) => {
+    expect(() => withoutPacked(packed, 'alpha/report.html')).toThrow('alpha/report.html: a packed file is left in the page');
   });
 
   it('is done to the copy that the reviewers get', () => {

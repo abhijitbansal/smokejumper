@@ -43,6 +43,10 @@ describe('what a report that somebody edited may hold', () => {
     expect(renderMarkdown(withSummary([bullet(text, [MUST.id])]))).toContain(`\n${line}`);
   });
 
+  it('is cut after its hidden characters are written out', () => {
+    expect(summaryLines(withSummary([bullet('x\u202E'.repeat(150), [MUST.id])]))[0]!.length).toBe(300 + ' (1 must fix)'.length);
+  });
+
   it('counts a page that did not load apart, as the verdict does', () => {
     const gone = finding({ id: 'aaaaaaaaaaa5', groupKey: 'gone', source: 'page', gating: true, message: 'Page did not load' });
     expect(summaryLines(withSummary([bullet('x', [MUST.id, gone.id])], [MUST, gone]))).toEqual(['x (1 must fix, 1 page not checked)']);

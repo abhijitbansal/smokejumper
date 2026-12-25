@@ -217,12 +217,14 @@ describe('a count in a bullet', () => {
 describe('the numbers of a sentence, for a bullet of 3 problems (2 Must fix, 1 Should fix) on 2 pages, in a run of 9 (4 Must fix) on 120 pages', () => {
   const FACTS = {
     problem: { named: [3], all: [9] }, must: { named: [2], all: [4] }, should: { named: [1], all: [5] }, page: { named: [2], all: [120] },
-    texts: ['/cart', '375', '1440', 'The cart answered 503 after 1200 ms', '404'], counts: [4, 3, 2],
+    texts: ['/cart', '375', '1440', 'The cart answered 503 after 1200 ms', '404', 'loads in 450 ms'], counts: [4, 3, 2],
   };
   it.each([
     'Seen on 2 of 120 pages.', '2 out of 120 pages.', '2/120 pages.', '2 of the 4 must-fix problems.', '2 of these 4 must-fix problems.', '3 of 9 problems.', 'The other 118 pages are fine.', 'None of the 120 pages has a heading.',
     '2 accessibility problems and 1 layout problem.', '2 accessibility problems and one layout problem.', '1 problem on the cart and 2 problems on checkout.', '2 must-fix problems and 1 should-fix problem.',
     'Two forms have issues.', 'Two buttons cause problems on a phone.', 'It leads to a 404 page.', 'It is a 404 link problem.', '404 pages have no way back.', 'All three problems are on two pages.', 'The cart took 1200ms.', 'One page after the other fails.',
+    'Two of the three problems must be fixed.', 'None of the two pages has a heading.', 'The other two problems are cosmetic.', 'Two broken links across two pages.', 'Of the 120 pages checked, 2 fail.', '118 other pages load fine.',
+    '3 problems (2 layout problems, 1 contrast problem).', '2 must-fix problems and 1 layout problem.', 'Fix the 404 issues first.', 'The 2 pages share 1 cause.', 'It breaks 4 articles.',
   ])('takes: %s', (text) => {
     expect(numberProblems(text, FACTS)).toEqual([]);
   });
@@ -232,6 +234,16 @@ describe('the numbers of a sentence, for a bullet of 3 problems (2 Must fix, 1 S
     ['Thirteen pages fail.', '"Thirteen pages": this bullet names findings on 2 pages'],
     ['A dozen problems.', '"dozen problems": this bullet names 3 problems'],
     ['A hundred pages fail.', '"hundred pages": this bullet names findings on 2 pages'],
+    ['Twenty-two pages fail.', '"Twenty-two pages": this bullet names findings on 2 pages'],
+    ['Two hundred pages fail.', '"Two hundred pages": this bullet names findings on 2 pages'],
+    ['One hundred and twenty pages fail.', '"One hundred and twenty pages": this bullet names findings on 2 pages'],
+    ['Two dozen problems.', '"Two dozen problems": this bullet names 3 problems'],
+    ['Two images across seven pages fail.', '"seven pages": this bullet names findings on 2 pages'],
+    ['Of the 14 pages, 2 fail.', '"Of the 14 pages": this run has 120 pages'],
+    ['2 of the 4 problems.', '"2 of the 4 problems": this bullet names 3 problems'],
+    ['450 pages are slow.', '"450 pages": this bullet names findings on 2 pages'],
+    ['It takes 3 seconds.', '"3" is in none of the findings this bullet names; write it as the finding does, or leave it out'],
+    ['4% of visitors leave.', '"4" is in none of the findings this bullet names; write it as the finding does, or leave it out'],
     ['Five of the pages fail.', '"Five of the pages": this bullet names findings on 2 pages'],
     ['Eight of its problems block the sale.', '"Eight of its problems": this bullet names 3 problems'],
     ['375 problems on the cart.', '"375 problems": this bullet names 3 problems'],

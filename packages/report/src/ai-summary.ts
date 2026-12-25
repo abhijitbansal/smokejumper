@@ -34,7 +34,7 @@ export function summaryBullets(report: Report, groups?: readonly FindingGroup[])
   return summary
     .slice(0, MAX_SUMMARY_BULLETS)
     .map(({ text, findings: ids, review }) => ({
-      text: cutText(text, MAX_SUMMARY_TEXT),
+      text: cutText(visible(text), MAX_SUMMARY_TEXT),
       cards: cards.filter((card) => card.members.some((m) => ids.includes(m.id))),
       reviewed: [...new Set(review)].flatMap((at) => findings[at] ?? []),
     }))
@@ -44,7 +44,7 @@ export function summaryBullets(report: Report, groups?: readonly FindingGroup[])
 /** `2 must fix, 1 AI suggestion`: what a bullet rests on, in the words of the levels. */
 export function restsOn({ cards, reviewed }: SummaryBullet): string {
   // the verdict over the summary counts a page that did not load apart from the problems
-  const unchecked = cards.filter((card) => card.first.source === 'page');
+  const unchecked = cards.filter((card) => card.gating && card.first.source === 'page');
   const of = (level: string): number => cards.filter((card) => !unchecked.includes(card) && levelOf(card) === level).length;
   const counts: Array<[number, string]> = [
     [of('must'), 'must fix'],
@@ -67,5 +67,5 @@ export function summaryMarkdown(report: Report): string[] {
   const bullets = summaryBullets(report);
   if (bullets.length === 0) return [];
   // the empty line before the end marker ends the list: without it the marker would be part of the last bullet
-  return [SUMMARY_START, `**${SUMMARY_TITLE}**`, '', ...bullets.map((b) => `- ${asText(escapeMarkdown(visible(oneLine(b.text))))} (${restsOn(b)})`), '', SUMMARY_END];
+  return [SUMMARY_START, `**${SUMMARY_TITLE}**`, '', ...bullets.map((b) => `- ${asText(escapeMarkdown(oneLine(b.text)))} (${restsOn(b)})`), '', SUMMARY_END];
 }

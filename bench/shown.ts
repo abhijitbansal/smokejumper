@@ -22,7 +22,8 @@ const PACKED = /<script type="text\/plain" data-sc-file="[^"]*" data-sc-type="[^
 /** The page without the files packed in it, which nobody could check for what tells the build. The pictures stay. */
 export function withoutPacked(text: string, name: string): string {
   const cut = text.replace(PACKED, '');
-  if (/<script[^>]*\sdata-sc-gzip[\s>]/.test(cut)) throw new Error(`${name}: a packed file is left in the page`);
+  // what is left of the packed files is pictures
+  if (/<script(?=[^>]*\sdata-sc-file=)(?![^>]*\sdata-sc-type="image\/)/.test(cut)) throw new Error(`${name}: a packed file is left in the page`);
   return cut;
 }
 

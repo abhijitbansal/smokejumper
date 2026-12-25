@@ -84,7 +84,7 @@ export const liveMembers = (card: FindingGroup): Finding[] => card.members.filte
 const ofLevel = (cards: readonly FindingGroup[], level: ReturnType<typeof levelOf>): FindingGroup[] => cards.filter((card) => levelOf(card) === level);
 
 /** The verdict counts a page that did not load apart from the problems, the header with them: a bullet may do either. */
-const twoWays = (cards: readonly FindingGroup[], more = 0): number[] => unique([cards.filter((card) => card.first.source !== 'page').length + more, cards.length + more]);
+const twoWays = (cards: readonly FindingGroup[], more = 0): number[] => unique([cards.filter((card) => !(card.gating && card.first.source === 'page')).length + more, cards.length + more]);
 
 /** What a bullet names, for the check of its numbers. */
 function factsOf(cards: readonly FindingGroup[], reviewed: readonly ReviewFinding[], run: { cards: readonly FindingGroup[]; reviewed: number; pages: number }): NamedFacts {
