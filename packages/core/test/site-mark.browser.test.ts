@@ -142,6 +142,13 @@ describe('the site mark of a page pass', () => {
     expect(based.result.site?.icon).toBe('screenshots/site-icon.png');
   });
 
+  it('does not wait for a server that changes the protocol', async () => {
+    const started = Date.now();
+    const { result } = await pass({ '/': respond.html(head('<link rel="icon" href="/fav.svg">')), '/fav.svg': (_req, res) => void res.socket?.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n') }, { timeouts: { networkIdleMs: 1500, settleMs: 50, iconMs: 20_000 } });
+    expect(result.site?.icon).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(18_000);
+  });
+
   it('takes the usual address, a PNG and an icon inside the page', async () => {
     const usual = await pass({ '/': respond.html(head('')), '/favicon.ico': (_req, res) => void res.end(PNG) });
     expect(usual.result.site?.icon).toBe('screenshots/site-icon.png');

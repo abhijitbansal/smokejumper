@@ -168,6 +168,8 @@ async function askedBytes(source: string, http: HttpOptions | undefined, timeout
       answer.on('error', reject);
     });
     request.on('error', reject);
+    // a server that changes the protocol gives no answer and no error
+    request.on('close', () => resolve(undefined));
     request.end();
   });
 }

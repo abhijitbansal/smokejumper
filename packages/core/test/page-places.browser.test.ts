@@ -114,8 +114,20 @@ describe('the places of the texts of a page', () => {
 
   it('gives no box to what lies under something else, and one to what a see-through link lies over', async () => {
     const over = (style: string, tag = 'div') => `<div style="position:relative;width:200px;height:40px"><span>${tag === 'a' ? 'Under a link' : 'Under a dialog'}</span><${tag} style="position:absolute;inset:0;${style}"></${tag}></div>`;
-    const { texts } = await placesOf(over('background:#fff') + over('', 'a'));
-    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Under a dialog', false], ['Under a link', true]]);
+    const dialogs = ['background:#fff', 'background:#000', 'background:rgb(255 0 0 / 0.9)'].map((style) => over(style)).join('');
+    const { texts } = await placesOf(dialogs + over('', 'a') + over('background:rgb(0 0 0 / 0)', 'a'));
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Under a dialog', false], ['Under a dialog', false], ['Under a dialog', false], ['Under a link', true], ['Under a link', true]]);
+  });
+
+  it('sees a cover that lies under a see-through layer, and one inside the element of the text', async () => {
+    const layer = (style: string) => `<i style="position:absolute;inset:0;${style}"></i>`;
+    const { texts } = await placesOf(`<div style="position:relative;width:200px"><span>Two layers</span>${layer('background:#000')}${layer('')}</div><div style="position:relative;width:200px">Own child${layer('background:#000')}</div><button aria-label="Close"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20"></button>`);
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Two layers', false], ['Own child', false], ['Close', true]]);
+  });
+
+  it('has the text that a web component shows in its slot, where it stands', async () => {
+    const { texts } = await placesOf(`<x-card>Slotted <b slot="end">price</b></x-card><script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>Own</p><slot></slot><p><slot name="end"></slot></p><slot name="none">Fallback</slot>'; } });</script>`);
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Own', true], ['Slotted', true], ['price', true], ['Fallback', true]]);
   });
 
   it('gives no box to what `capture.hide` leaves out of the pictures', async () => {
@@ -154,7 +166,7 @@ describe('the places of the texts of a page', () => {
     expect(shell.pictures.map((p) => p.path)).toEqual(['screenshots/index@375.png']);
     expect(shell.capped).toBeUndefined();
     const large = await placesOf(`<script>document.body.append(...Array.from({ length: 8100 }, (_, i) => Object.assign(document.createElement('p'), { textContent: 'Row ' + i })))</script>`);
-    expect(large.capped).toBe(true);
+    expect(large).toMatchObject({ capped: true, texts: [] }); // a part of the list would be of no use
   });
 
   it('writes no file for a page that did not load', async () => {

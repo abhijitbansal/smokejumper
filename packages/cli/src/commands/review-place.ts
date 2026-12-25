@@ -27,12 +27,13 @@ function innermost(found: readonly PlacedText[]): PlaceBox | undefined {
   return boxes.every((box, i) => i === 0 || holds(box, boxes[i - 1] as PlaceBox)) ? boxes[0] : undefined;
 }
 
-/** Whether `text` holds `wanted` as words of its own: `Pro` is not in `Products`. */
+/** Whether `text` holds `wanted` as words of its own: `Pro` is not in `Products`, and `$12` not in `$12.99`. */
 function holdsWords(text: string, wanted: string): boolean {
   const isLetter = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
   for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
     const end = at + wanted.length;
-    if (!(isLetter(text[at - 1]) && isLetter(wanted[0])) && !(isLetter(text[end]) && isLetter(wanted.at(-1)))) return true;
+    const isNumberCut = (/\d$/.test(wanted) && /^[.,]\d/.test(text.slice(end, end + 2))) || (/^\d/.test(wanted) && /\d[.,]$/.test(text.slice(0, at)));
+    if (!isNumberCut && !(isLetter(text[at - 1]) && isLetter(wanted[0])) && !(isLetter(text[end]) && isLetter(wanted.at(-1)))) return true;
   }
   return false;
 }

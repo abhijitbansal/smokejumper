@@ -70,18 +70,24 @@ function readInPage({ maxTexts, maxChars, maxElements, maxMs, hide }: { maxTexts
   const boxOf = (r: Rect) => ({ x: r.left + scrollX, y: r.top + scrollY, width: r.right - r.left, height: r.bottom - r.top });
   const paints = (el: Element): boolean => {
     const { backgroundColor, backgroundImage } = getComputedStyle(el);
-    return /^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/i.test(el.tagName) || backgroundImage !== 'none' || !/^transparent$|[,/]\s*0\)$/.test(backgroundColor);
+    // `rgb(0, 0, 0)` is black: only the fourth number, or the one after a slash, says how much shows through
+    const isClear = /^(?:transparent|rgba\([^)]*,\s*0\)|.*\/\s*0\))$/.test(backgroundColor);
+    return /^(IMG|VIDEO|CANVAS|IFRAME|OBJECT|EMBED)$/i.test(el.tagName) || backgroundImage !== 'none' || !isClear;
   };
   // something that is not part of the element, and is not see-through, lies over the middle of it; known for what the window shows
-  const isCovered = (el: Element, r: Rect): boolean => {
+  const isCovered = (el: Element, r: Rect, isText: boolean): boolean => {
     const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
     const root = el.getRootNode() as Document | ShadowRoot;
-    for (let over = root.elementFromPoint(x, y); over !== null && !over.contains(el) && !el.contains(over); over = over.parentElement) if (paints(over)) return true;
+    // from the top down to the element itself; what is inside it covers its text, and is a part of it for its name
+    for (const over of root.elementsFromPoint(x, y)) {
+      if (over.contains(el)) return false;
+      if ((isText || !el.contains(over)) && paints(over)) return true;
+    }
     return false;
   };
-  const isPlaced = (el: Element, r: Rect, clip: Rect, isHidden: boolean): boolean =>
-    !isHidden && r.left >= clip.left - 1 && r.top >= clip.top - 1 && r.right <= clip.right + 1 && r.bottom <= clip.bottom + 1 && !isCovered(el, r);
+  const isPlaced = (el: Element, r: Rect, clip: Rect, isHidden: boolean, isText = false): boolean =>
+    !isHidden && r.left >= clip.left - 1 && r.top >= clip.top - 1 && r.right <= clip.right + 1 && r.bottom <= clip.bottom + 1 && !isCovered(el, r, isText);
   /** Ends a line of text. One of several pieces is listed as a whole too. */
   const endLine = (): void => {
     const { raw, rects, pieces, isPlaced: hasPlace } = line;
@@ -124,11 +130,12 @@ function readInPage({ maxTexts, maxChars, maxElements, maxMs, hide }: { maxTexts
     if (el instanceof HTMLTextAreaElement) return;
     const cuts = (style.overflowX !== 'visible' || style.overflowY !== 'visible') && el !== document.documentElement && el !== document.body;
     const inside = cuts ? { left: Math.max(clip.left, r.left), top: Math.max(clip.top, r.top), right: Math.min(clip.right, r.right), bottom: Math.min(clip.bottom, r.bottom) } : clip;
-    const { childNodes } = el.shadowRoot ?? el;
+    const slotted = el instanceof HTMLSlotElement ? el.assignedNodes() : [];
+    const childNodes: ArrayLike<Node> = slotted.length > 0 ? slotted : (el.shadowRoot ?? el).childNodes;
     for (let i = 0; i < childNodes.length && !capped; i += 1) {
       const node = childNodes[i] as Node;
       if (node.nodeType === Node.ELEMENT_NODE) visit(node as Element, inside, isHidden);
-      else if (isShown && node.nodeType === Node.TEXT_NODE) piece(el, node as globalThis.Text, inside, isHidden);
+      else if (isShown && node.nodeType === Node.TEXT_NODE) piece(node.parentElement ?? el, node as globalThis.Text, inside, isHidden);
     }
     if (!isInline) endLine();
   };
@@ -139,7 +146,7 @@ function readInPage({ maxTexts, maxChars, maxElements, maxMs, hide }: { maxTexts
     const r = range.getBoundingClientRect();
     if (said === '') return void (line.raw += node.data);
     if (!isSeen(r)) return;
-    const hasPlace = isPlaced(el, r, clip, isHidden);
+    const hasPlace = isPlaced(el, r, clip, isHidden, true);
     line = { raw: line.raw + node.data, rects: [...line.rects, r], pieces: line.pieces + 1, isPlaced: line.isPlaced && hasPlace };
     put({ text: said, run: runs, ...(hasPlace ? { box: boxOf(r) } : {}) });
   };
@@ -215,7 +222,8 @@ export async function savePlaces(
     ...(first.capped || last.capped ? { capped: true as const } : {}),
     ...(first.unread || last.unread ? { unread: true as const } : {}),
     pictures: [...(files.screenshot === undefined ? [] : [{ path: files.screenshot, ...first.screen }]), ...files.pictures],
-    texts: steadyTexts(first, last),
+    // a part of the list would be of no use: no text of it is known to be the only one
+    texts: first.capped || last.capped ? [] : steadyTexts(first, last),
   };
   try {
     await mkdir(join(st.input.runDir, 'snapshots'), { recursive: true });

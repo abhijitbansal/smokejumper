@@ -39,7 +39,7 @@ describe('boxOf: the one place of a text', () => {
   it('finds a part by whole words only', () => {
     expect(boxOf('Pro', page({ text: 'Products', box: box(0, 0) }))).toBe('the page has no such text');
     expect(boxOf('Pro', page({ text: 'Products', box: box(0, 0) }, { text: 'Go Pro today', box: box(0, 50) }))).toEqual(box(0, 50));
-    expect(boxOf('$12', page({ text: 'from $12', box: box(0, 0) }))).toEqual(box(0, 0));
+    expect(boxOf('$12', page({ text: '$12.99', box: box(0, 0) }, { text: 'from $12.', box: box(0, 50) }, { text: '$12,000', box: box(0, 90) }))).toEqual(box(0, 50));
   });
 
   it('takes no longer text on a page with a frame, which may hold the text itself', () => {
