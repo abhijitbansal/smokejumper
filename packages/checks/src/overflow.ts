@@ -10,6 +10,14 @@ const RECHECK_MS = 1000;
 const BUDGET_MS = 10_000;
 /** How much farther than every named element another must reach to be named beside them. */
 const FARTHER_PX = 40;
+/** Steps of half a window each: enough for a box that stays on screen for twenty windows. */
+const MAX_SCROLL_STEPS = 40;
+/** After each step, so that a script that listens to the scroll has moved the box. */
+const SCROLL_STEP_MS = 60;
+/** At the end of the way, for a script that lets the box glide after the scroll. */
+const GLIDE_MS = 600;
+const MAX_SCROLLED_BOXES = 50;
+const MAX_SCROLLED_TEXTS = 500;
 
 interface Candidate {
   kind: 'page-scroll' | 'clip';
@@ -84,6 +92,16 @@ function isScrollX(e: Element): boolean {
 function isClipX(e: Element): boolean {
   return ['hidden', 'clip'].includes(styleOf(e).overflowX);
 }
+
+/** Whether `el` is what clips the text node `n`: it is not blank or invisible, and no nearer box cuts or scrolls it. */
+function clipsText(el: Element, n: Node): boolean {
+  const parent = n.parentElement;
+  if ((n.nodeValue ?? '').trim() === '' || !parent || styleOf(parent).visibility === 'hidden') return false;
+  let owner: Element | null = parent;
+  while (owner && owner !== el && !isClipX(owner) && !isScrollX(owner)) owner = owner.parentElement;
+  return owner === el;
+}
+
 function inScrollContainer(e: Element): boolean {
   for (let p = e.parentElement; p; p = p.parentElement) if (isScrollX(p)) return true;
   return false;
@@ -226,12 +244,7 @@ function textIsClipped(el: Element, limit: number, clock: Clock): boolean {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (outOfTime(clock)) return false;
-    if ((n.nodeValue ?? '').trim() === '') continue;
-    const parent = n.parentElement;
-    if (!parent || styleOf(parent).visibility === 'hidden') continue;
-    let owner: Element | null = parent;
-    while (owner && owner !== el && !isClipX(owner) && !isScrollX(owner)) owner = owner.parentElement;
-    if (owner !== el) continue;
+    if (!clipsText(el, n)) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
@@ -352,7 +365,7 @@ function scan(
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [outOfTime, styleOf,isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
+const SCAN_HELPERS = [outOfTime, styleOf, isScrollX, isClipX, clipsText, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn
@@ -364,6 +377,90 @@ function wholePageScroll(first: ScanResult, second: ScanResult, ignoredStays: bo
   if (before.length === 0 || now.length === 0) return [];
   const ignored = [...before, ...now].every((c) => c.ignoreIdx >= 0);
   return [{ kind: 'page-scroll', selector: 'html', ignoreIdx: ignored ? (now[0] as Candidate).ignoreIdx : -1, right: Math.max(...now.map((c) => c.right ?? 0)) }];
+}
+
+/** How far each text of `el` reaches past its right edge, by its place among them; null for one that is not drawn. */
+function pastEdge(el: Element, max: number): Array<number | null> {
+  const limit = el.getBoundingClientRect().right - (parseFloat(styleOf(el).borderRightWidth) || 0);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const past: Array<number | null> = [];
+  for (let n = walker.nextNode(); n && past.length < max; n = walker.nextNode()) {
+    if (!clipsText(el, n)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const r = range.getBoundingClientRect();
+    past.push(r.width > 0 ? r.right - limit : null);
+  }
+  return past;
+}
+
+interface Step {
+  boxes: Array<Array<number | null>>;
+  y: number;
+  /** every box is above the window, or the page goes no further down */
+  over: boolean;
+}
+
+/** Where the texts of the boxes stand now; then the page goes on: to just above the first box, and half a window at a time. */
+function atStep(arg: { selectors: string[]; first: boolean; max: number }): Step {
+  const found = arg.selectors.map((selector) => document.querySelector(selector));
+  const boxes = found.map((el) => (el === null ? [] : pastEdge(el, arg.max)));
+  const rects = found.flatMap((el) => (el === null ? [] : [el.getBoundingClientRect()]));
+  const y = window.scrollY;
+  const over = rects.every((r) => r.bottom < 0) || y + window.innerHeight >= document.documentElement.scrollHeight - 1;
+  const start = Math.max(y, y + Math.min(...rects.map((r) => r.top)) - window.innerHeight);
+  if (!over) window.scrollTo({ top: arg.first && start > y ? start : y + window.innerHeight / 2, left: window.scrollX, behavior: 'instant' });
+  return { boxes, y, over };
+}
+
+function backTo(top: number): void {
+  window.scrollTo({ top, left: window.scrollX, behavior: 'instant' });
+}
+
+function stepOf(value: unknown): Step {
+  const step = recordOf(value);
+  return {
+    boxes: listOf(step['boxes'], MAX_SCROLLED_BOXES).map((texts) => listOf(texts, MAX_SCROLLED_TEXTS).map((past) => (past === null ? null : numberOf(past)))),
+    y: numberOf(step['y']),
+    over: flagOf(step['over']),
+  };
+}
+
+const isPast = (past: number | null | undefined): boolean => typeof past === 'number' && past > 1;
+
+/**
+ * Text that a box clips now and that comes into view as the visitor scrolls down is not clipped: a script moves a timeline or
+ * a row of cards sideways with the page. No style says so, so the page is scrolled past the box and its texts are looked at
+ * (D529). The answer is the boxes of `selectors` whose every clipped text was inside the edge at some place of the way down. One whose texts are
+ * not the same in number on the way is drawn anew and is not judged: it is not in the answer. The page goes back to where it was.
+ */
+async function shownByScroll(page: Page, selectors: readonly string[]): Promise<Set<string>> {
+  const asked = selectors.slice(0, MAX_SCROLLED_BOXES);
+  if (asked.length === 0) return new Set();
+  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, clipsText, pastEdge]));
+  const start = await look(true);
+  const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
+  // a box whose text list was cut has texts nobody looked at
+  const judged = start.boxes.map((texts) => texts.length > 0 && texts.length < MAX_SCROLLED_TEXTS);
+  const see = (step: Step): void =>
+    step.boxes.forEach((texts, box) => {
+      if (texts.length !== start.boxes[box]?.length) judged[box] = false;
+      texts.forEach((past, i) => past !== null && !isPast(past) && hidden[box]?.delete(i));
+    });
+  const isOpen = (): boolean => hidden.some((left, box) => judged[box] === true && left.size > 0);
+  let over = start.over;
+  for (let n = 0; n < MAX_SCROLL_STEPS && !over && isOpen(); n++) {
+    await page.waitForTimeout(SCROLL_STEP_MS);
+    const step = await look(false);
+    see(step);
+    over = step.over;
+  }
+  if (isOpen() && !start.over) {
+    await page.waitForTimeout(GLIDE_MS);
+    see(await look(false));
+  }
+  await evalInPage(page, backTo, start.y);
+  return new Set(asked.filter((_, box) => judged[box] === true && hidden[box]?.size === 0));
 }
 
 class OverflowSession implements CheckSession {
@@ -388,8 +485,9 @@ class OverflowSession implements CheckSession {
     const stable = new Set(first.candidates.map((c) => `${c.kind}:${c.selector}`));
     const kept = second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`));
     const stays = kept.filter((c) => c.kind === 'page-scroll');
+    const shown = await shownByScroll(page, kept.flatMap((c) => (c.kind === 'clip' && c.ignoreIdx < 0 ? [c.selector] : [])));
     const whole = stays.some((c) => c.ignoreIdx < 0) ? [] : wholePageScroll(first, second, stays.length > 0);
-    this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept] };
+    this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept.filter((c) => c.kind !== 'clip' || !shown.has(c.selector))] };
   }
 
   warnings(): string[] {

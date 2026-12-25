@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CheckPlugin } from '@smokejumper/core';
 import { respond, startServer } from '../../../test/helpers/static-server';
 import { overflow } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
@@ -31,6 +32,29 @@ describe('overflow check', () => {
     expect(f.selector).toContain('card');
     expect(f.details).toMatchObject({ kind: 'clip' });
     expect(summarize(await run('trigger-clipped-name.html', 1440))).toEqual([]);
+  });
+
+  it.each([375, 1440])('takes a timeline that moves on while the page is scrolled for text a visitor can read, at %i px', async (width) => {
+    const r = await run('clean-scroll-timeline.html', width);
+    expect([summarize(r), r.warnings]).toEqual([[], []]);
+  });
+
+  it('leaves the page where it was after it looked down for clipped text', async () => {
+    let at: number | undefined;
+    const where: CheckPlugin = {
+      id: 'console', listener: false,
+      create: () => ({ setup: async () => {}, collect: async (page: Page) => void (at = await page.evaluate(() => scrollY)), evaluate: async () => [] }),
+    };
+    const r = await run('trigger-timeline-stuck.html', 375, { checks: [overflow, where] });
+    expect([r.findings.length, at]).toEqual([1, 0]);
+  });
+
+  it.each([
+    ['nothing moves', 'trigger-timeline-stuck.html'],
+    ['the scroll moves too little to show', 'trigger-timeline-short.html'],
+  ])('still flags the text of a timeline that %s', async (_name, path) => {
+    const r = await run(path, 375);
+    expect(r.findings.map((f) => [f.target, f.gating])).toEqual([['clip:div.timeline', true]]);
   });
 
   it('reports the page itself when the element that makes it scroll sideways is drawn anew between the two scans', async () => {
