@@ -19,7 +19,7 @@ export interface Finding {
 export type AgentRow = Record<string, unknown>;
 export interface Report {
   findings: Finding[];
-  pages: Array<{ incomplete?: unknown; status?: number; metrics?: { loadMs?: number } }>;
+  pages: Array<{ route?: string; incomplete?: unknown; status?: number; metrics?: { loadMs?: number } }>;
   summary?: { exitCode?: number };
   stats?: { exitCode?: number };
   review?: { findings?: AgentRow[] };

@@ -7,7 +7,10 @@ export const RUBRIC = 1;
 
 export interface Site {
   id: string;
+  /** where the crawl starts */
   url: string;
+  /** the `baseURL` of the config; default: the origin of `url` */
+  baseURL?: string;
   /** the pages of the spec pack: the same for every build */
   routes: string[];
   exclude?: string[];
@@ -67,9 +70,13 @@ export function known(value: object, accepted: readonly string[], where: string)
 const twice = (values: readonly string[]): string | undefined => values.find((value, i) => values.indexOf(value) !== i);
 
 function siteOf(site: Site, where: string): Site {
-  known(site, ['id', 'url', 'routes', 'exclude'], where);
+  known(site, ['id', 'url', 'baseURL', 'routes', 'exclude'], where);
   if (typeof site.id !== 'string' || !/^[a-z0-9-]+$/.test(site.id)) throw new Error(`${where}.id: ${JSON.stringify(site.id)} is not made of a-z, 0-9 and -`);
-  if (!URL.canParse(site.url) || !/^https?:$/.test(new URL(site.url).protocol)) throw new Error(`${where}.url: ${JSON.stringify(site.url)} is not an http address`);
+  for (const key of ['url', 'baseURL'] as const) {
+    const address = site[key];
+    if (key === 'baseURL' && address === undefined) continue;
+    if (address === undefined || !URL.canParse(address) || !/^https?:$/.test(new URL(address).protocol)) throw new Error(`${where}.${key}: ${JSON.stringify(address)} is not an http address`);
+  }
   if (!Array.isArray(site.routes) || site.routes.some((route) => typeof route !== 'string' || !route.startsWith('/'))) throw new Error(`${where}.routes: a list of paths that start with / is needed`);
   return site;
 }

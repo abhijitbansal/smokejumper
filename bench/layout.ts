@@ -8,11 +8,12 @@ import { hiderOf, type Hider, type RunFacts } from './hide.ts';
 import { itemsOf } from './material.ts';
 import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
 import type { Report } from './report.ts';
+import { brokenFreeze } from './run.ts';
 import { filesUnder, seal } from './seal.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
 
-interface FoundRun extends Run {
+export interface FoundRun extends Run {
   folder: string;
 }
 interface SiteRuns {
@@ -23,14 +24,15 @@ interface SiteRuns {
   crawls: CrawlRun[];
 }
 
-const KINDS: ReadonlyArray<{ kind: RunKind; run: Run['run'] }> = [{ kind: 'full', run: 'crawl' }, { kind: 'specrun', run: 'journeys' }];
+type Kind = { kind: RunKind; run: Run['run'] };
+export const KINDS: readonly Kind[] = [{ kind: 'full', run: 'crawl' }, { kind: 'specrun', run: 'journeys' }];
 const ROLES: readonly Role[] = ['before', 'after'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const reportOf = (folder: string): Report => readJson<Report>(join(folder, 'report.json'));
+export const reportOf = (folder: string): Report => readJson<Report>(join(folder, 'report.json'));
 
 /** The last run of a kind that the site agent reviewed. */
-function reviewedRun(scoring: Scoring, site: string, variant: Variant, { kind, run }: (typeof KINDS)[number]): FoundRun {
+export function reviewedRun(scoring: Scoring, site: string, variant: Variant, { kind, run }: Kind): FoundRun {
   const found = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined);
   const last = found.at(-1);
   if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${run}`);
@@ -51,13 +53,13 @@ const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
   reviewed: variantsOf(scoring, id).flatMap((variant) => KINDS.map((kind) => reviewedRun(scoring, id, variant, kind))),
 });
 
-function write(file: string, value: unknown): void {
+export function write(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, typeof value === 'string' ? value : `${JSON.stringify(value, null, 1)}\n`);
 }
 
 /** Copies the pictures of the rows beside them, under names that say nothing. */
-function withPictures(rows: readonly RowToLabel[], siteFolder: string): RowToLabel[] {
+export function withPictures(rows: readonly RowToLabel[], siteFolder: string): RowToLabel[] {
   mkdirSync(join(siteFolder, 'pictures'), { recursive: true });
   return rows.map((row) => {
     if (row.picture === undefined) return row;
@@ -74,17 +76,22 @@ function pageOf(folder: string): string {
   return join(folder, shared ?? 'report.html');
 }
 
+/** The pictures and the page texts of a run. */
+export function putEvidence(run: string, to: string): void {
+  for (const part of ['screenshots', 'snapshots']) {
+    const from = join(run, part);
+    if (!existsSync(from)) throw new Error(`the evidence is missing: ${from}`);
+    cpSync(from, join(to, part), { recursive: true, mode: constants.COPYFILE_FICLONE });
+  }
+}
+
 function putReports(runs: SiteRuns, letters: Record<string, Role>, siteFolder: string, hider: Hider): void {
   for (const [letter, role] of Object.entries(letters)) {
     for (const { run, folder } of runs.reviewed.filter((r) => r.variant === role)) {
       const out = join(siteFolder, 'reports', letter, run);
       write(join(out, 'summary.md'), hider.hide(readFileSync(join(folder, 'summary.md'), 'utf8')));
       write(join(out, 'report.html'), hider.hide(readFileSync(pageOf(folder), 'utf8')));
-      for (const part of ['screenshots', 'snapshots']) {
-        const from = join(folder, part);
-        if (!existsSync(from)) throw new Error(`the evidence is missing: ${from}`);
-        cpSync(from, join(siteFolder, 'evidence', `${run}-${letter}`, part), { recursive: true, mode: constants.COPYFILE_FICLONE });
-      }
+      putEvidence(folder, join(siteFolder, 'evidence', `${run}-${letter}`));
     }
   }
 }
@@ -158,11 +165,10 @@ function putNotes(sitting: Sitting, hiders: ReadonlyMap<string, Hider>): void {
   write(join(review, 'setup.json'), shown);
 }
 
-function putBriefs(scoring: Scoring, review: string): void {
+export function putBriefs(scoring: Scoring, review: string, briefs: Record<string, string>): void {
   const fill = (text: string): string =>
     text.replaceAll('{{REVIEW}}', join(scoring.folder, 'review')).replaceAll('{{LABELS}}', join(scoring.folder, 'labels')).replaceAll('{{SITES}}', scoring.sites.map((site) => site.id).join(', '));
-  write(join(review, 'BRIEF.md'), fill(readFileSync(join(HERE, 'briefs', 'reviewer.md'), 'utf8')));
-  write(join(review, 'BRIEF-setup.md'), fill(readFileSync(join(HERE, 'briefs', 'reviewer-setup.md'), 'utf8')));
+  for (const [name, brief] of Object.entries(briefs)) write(join(review, name), fill(readFileSync(join(HERE, 'briefs', brief), 'utf8')));
   write(join(review, 'RUBRIC.md'), readFileSync(join(HERE, 'RUBRIC.md'), 'utf8'));
 }
 
@@ -185,27 +191,34 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   const hiders = new Map(runs.map((site) => [site.id, hiderFor(scoring, site)]));
   for (const site of runs) putSite(sitting, site, hiders.get(site.id)!);
   putNotes(sitting, hiders);
-  putBriefs(scoring, sitting.review);
+  putBriefs(scoring, sitting.review, { 'BRIEF.md': 'reviewer.md', 'BRIEF-setup.md': 'reviewer-setup.md' });
   write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
   write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);
-  seal(sitting.review, join(work, 'lead', 'material.sha256'));
-  seal(join(work, 'lead', 'sealed'), join(work, 'lead', 'lead.sha256'));
   const count = (site: string, prefix: string): number => Object.keys(sitting.key.findings[site]!).filter((id) => id.startsWith(prefix)).length;
   return { sites: runs.map(({ id }) => ({ site: id, ai: count(id, 'R'), anomalies: count(id, 'N'), rows: Object.keys(sitting.key.rows[id]!).length })), notes: Object.keys(sitting.key.notes).length };
 }
 
 /** Once per scoring. Built in a folder of its own and moved into place at the end, so a refusal leaves nothing half made. */
-export function layOut(scoring: Scoring, seed: string = randomUUID()): LaidOut {
+export function inPlace<T>(scoring: Scoring, make: (work: string) => T): T {
   for (const name of ['review', 'lead', 'labels']) if (existsSync(join(scoring.folder, name))) throw new Error(`${name} exists: a sitting is laid out once`);
-  if (scoring.lists === undefined || scoring.ledger === undefined) throw new Error('scoring.json: the lay-out needs `lists` and `ledger`');
-  if (scoring.builds.before === undefined) throw new Error('scoring.json: the lay-out needs builds.before');
+  const roles = ROLES.filter((role) => scoring.builds[role] !== undefined);
+  const thawed = roles.flatMap((role) => brokenFreeze(scoring, role));
+  if (thawed.length > 0) throw new Error(`the answers of the site agents are not frozen: ${thawed.slice(0, 5).join(', ')}`);
   const work = join(scoring.folder, `.layout-${randomUUID()}`);
   try {
-    const made = build(scoring, seed, work);
+    const made = make(work);
+    seal(join(work, 'review'), join(work, 'lead', 'material.sha256'));
+    seal(join(work, 'lead', 'sealed'), join(work, 'lead', 'lead.sha256'));
     for (const name of ['review', 'lead']) renameSync(join(work, name), join(scoring.folder, name));
     for (const who of REVIEWERS) mkdirSync(join(scoring.folder, 'labels', who), { recursive: true });
     return made;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+export function layOut(scoring: Scoring, seed: string = randomUUID()): LaidOut {
+  if (scoring.builds.before === undefined) throw new Error('scoring.json: the lay-out needs builds.before; without it use `unseen-layout`');
+  if (scoring.lists === undefined || scoring.ledger === undefined) throw new Error('scoring.json: the lay-out needs `lists` and `ledger`');
+  return inPlace(scoring, (work) => build(scoring, seed, work));
 }

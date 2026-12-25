@@ -1,9 +1,13 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REVIEWERS, readScoring, type Reviewer, type Scoring } from './config.ts';
-import { figuresOf } from './figures.ts';
+import { REVIEWERS, readScoring, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
+import { figuresOf, nextLedger } from './figures.ts';
+import { layOut } from './layout.ts';
 import { checkReviewer, readSitting, SEALS, sealPart, type Sealed } from './material.ts';
+import { fixed } from './numbers.ts';
 import { printed } from './print.ts';
+import { accept, brokenFreeze, crawlSite, freeze, loadRatios, packSite, tool } from './run.ts';
+import { layOutUnseen, printedUnseen, scoreUnseen } from './unseen.ts';
 
 /** The one entry of the benchmark: `node bench/bench.ts <command> <folder>`. `README.md` gives the order. */
 
@@ -23,7 +27,112 @@ function oneOf<T extends string>(value: string | undefined, accepted: readonly T
   return value as T;
 }
 
-const COMMANDS: Record<string, Command> = {
+const ROLES: readonly Role[] = ['before', 'after'];
+const VARIANTS: readonly Variant[] = ['before', 'after', 'before2', 'after2'];
+/** Crawls of this many sites at once: more of them slow each other down, and then the load rule sets them aside. */
+const SITES_AT_ONCE = 3;
+
+/** The sites that were named, or all of them. */
+function sitesOf(scoring: Scoring, named: readonly string[]): string[] {
+  const all = scoring.sites.map((site) => site.id);
+  return named.length === 0 ? all : named.map((site) => oneOf(site, all, 'site'));
+}
+
+async function eachSite(sites: readonly string[], work: (site: string) => Promise<string>): Promise<number> {
+  const waiting = [...sites];
+  let failed = 0;
+  const worker = async (): Promise<void> => {
+    for (let site = waiting.shift(); site !== undefined; site = waiting.shift()) {
+      try {
+        say(`${site}: ${await work(site)}`);
+      } catch (e) {
+        failed += 1;
+        process.stderr.write(`${(e as Error).message}\n`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: SITES_AT_ONCE }, worker));
+  return failed === 0 ? 0 : 1;
+}
+
+/** The commands that run a build on the sites. They open browsers; the sites are only read. */
+const RUNNING: Record<string, Command> = {
+  crawl: {
+    args: '<before|after> [site ...]',
+    help: 'crawl each site twice, 60 s apart; a site that refuses gets no further request',
+    run: (scoring, [build, ...named]) => {
+      const role = oneOf(build, ROLES, 'build');
+      return eachSite(sitesOf(scoring, named), async (site) => {
+        const { refused, crawls } = await crawlSite(scoring, site, role);
+        return refused ? `REFUSED, stopped after ${crawls} finished crawls` : `${crawls} finished crawls`;
+      });
+    },
+  },
+  load: {
+    args: '[site ...]',
+    help: 'the load rule: which crawls of the new build count',
+    run: (scoring, named) => {
+      const slow = sitesOf(scoring, named).flatMap((site) => loadRatios(scoring, site).map((crawl) => {
+        say(`${site} ${crawl.run} ${fixed(crawl.ratio, 2)} ${crawl.counts ? 'counts' : 'TOO SLOW: set it aside unread and crawl once more'}`);
+        return crawl.counts;
+      }));
+      return slow.includes(false) ? 1 : 0;
+    },
+  },
+  pack: {
+    args: '<before|after> [site ...]',
+    help: 'make the spec pack of each site, and the copies of the repeat sites',
+    run: (scoring, [build, ...named]) => {
+      const role = oneOf(build, ROLES, 'build');
+      return eachSite(sitesOf(scoring, named), async (site) => {
+        await packSite(scoring, site, role);
+        return 'pack made';
+      });
+    },
+  },
+  tool: {
+    args: '<site> <build> <command ...>',
+    help: 'run one command of a build in the folder of a site; what the site agent uses',
+    run: async (scoring, [named, build, ...command]) => {
+      const site = oneOf(named, sitesOf(scoring, []), 'site');
+      const variant = oneOf(build, VARIANTS, 'build');
+      if (command.length === 0) throw new Usage('tool needs a command of smokejumper');
+      const code = await tool(scoring, site, variant, command);
+      say(`exit ${code}: read last-${command[0]}.out and last-${command[0]}.err`);
+      return code;
+    },
+  },
+  accept: {
+    args: '<site> <build>',
+    help: 'accept the drafts as written and run them once; after the last message of stage 1',
+    run: async (scoring, [named, build]) => {
+      await accept(scoring, oneOf(named, sitesOf(scoring, []), 'site'), oneOf(build, VARIANTS, 'build'));
+      say('the journeys have run');
+      return 0;
+    },
+  },
+  freeze: {
+    args: '<before|after>',
+    help: 'write the hashes of the reports and answers of one build, once; then check them',
+    run: (scoring, [build]) => {
+      const role = oneOf(build, ROLES, 'build');
+      say(`${role}: ${freeze(scoring, role)} files frozen`);
+      return brokenFreeze(scoring, role).length === 0 ? 0 : 1;
+    },
+  },
+};
+
+const JUDGING: Record<string, Command> = {
+  layout: {
+    args: '',
+    help: 'lay out review/ for the two reviewers and lead/ for the lead, once',
+    run: (scoring) => {
+      const { sites, notes } = layOut(scoring);
+      for (const { site, ai, anomalies, rows } of sites) say(`${site}: ${ai} AI findings, ${anomalies} anomalies, ${rows} rows of the code checks`);
+      say(`${notes} setup notes`);
+      return 0;
+    },
+  },
   check: {
     args: '<A|B>',
     help: 'say what is missing or wrong in the files of one reviewer',
@@ -56,14 +165,50 @@ const COMMANDS: Record<string, Command> = {
   },
 };
 
+const LATER: Record<string, Command> = {
+  ledger: {
+    args: '<new file>',
+    help: 'write the labels that the next scoring starts from',
+    run: (scoring, [file]) => {
+      if (file === undefined) throw new Usage('ledger needs the file to write');
+      writeFileSync(file, `${JSON.stringify(nextLedger(readSitting(scoring)), null, 1)}\n`, { flag: 'wx' });
+      say(`written: ${file}`);
+      return 0;
+    },
+  },
+  'unseen-layout': {
+    args: '',
+    help: 'lay out the unseen sites, judged for truth only',
+    run: (scoring) => {
+      for (const [site, kinds] of Object.entries(layOutUnseen(scoring))) say(`${site}: ${Object.keys(kinds).length} rows`);
+      return 0;
+    },
+  },
+  'unseen-score': {
+    args: '',
+    help: 'check every seal, then print what the reviewers said of the unseen sites',
+    run: (scoring) => {
+      const figures = scoreUnseen(scoring);
+      writeFileSync(join(scoring.folder, 'lead', 'figures.json'), `${JSON.stringify(figures, null, 1)}\n`);
+      say(printedUnseen(figures));
+      return 0;
+    },
+  },
+};
+
+const COMMANDS: Record<string, Command> = { ...RUNNING, ...JUDGING, ...LATER };
+const MOST_ARGS: Record<string, number> = { check: 1, seal: 1, score: 0, layout: 0, ledger: 1, 'unseen-layout': 0, 'unseen-score': 0, accept: 2, freeze: 1 };
+
 const usage = (): string =>
-  ['usage: node bench/bench.ts <command> <folder> [arguments]', 'The folder is the private folder of one scoring; it holds scoring.json. The steps are in bench/README.md.', '', ...Object.entries(COMMANDS).map(([name, c]) => `  ${`${name} <folder> ${c.args}`.trimEnd().padEnd(44)} ${c.help}`)].join('\n');
+  ['usage: node bench/bench.ts <command> <folder> [arguments]', 'The folder is the private folder of one scoring; it holds scoring.json. The steps are in bench/README.md.', '', ...Object.entries(COMMANDS).map(([name, c]) => `  ${`${name} <folder> ${c.args}`.trimEnd().padEnd(46)} ${c.help}`)].join('\n');
 
 async function main([name, folder, ...args]: string[]): Promise<number> {
   if (name === undefined || name === '--help' || name === 'help') throw new Usage(usage());
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) throw new Usage(`unknown command ${JSON.stringify(name)}\n${usage()}`);
   if (folder === undefined) throw new Usage(`${name} needs the private folder of the scoring`);
+  const extra = args[MOST_ARGS[name] ?? Infinity];
+  if (extra !== undefined) throw new Usage(`${name} takes no ${JSON.stringify(extra)}`);
   return command.run(readScoring(folder), args);
 }
 

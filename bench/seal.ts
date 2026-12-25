@@ -12,10 +12,13 @@ export function filesUnder(folder: string): string[] {
 
 const digest = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-/** Writes the hash of every file under `folder`, in the form `shasum -a 256 -c` reads. Never twice. */
-export function seal(folder: string, sealFile: string): string[] {
+type Wanted = (file: string) => boolean;
+const all: Wanted = () => true;
+
+/** Writes the hash of every (wanted) file under `folder`, in the form `shasum -a 256 -c` reads. Never twice. */
+export function seal(folder: string, sealFile: string, wanted: Wanted = all): string[] {
   if (existsSync(sealFile)) throw new Error(`${sealFile} exists: a seal is never written again`);
-  const files = filesUnder(folder);
+  const files = filesUnder(folder).filter(wanted);
   if (files.length === 0) throw new Error(`${folder} holds no file to seal`);
   const lines = files.map((file) => `${digest(join(folder, file))}  ${file}`);
   writeFileSync(sealFile, `${lines.join('\n')}\n`, { flag: 'wx' });
@@ -23,12 +26,12 @@ export function seal(folder: string, sealFile: string): string[] {
 }
 
 /** What no longer fits the seal, one line each; empty when it holds. */
-export function brokenSeals(folder: string, sealFile: string): string[] {
+export function brokenSeals(folder: string, sealFile: string, wanted: Wanted = all): string[] {
   if (!existsSync(sealFile)) return [`there is no seal ${basename(sealFile)}`];
   const sealed = new Map(
     readFileSync(sealFile, 'utf8').split('\n').filter((line) => line !== '').map((line) => [line.slice(66).replace(/^\.\//, ''), line.slice(0, 64)] as const),
   );
-  const now = new Set(existsSync(folder) ? filesUnder(folder) : []);
+  const now = new Set(existsSync(folder) ? filesUnder(folder).filter(wanted) : []);
   const broken = [...sealed].flatMap(([file, hash]) => (!now.has(file) ? [`${file} is gone`] : digest(join(folder, file)) !== hash ? [`${file} changed`] : []));
   return [...broken, ...[...now].filter((file) => !sealed.has(file)).map((file) => `${file} is new`)];
 }

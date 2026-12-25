@@ -21,8 +21,9 @@ describe('readScoring', () => {
 
   it.each([
     ['an unknown key', { ...SCORING, reviewer: 'A' }, 'scoring.json: unknown key "reviewer"; accepted: rubric, sites, repeats, builds, hide, lists, ledger'],
-    ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, routes, exclude'],
+    ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, baseURL, routes, exclude'],
     ['another rubric', { ...SCORING, rubric: 2 }, 'rubric 2 is not the rubric of these scripts (1)'],
+    ['a start that is no address', { ...SCORING, sites: [{ id: 'alpha', url: 'file:///etc', routes: [] }] }, 'sites[0].url: "file:///etc" is not an http address'],
     ['no site', { ...SCORING, sites: [] }, 'sites: at least one is needed'],
     ['a site twice', { ...SCORING, sites: [SCORING.sites[0], SCORING.sites[0]] }, 'sites: "alpha" stands twice'],
     ['a site id that leaves the folder', { ...SCORING, sites: [{ id: '../alpha', url: 'https://alpha.example/', routes: [] }] }, 'sites[0].id: "../alpha" is not made of a-z, 0-9 and -'],

@@ -121,6 +121,36 @@ describe('bench', () => {
     expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining(`beta: the build after has ${crawls} finished crawls; the two that count are needed`) });
   });
 
+  it('writes the labels that the next sitting starts from, once', async () => {
+    const folder = sitting();
+    const next = join(folder, 'next-ledger.json');
+    expect(await bench('ledger', folder, next)).toMatchObject({ code: 1, err: expect.stringContaining('the seal "material" does not hold') });
+    await sealAll(folder);
+    expect(await bench('ledger', folder, next)).toMatchObject({ code: 0 });
+    expect(JSON.parse(readFileSync(next, 'utf8')).A).toEqual([
+      { site: 'alpha', groupKey: 'key-b987', label: 'trivial', defect: 1 },
+      { site: 'alpha', groupKey: 'key-b990', label: 'real', defect: 1001 },
+    ]);
+    expect(await bench('ledger', folder, next)).toMatchObject({ code: 1, err: expect.stringContaining('EEXIST') });
+  });
+
+  it('runs a build on a site and gives back its exit code', async () => {
+    const folder = sitting();
+    put(folder, 'tools/b990/node_modules/smokejumper/dist/cli.js', 'console.log(process.argv.slice(4).join(" ")); process.exit(3);');
+    expect(await bench('tool', folder, 'alpha', 'after', 'review', '--max-pages', '8')).toMatchObject({ code: 3, out: expect.stringContaining('exit 3') });
+    expect(readFileSync(join(folder, 'runs/alpha/b990/last-review.out'), 'utf8')).toBe('review --max-pages 8\n');
+  });
+
+  it.each([
+    [['crawl', 'between'], 'build: "between" is not known; accepted: before, after'],
+    [['crawl', 'after', 'gamma'], 'site: "gamma" is not known; accepted: alpha, beta'],
+    [['tool', 'alpha', 'after'], 'tool needs a command of smokejumper'],
+    [['ledger'], 'ledger needs the file to write'],
+    [['score', 'now'], 'score takes no "now"'],
+  ])('refuses %j', async ([command, ...args], message) => {
+    expect(await bench(command!, sitting(), ...args)).toMatchObject({ code: 2, err: expect.stringContaining(message) });
+  });
+
   it('refuses to seal labels that are not complete, and says what is missing', async () => {
     const folder = sitting();
     put(folder, 'labels/B/beta.json', { ...labels(false), pool: [] });

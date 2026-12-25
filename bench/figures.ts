@@ -62,6 +62,16 @@ export function labelTable(data: ScoringData, who: Reviewer): { labels: Map<stri
   return { labels, controls };
 }
 
+/** What the next sitting starts from: the first label of every problem stays, new ones are added. */
+export function nextLedger(data: Pick<ScoringData, 'sites' | 'reviewers' | 'key' | 'ledger'>): Record<Reviewer, Known[]> {
+  const next = (who: Reviewer): Known[] => {
+    const known = new Set(data.ledger[who].map((k) => `${k.site} ${k.groupKey}`));
+    const added = data.sites.flatMap((site) => data.reviewers[who].sites[site]!.rows.map(({ id, label, defect }): Known => ({ site, groupKey: data.key.rows[site]![id]!, label, defect })));
+    return [...data.ledger[who], ...added.filter((k) => !known.has(`${k.site} ${k.groupKey}`))];
+  };
+  return { A: next('A'), B: next('B') };
+}
+
 const goneId = (site: string, list: List, item: string): string => `${site} ${list} ${item}`;
 
 /** Everything one reviewer's labels say, for any set of sites. */

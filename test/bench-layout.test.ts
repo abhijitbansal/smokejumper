@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readScoring } from '../bench/config';
 import type { Key } from '../bench/figures';
 import { layOut } from '../bench/layout';
+import { freeze } from '../bench/run';
 import { brokenSeals, filesUnder } from '../bench/seal';
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 
@@ -52,8 +53,12 @@ function prepared(): string {
   return folder;
 }
 
+const frozen = (folder: string): string => {
+  for (const role of ['before', 'after'] as const) freeze(readScoring(folder), role);
+  return folder;
+};
 const laidOut = (): string => {
-  const folder = prepared();
+  const folder = frozen(prepared());
   layOut(readScoring(folder), 'a seed');
   return folder;
 };
@@ -104,6 +109,7 @@ describe('layOut', () => {
   ])('refuses %s, and leaves nothing half made', (_, change, message) => {
     const folder = prepared();
     change(folder);
+    frozen(folder);
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
     expect(existsSync(join(folder, 'review'))).toBe(false);
     expect(existsSync(join(folder, 'lead'))).toBe(false);
@@ -112,7 +118,16 @@ describe('layOut', () => {
   it('names the file and the word when something still tells the build', () => {
     const folder = prepared();
     put(folder, 'lists/beta-A.md', '- A1. seen in b987\n');
+    frozen(folder);
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow('beta/blind-A.md still says b987');
+  });
+
+  it('refuses answers that are not frozen, or changed since', () => {
+    const folder = prepared();
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('the answers of the site agents are not frozen: there is no seal frozen-before.sha256, there is no seal frozen-after.sha256');
+    frozen(folder);
+    put(folder, 'runs/beta/b990/friction.md', '- added later\n');
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('not frozen: beta/b990/friction.md changed');
   });
 
   it('never runs twice', () => {
