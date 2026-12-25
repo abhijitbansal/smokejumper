@@ -165,6 +165,11 @@ describe('renderShareCopy', () => {
     expect(copy).toContain(`data-sc="${BOXED}"><img loading="lazy" alt="/products at 375 px: a box round the element" data-sc-img="${BOXED}"></a>`);
   });
 
+  it('says nothing in the place of a missing icon of the site, which is decoration', () => {
+    const page = '<p>before<img class="site-icon" src="screenshots/site-icon.png" alt="" width="24" height="24">after</p>';
+    expect(renderShareCopy(`<html><head></head><body>${page}</body></html>`, parts())).toContain('<p>beforeafter</p>');
+  });
+
   it('says not in this copy at each place that has no file', () => {
     const copy = renderShareCopy(renderHtml(run()), parts());
     const text = textOf(markup(copy));

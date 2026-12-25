@@ -180,6 +180,8 @@ export function shareElement(path: string, type: string, base64: string, gzip = 
 function gone(attributes: string, inner: string): string {
   const width = attribute(attributes, 'data-w');
   const alt = attribute(inner, 'alt');
+  // a picture with no words, such as the icon of the site, is decoration: nothing is said in its place
+  if (inner.startsWith('<img') && alt === '') return '';
   const text = inner.startsWith('<img') ? `${WORDS.pictureNotHere} ${alt ?? ''}` : `${inner} ${WORDS.notHere}`;
   return `<span class="nic"${width === undefined ? '' : ` data-w="${width}"`}>${text}</span>`;
 }

@@ -351,8 +351,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
       spyApi.mockRestore();
     }
     expect(contexts).toEqual(Array.from({ length: 3 }, () => ({ ignoreHTTPSErrors: true }))); // the page pass, the drawing of the icon and the flows pass
-    // one more than the link probes: the request for the icon
-    expect(apis).toEqual(Array.from({ length: probeContexts + 1 }, () => ({ ignoreHTTPSErrors: true })));
+    expect(apis).toEqual(Array.from({ length: probeContexts }, () => ({ ignoreHTTPSErrors: true })));
   });
 
   it('a trace records no header value or password in its context options (the requests it sent are in its network log, which docs/config.md says)', async () => {

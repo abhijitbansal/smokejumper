@@ -27,12 +27,24 @@ function innermost(found: readonly PlacedText[]): PlaceBox | undefined {
   return boxes.every((box, i) => i === 0 || holds(box, boxes[i - 1] as PlaceBox)) ? boxes[0] : undefined;
 }
 
+/** Whether `text` holds `wanted` as words of its own: `Pro` is not in `Products`. */
+function holdsWords(text: string, wanted: string): boolean {
+  const isLetter = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
+    const end = at + wanted.length;
+    if (!(isLetter(text[at - 1]) && isLetter(wanted[0])) && !(isLetter(text[end]) && isLetter(wanted.at(-1)))) return true;
+  }
+  return false;
+}
+
 /** The one place of `at` on a page: the text itself first, then the piece of text it is part of, then the sentence. */
 export function boxOf(at: string, places: PagePlaces): PlaceBox | string {
   if (places.capped === true) return 'the page holds too much text to look through';
   const wanted = plain(at);
   const texts = places.texts.map((t) => ({ ...t, text: plain(t.text) }));
-  const part = wanted.length < MIN_PART ? [] : texts.filter((t) => t.text !== wanted && t.text.includes(wanted));
+  const part = wanted.length < MIN_PART ? [] : texts.filter((t) => t.text !== wanted && holdsWords(t.text, wanted));
+  const isWhole = texts.some((t) => t.text === wanted);
+  if (!isWhole && places.unread === true) return 'no text of the page is this one alone, and the page shows a frame or a drawing whose words are not read';
   for (const found of [texts.filter((t) => t.text === wanted), part.filter((t) => t.whole !== true), part]) {
     if (found.length === 0) continue;
     const box = innermost(found);
@@ -61,7 +73,7 @@ function placeIn(picture: PlacedPicture, box: PlaceBox): StoredReviewPlace {
 
 /** The page passes a finding is about: those of a picture it names, else those of its route, address and width, the narrowest first. */
 function passesOf(f: ReviewFinding, report: Report, named: ReadonlySet<string>): Report['pages'] {
-  const own = report.pages.filter((p) => p.kind === 'page' && p.route === f.route && p.snapshot !== undefined && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
+  const own = report.pages.filter((p) => p.kind === 'page' && p.route === f.route && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
   const pictured = own.filter((p) => [p.screenshot, p.screenshotFull, ...(p.screenshotParts ?? [])].some((path) => path !== undefined && named.has(path)));
   return [...(pictured.length > 0 ? pictured : own)].sort((a, b) => a.viewport - b.viewport);
 }
@@ -69,10 +81,10 @@ function passesOf(f: ReviewFinding, report: Report, named: ReadonlySet<string>):
 /** Reads the places of the page passes of a run, each file once. */
 export function placer(runDir: string, report: Report): (f: ReviewFinding) => Promise<Placed | undefined> {
   const byName = pagePicturesByName(report);
-  const read = new Map<string, Promise<PagePlaces | undefined>>();
-  const placesOf = (snapshot: string): Promise<PagePlaces | undefined> => {
+  const read = new Map<string, Promise<PagePlaces | 'none' | 'broken'>>();
+  const placesOf = (snapshot: string): Promise<PagePlaces | 'none' | 'broken'> => {
     const file = placesFileOf(snapshot);
-    const text = read.get(file) ?? readRunFile(runDir, file).then((json) => pagePlacesSchema.parse(JSON.parse(json))).catch(() => undefined);
+    const text = read.get(file) ?? readRunFile(runDir, file).then((json) => pagePlacesSchema.parse(JSON.parse(json))).catch((e: unknown) => ((e as NodeJS.ErrnoException).code === 'ENOENT' ? ('none' as const) : ('broken' as const)));
     read.set(file, text);
     return text;
   };
@@ -84,8 +96,12 @@ export function placer(runDir: string, report: Report): (f: ReviewFinding) => Pr
     if (new Set(passes.map((p) => p.url)).size > 1) return { whyNot: 'the route has several addresses, and the finding names none' };
     let whyNot = 'this run did not record where the texts of the page stand';
     for (const pass of passes) {
-      const places = await placesOf(pass.snapshot as string);
-      if (places === undefined) continue;
+      const places = pass.snapshot === undefined ? 'none' : await placesOf(pass.snapshot);
+      if (places === 'none') continue;
+      if (places === 'broken') {
+        whyNot = `${placesFileOf(pass.snapshot as string)} cannot be read`;
+        continue;
+      }
       const box = boxOf(f.at, places);
       const picture = typeof box === 'string' ? undefined : pictureOf(box, places.pictures, named);
       if (typeof box !== 'string' && picture !== undefined) return { place: placeIn(picture, box) };

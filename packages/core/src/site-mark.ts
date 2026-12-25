@@ -6,9 +6,12 @@
  */
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { request as pwRequest } from 'playwright';
-import { isDestructivePath } from './destructive-paths';
-import { apiContextOptions, httpContextOptions } from './http-access';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { hasListedQuery, type HttpOptions } from '@smokejumper/spec';
+import { destructiveRoute } from './destructive-paths';
+import { hashQueryListed } from './hash-page';
+import { httpContextOptions } from './http-access';
 import { bounded, ReadTimeout, type PagePassState } from './page-pass-state';
 import { showHiddenCharacters } from './page-text';
 import { redactText } from './redact';
@@ -51,14 +54,15 @@ const isDrawnLarge = ({ sizes }: IconLink): boolean => /\bany\b/i.test(sizes) ||
  * The one address the icon is read from: a picture inside the page, or an address of the page's own origin that the run may
  * request; one of 32 px or more first, then the first of the page, then `/favicon.ico`.
  */
-export function iconSource(links: readonly IconLink[], pageUrl: string, isSkipped: (pathname: string) => boolean): string | undefined {
-  const { origin } = new URL(pageUrl);
+export function iconSource(links: readonly IconLink[], pageUrl: string, isSkipped: (url: URL) => boolean): string | undefined {
+  // a password in the address of the page is not one that the page wrote
+  const base = Object.assign(new URL(pageUrl), { username: '', password: '' });
   const allowed = (href: string): string | undefined => {
     if (/^data:image\//i.test(href)) return href;
-    if (!URL.canParse(href, pageUrl)) return undefined;
-    const url = new URL(href, pageUrl);
-    if (url.origin !== origin || url.username !== '' || url.password !== '') return undefined;
-    return isSkipped(url.pathname) || isDestructivePath(url.pathname) ? undefined : url.href;
+    if (!URL.canParse(href, base.href)) return undefined;
+    const url = new URL(href, base.href);
+    if (url.origin !== base.origin || url.username !== '' || url.password !== '') return undefined;
+    return isSkipped(url) || destructiveRoute(url) !== undefined ? undefined : url.href;
   };
   const named = [...links.filter(isDrawnLarge), ...links.filter((link) => !isDrawnLarge(link) && link.sizes === ''), ...links];
   for (const { href } of [...named, { href: '/favicon.ico' }]) {
@@ -68,13 +72,25 @@ export function iconSource(links: readonly IconLink[], pageUrl: string, isSkippe
   return undefined;
 }
 
+/** Whether a text is an SVG: `<svg` after nothing but a declaration, comments and a doctype. One pass, so no text makes it slow. */
+function opensSvg(text: string): boolean {
+  let rest = text.replace(/^\ufeff/, '').trimStart();
+  for (;;) {
+    const end = rest.startsWith('<!--') ? '-->' : /^<(?:\?xml|!doctype svg)/i.test(rest) ? '>' : undefined;
+    if (end === undefined) return /^<svg[\s/>]/i.test(rest);
+    const at = rest.indexOf(end);
+    if (at < 0) return false;
+    rest = rest.slice(at + end.length).trimStart();
+  }
+}
+
 const SIGNATURES: ReadonlyArray<readonly [type: string, starts: (bytes: Buffer) => boolean]> = [
   ['image/png', (b) => b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'],
   ['image/jpeg', (b) => b.subarray(0, 3).toString('hex') === 'ffd8ff'],
   ['image/gif', (b) => /^GIF8[79]a/.test(b.toString('latin1', 0, 6))],
   ['image/webp', (b) => /^RIFF[\s\S]{4}WEBP/.test(b.toString('latin1', 0, 12))],
   ['image/x-icon', (b) => b.subarray(0, 4).toString('hex') === '00000100'],
-  ['image/svg+xml', (b) => /^\ufeff?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!doctype svg[^>]*>\s*)*<svg[\s/>]/i.test(b.toString('utf8', 0, 4000))],
+  ['image/svg+xml', (b) => opensSvg(b.toString('utf8', 0, 4000))],
 ];
 
 /** The kind of a picture as its bytes say it: a server also answers an icon with its error page. */
@@ -92,7 +108,7 @@ export async function readSite(st: PagePassState): Promise<SiteRead | undefined>
           return JSON.stringify({
             title: String(document.title).slice(0, maxText),
             tagline: String(document.querySelector('meta[name="description" i]')?.getAttribute('content') ?? '').slice(0, maxText),
-            icons: links.map((link) => ({ href: link.getAttribute('href') ?? '', sizes: (link.getAttribute('sizes') ?? '').slice(0, 100) })).filter((link) => link.href !== '' && link.href.length <= maxHref),
+            icons: links.map((link) => ({ href: String((link as HTMLLinkElement).href ?? ''), sizes: (link.getAttribute('sizes') ?? '').slice(0, 100) })).filter((link) => link.href !== '' && link.href.length <= maxHref),
           });
         },
         [MAX_READ, MAX_LINKS, MAX_HREF] as const,
@@ -102,7 +118,7 @@ export async function readSite(st: PagePassState): Promise<SiteRead | undefined>
     const said = JSON.parse(String(read)) as { title?: unknown; tagline?: unknown; icons?: unknown };
     const title = siteText(said.title, MAX_TITLE, input.scrub);
     const tagline = siteText(said.tagline, MAX_TAGLINE, input.scrub);
-    const icons = (Array.isArray(said.icons) ? said.icons : []).filter((link): link is IconLink => typeof link?.href === 'string' && typeof link?.sizes === 'string');
+    const icons = (Array.isArray(said.icons) ? said.icons : []).filter((link): link is IconLink => typeof link?.href === 'string' && link.href.length <= MAX_HREF && typeof link?.sizes === 'string');
     return { ...(title === undefined ? {} : { title }), ...(tagline === undefined ? {} : { tagline }), icons: icons.slice(0, MAX_LINKS) };
   } catch (e) {
     // a page that is stuck is closed, as `readAppVersion` does; the words are an extra, so nothing is said of it
@@ -111,22 +127,53 @@ export async function readSite(st: PagePassState): Promise<SiteRead | undefined>
   }
 }
 
-/** The bytes at `source`: no redirect is followed, no cookie is sent, and only `http` of the config goes with it. */
-async function iconBytes(st: PagePassState, source: string, timeout: number): Promise<Buffer | undefined> {
-  if (source.startsWith('data:') || source.startsWith('DATA:')) {
-    const comma = source.indexOf(',');
-    if (comma < 0) return undefined;
-    const body = source.slice(comma + 1);
-    return /;base64$/i.test(source.slice(0, comma)) ? Buffer.from(body, 'base64') : Buffer.from(decodeURIComponent(body));
-  }
-  const api = await pwRequest.newContext(apiContextOptions(st.input.http, st.origin));
-  try {
-    const answer = await api.get(source, { maxRedirects: 0, timeout });
-    return answer.ok() ? await answer.body() : undefined;
-  } finally {
-    await api.dispose();
-  }
+/** The bytes of a picture inside the page. */
+function inlineBytes(source: string): Buffer | undefined {
+  const comma = source.indexOf(',');
+  if (comma < 0) return undefined;
+  const body = source.slice(comma + 1);
+  return /;base64$/i.test(source.slice(0, comma)) ? Buffer.from(body, 'base64') : Buffer.from(decodeURIComponent(body));
 }
+
+/**
+ * The bytes at `source`: no redirect is followed, no cookie is sent, and only `http` of the config goes with it. Read with the
+ * client of Node and not of the browser library, which unpacks an answer whole before its size is known: this one stops at the
+ * limit, and takes no packed answer.
+ */
+async function askedBytes(source: string, http: HttpOptions | undefined, timeout: number): Promise<Buffer | undefined> {
+  const url = new URL(source);
+  const { username, password } = http?.credentials ?? {};
+  const headers = {
+    accept: 'image/*', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; smokejumper)',
+    ...(username === undefined ? {} : { authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` }),
+    ...http?.headers,
+  };
+  const ask = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = ask(url, { headers, agent: false, signal: AbortSignal.timeout(timeout), ...(http?.ignoreHTTPSErrors === true ? { rejectUnauthorized: false } : {}) }, (answer) => {
+      const stop = (): void => {
+        resolve(undefined);
+        request.destroy();
+      };
+      const { statusCode = 0, headers: said } = answer;
+      if (statusCode < 200 || statusCode > 299 || (said['content-encoding'] ?? 'identity') !== 'identity') return stop();
+      const parts: Buffer[] = [];
+      let size = 0;
+      answer.on('data', (part: Buffer) => {
+        size += part.length;
+        if (size > MAX_ICON_BYTES) stop();
+        else parts.push(part);
+      });
+      answer.on('end', () => resolve(Buffer.concat(parts)));
+      answer.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+const iconBytes = async (st: PagePassState, source: string, timeout: number): Promise<Buffer | undefined> =>
+  /^data:/i.test(source) ? inlineBytes(source) : askedBytes(source, st.input.http, timeout);
 
 /** Whether a decoded picture shows anything. Runs in the page; one the browser does not let it read counts as shown. */
 async function isVisible(node: Element): Promise<boolean> {
@@ -166,7 +213,8 @@ async function drawIcon(st: PagePassState, bytes: Buffer, type: string, timeout:
 async function takeIcon(st: PagePassState, icons: readonly IconLink[]): Promise<string | undefined> {
   const timeout = st.input.timeouts?.iconMs ?? ICON_MS;
   const work = async (): Promise<string | undefined> => {
-    const source = iconSource(icons, st.input.url, st.isSkippedPath);
+    const listed = st.input.excludeQuery ?? [];
+    const source = iconSource(icons, st.input.url, (url) => st.isSkippedPath(url.pathname) || hasListedQuery(url, listed) || hashQueryListed(url, listed));
     const bytes = source === undefined ? undefined : await iconBytes(st, source, timeout);
     const type = bytes === undefined || bytes.length > MAX_ICON_BYTES ? undefined : imageTypeOf(bytes);
     if (bytes === undefined || type === undefined) return undefined;

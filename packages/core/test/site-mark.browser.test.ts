@@ -1,6 +1,7 @@
 /** What a run keeps of the site it looked at (D543): its icon as a picture the tool drew, its title and its tagline. */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
@@ -118,8 +119,10 @@ describe('the site mark of a page pass', () => {
     ['a missing file', respond.status(404)],
     ['a broken picture', respond.text(200, '\u0089PNG no', 'image/png')],
     ['an SVG that is none', svg('<svg><oops')],
+    ['a picture of more than 1 MB', svg(`${SVG}<!--${'x'.repeat(1_100_000)}-->`)],
+    ['a packed answer, whose size is not known before it is unpacked', (_req, res) => void res.writeHead(200, { 'content-encoding': 'gzip' }).end(gzipSync(SVG))],
     ['a picture that shows nothing', svg('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')],
-  ])('keeps the words and has no icon for %s, with no warning', async (_what, handler) => {
+  ] satisfies Array<[string, RouteHandler]>)('keeps the words and has no icon for %s, with no warning', async (_what, handler) => {
     const { result, icon } = await pass({ '/': respond.html(head('<link rel="icon" href="/fav.svg">')), '/fav.svg': handler });
     expect(result.site).toEqual({ title: 'Acme Shop', tagline: 'Tools for <b>small</b> teams.' });
     expect(icon).toBeUndefined();
@@ -130,6 +133,13 @@ describe('the site mark of a page pass', () => {
     const { result } = await pass({ '/': respond.html(head('<link rel="icon" href="/fav.svg">')), '/fav.svg': () => undefined }, { timeouts: { networkIdleMs: 1500, settleMs: 50, iconMs: 300 } });
     expect(result.site).toEqual({ title: 'Acme Shop', tagline: 'Tools for <b>small</b> teams.' });
     expect(result.warnings).toEqual([]);
+  });
+
+  it('asks no address that an entry of `crawl.excludeQuery` names, and reads one relative to the base of the page', async () => {
+    const acts = await pass({ '/': respond.html(head('<link rel="icon" href="/?action=delete">')) }, { excludeQuery: ['action'] });
+    expect(acts.asked.map((r) => r.url)).toEqual(['/', '/favicon.ico']);
+    const based = await pass({ '/': respond.html(head('<base href="/static/"><link rel="icon" href="fav.svg">')), '/static/fav.svg': svg() });
+    expect(based.result.site?.icon).toBe('screenshots/site-icon.png');
   });
 
   it('takes the usual address, a PNG and an icon inside the page', async () => {

@@ -25,7 +25,7 @@ function siteIcon(icon: string | undefined): string {
 function siteWords({ title, tagline }: NonNullable<Report['run']['site']>): string {
   const said = [title, tagline].filter((words) => words !== undefined && words !== '').map((words) => `“${words}”`);
   if (said.length === 0) return '';
-  return `\n<p class="site" data-part="site" title="${e(said.join(' '))}">${said.map((words) => `<span>${e(words)}</span>`).join(' ')}</p>`;
+  return `\n<p class="site" data-part="site" title="${e(said.join(' '))}">${said.map((words) => `<bdi>${e(words)}</bdi>`).join(' ')}</p>`;
 }
 
 /**

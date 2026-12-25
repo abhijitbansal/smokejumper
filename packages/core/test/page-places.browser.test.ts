@@ -95,7 +95,7 @@ describe('the places of the texts of a page', () => {
     const boxOf = (text: string) => texts.find((t) => t.text === text)?.box;
     expect(boxOf('$12 / month')?.x).toBeGreaterThan(boxOf('Pro plan')?.x as number);
     expect(boxOf('$12 / month')?.width).toBeLessThan(150);
-    expect(texts.filter((t) => t.whole).map((t) => t.text)).toEqual(['Read the terms first']);
+    expect(texts.filter((t) => t.whole).map((t) => t.text)).toEqual(['Pro plan $12 / month', 'Read the terms first']);
   });
 
   it('leaves out what no picture shows, and gives no box to what is cut off', async () => {
@@ -104,7 +104,33 @@ describe('the places of the texts of a page', () => {
         '<span style="position:absolute;width:1px;height:1px;overflow:hidden">Reader only</span><p style="position:absolute;left:-9999px">Far left</p>' +
         '<div style="width:200px;height:30px;overflow:hidden;white-space:nowrap"><span style="display:inline-block;width:190px">Slide one</span><span style="display:inline-block;width:190px">Slide two</span></div><script>var x = "Code";</script>',
     );
-    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Seen', true], ['Slide one', true], ['Slide two', false]]);
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Seen', true], ['Slide one', true], ['Slide two', false], ['Slide oneSlide two', false]]);
+  });
+
+  it('has the text a field, a list and a placeholder show, and not what a filled field hides or a password', async () => {
+    const { texts } = await placesOf('<input value="kim@shop.test" placeholder="Mail"><input placeholder="Name"><input type="password" value="hunter2"><select><option>EUR</option><option selected>USD</option></select><textarea>Notes</textarea>');
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['kim@shop.test', true], ['Name', true], ['USD', true], ['Notes', true]]);
+  });
+
+  it('gives no box to what lies under something else, and one to what a see-through link lies over', async () => {
+    const over = (style: string, tag = 'div') => `<div style="position:relative;width:200px;height:40px"><span>${tag === 'a' ? 'Under a link' : 'Under a dialog'}</span><${tag} style="position:absolute;inset:0;${style}"></${tag}></div>`;
+    const { texts } = await placesOf(over('background:#fff') + over('', 'a'));
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Under a dialog', false], ['Under a link', true]]);
+  });
+
+  it('gives no box to what `capture.hide` leaves out of the pictures', async () => {
+    const { texts } = await placesOf('<h1>Shop</h1><div class="chat"><b>Chat with us</b></div>', { hide: ['.chat'] });
+    expect(texts.map((t) => [t.text, t.box !== undefined])).toEqual([['Shop', true], ['Chat with us', false]]);
+  });
+
+  it('says that a page shows a frame, whose words are not in the list', async () => {
+    expect((await placesOf('<h1>Shop</h1><iframe srcdoc="<p>USD</p>"></iframe>')).unread).toBe(true);
+    expect((await placesOf('<h1>Shop</h1>')).unread).toBeUndefined();
+  });
+
+  it('is not held up by a page that changes the measure of an element', async () => {
+    const { texts } = await placesOf("<p id='t'>Trap</p><script>document.getElementById('t').getBoundingClientRect = () => { for (;;) {} };</script>");
+    expect(texts.map((t) => t.text)).toEqual(['Trap']);
   });
 
   it('has no box for a text that moves while the page is pictured', async () => {
@@ -118,6 +144,9 @@ describe('the places of the texts of a page', () => {
     const said = JSON.stringify(texts);
     expect(said).not.toContain('hunter2');
     expect(said).toContain('for REDACTED');
+    const split = JSON.stringify((await placesOf('<code>ghp_<wbr>aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5</code>')).texts);
+    expect(split).toContain('REDACTED');
+    expect(split).not.toContain('aB3dE5');
   });
 
   it('lists only the first screen for a page that scrolls inside a box, and says when a page holds too much', async () => {

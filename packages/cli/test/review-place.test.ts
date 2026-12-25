@@ -36,6 +36,18 @@ describe('boxOf: the one place of a text', () => {
     expect(boxOf('read the terms', sentence)).toEqual(box(0, 0, 150));
   });
 
+  it('finds a part by whole words only', () => {
+    expect(boxOf('Pro', page({ text: 'Products', box: box(0, 0) }))).toBe('the page has no such text');
+    expect(boxOf('Pro', page({ text: 'Products', box: box(0, 0) }, { text: 'Go Pro today', box: box(0, 50) }))).toEqual(box(0, 50));
+    expect(boxOf('$12', page({ text: 'from $12', box: box(0, 0) }))).toEqual(box(0, 0));
+  });
+
+  it('takes no longer text on a page with a frame, which may hold the text itself', () => {
+    const framed = { ...page({ text: 'All prices in USD', box: box(0, 0) }), unread: true as const };
+    expect(boxOf('USD', framed)).toContain('a frame or a drawing');
+    expect(boxOf('All prices in USD', framed)).toEqual(box(0, 0));
+  });
+
   it('does not look for a text of one or two letters inside others', () => {
     expect(boxOf('x', page({ text: 'Next', box: box(0, 0) }))).toBe('the page has no such text');
   });
@@ -96,6 +108,12 @@ describe('review --ingest and the place of a finding', () => {
 
   it('does not guess the address of a route with several', async () => {
     const run = report([pg('/pricing', 375, { screenshotFull: WHOLE }), pg('/pricing', 1440, { url: 'http://localhost:3100/pricing?b' })]);
+    expect((await ingest([said('Pricng that scales')], { run })).stored[0]?.place).toBeUndefined();
+  });
+
+  it('counts an address whose page text is missing, too', async () => {
+    const { snapshot: _none, ...second } = pg('/pricing', 375, { url: 'http://localhost:3100/pricing?b' });
+    const run = report([pg('/pricing', 375, { screenshotFull: WHOLE }), second]);
     expect((await ingest([said('Pricng that scales')], { run })).stored[0]?.place).toBeUndefined();
   });
 

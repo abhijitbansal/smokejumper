@@ -35,10 +35,21 @@ describe('iconSource: the one address the icon of a site is asked at', () => {
   });
 
   it('asks no path the run leaves out, and no address with user info', () => {
-    const skipped = (path: string): boolean => path.startsWith('/logout') || path === '/favicon.ico';
+    const skipped = ({ pathname }: URL): boolean => pathname.startsWith('/logout') || pathname === '/favicon.ico';
     expect(iconSource([{ href: '/logout?icon=1', sizes: '' }], PAGE, skipped)).toBeUndefined();
     expect(iconSource([{ href: 'https://ann:pw@shop.test/fav.png', sizes: '' }], PAGE, skipped)).toBeUndefined();
     expect(iconSource([{ href: '/ok.png', sizes: '' }], PAGE, skipped)).toBe('https://shop.test/ok.png'); // control
+  });
+});
+
+describe('iconSource: an address that may act', () => {
+  it('is not asked, whatever its path', () => {
+    const listed = (url: URL): boolean => url.searchParams.has('action');
+    expect(iconSource([{ href: '/?action=delete', sizes: '' }], PAGE, listed)).toBe('https://shop.test/favicon.ico');
+  });
+
+  it('is found for a site with the password in its own address, and does not carry it', () => {
+    expect(iconSource([], 'https://ann:pw@shop.test/', never)).toBe('https://shop.test/favicon.ico');
   });
 });
 
@@ -50,6 +61,7 @@ describe('imageTypeOf: the kind of a picture from its first bytes, never from wh
     ['webp', Buffer.from('RIFF0000WEBPVP8 '), 'image/webp'],
     ['ico', Buffer.from('0000010001001010', 'hex'), 'image/x-icon'],
     ['svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml'],
+    ['svg behind many comments', Buffer.from(`${'<!---->'.repeat(500)}<svg/>`), 'image/svg+xml'],
     ['svg behind a declaration and a comment', Buffer.from('\ufeff<?xml version="1.0"?>\n<!-- logo -->\n<svg/>'), 'image/svg+xml'],
   ])('knows %s', (_what, bytes, type) => {
     expect(imageTypeOf(bytes)).toBe(type);
@@ -60,6 +72,8 @@ describe('imageTypeOf: the kind of a picture from its first bytes, never from wh
     ['a sign-in page of one line', '<html><svg/></html>'],
     ['text', 'not found'],
     ['nothing', ''],
+    ['a comment that does not end', '<!-- <svg/>'],
+    ['comments and no picture (it took hours when each could be read in two ways)', `${'<!---->'.repeat(500)}x`],
   ])('does not take %s for a picture', (_what, text) => {
     expect(imageTypeOf(Buffer.from(text))).toBeUndefined();
   });

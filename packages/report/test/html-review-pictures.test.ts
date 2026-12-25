@@ -91,7 +91,7 @@ describe('the box round the fault of an AI finding (D545)', () => {
     const at = drawn(html);
     for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(at[side] - box[side]), side).toBeLessThan(1);
     expect(sources(html)).toEqual([place.picture]);
-    expect(textOf(html)).toContain('/a at 375 px, the whole page. The box is round “Pro plan”, the text the review names.');
+    expect(textOf(html)).toContain('/a at 375 px, the whole page. The place is “Pro plan”, the text the review names.');
   });
 
   it('comes before the other pictures the finding names, which are not marked', () => {

@@ -65,6 +65,15 @@ describe('report --zip and the other runs of the folder', () => {
   });
 });
 
+describe('report --zip and the places of the texts', () => {
+  it('leaves them at home and does not speak of them, and still names any other file of that folder', async () => {
+    const { cwd, zip } = await project({ ...SENT, 'snapshots/index@375.places.json': '{"texts":[]}', 'snapshots/other.json': '{}' });
+    const result = await cli(cwd, ['--zip']);
+    expect(result.stdout).toContain('not in it: snapshots/other.json\n');
+    expect((await filesIn(zip)).map((f) => f.name).filter((name) => name.includes('snapshots/'))).toEqual([inRun('snapshots/index@375.yml')]);
+  });
+});
+
 describe('report --zip', () => {
   it('writes the run into one zip in the current folder, under one folder named after the run, a clean file byte for byte', async () => {
     const { cwd, zip } = await project();
