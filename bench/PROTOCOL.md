@@ -78,5 +78,6 @@ They show whether the reports are true on sites that nobody tuned the tool to. T
 - Five sites that no earlier round, fixture, test or decision has used, one of each kind: a published list of faults, a large company, a public service, the documentation of a framework, a demo shop.
 - Per kind the candidates are written down in order before one is opened. The first is taken that was never crawled by us, needs no sign-in, lets any robot read its start page in robots.txt, and answers it with 200. None is dropped for what a crawl finds.
 - One crawl per site, robots.txt obeyed. The spec pack holds the first four routes of the crawl report.
+- A site that answers 429 on one or two links has not refused by the rule above, but it asked for fewer requests. It gets none after its crawl and spec pack: no journeys, no stage 2. Its crawl is judged like the others (`crawlOnly` in `scoring.json`), and the settlement names it (D548).
 - Two fresh reviewers label every must-fix problem, the drawn advice, every AI finding and every anomaly. Given are the shares that are real, each defect once beside it, the journeys that passed, refusals and incomplete pages.
 - The build is final before the first of these crawls. Nothing is tuned to what they show. A site used once is never unseen again.

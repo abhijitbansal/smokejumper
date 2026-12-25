@@ -13,6 +13,8 @@ export interface Site {
   /** the pages of the spec pack: the same for every build */
   routes: string[];
   exclude?: string[];
+  /** an unseen site that answered 429 on a link: it gets no further request, and its crawl is judged without journeys */
+  crawlOnly?: boolean;
 }
 
 export interface Build {
@@ -71,7 +73,7 @@ export function known(value: object, accepted: readonly string[], where: string)
 const twice = (values: readonly string[]): string | undefined => values.find((value, i) => values.indexOf(value) !== i);
 
 function siteOf(site: Site, where: string): Site {
-  known(site, ['id', 'url', 'baseURL', 'routes', 'exclude'], where);
+  known(site, ['id', 'url', 'baseURL', 'routes', 'exclude', 'crawlOnly'], where);
   if (typeof site.id !== 'string' || !/^[a-z0-9-]+$/.test(site.id)) throw new Error(`${where}.id: ${JSON.stringify(site.id)} is not made of a-z, 0-9 and -`);
   for (const key of ['url', 'baseURL'] as const) {
     const address = site[key];
@@ -79,6 +81,7 @@ function siteOf(site: Site, where: string): Site {
     if (address === undefined || !URL.canParse(address) || !/^https?:$/.test(new URL(address).protocol)) throw new Error(`${where}.${key}: ${JSON.stringify(address)} is not an http address`);
   }
   if (!Array.isArray(site.routes) || site.routes.some((route) => typeof route !== 'string' || !route.startsWith('/'))) throw new Error(`${where}.routes: a list of paths that start with / is needed`);
+  if (site.crawlOnly !== undefined && typeof site.crawlOnly !== 'boolean') throw new Error(`${where}.crawlOnly: true or false is needed`);
   return site;
 }
 
@@ -122,6 +125,8 @@ export function readScoring(folderArgument: string): Scoring {
   const after = buildOf(raw.builds.after, folder, 'builds.after');
   const before = raw.builds.before === undefined ? undefined : buildOf(raw.builds.before, folder, 'builds.before');
   if (before !== undefined && join(before.runs, before.folder) === join(after.runs, after.folder)) throw new Error('builds: before and after are the same folder');
+  const alone = before === undefined ? -1 : sites.findIndex((site) => site.crawlOnly);
+  if (alone >= 0) throw new Error(`sites[${alone}].crawlOnly: only an unseen site can be judged by its crawl alone`);
   const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, refuseGit(resolve(folder, raw[key]))]])));
   return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths };
 }

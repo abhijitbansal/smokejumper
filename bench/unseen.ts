@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { REVIEWERS, readJson, type Reviewer, type Scoring } from './config.ts';
+import { REVIEWERS, readJson, type Reviewer, type Scoring, type Site } from './config.ts';
 import { hiderOf, type RunFacts } from './hide.ts';
 import type { FindingLabel, Label, SiteLabels } from './labels.ts';
 import { inPlace, KINDS, putBriefs, putEvidence, refuseTells, reviewedRun, withPictures, write } from './layout.ts';
@@ -17,8 +17,8 @@ export const FINDING_KINDS = ['must fix', 'advice', 'AI finding', 'anomaly'] as 
 export type FindingKind = (typeof FINDING_KINDS)[number];
 type Kinds = Record<string, FindingKind>;
 
-function putSite(scoring: Scoring, id: string, review: string, random: Random): Kinds {
-  const runs = KINDS.map((kind) => reviewedRun(scoring, id, 'after', kind));
+function putSite(scoring: Scoring, { id, crawlOnly }: Site, review: string, random: Random): Kinds {
+  const runs = KINDS.filter(({ kind }) => kind === 'full' || !crawlOnly).map((kind) => reviewedRun(scoring, id, 'after', kind));
   const { folder, repeat } = scoring.builds.after;
   const hider = hiderOf(runs.map((run) => run.report as RunFacts), scoring.hide, [folder, repeat]);
   const crawl = runs[0]!;
@@ -40,7 +40,7 @@ export function layOutUnseen(scoring: Scoring, seed: string = randomUUID()): Rec
   return inPlace(scoring, (work) => {
     const random = randomOf(seed);
     const review = join(work, 'review');
-    const kinds = Object.fromEntries(scoring.sites.map(({ id }) => [id, putSite(scoring, id, review, random)]));
+    const kinds = Object.fromEntries(scoring.sites.map((site) => [site.id, putSite(scoring, site, review, random)]));
     putBriefs(scoring, review, { 'BRIEF.md': 'reviewer-unseen.md' });
     write(join(work, 'lead', 'sealed', 'key.json'), { seed, kinds });
     return kinds;

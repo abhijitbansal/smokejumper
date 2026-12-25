@@ -49,6 +49,13 @@ describe('crawlSite', () => {
     expect(list).toEqual([60_000]);
     expect(readFileSync(join(s.folder, 'runs/alpha/b990/smokejumper.config.yaml'), 'utf8')).toBe('baseURL: https://alpha.example\nconcurrency: 2\nrunIdHost: false\ncrawl:\n  maxPages: 12\nbudget:\n  maxMinutes: 20\n');
   });
+  it('sends no request to a site that is judged by its crawl alone, and still answers the site agent', async () => {
+    const s = scoring();
+    s.sites[0]!.crawlOnly = true;
+    await expect(tool(s, 'alpha', 'after', ['run', '--run-id', 'specrun'])).rejects.toThrow('alpha is judged by its crawl alone');
+    expect(existsSync(join(s.folder, 'runs/alpha/b990/calls.txt'))).toBe(false);
+    expect(await tool(s, 'alpha', 'after', ['review', 'x'])).toBe(0);
+  });
   it('writes the paths a site keeps out into the config', async () => {
     const s = scoring();
     s.sites[0]!.exclude = ['/api/**'];

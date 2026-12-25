@@ -49,7 +49,7 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 11. **Score.** `node bench/bench.ts score P`. It refuses while the second answers are missing, and prints them beside the score. The figures are also in `P/lead/figures.json`.
 12. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
 
-The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`.
+The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`. When a link answered 429, write `"crawlOnly": true` beside the site before its journeys: it gets no further request, and its crawl is judged alone.
 
 ## Prompts
 

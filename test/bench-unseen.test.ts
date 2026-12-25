@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readScoring, type Scoring } from '../bench/config';
@@ -43,6 +43,20 @@ describe('the unseen sites', () => {
     expect(readFileSync(join(scoring.folder, 'review/alpha/pool.json'), 'utf8')).not.toMatch(/9\.9\.0|2027-01-02/);
     expect(readFileSync(join(scoring.folder, 'review/BRIEF.md'), 'utf8')).toContain('alpha, beta');
     expect(readFileSync(join(scoring.folder, 'review/alpha/evidence/journeys/snapshots/p.txt'), 'utf8')).toBe('x');
+  });
+
+  it('judges the crawl alone of a site that got no further request', () => {
+    const scoring = prepared();
+    const beta = join(scoring.folder, 'runs/beta/b990/.smokejumper/runs/specrun');
+    rmSync(beta, { recursive: true });
+    rmSync(join(scoring.folder, 'frozen-after.sha256'));
+    freeze(scoring, 'after');
+    expect(() => layOutUnseen(scoring, 'seed')).toThrow('beta: the build after has no reviewed journeys');
+    const marked: Scoring = { ...scoring, sites: scoring.sites.map((site) => (site.id === 'beta' ? { ...site, crawlOnly: true } : site)) };
+    layOutUnseen(marked, 'seed');
+    const titles = (site: string): string[] => read<{ ai: Array<{ title: string }> }>(scoring, `review/${site}/pool.json`).ai.map((row) => row.title).sort();
+    expect([titles('alpha'), titles('beta')]).toEqual([['full', 'specrun'], ['full']]);
+    expect(existsSync(join(scoring.folder, 'review/beta/evidence/journeys'))).toBe(false);
   });
 
   it('stops when a pool still names the build', () => {

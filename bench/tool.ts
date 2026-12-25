@@ -26,6 +26,7 @@ export const TAKE_OUT = 'Take it out of scoring.json (README.md, step 2)';
 
 export function refuseRefused(scoring: Scoring, site: string): void {
   if (hasRefused(scoring, site)) throw new Error(`${site} refused before: it gets no further request. ${TAKE_OUT}`);
+  if (scoring.sites.some(({ id, crawlOnly }) => id === site && crawlOnly)) throw new Error(`${site} is judged by its crawl alone: it gets no further request`);
 }
 
 const opensPages = (args: readonly string[]): boolean => !['review', 'analyze', 'compare', 'history', 'report', 'runs', 'spec'].includes(args[0]!) && !(args[0] === 'plan' && args.includes('--ingest'));
