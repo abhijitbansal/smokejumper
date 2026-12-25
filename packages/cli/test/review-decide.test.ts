@@ -45,6 +45,29 @@ describe('`same` of an answer', () => {
   });
 });
 
+describe('the widths of findings that `same` joins', () => {
+  const at = (viewport: number | undefined, detail: string) => finding({ viewport, detail });
+  const joined = (...members: ReturnType<typeof finding>[]) => {
+    const result = merge(part('answer.json', { findings: members, same: [members.map((_, i) => `answer.json#${i}`)] }));
+    return result.ok ? result.answer.findings[0] : result.errors;
+  };
+
+  it('are none when they are all of the run', () => {
+    expect(joined(at(375, 'Cut.'), at(1440, 'Cut.'))).not.toHaveProperty('viewport');
+  });
+
+  it('are named in the detail when they are some of the run', () => {
+    const result = mergeAnswers([part('answer.json', { findings: [at(375, 'Cut.'), at(768, 'Cut.')], same: [['answer.json#0', 'answer.json#1']] })], {
+      context: { routes: ['/a'], widths: [375, 768, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [], known: [],
+    });
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ viewport: 375, detail: 'Cut. Seen at 375 and 768 px.' })]);
+  });
+
+  it('stay when all have the same one (control)', () => {
+    expect(joined(at(375, 'Cut.'), at(375, 'Cut.'))).toMatchObject({ viewport: 375, detail: 'Cut.' });
+  });
+});
+
 describe('`leaveOut` of an answer', () => {
   it('leaves the finding out and says which and why', () => {
     const result = merge(part('answer.json', { leaveOut: [{ finding: 'one.json#1', why: 'the menu opens on hover' }] }), part('one.json', { findings: [PRICE, OTHER] }));
@@ -65,6 +88,11 @@ describe('a repeat found by the tool after a decision', () => {
 });
 
 describe('a decision that names no finding, or one twice, is refused', () => {
+  it.each([[{ same: [['answer.json#0', 'visual-answer-1.json#0']] }], [{ leaveOut: [{ finding: 'answer.json#0', why: 'w' }] }]])('one of a picture job, which may not decide: %j', (rest) => {
+    const result = merge(part('answer.json', { findings: [PRICE] }), part('visual-answer-1.json', { findings: [TOTAL], ...rest }));
+    expect(findingsOf(result)).toEqual([`visual-answer-1.json: ${Object.keys(rest)[0]}: only the file of the whole review may decide about findings; put it into answer.json`]);
+  });
+
   const one = part('one.json', { findings: [PRICE, TOTAL] });
   it.each([
     ['a file that is not there', { same: [['one.json#0', 'three.json#0']] }, 'answer.json: same[0][1]: "three.json#0" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
@@ -145,7 +173,7 @@ describe('review --ingest --check', () => {
     expect(check.stdout).toContain('the files are valid: 1 finding would be attached; nothing was written');
     const { code, stderr } = await review(r.cwd, [r.dir, '--ingest', file]);
     expect(code).toBe(0);
-    expect(stderr).toBe(`joined 2 findings into "One" (/pricing), as ${basename(file)} says: also on /about\nleft out ${basename(file)} findings[2] "Three" (/about): it is meant so\n`);
+    expect(stderr).toBe(`joined 2 findings into "One" (/pricing), as ${basename(file)} says: also on /about; of ${basename(file)}#0 "One", ${basename(file)}#1 "Two"\nleft out ${basename(file)} findings[2] "Three" (/about): it is meant so\n`);
     const stored = JSON.parse(await r.stored()).review;
     expect(stored.findings.map((f: { title: string }) => f.title)).toEqual(['One']);
     expect(Object.keys(stored)).not.toEqual(expect.arrayContaining(['same']));

@@ -22,7 +22,8 @@ const named = ({ title, route }: ReviewFinding): string => `${JSON.stringify(tit
 export function decisionLines({ decided }: Merged): string[] {
   const joins = (decided?.joins ?? []).map(({ into, members, by, isShortened }) => {
     const pages = into.alsoOn === undefined ? '' : `: also on ${pagesSaid(into.alsoOn)}`;
-    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}${isShortened ? '; the words of the others did not fit and are left out' : ''}`;
+    const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
+    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? '; the words of the others did not fit and are left out' : ''}`;
   });
   const left = (decided?.leftOut ?? []).map(({ file, index, finding, why }) => `left out ${file} findings[${index}] ${named(finding)}: ${why}`);
   return [...joins, ...left].map(plainLine);

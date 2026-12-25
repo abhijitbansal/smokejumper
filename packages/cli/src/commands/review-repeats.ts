@@ -260,7 +260,7 @@ function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: re
   );
 }
 
-const listed = (words: ReadonlyArray<string | number>): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+export const listed = (words: ReadonlyArray<string | number>): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /** The longest detail a finding may hold (`reviewAnswerSchema`). */
 export const MAX_DETAIL = 1000;

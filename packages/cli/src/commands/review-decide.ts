@@ -6,7 +6,8 @@
 import type { ReviewAnswer, ReviewFinding } from '@smokejumper/core';
 import { alone, asOne, otherPages } from './review-join';
 import type { Placed } from './review-repeats';
-import { SEVERITY_RANK } from './review-repeats';
+import { listed, MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
+import { isVisualAnswerName } from './review-visual';
 
 export interface DecidedJoin {
   /** the finding that stands for the group */
@@ -66,19 +67,33 @@ function lookUp(files: readonly AnswerFile[]): { targetOf: (path: string, ref: s
   return { targetOf, errors };
 }
 
-/** The members as one finding: the first leads, with the highest level of all and the pages of all. */
-function folded(members: readonly ReviewFinding[]): { finding: ReviewFinding; isShortened: boolean } {
+/** The width of a joined finding: none when its members were seen at all of the run, else the first one's, and the detail names them. */
+function withWidths(finding: ReviewFinding, members: readonly ReviewFinding[], widths: readonly number[]): ReviewFinding {
+  if (finding.viewport === undefined || members.every((f) => f.viewport === finding.viewport)) return finding;
+  const at = new Set(members.flatMap((f) => (f.viewport === undefined ? widths : [f.viewport])));
+  if (widths.every((w) => at.has(w))) {
+    const { viewport: _one, ...everywhere } = finding;
+    return everywhere;
+  }
+  const said = ` Seen at ${listed([...at].sort((x, y) => x - y))} px.`;
+  const own = [...sentence(finding.detail)];
+  const room = MAX_DETAIL - said.length;
+  return { ...finding, detail: `${own.length <= room ? own.join('') : `${own.slice(0, room - 1).join('')}…`}${said}` };
+}
+
+/** The members as one finding: the first leads, with the highest level of all, the pages of all and the widths of all. */
+function folded(members: readonly ReviewFinding[], widths: readonly number[]): { finding: ReviewFinding; isShortened: boolean } {
   const [first, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
   const severity = members.reduce((top, f) => (SEVERITY_RANK[f.severity] > SEVERITY_RANK[top] ? f.severity : top), first.severity);
   const lead = { ...first, severity };
   const whole = asOne([lead, ...others]);
-  if (whole !== undefined) return { finding: whole, isShortened: false };
+  if (whole !== undefined) return { finding: withWidths(whole, members, widths), isShortened: false };
   const pages = otherPages(members);
-  return { finding: pages.length === 0 ? lead : alone({ ...lead, alsoOn: pages }), isShortened: true };
+  return { finding: withWidths(pages.length === 0 ? lead : alone({ ...lead, alsoOn: pages }), members, widths), isShortened: true };
 }
 
 /** The findings of the files with the decisions of every answer carried out, or what is wrong with the decisions. */
-export function applyDecisions(files: readonly AnswerFile[]): { ok: true; files: DecidedFile[]; decided: Decided } | { ok: false; errors: string[] } {
+export function applyDecisions(files: readonly AnswerFile[], widths: readonly number[]): { ok: true; files: DecidedFile[]; decided: Decided } | { ok: false; errors: string[] } {
   const { targetOf, errors } = lookUp(files);
   const findingAt = ({ at, index }: Target): ReviewFinding => files[at]?.answer.findings[index] as ReviewFinding;
   const placed = (target: Target): Placed => ({ file: files[target.at]?.file as string, index: target.index, finding: findingAt(target) });
@@ -86,11 +101,15 @@ export function applyDecisions(files: readonly AnswerFile[]): { ok: true; files:
   const leads = files.map(() => new Map<number, ReviewFinding>());
   const decided: Decided = { joins: [], leftOut: [] };
   for (const { file: by, answer } of files) {
+    // a picture job sees its own pages only, and their words are not to be trusted with the findings of others
+    const refused = isVisualAnswerName(by) ? (['same', 'leaveOut'] as const).filter((key) => answer[key] !== undefined) : [];
+    errors.push(...refused.map((key) => `${by}: ${key}: only the file of the whole review may decide about findings; put it into answer.json`));
+    if (refused.length > 0) continue;
     for (const [g, refs] of (answer.same ?? []).entries()) {
       const targets = refs.map((ref, i) => targetOf(`same[${g}][${i}]`, ref, by)).filter((t) => t !== undefined);
       const [first, ...others] = targets;
       if (first === undefined || targets.length < refs.length) continue;
-      const { finding, isShortened } = folded(targets.map(findingAt));
+      const { finding, isShortened } = folded(targets.map(findingAt), widths);
       leads[first.at]?.set(first.index, finding);
       for (const other of others) gone[other.at]?.add(other.index);
       decided.joins.push({ into: finding, members: targets.map(placed), by, isShortened });
