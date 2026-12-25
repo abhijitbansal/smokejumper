@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { a11yShape, boxShape, findingId,fingerprint, groupKey, pageScrollShape, SEVERITY_RANK } from './findings';
+import { a11yShape, boxShape, findingId, fingerprint, groupKey, ownPageShape, pageScrollShape, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { isCheckId } from './pass-warnings';
@@ -187,6 +187,13 @@ function evidenceOfGroup(first: Raw, group: RunOutcome['findings']): Evidence {
   return byWidth.size === 0 ? first.evidence : { ...first.evidence, pictures: [...byWidth.values()].slice(0, MAX_FINDING_PICTURES) };
 }
 
+/** What of a raw finding names its fix, for the checks where that is not the target itself. */
+function shapeOfRaw(raw: Raw): string | null {
+  if (raw.checkId === 'a11y') return a11yShape(raw);
+  if (raw.checkId === 'console') return ownPageShape(raw);
+  return raw.checkId === 'layout' && ruleOf(raw) === 'covered' ? boxShape(raw.target) : null;
+}
+
 /** One finding for the raws that share a fingerprint: the status, the representative raw and the best severity. */
 function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>): Finding {
   const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
@@ -207,13 +214,13 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     first.severity,
   );
   const rule = ruleOf(first);
-  const covers = first.checkId === 'layout' && rule === 'covered';
   // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
   const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.target, r.details)).find((shape) => shape !== null) : undefined;
-  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : (scrolls ?? first.target), rule);
-  // 0.4.0 keyed an a11y finding (D433), and a page that scrolls sideways (D457), by its own target: an `ignore` entry or a
-  // report of that time names that key
-  const oldKey = first.checkId === 'a11y' || scrolls !== undefined ? groupKey(first.checkId, first.target, rule) : key;
+  const shape = shapeOfRaw(first) ?? scrolls ?? first.target;
+  const key = groupKey(first.checkId, shape, rule);
+  // an earlier version keyed an a11y finding (D433), a page that scrolls sideways (D457) and a console message that names its
+  // page (D527) by its own target: an `ignore` entry or a report of that time names that key
+  const oldKey = first.checkId === 'layout' ? key : groupKey(first.checkId, first.target, rule);
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,
