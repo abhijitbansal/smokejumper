@@ -2,7 +2,7 @@
  * `report --zip` (D416): one zip of a run, to send. The folder is input (D270): only the files and folders named here go in, no
  * symbolic link is followed, every text file goes through the mask on the way in, and `report.html` and the copy are drawn again in
  * memory from the redacted `report.json`, not taken from the folder. Nothing in the run folder is changed. Everything else is named
- * as left out.
+ * as left out, but for the places of the texts, which serve this machine alone.
  */
 import { randomUUID } from 'node:crypto';
 import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';

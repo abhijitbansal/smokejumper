@@ -27,7 +27,7 @@ export interface FindingRowMember {
   text: string;
   /** set when this member gets no Ignore button */
   off?: true;
-  /** set when this member is ignored and its card is not */
+  /** set when this member is ignored; its card is ignored only when all of them are */
   sup?: true;
   /** set for a member past the ones the card renders: what the script writes for it */
   far?: { sizes: string; message: string; url: string; selector: string };

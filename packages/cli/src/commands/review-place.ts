@@ -95,7 +95,7 @@ export function placer(runDir: string, report: Report): (f: ReviewFinding) => Pr
     const passes = passesOf(f, report, named);
     // one route with several addresses, and no word on which: the text may be right on one and the fault on another
     if (new Set(passes.map((p) => p.url)).size > 1) return { whyNot: 'the route has several addresses, and the finding names none' };
-    let whyNot = 'this run did not record where the texts of the page stand';
+    let whyNot = 'this run folder does not hold where the texts of the page stand';
     for (const pass of passes) {
       const places = pass.snapshot === undefined ? 'none' : await placesOf(pass.snapshot);
       if (places === 'none') continue;
