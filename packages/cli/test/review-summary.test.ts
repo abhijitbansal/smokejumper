@@ -185,6 +185,7 @@ describe('a count in a bullet', () => {
     // the third problem is one of the AI review, which has no level
     ['2 should-fix problems.', '"2 should-fix problems": this bullet names 1 Should fix problem'],
     ['3 of the 9 problems.', '"3 of the 9 problems": this run has 5 problems'],
+    ['It breaks 4 articles.', '"4" is in none of the findings this bullet names; write it as the finding does, or leave it out'],
     ['It takes 1300 ms.', '"1300" is in none of the findings this bullet names; write it as the finding does, or leave it out'],
     ['It costs 40% of sales.', '"40" is in none of the findings this bullet names; write it as the finding does, or leave it out'],
   ])('is wrong: %s', (text, error) => {
@@ -195,6 +196,12 @@ describe('a count in a bullet', () => {
     const hashed = code('77bbbbbbbbb1', { message: 'No label', fingerprint: `a88b${'0'.repeat(60)}`, groupKey: 'c99d', evidence: { screenshot: 'screenshots/66.png' } });
     const errors = errorsOf([FIRST, bullet('77, 88, 99 and 66.', hashed.id), REST[1]!], {}, [MUST, hashed, CODE[2]!]);
     expect(errors.map((e) => /"(\d+)"/.exec(e)?.[1])).toEqual(['77', '88', '99', '66']);
+  });
+
+  it('is right under any noun when it is the number of problems or pages', () => {
+    // one code finding and two AI findings, on three pages: no text holds a 3
+    expect(second('It breaks 3 articles.', ID.cart, 'answer.json#0', 'answer.json#1')).toEqual([]);
+    expect(second('It breaks 4 articles.', ID.cart, 'answer.json#0', 'answer.json#1')).toHaveLength(1);
   });
 
   it('counts a card once, however many of its findings are named', () => {

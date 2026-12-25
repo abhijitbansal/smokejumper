@@ -90,7 +90,8 @@ function factsOf(cards: readonly FindingGroup[], reviewed: readonly ReviewFindin
     allProblems,
     allPages,
     texts: [...members.flatMap(wordsOf), ...reviewed.flatMap(leavesOf)],
-    counts: [members.length],
+    // "3 articles" for three pages: a count of what it names is true under any noun
+    counts: [members.length, cards.length + reviewed.length, pages.length],
   };
 }
 
