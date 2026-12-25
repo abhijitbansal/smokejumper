@@ -36,6 +36,7 @@
   "disableTypeChecks": "packages/**/*.ts",
   "ignorePatterns": [
     ".claude",
+    ".scratch",
     ".cursor",
     ".git",
     ".vitest",
