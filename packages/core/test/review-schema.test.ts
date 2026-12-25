@@ -220,8 +220,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question and a `gone` entry
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(7);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry and one of `leaveOut`
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(8);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });

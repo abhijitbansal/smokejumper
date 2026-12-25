@@ -24,6 +24,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--with-traces': 'consent',
   '--force': 'consent',
   '--dry-run': 'consent',
+  '--check': 'consent',
   '--prune': 'consent',
   '--global': 'consent',
   '--no-spec-refresh': 'consent',

@@ -1,0 +1,153 @@
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { mergeAnswers } from '../src/commands/review-merge';
+import { pg, project, report, review } from './review-shared';
+
+// The agent that reviews reads every answer file, so it can say which findings are one and which are none. The tool only
+// carries that out: it joins nothing more by itself.
+
+const finding = (over: Record<string, unknown> = {}) => ({ route: '/a', viewport: 375, category: 'layout', severity: 'low', confidence: 'high', title: 'The price is cut', detail: 'The price ends early.', evidence: 'e', loss: 'l', ...over });
+const part = (file: string, rest: Record<string, unknown>) => ({ file, rest: { reviewer: {}, findings: [], ...rest }, specUpdates: undefined });
+const merge = (...parts: ReturnType<typeof part>[]) =>
+  mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [], known: [] });
+const findingsOf = (result: ReturnType<typeof merge>) => (result.ok ? result.answer.findings : result.errors);
+
+const PRICE = finding();
+const TOTAL = finding({ route: '/b', severity: 'high', title: 'Totals do not fit', detail: 'The total runs out of its box.' });
+const OTHER = finding({ route: '/c', title: 'The menu is empty', detail: 'No entry is shown.' });
+
+describe('`same` of an answer', () => {
+  it('makes one finding of those it lists: the first leads, with the highest level, every page and every text', () => {
+    const result = merge(part('answer.json', { same: [['one.json#0', 'two.json#0']] }), part('one.json', { findings: [PRICE] }), part('two.json', { findings: [TOTAL, OTHER] }));
+    expect(findingsOf(result)).toEqual([
+      expect.objectContaining({ route: '/a', title: 'The price is cut', severity: 'high', alsoOn: ['/b'], detail: 'The price ends early. On /b: The total runs out of its box.' }),
+      expect.objectContaining({ route: '/c', title: 'The menu is empty', severity: 'low' }),
+    ]);
+  });
+
+  it('leaves the findings apart without it (control)', () => {
+    expect(findingsOf(merge(part('one.json', { findings: [PRICE] }), part('two.json', { findings: [TOTAL, OTHER] })))).toHaveLength(3);
+  });
+
+  it('joins findings of one file, also when it is the only one', () => {
+    expect(findingsOf(merge(part('answer.json', { findings: [PRICE, OTHER, TOTAL], same: [['answer.json#2', 'answer.json#0']] })))).toEqual([
+      expect.objectContaining({ title: 'The menu is empty' }),
+      expect.objectContaining({ title: 'Totals do not fit', alsoOn: ['/a'] }),
+    ]);
+  });
+
+  it('keeps the first with every page when the texts do not fit in one', () => {
+    const long = (route: string) => finding({ route, title: `Title of ${route}`, detail: `${route} ${'x'.repeat(600)}` });
+    const result = merge(part('answer.json', { findings: [long('/a'), long('/b')], same: [['answer.json#0', 'answer.json#1']] }));
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'Title of /a', alsoOn: ['/b'], detail: `/a ${'x'.repeat(600)}. Also on: /b.` })]);
+    expect(result.ok && result.decided?.joins.map((j) => [j.into.title, j.members.length, j.isShortened])).toEqual([['Title of /a', 2, true]]);
+  });
+});
+
+describe('`leaveOut` of an answer', () => {
+  it('leaves the finding out and says which and why', () => {
+    const result = merge(part('answer.json', { leaveOut: [{ finding: 'one.json#1', why: 'the menu opens on hover' }] }), part('one.json', { findings: [PRICE, OTHER] }));
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'The price is cut' })]);
+    expect(result.ok && result.decided?.leftOut.map((l) => [l.file, l.index, l.finding.title, l.why])).toEqual([['one.json', 1, 'The menu is empty', 'the menu opens on hover']]);
+  });
+});
+
+describe('a repeat found by the tool after a decision', () => {
+  it('is named by its place in the file as written', () => {
+    const result = merge(
+      part('one.json', { findings: [OTHER, PRICE] }),
+      part('two.json', { findings: [TOTAL, PRICE] }),
+      part('answer.json', { leaveOut: [{ finding: 'one.json#0', why: 'w' }, { finding: 'two.json#0', why: 'w' }] }),
+    );
+    expect(result.dropped?.map((d) => [d.file, d.index, d.of?.file, d.of?.index])).toEqual([['two.json', 1, 'one.json', 1]]);
+  });
+});
+
+describe('a decision that names no finding, or one twice, is refused', () => {
+  const one = part('one.json', { findings: [PRICE, TOTAL] });
+  it.each([
+    ['a file that is not there', { same: [['one.json#0', 'three.json#0']] }, 'answer.json: same[0][1]: "three.json#0" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
+    ['a number too high', { leaveOut: [{ finding: 'one.json#2', why: 'w' }] }, 'answer.json: leaveOut[0].finding: "one.json#2" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
+    ['two groups', { same: [['one.json#0', 'one.json#1'], ['one.json#1', 'one.json#0']] }, 'answer.json: same[1][0]: "one.json#1" is named a second time; name a finding once'],
+    ['a group and the list of those left out', { same: [['one.json#0', 'one.json#1']], leaveOut: [{ finding: 'one.json#0', why: 'w' }] }, 'answer.json: leaveOut[0].finding: "one.json#0" is named a second time; name a finding once'],
+  ])('%s', (_name, rest, error) => {
+    expect((findingsOf(merge(part('answer.json', rest), one)) as string[])[0]).toBe(error);
+  });
+
+  it('a file name that two of the files have', () => {
+    expect(findingsOf(merge(part('x/one.json', { findings: [PRICE], same: [['one.json#0', 'two.json#0']] }), part('y/one.json', { findings: [OTHER] }), part('two.json', { findings: [TOTAL] })))).toEqual([
+      'one.json: same[0][0]: "one.json#0" could be of 2 files with this name; rename one',
+    ]);
+  });
+});
+
+describe('review --ingest --check', () => {
+  async function run() {
+    const p = await project(report([pg('/pricing', 375), pg('/pricing', 1440), pg('/about', 375), pg('/about', 1440)]));
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+    await mkdir(join(p.dir, 'review'), { recursive: true });
+    const write = async (name: string, rest: Record<string, unknown>): Promise<string> => {
+      const file = join(p.dir, 'review', name);
+      await writeFile(file, JSON.stringify({ reviewer: {}, findings: [], ...rest }));
+      return file;
+    };
+    return { ...p, write, stored: () => readFile(join(p.dir, 'report.json'), 'utf8') };
+  }
+  const on = (route: string, title: string, detail: string) => finding({ route, title, detail });
+
+  it('names each finding, the likely repeats and the count, and writes nothing', async () => {
+    const r = await run();
+    const first = await r.write('answer.json', { findings: [on('/pricing', 'The footer links touch each other', 'No room.'), on('/about', 'The page has no heading', 'It starts with text.')] });
+    const second = await r.write('visual-answer-1.json', { findings: [on('/about', 'Footer links touch each other on phones', 'Hard to tap.')] });
+    const before = await r.stored();
+    const { code, stdout, stderr } = await review(r.cwd, [r.dir, '--ingest', first, '--ingest', second, '--check']);
+    expect([code, stderr]).toEqual([0, '']);
+    expect(stdout.split('\n')).toEqual([
+      'answer.json#0  low  /pricing  The footer links touch each other',
+      'answer.json#1  low  /about  The page has no heading',
+      'visual-answer-1.json#0  low  /about  Footer links touch each other on phones',
+      '',
+      'may be one problem: answer.json#0, visual-answer-1.json#0',
+      '',
+      'answer.json: 2 findings (2 low)',
+      'visual-answer-1.json: 1 finding (1 low)',
+      'the files are valid: 3 findings would be attached; nothing was written',
+      '',
+    ]);
+    expect(await r.stored()).toBe(before);
+  });
+
+  it('exits 2 with the errors of an ingest, and writes nothing', async () => {
+    const r = await run();
+    const file = await r.write('answer.json', { findings: [on('/gone', 't', 'd')] });
+    const before = await r.stored();
+    const { code, stderr } = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
+    expect(code).toBe(2);
+    expect(stderr).toContain('findings[0].route: "/gone" is not a route of this run');
+    expect(await r.stored()).toBe(before);
+  });
+
+  it('exits 2 without --ingest', async () => {
+    const r = await run();
+    const { code, stderr } = await review(r.cwd, [r.dir, '--check']);
+    expect([code, stderr]).toEqual([2, 'error: --check needs --ingest <file>: it checks answer files\n']);
+  });
+
+  it('is what the ingest then does, and the ingest says what was decided', async () => {
+    const r = await run();
+    const file = await r.write('answer.json', {
+      findings: [on('/pricing', 'One', 'd1'), on('/about', 'Two', 'd2'), on('/about', 'Three', 'd3')],
+      same: [['answer.json#0', 'answer.json#1']],
+      leaveOut: [{ finding: 'answer.json#2', why: 'it is meant so' }],
+    });
+    const check = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
+    expect(check.stdout).toContain('the files are valid: 1 finding would be attached; nothing was written');
+    const { code, stderr } = await review(r.cwd, [r.dir, '--ingest', file]);
+    expect(code).toBe(0);
+    expect(stderr).toBe(`joined 2 findings into "One" (/pricing), as ${basename(file)} says: also on /about\nleft out ${basename(file)} findings[2] "Three" (/about): it is meant so\n`);
+    const stored = JSON.parse(await r.stored()).review;
+    expect(stored.findings.map((f: { title: string }) => f.title)).toEqual(['One']);
+    expect(Object.keys(stored)).not.toEqual(expect.arrayContaining(['same']));
+  });
+});

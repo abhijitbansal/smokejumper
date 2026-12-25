@@ -156,7 +156,9 @@ describe('the picture jobs of review', () => {
     expect(command).toBe(
       `smokejumper review '${dir}' --ingest '${at('answer.json')}' --ingest '${at('visual-answer-1.json')}' --ingest '${at('visual-answer-2.json')}' --ingest '${at('visual-answer-3.json')}'`,
     );
-    expect(md).toContain('Leave out the `--ingest` of a job you did not do.');
+    expect(md).toContain('leave out the `--ingest` of a job you did not do');
+    expect(md).toContain('Run the line below with ` --check` at its end.');
+    expect(md).toContain('add your decisions to `answer.json`; change no other answer file');
   });
 
   it('pack.md of one job names the one file', async () => {

@@ -30,7 +30,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   'logs show':
     'Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.',
   review:
-    'No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers; `--no-visual`; `--variants <n>`; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.',
+    'No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
   compare:

@@ -75,14 +75,14 @@ function theirsIn(field: (typeof TEXTS)[number], lead: ReviewFinding, others: re
 const counted = (n: number): string => `Also on ${n} more ${n === 1 ? 'page' : 'pages'}.`;
 
 /** The routes of the findings beside that of the first, each once. */
-const otherPages = (members: readonly ReviewFinding[]): string[] =>
+export const otherPages = (members: readonly ReviewFinding[]): string[] =>
   [...new Set(members.flatMap((f) => [f.route, ...(f.alsoOn ?? [])]))].filter((route) => route !== members[0]?.route).sort(byName);
 
 /**
  * The findings as one, the first of them leading: what the others say in a field stands behind what it says there, under
  * their pages, and the pages no part of the detail names follow it. `undefined` when that does not fit the schema.
  */
-function asOne(members: readonly ReviewFinding[]): ReviewFinding | undefined {
+export function asOne(members: readonly ReviewFinding[]): ReviewFinding | undefined {
   const [lead, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
   const { alsoOn: _own, ...finding } = { ...lead };
   const pages = otherPages(members);
@@ -105,7 +105,7 @@ function asOne(members: readonly ReviewFinding[]): ReviewFinding | undefined {
  * A finding by itself, its own `alsoOn` said in its detail. A reader of the detail alone must learn there are more pages,
  * so where there is no room for that the end of the detail gives way.
  */
-function alone(finding: ReviewFinding): ReviewFinding {
+export function alone(finding: ReviewFinding): ReviewFinding {
   const said = asOne([finding]);
   if (said !== undefined) return said;
   const pages = otherPages([finding]);
@@ -135,10 +135,14 @@ function folded(group: readonly ReviewFinding[]): Array<{ finding: ReviewFinding
   return [{ finding, members }, ...apart.map((left) => ({ finding: alone(left), members: [left] }))];
 }
 
-/** The findings with those of one fault on several pages joined, in the order of the first of each, and what was joined. */
-export function joinAcrossPages(findings: readonly ReviewFinding[]): { findings: ReviewFinding[]; joins: Join[] } {
+/**
+ * The findings with those of one fault on several pages joined, in the order of the first of each, and what was joined. Those
+ * of `settled` stay as they are: the reader already said what belongs to them.
+ */
+export function joinAcrossPages(findings: readonly ReviewFinding[], settled: ReadonlySet<ReviewFinding> = new Set()): { findings: ReviewFinding[]; joins: Join[] } {
   const groups = new Map<string, ReviewFinding[]>();
   for (const finding of findings) {
+    if (settled.has(finding)) continue;
     const key = keyOf(finding);
     const group = groups.get(key);
     if (group === undefined) groups.set(key, [finding]);
@@ -146,6 +150,7 @@ export function joinAcrossPages(findings: readonly ReviewFinding[]): { findings:
   }
   const place = new Map(findings.map((finding, i) => [finding, i]));
   const firstPlace = (members: readonly ReviewFinding[]): number => Math.min(...members.map((m) => place.get(m) as number));
-  const out = [...groups.values()].flatMap(folded).sort((a, b) => firstPlace(a.members) - firstPlace(b.members));
+  const asSettled = findings.filter((finding) => settled.has(finding)).map((finding) => ({ finding, members: [finding] }));
+  const out = [...[...groups.values()].flatMap(folded), ...asSettled].sort((a, b) => firstPlace(a.members) - firstPlace(b.members));
   return { findings: out.map((o) => o.finding), joins: out.filter((o) => o.members.length > 1).map((o) => ({ into: o.finding, joined: o.members.length })) };
 }

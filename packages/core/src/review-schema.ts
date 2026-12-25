@@ -15,6 +15,8 @@ export const MAX_VISUAL_QUESTION = 10;
 export const MAX_REVIEW_ANSWERS = 20_000;
 /** Known findings of earlier runs that one answer may call gone. */
 export const MAX_REVIEW_GONE = 500;
+/** The most groups of `same`, and the most findings of all files that `same` and `leaveOut` may name. */
+export const MAX_REVIEW_DECISIONS = 1000;
 
 /** The most other pages one finding may name: more than any pack holds. */
 export const MAX_REVIEW_ALSO_ON = 1000;
@@ -164,6 +166,12 @@ const APP_VERSION_MESSAGE = `must be ${APP_VERSION_RULE}`;
  */
 export const reviewGoneSchema = z.object({ route: z.string().min(1).max(500), title: z.string().min(1).max(600) }).strict();
 
+/** A finding of an answer file by its place: the name of the file and the number of the finding in it, from 0. */
+const reviewRefSchema = z.string().max(300).regex(/^[^#\n]+#\d{1,4}$/, 'must be a file name and the place of a finding, such as visual-answer-1.json#0');
+
+/** A finding of an answer file that the reviewer does not report, with the reason, which the ingest prints (D532). */
+export const reviewLeaveOutSchema = z.object({ finding: reviewRefSchema, why: z.string().min(1).max(300) }).strict();
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
@@ -173,6 +181,9 @@ export const reviewAnswerSchema = z
     answers: z.array(reviewVisualAnswerSchema).max(MAX_REVIEW_ANSWERS).optional(),
     appVersion: z.string({ error: APP_VERSION_MESSAGE }).regex(APP_VERSION_PATTERN, APP_VERSION_MESSAGE).optional(),
     gone: z.array(reviewGoneSchema).max(MAX_REVIEW_GONE).optional(),
+    /** Findings of the answer files that are one problem, the one to keep first (D532). Not stored. */
+    same: z.array(z.array(reviewRefSchema).min(2).max(MAX_REVIEW_DECISIONS)).max(MAX_REVIEW_DECISIONS).optional(),
+    leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
   })
   .strict();
 

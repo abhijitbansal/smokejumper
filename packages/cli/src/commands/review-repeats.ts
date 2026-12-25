@@ -325,21 +325,23 @@ function takenWords(before: ReturnType<typeof withRepeats>, after: ReturnType<ty
 /**
  * The findings of each file without what is already reported, and what was dropped. A finding is compared with the code
  * checks of the run and with the kept findings of the files before its own, never with another of its own file: one reader
- * that wrote two meant two. `widths` are the widths of the run.
+ * that wrote two meant two. `widths` are the widths of the run; `places` say where the findings stood in the file as
+ * written, when some were taken out, and `keptAt` where the kept ones did.
  */
 export function dropRepeats(
-  files: ReadonlyArray<{ name: string; findings: readonly ReviewFinding[] }>,
+  files: ReadonlyArray<{ name: string; findings: readonly ReviewFinding[]; places?: readonly number[] }>,
   code: readonly CodeFinding[],
   widths: readonly number[],
-): { kept: ReviewFinding[][]; dropped: Dropped[] } {
+): { kept: ReviewFinding[][]; keptAt: number[][]; dropped: Dropped[] } {
   const earlier: Placed[] = [];
   const dropped: Dropped[] = [];
   // the repeats dropped for a kept finding; a later file is still compared with that finding as it was written
   const repeated = new Map<Placed, ReviewFinding[]>();
   const whole = (of: Placed): ReturnType<typeof withRepeats> => withRepeats(of.finding, repeated.get(of) ?? [], widths);
-  const taken = files.map(({ name: file, findings }) => {
+  const taken = files.map(({ name: file, findings, places }) => {
     const own: Placed[] = [];
-    findings.forEach((finding, index) => {
+    findings.forEach((finding, i) => {
+      const index = places?.[i] ?? i;
       const check = checkThatHas(finding, code, widths);
       if (check !== undefined) return void dropped.push({ file, index, finding, reason: `repeats the code check ${check.source}: ${siteValue(check.message)}` });
       for (const of of earlier) {
@@ -359,5 +361,5 @@ export function dropRepeats(
     earlier.push(...own);
     return own;
   });
-  return { kept: taken.map((own) => own.map((placed) => whole(placed).finding)), dropped };
+  return { kept: taken.map((own) => own.map((placed) => whole(placed).finding)), keptAt: taken.map((own) => own.map((placed) => placed.index)), dropped };
 }
