@@ -1,14 +1,15 @@
+import { logNav } from '../changelog-content';
 import { configNav, howNav, nav, site } from '../content';
 import { tryNav } from '../try-content';
 import { SectionsMenu } from './SectionsMenu';
 
 /**
- * The top bar of the Try it and How it works pages: the same bar as the main page, built from plain links so the
+ * The top bar of the Try it, How it works and Changelog pages: the same bar as the main page, built from plain links so the
  * page needs no scroll engine and works with scripts off. Every link is relative, so it holds under /smokejumper/
  * on GitHub Pages and in a plain static folder.
  */
-export function PageNav({ current }: { current: 'try' | 'how' }) {
-  const here = (page: 'try' | 'how') => (current === page ? 'page' : undefined);
+export function PageNav({ current }: { current: 'try' | 'how' | 'log' }) {
+  const here = (page: 'try' | 'how' | 'log') => (current === page ? 'page' : undefined);
   return (
     <header className="nav">
       <a className="skip" href="#top">
@@ -30,9 +31,12 @@ export function PageNav({ current }: { current: 'try' | 'how' }) {
         landmark={tryNav.sections}
         links={nav.links}
         base={tryNav.home.href}
-        pages={[{ ...howNav, current: current === 'how' }, configNav]}
+        pages={[{ ...howNav, current: current === 'how' }, configNav, { ...logNav, current: current === 'log' }]}
       />
       <nav className="nav__end" aria-label={tryNav.pages}>
+        <a className="nav__ext nav__log" href={logNav.href} aria-current={here('log')}>
+          {logNav.label}
+        </a>
         <a className="nav__ext" href={site.repo} rel="noopener">
           {nav.github}
         </a>

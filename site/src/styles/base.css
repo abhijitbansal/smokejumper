@@ -385,6 +385,24 @@ code {
 .nav__ext + .nav__ext {
   margin-left: -0.3rem;
 }
+/* beside the version of the hero: what the release brought */
+.drop__log {
+  color: inherit;
+  text-underline-offset: 0.3em;
+}
+/* the Changelog link needs room: under 96 rem it is in the Sections menu, the install part and the version of the hero */
+.nav__log,
+.nav__log + .nav__ext {
+  margin-left: 0;
+}
+@media (max-width: 95.99rem) {
+  .nav__ext.nav__log {
+    display: none;
+  }
+}
+.nav__log[aria-current='page'] {
+  color: var(--text);
+}
 /* The page link: a real page of its own, so it reads as a pill with a status dot, apart from the section links. */
 .nav__try {
   display: inline-flex;

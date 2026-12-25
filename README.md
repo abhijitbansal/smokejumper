@@ -109,6 +109,21 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.6.0
+
+- **Score: 71 of 100, no better than 0.5.0,** which got 72 in the same sitting. We tuned on these nine sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **It finds fewer of the known problems there:** 57 of 100, 65 before. The AI review makes fewer suggestions, and more of them are useful: 67 of 100, 60 before.
+- **On four sites it had never seen,** 11 or 12 of 18 "Must fix" rows and 45 of 100 AI suggestions were real; 4 rows were false. A fifth site refused the browser and was wrongly called broken.
+- **New: a summary on top of the report.** After an AI review your agent writes what was found and what to do first. It can leave out or overstate a problem, so read the list too.
+- **New: see what a suggestion is about.** It shows its screenshot, with a box round the text when the tool is sure of the place.
+- **New:** each screenshot on the Routes tab names its screen width, counts are links to the findings, and one button opens the file to send.
+- **Fixed: one fault, one row.** A browser message that repeats on every page is one problem with its pages, and five or more dead links on the same page are one card.
+- **Fixed: false failures** from a report-only security policy, from another site's script or stylesheet that fails once and then loads, and from a row of cards that moves sideways while you scroll.
+- **Fixed: runs that hang.** A page that cannot be closed no longer holds the whole run, and a page that answers with nothing no longer waits 10 s.
+- **New: check a review before it is saved.** `smokejumper review --ingest <file> --check` writes nothing and shows findings that may be one problem.
+- **New: hide a cookie notice.** `capture.hide` in the config leaves boxes out of the full-page pictures. The checks still see them.
+- **Changed:** the AI review sees more of a long page on wide screens (12,000 px, 7,000 before) and holds as many pages as `--max-pages` says, the start page among them.
+
 ### 0.5.0
 
 - **Better than 0.4.0 on the same nine public sites:** "Must fix" went from 49 problems, about half of them false, to 15 with none false. The whole list went from 2,940 to 805.

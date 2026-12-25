@@ -18,6 +18,8 @@ const escapeHtml = (s) =>
 
 const { tryNav, tryMeta, tryCommandLines, tryPrompts, tryFooter } = await import('../src/try-content.ts');
 const { nav, site, howNav, captures } = await import('../src/content.ts');
+const { logMeta, logNav } = await import('../src/changelog-content.ts');
+const { inline, releases } = await import('../src/lib/changelog.ts');
 const { menuAfter } = await import('../src/lib/menu.ts');
 const { mayAutoplay } = await import('../src/lib/motion.ts');
 const how = await import('../src/how-content.ts');
@@ -102,9 +104,10 @@ if (!problems.length) {
   }
 
   checkHowPage(mainPage, tryPage, bundles);
+  checkChangelogPage(mainPage, tryPage);
 
   // A shared link shows a title, a text and a picture on all three pages.
-  for (const file of ['index.html', 'try.html', 'how.html']) if (existsSync(join(dist, file))) problems.push(...checkPreview(file, read(`dist/${file}`)));
+  for (const file of ['index.html', 'try.html', 'how.html', 'changelog.html']) if (existsSync(join(dist, file))) problems.push(...checkPreview(file, read(`dist/${file}`)));
   const picture = existsSync(join(dist, 'og.png')) ? pngSize(readFileSync(join(dist, 'og.png'))) : undefined;
   if (picture?.width !== SIZE.width || picture?.height !== SIZE.height) problems.push(`dist/og.png is missing or not a PNG of ${SIZE.width} x ${SIZE.height}`);
 
@@ -223,6 +226,29 @@ function checkHowPage(mainPage, tryPage, bundles) {
   }
   need(!/classList\.add\(['"]js['"]\)/.test(html), 'dist/how.html: an inline script adds the "js" class');
   need(existsSync(join(root, 'src/how-main.tsx')) && /classList\.add\(['"]js['"]\)/.test(read('src/how-main.tsx')), 'src/how-main.tsx does not add the "js" class itself');
+}
+
+/** The Changelog page: every release and every change of README.md is in the markup, and the other pages link to it. */
+function checkChangelogPage(mainPage, tryPage) {
+  const file = join(dist, 'changelog.html');
+  if (!existsSync(file)) return void problems.push('dist/changelog.html is missing: run npm run build first');
+  const html = readFileSync(file, 'utf8');
+  const need = (ok, text) => {
+    if (!ok) problems.push(`dist/changelog.html: ${text}`);
+  };
+  const found = releases(readFileSync(join(root, '..', 'README.md'), 'utf8'));
+  need(found[0]?.version === site.version, `the newest release of README.md is ${found[0]?.version}, not ${site.version} (content.ts)`);
+  for (const { version, groups } of found) {
+    need(html.includes(`id="v${version}"`), `no section for ${version}`);
+    for (const piece of groups.flatMap((g) => g.items).flatMap((i) => [...inline(i.lead), ...inline(i.text)])) {
+      need(html.includes(escapeHtml(piece.text)), `${version}: not in the markup: ${piece.text}`);
+    }
+  }
+  need(html.includes(`<title>${escapeHtml(logMeta.title)}</title>`), `<title> is not "${logMeta.title}"`);
+  need(new RegExp(`href="${logNav.href}"[^>]*aria-current="page"`).test(html), 'its own link lacks aria-current="page"');
+  need(/class="skip"[^>]*href="#top"|href="#top"[^>]*class="skip"/.test(html), 'no skip link to #top');
+  need(!/\b(?:href|src)="\/(?!\/)/.test(html), 'a root-absolute link');
+  need(tryPage.includes(`href="${logNav.href}"`) && mainPage.includes(`href="${logNav.href}"`), 'the Try it page or the <noscript> of the main page does not link to it');
 }
 
 if (problems.length) {

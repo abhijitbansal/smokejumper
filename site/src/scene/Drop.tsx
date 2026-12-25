@@ -1,3 +1,4 @@
+import { logNav } from '../changelog-content';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Headline } from '../components/Head';
 import { drop, hero } from '../content';
@@ -152,6 +153,9 @@ export function Drop() {
         <div ref={heroEl} className="drop__hero">
           <p className="eyebrow hero-in" style={{ '--i': 0 } as CSSProperties}>
             {hero.kicker}
+            <a className="drop__log" href={logNav.href}>
+              {logNav.whatsNew}
+            </a>
           </p>
           <Headline head={hero.title} as="h1" className="display hero-in" />
           <p className="lede hero-in" style={{ '--i': 2 } as CSSProperties}>

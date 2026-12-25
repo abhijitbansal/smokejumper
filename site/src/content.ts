@@ -1,6 +1,6 @@
 /**
  * Every word on the site lives in this file. Facts come from README.md, PRODUCT.md,
- * docs/cli.md, docs/analyze.md, docs/review.md, the 0.4.0 changeset and the 0.3 and 0.4 specs;
+ * docs/cli.md, docs/analyze.md, docs/review.md, the 0.4.0 and 0.6.0 changesets and the 0.3 and 0.4 specs;
  * nothing here is invented. Where a line is an illustration (a sample finding, a sample spec, a
  * chart), the page labels it so. Node loads this file as it is (scripts/check-commands.mjs and
  * check-build.mjs import it), so it has no value import of another file of src/.
@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.5.0',
+  version: '0.6.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -47,7 +47,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.5.0',
+  kicker: 'smokejumper 0.6.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -433,20 +433,20 @@ export const slash = {
 export const tested = {
   id: 'tested',
   kicker: 'Tested on real sites',
-  title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
-  body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, and the results as they came out.',
-  sameLabel: 'The same nine sites, 0.4.0 and then 0.5.0',
+  title: { a: 'Judged on thirteen ', em: 'public', b: ' sites.' } satisfies Head,
+  body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, what got worse, and the results as they came out.',
+  sameLabel: 'The same nine sites, 0.5.0 and then 0.6.0',
   same: [
-    { from: '49', to: '15', body: 'problems that must be fixed. About half of the 49 were false alarms. None of the 15 was.' },
-    { from: '2,940', to: '805', body: 'problems in the whole list. Most repeats of one problem are now one row.' },
+    { from: '65', to: '57', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got worse.' },
+    { from: '60', to: '67', body: 'of 100 suggestions of the AI review were useful. It makes fewer of them: about 415 now, 555 before. On sites it had never seen, 45 of 100 were real.' },
   ],
-  roundsLabel: 'The results of 0.5.0',
+  roundsLabel: 'The results of 0.6.0',
   rounds: [
     {
       version: 'Nine sites we improved it on',
       score: '71',
       of: '100',
-      note: 'The overall score, or 64 when a repeated fault counts once. It flatters the tool, because we fixed what we found on these sites.',
+      note: 'The overall score. In the same sitting 0.5.0 had 72, and a test over the sites shows no difference. When a repeated fault counts once, it is 64.6 and 64.3. It flatters the tool, because we fixed what we found on these sites.',
       sites: [
         'react.dev',
         'fluent2.microsoft.design',
@@ -460,27 +460,27 @@ export const tested = {
       ],
     },
     {
-      version: 'Five sites it had never seen',
-      score: '36',
-      of: '85',
-      note: '“Must fix” rows that were real. 47 were true but trivial, 45 of them on one page of deliberate samples, and 2 were false. 28 of the 36 were one fault of the practice shop, listed again and again.',
-      sites: ['alphagov.github.io/accessibility-tool-audit', 'www.bosch.com', 'www.nhs.uk', 'docs.astro.build', 'automationexercise.com'],
+      version: 'Four sites it had never seen',
+      score: '11',
+      of: '18',
+      note: '“Must fix” rows that were real; the second reviewer said 12. They are 7 or 8 different faults, one of them listed five times. 2 rows were true but trivial and 4 were false: hidden logo text called clipped, and a rate limit called a broken link.',
+      sites: ['a site with a published fault list', 'a public service', 'the documentation of a framework', 'a practice shop'],
     },
   ],
   foundLabel: 'What it found',
   found: [
     { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
     { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
-    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named about two in three of them.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named more than half of them.' },
   ],
   howLabel: 'How we judged',
   how: [
     { title: 'Rules first', body: 'The rules were set before the reports were read, and the labels were sealed before anything was added up.' },
-    { title: 'Blind lists', body: 'For the nine sites, earlier reviewers had listed the problems they saw in screenshots before any report existed. What smokejumper missed counts against it. The five new sites had no such lists.' },
+    { title: 'Blind lists', body: 'For the nine sites, earlier reviewers had listed the problems they saw in screenshots before any report existed. What smokejumper missed counts against it. The new sites had no such lists.' },
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, at most 12 crawled pages each. On two of the nine sites 0.4.0 saw one page only. The reviewers were Claude models, not people, and gave 72 and 70. We picked the sites. On a page made to show 132 accessibility cases, the code checks named 36 by our own count, and the AI review 1. The set-up of the AI review earned 0 of its 10 points. A further site, primer.style, refused the crawler and has no score. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each, and one of the new sites has a single page. The two versions were crawled on different days. The reviewers were Claude models, not people, and gave 74 and 69. We picked the sites. Setting up the AI review earned 0 of its 10 points and met more obstacles than before. The new summary on top of the report said things the report does not bear out on six or seven of the nine sites, and left out a failing problem on three. A fifth new site turned the browser away on its first page and has no score; the tool wrongly reported that as a broken page. One of the four asked for fewer requests, so only its crawl was judged. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */

@@ -1,5 +1,40 @@
 # smokejumper
 
+## 0.6.0
+
+### Minor Changes
+
+- Scored on the same nine public sites as 0.5.0, in one blind sitting of two reviewers: 71.2 of 100, and 72.0 for 0.5.0; 64.6 and 64.3 when a repeated fault counts once. These are the sites the tool was tuned on, so the score flatters it. The exact sign-flip test over parts 1 to 5 shows no difference (-1.8 points a site, p = 0.227). Beside it: fewer of the listed problems are found (part 2, -2.0 a site, p = 0.031), the AI review adds more value (part 3, +0.5 a site, p = 0.023), and the report is as clear as before (part 4, p = 0.750). Setting up the AI review still earns 0 of 10 points, and without that floor it got worse: 51 and 54 obstacles, 47 before (one of the new ones is only that the scored build still carried the version number 0.5.0). With the listed problems that the sites have fixed since still counted: 70.9 and 71.7. The two builds were crawled on different days.
+- On four sites it had never seen, 11 or 12 of 18 rows that fail a run were real (7 or 8 different faults; one was listed five times), 2 trivial, 4 false and up to 1 could not be checked. Of the findings of the AI review 44 and 45 of 100 were real, most others trivial. 10 of 13 journeys passed. One of the four answered two links with 429, so only its crawl was judged. A fifth site answered the browser with 405 and has no result; the tool reported that answer as a failure, so 5 of 19 rows were false with it. They are other sites than those of 0.5.0: the two results are no before and after.
+- Known: the summary of the reviewing agent said things the report does not bear out on six or seven of the nine sites, and on three it left out a problem that fails the run.
+- A page that cannot be closed after its first load failed no longer holds the whole run: after the read limit the run goes on with the second try and says so in a warning.
+- One fault, one row: a browser message that names the page it was written on, such as the one for a stylesheet loaded over http, is one problem with the list of its pages, and no longer a row for each page.
+- Five or more dead links on the same page are one card that lists every address.
+- A timeline or a row of cards that moves sideways while the page is scrolled is no longer called clipped text.
+- A browser message about a report-only security policy is advice and no longer fails a run, because such a policy blocks nothing.
+- A script or stylesheet of another site that answers with a server error once, and comes when it is asked for again, is advice and no longer fails a run.
+- `smokejumper review --ingest <file> --check` checks the answer of an AI review without writing anything, and shows findings that may be one problem. The reviewing agent can then join them or leave a wrong one out, so one fault is no longer listed once per page or per picture job.
+- The pack of the AI review holds as many routes as `--max-pages` says, the start page among them.
+- `review` says how many routes, picture jobs and known findings its pack holds, and packs print their command the way you started the tool.
+- The review sees more of a long page: slices of a wide page go to 12,000 px (7,000 before), and the page text is cut at 200,000 characters (50,000 before).
+- New setting `capture.hide`: CSS selectors of boxes, such as a cookie notice, that the full-page pictures leave out. The checks still see them.
+- The picture after a journey waits until the page has settled.
+- An incomplete run says why a step needs a model, for example that its sentence is not one of the step forms.
+- The analysis pack lists a call that several pages repeat once, with its pages.
+- The AI review asks concrete accessibility questions that a rule cannot answer, for example whether the headings alone tell what a page holds.
+- A journey step that finds nothing because an advert or a dialog covers the page names that box.
+- New advice from the `layout` check: a page whose data calls came back with empty lists and that shows nothing, not even a word that there is nothing.
+- The page text of a page that starts a navigation the server answers with nothing (204) is no longer lost, and such a page and a drawing opened by itself no longer wait 10 s.
+- The agent that did the AI review writes up to 5 bullets that say what was found and what to do first. They stand on top of the report, in `summary.md` and the pull request comment, and in the terminal, marked as written by AI. Each links to the findings it rests on; a bullet that names a finding that is not there, or counts wrongly, is refused. They never change pass or fail.
+- `smokejumper review --ingest <file> --check` also lists the problems of the code checks with their ids, and says when the summary is still missing.
+- A suggestion of the AI review shows the screenshot it is about, not only the name of the file. The copy to send holds these pictures too.
+- When the AI review names the text a problem is about, the report draws a box round it on the screenshot. The tool measures the place itself, and draws no box when it is not sure.
+- On the Routes tab each screenshot has its screen width over it and says in words whether something is to be fixed there. The black boxes with `!375` are gone.
+- Counts such as "2 must fix" on a route are links to those findings, and "Did an AI look?" on the Overview links to the Review and Anomalies tabs.
+- A button at the top of the report opens the one file to send, and says how large it is and what it holds.
+- The report shows the icon, the title and the description of the tested site beside its address.
+- A page that polls while it is busy is no longer reported for asking twice.
+
 ## 0.5.0
 
 ### Minor Changes
