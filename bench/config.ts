@@ -1,0 +1,110 @@
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The rubric these scripts compute (`RUBRIC.md`). Another rubric is another version of the scripts, never a change of this one. */
+export const RUBRIC = 1;
+
+export interface Site {
+  id: string;
+  url: string;
+  /** the pages of the spec pack: the same for every build */
+  routes: string[];
+  exclude?: string[];
+}
+
+export interface Build {
+  /** the folder of the build beside the other builds of a site; its repeat has a 2 behind the name */
+  folder: string;
+  /** the folder that holds `<site>/<folder>/.smokejumper/runs` */
+  runs: string;
+  /** the folder the build is installed in (`node_modules/smokejumper`); only the crawls need it */
+  tool?: string;
+}
+
+export type Role = 'before' | 'after';
+/** A build, or its second run on a repeat site. */
+export type Variant = Role | 'before2' | 'after2';
+export type RunKind = 'full' | 'specrun' | 'specs';
+
+/** `scoring.json` of a private folder. Every name of a site or a build lives there and none in this repository. */
+export interface Scoring {
+  folder: string;
+  rubric: number;
+  sites: Site[];
+  /** the sites that are done twice with each build, to measure chance */
+  repeats: string[];
+  /** no `before`: the unseen sites */
+  builds: { before?: Build; after: Build };
+  /** words that would tell a reviewer which build it is, such as both version numbers */
+  hide: string[];
+}
+
+export const REVIEWERS = ['A', 'B'] as const;
+export type Reviewer = (typeof REVIEWERS)[number];
+
+export function readJson<T>(file: string): T {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch (e) {
+    throw new Error(`cannot read ${file}: ${(e as Error).message}`);
+  }
+}
+
+export function known(value: object, accepted: readonly string[], where: string): void {
+  for (const key of Object.keys(value)) if (!accepted.includes(key)) throw new Error(`${where}: unknown key ${JSON.stringify(key)}; accepted: ${accepted.join(', ')}`);
+}
+
+const twice = (values: readonly string[]): string | undefined => values.find((value, i) => values.indexOf(value) !== i);
+
+function siteOf(site: Site, where: string): Site {
+  known(site, ['id', 'url', 'routes', 'exclude'], where);
+  if (typeof site.id !== 'string' || !/^[a-z0-9-]+$/.test(site.id)) throw new Error(`${where}.id: ${JSON.stringify(site.id)} is not made of a-z, 0-9 and -`);
+  if (!URL.canParse(site.url) || !/^https?:$/.test(new URL(site.url).protocol)) throw new Error(`${where}.url: ${JSON.stringify(site.url)} is not an http address`);
+  if (!Array.isArray(site.routes) || site.routes.some((route) => typeof route !== 'string' || !route.startsWith('/'))) throw new Error(`${where}.routes: a list of paths that start with / is needed`);
+  return site;
+}
+
+function buildOf(build: Build, folder: string, where: string): Build {
+  known(build, ['folder', 'runs', 'tool'], where);
+  if (typeof build.folder !== 'string' || !/^[A-Za-z0-9._-]*[A-Za-z_-]$/.test(build.folder)) throw new Error(`${where}.folder: ${JSON.stringify(build.folder)} must be a plain name that ends in a letter`);
+  if (typeof build.runs !== 'string') throw new Error(`${where}.runs is needed`);
+  return { folder: build.folder, runs: resolve(folder, build.runs), ...(build.tool === undefined ? {} : { tool: resolve(folder, build.tool) }) };
+}
+
+/** Reads and checks `scoring.json`. The folder must lie outside this repository, which is public. */
+export function readScoring(folderArgument: string): Scoring {
+  const folder = existsSync(folderArgument) ? realpathSync(folderArgument) : resolve(folderArgument);
+  const repository = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
+  if (folder === repository || folder.startsWith(repository + sep)) throw new Error(`${folder} is inside the public repository: the private half stays outside`);
+  const raw = readJson<Scoring>(join(folder, 'scoring.json'));
+  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide'], 'scoring.json');
+  if (raw.rubric !== RUBRIC) throw new Error(`rubric ${raw.rubric} is not the rubric of these scripts (${RUBRIC})`);
+  if (!Array.isArray(raw.sites) || raw.sites.length === 0) throw new Error('sites: at least one is needed');
+  const sites = raw.sites.map((site, i) => siteOf(site, `sites[${i}]`));
+  const ids = sites.map((site) => site.id);
+  if (twice(ids) !== undefined) throw new Error(`sites: ${JSON.stringify(twice(ids))} stands twice`);
+  const repeats = raw.repeats ?? [];
+  for (const id of repeats) if (!ids.includes(id)) throw new Error(`repeats: ${JSON.stringify(id)} is no site of this scoring`);
+  known(raw.builds ?? {}, ['before', 'after'], 'builds');
+  if (raw.builds?.after === undefined) throw new Error('builds.after is needed');
+  const after = buildOf(raw.builds.after, folder, 'builds.after');
+  const before = raw.builds.before === undefined ? undefined : buildOf(raw.builds.before, folder, 'builds.before');
+  if (before !== undefined && join(before.runs, before.folder) === join(after.runs, after.folder)) throw new Error('builds: before and after are the same folder');
+  return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [] };
+}
+
+/** The folder of one build on one site, or of its repeat. */
+export function folderOf(scoring: Scoring, site: string, variant: Variant): string {
+  const role = variant.replace('2', '') as Role;
+  const build = scoring.builds[role];
+  if (build === undefined) throw new Error(`this scoring has no build "${role}"`);
+  return join(build.runs, site, `${build.folder}${variant.endsWith('2') ? '2' : ''}`);
+}
+
+/** The runs of one kind that have a report, oldest first (a run id starts with its time). */
+export function runsOf(scoring: Scoring, site: string, variant: Variant, kind: RunKind): string[] {
+  const base = join(folderOf(scoring, site, variant), '.smokejumper', 'runs', kind);
+  if (!existsSync(base)) return [];
+  return readdirSync(base).sort().map((name) => join(base, name)).filter((run) => existsSync(join(run, 'report.json')));
+}
