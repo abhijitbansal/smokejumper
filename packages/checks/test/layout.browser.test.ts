@@ -171,6 +171,9 @@ describe('layout check', () => {
       ['a page that says there is nothing', 'clean-empty-said'],
       ['a page that shows other content', 'clean-empty-elsewhere'],
       ['a page whose data holds no list', 'clean-empty-no-list'],
+      ['a form', 'clean-empty-form'],
+      ['a list drawn as buttons', 'clean-empty-cards'],
+      ['a list of titles', 'clean-empty-headings'],
     ])('says nothing of %s', async (_name, page) => {
       expect(await found(page)).toEqual([]);
     });

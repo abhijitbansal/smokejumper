@@ -156,6 +156,8 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     ['server-disclosure: the headers of a listed origin are read (R1)', () => [run({ ...same, findings: [perf('server-disclosure', { source: 'security' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '[]']]) })], 'not-compared'],
     ['missing-headers reads the document of the page only: fixed (control)', () => [run({ ...same, findings: [perf('missing-headers', { source: 'security' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['mixed-content does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [perf('mixed-content', { source: 'security' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['the empty lists of a listed origin are read (D538)', () => [run({ ...same, checks: ['layout'], findings: [F({ source: 'layout', rule: 'empty', otherOrigin: false })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, checks: ['layout'], ...settings([['apiOrigins', '[]']]) })], 'not-compared'],
+    ['another rule of layout does not read apiOrigins: fixed (control)', () => [run({ ...same, checks: ['layout'], findings: [F({ source: 'layout', rule: 'covered' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, checks: ['layout'], ...settings([['apiOrigins', '[]']]) })], 'fixed'],
     ['an overflow finding does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [F({ source: 'overflow' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['a request of the own origin that failed, with another list of apiOrigins: it is judged as ever, so fixed (R2)', () => [run({ ...same, findings: [F({ source: 'failed-requests', otherOrigin: false })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://cdn.test"]']]) })], 'fixed'],
     ['a slow request of the own origin, with another list of apiOrigins: fixed (R2)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x', otherOrigin: false })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://cdn.test"]']]) })], 'fixed'],
@@ -231,6 +233,7 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
       'checks/console.ts', // console
       'checks/duplicate-requests.ts', // duplicate-requests
       'checks/failed-requests.ts', // failed-requests
+      'checks/layout.ts', // empty
       'checks/perf-audits.ts', // uncompressed-text, no-cache-static, slow-api, slow-request
       'checks/perf.ts', // hands the setting to perf-audits
       'checks/security-content.ts', // secret-in-url

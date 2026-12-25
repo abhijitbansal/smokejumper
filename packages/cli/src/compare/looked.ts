@@ -307,6 +307,7 @@ export const API_ORIGINS_SETTING = 'apiOrigins';
  *   of a listed origin that `security.ts` reads, which are the facts of cookie-flags, open-cors and server-disclosure;
  * - the checks failed-requests, duplicate-requests (`counts`) and console (an exception from a listed origin gates, and a
  *   `console.error` written inside a frame of another site is left out unless its origin or domain is listed).
+ * - layout: `empty` (`layout.ts` hears the data calls to a listed origin).
  * The files of `core` only hand the list on. The other rules and checks do not read it.
  */
 const API_ORIGIN_PERF_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request', 'unused-js']);
@@ -315,6 +316,8 @@ const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'dup
 
 /** Whether the list decides this finding: it reads the list, and is about another origin than the run's own (a request to the page's own origin is judged the same whatever the list holds). */
 function readsApiOrigins(f: FindingRec): boolean {
+  // it names the paths of its calls without their origin, so any other list may be why it came or went
+  if (f.source === 'layout' && f.rule === 'empty') return true;
   if (!f.otherOrigin) return false;
   if (API_ORIGIN_SOURCES.has(f.source)) return true;
   if (f.rule === null) return false;
