@@ -40,7 +40,7 @@ function prepared(): string {
       putRun(folder, site, build, 'full', day, false);
       putRun(folder, site, build, 'full', day.replace(/\d$/, (d) => String(Number(d) + 1)), true);
       putRun(folder, site, build, 'specrun', day, true);
-      put(folder, `runs/${site}/${build}/friction.md`, `- ${VERSIONS[build]} in runs/${site}/${build} was slow\n## Worked well\n- all\n`);
+      put(folder, `runs/${site}/${build}/friction.md`, `- ${VERSIONS[build]} in runs/${site}/${build} was slow\n- bench.ts tool x ${site} ${build === 'b987' ? 'before' : 'after'} review said nothing\n## Worked well\n- all\n`);
     }
     for (const who of ['A', 'B']) put(folder, `lists/${site}-${who}.md`, `# Blind list ${who}\n- ${who}1. one\n`);
   }
@@ -87,7 +87,7 @@ describe('layOut', () => {
     expect(Object.values(key.letters.alpha!).sort()).toEqual(['after', 'before']);
     const variants = Object.entries(key.findings.alpha!).filter(([id]) => id.startsWith('R')).map(([, [variant]]) => variant).sort();
     expect(variants).toEqual(['after', 'after', 'after2', 'after2', 'before', 'before', 'before2', 'before2']);
-    expect(Object.values(key.notes).map((note) => `${note.site} ${note.variant}`).sort()).toEqual(['alpha after', 'alpha after2', 'alpha before', 'alpha before2', 'beta after', 'beta before']);
+    expect([...new Set(Object.values(key.notes).map((note) => `${note.site} ${note.variant}`))].sort()).toEqual(['alpha after', 'alpha after2', 'alpha before', 'alpha before2', 'beta after', 'beta before']);
     const letter = Object.entries(key.letters.beta!).find(([, role]) => role === 'before')![0];
     const rows = read<Array<{ id: string }>>(folder, 'review/beta/rows.json');
     expect(rows.map((row) => key.rows.beta![row.id]).sort()).toEqual(['only-one', 'only-two', 'shared']);

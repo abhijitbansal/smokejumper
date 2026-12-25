@@ -107,7 +107,9 @@ interface Sitting {
 
 function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
   const builds = ROLES.map((role) => scoring.builds[role]!);
-  return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), scoring.hide, builds.flatMap((build) => [build.folder, build.repeat]));
+  // a note may quote the call of `bench.ts tool <folder> <site> <build>`
+  const calls = variantsOf(scoring, runs.id).map((variant) => `${runs.id} ${variant}`);
+  return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), [...scoring.hide, ...calls], builds.flatMap((build) => [build.folder, build.repeat]));
 }
 
 function putLists(scoring: Scoring, site: string, siteFolder: string): void {
