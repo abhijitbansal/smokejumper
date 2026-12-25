@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { readScoring, type Scoring } from '../bench/config';
@@ -16,11 +16,14 @@ const n = fs.readFileSync(log, 'utf8').split('\\n').length; const name = rest[re
 const plan = JSON.parse(fs.existsSync(path.join(cwd, '../fake.json')) ? fs.readFileSync(path.join(cwd, '../fake.json'), 'utf8') : '{}');
 const run = path.join(cwd, '.smokejumper/runs', name, '2027010' + n + '-000000-aaaa');
 if (command === 'plan' && plan.packErr) console.error(plan.packErr);
+if (command === 'run' && plan.crash) process.exit(1);
+if (command === 'crawl' && plan.crashAt === n) process.exit(1);
 if (command === 'crawl' && plan.err) { console.error(plan.err); process.exit(2); }
 if (rest.includes('--run-id')) { fs.mkdirSync(run, { recursive: true });
   if (command === 'plan') { fs.mkdirSync(run + '/plan'); fs.writeFileSync(run + '/plan/pack.md', 'answer in ' + run); }
   else fs.writeFileSync(run + '/report.json', JSON.stringify({ findings: [], pages: plan.pages || [{ metrics: { loadMs: 100 } }], summary: { exitCode: 0 } })); }
-if (rest[1] === 'proposals') console.log(JSON.stringify({ proposals: [{ specId: 'home', digest: 'd1' }, { specId: 'about', digest: 'd2' }] }));
+if (rest[1] === 'proposals') console.log(JSON.stringify({ proposals: [{ specId: 'home', digest: 'd1', state: fs.existsSync(path.join(cwd, 'accepted')) ? 'accepted' : 'pending' }, { specId: 'about', digest: 'd2', state: plan.second || 'pending' }] }));
+if (rest[1] === 'accept') fs.writeFileSync(path.join(cwd, 'accepted'), 'x');
 if (command === 'review') console.log('host=' + process.env.SMOKEJUMPER_RUN_ID_HOST + ' key=' + process.env.SMOKEJUMPER_API_KEY);
 `;
 
@@ -64,6 +67,12 @@ describe('crawlSite', () => {
     await expect(crawlSite(s, 'alpha', 'after', wait)).rejects.toThrow('alpha refused before');
     expect(calls(s, 'alpha/b990')).toHaveLength(1);
   });
+  it('crawls nothing into a folder whose name could not be hidden later', async () => {
+    const s = scoring();
+    s.builds.after.folder = 'last';
+    await expect(crawlSite(s, 'alpha', 'after', waits().wait)).rejects.toThrow('the build folder "last" must hold a digit');
+    expect(existsSync(join(s.folder, 'runs/alpha/last'))).toBe(false);
+  });
   it('never crawls a build a third time', async () => {
     const s = scoring();
     await crawlSite(s, 'alpha', 'after', waits().wait);
@@ -73,7 +82,7 @@ describe('crawlSite', () => {
 
 describe('an unseen site', () => {
   const unseen = (): Scoring => {
-    const s = scoring({ pages: ['/', '/', '/a', '/b', '/c', '/d'].map((route) => ({ route })) });
+    const s = scoring({ pages: ['/', '/', '/gone', '/a', '/b', '/c', '/d'].map((route) => ({ route, status: route === '/gone' ? 404 : 200 })) });
     delete s.builds.before;
     s.sites[0]!.routes = [];
     s.repeats = [];
@@ -85,7 +94,7 @@ describe('an unseen site', () => {
     expect(calls(s, 'alpha/b990')).toEqual(['crawl https://alpha.example/ --run-id full']);
     expect(readFileSync(join(s.folder, 'runs/alpha/b990/smokejumper.config.yaml'), 'utf8')).toContain('  maxPages: 12\n  robots: respect\n');
   });
-  it('without routes of its own gets a pack for the first four routes of its crawl', async () => {
+  it('without routes of its own gets a pack for the first four pages that its crawl could open', async () => {
     const s = unseen();
     await crawlSite(s, 'alpha', 'after', waits().wait);
     await packSite(s, 'alpha', 'after');
@@ -121,6 +130,12 @@ describe('packSite, when something is wrong', () => {
   it('takes no pack that lacks a route', async () => {
     await expect(packSite(scoring({ packErr: 'warning: skipped /about: status 404' }), 'beta', 'after')).rejects.toThrow('beta: the pack lacks a route: warning: skipped /about: status 404');
   });
+  it('sets that pack aside, so that nobody drafts from it', async () => {
+    const s = scoring({ packErr: 'warning: skipped /about: status 404' });
+    await expect(packSite(s, 'beta', 'after')).rejects.toThrow('lacks a route');
+    await expect(accept(s, 'beta', 'after')).rejects.toThrow('there is no spec pack of beta');
+    expect(existsSync(join(s.folder, 'runs/beta/b990/.smokejumper/runs/specs-refused/20270102-000000-aaaa/plan/pack.md'))).toBe(true);
+  });
   it('asks the site nothing when the copies are there already', async () => {
     const s = scoring();
     await crawlSite(s, 'alpha', 'after', waits().wait);
@@ -134,18 +149,30 @@ describe('packSite, when something is wrong', () => {
 describe('browsers', () => {
   it('two commands never open one site at the same time', async () => {
     const s = scoring();
-    put(s.folder, 'busy/alpha', `${process.pid}`);
+    put(s.folder, `busy/alpha.${process.ppid}`, '');
     await expect(tool(s, 'alpha', 'after', ['run'])).rejects.toThrow('alpha is busy');
     expect(existsSync(join(s.folder, 'runs/alpha/b990/calls.txt'))).toBe(false);
   });
   it('five sites at once is the most, and a mark of a process that ended does not count', async () => {
     const s = scoring();
-    for (const n of [1, 2, 3, 4]) put(s.folder, `busy/s${n}`, `${process.pid}`);
-    put(s.folder, 'busy/s5', '999999999');
+    for (const n of [1, 2, 3, 4]) put(s.folder, `busy/s${n}.${process.ppid}`, '');
+    for (const name of ['.DS_Store', 's6', 's7.0', `s1.${process.pid}`]) put(s.folder, `busy/${name}`, '');
+    put(s.folder, 'busy/s5.999999999', '');
+    put(s.folder, 'busy/alpha.999999999', '');
     expect(await tool(s, 'alpha', 'after', ['run'])).toBe(0);
-    expect(existsSync(join(s.folder, 'busy/alpha'))).toBe(false);
-    put(s.folder, 'busy/s5', `${process.pid}`);
+    expect(readdirSync(join(s.folder, 'busy')).filter((name) => name.startsWith('alpha'))).toEqual([]);
+    put(s.folder, `busy/s5.${process.ppid}`, '');
     await expect(tool(s, 'alpha', 'after', ['run'])).rejects.toThrow('five browsers are at work');
+  });
+});
+
+describe('a site that is open', () => {
+  it('is marked by the process of the build too, which goes on when this one is stopped', async () => {
+    const s = scoring();
+    put(s.folder, 'tools/b990/node_modules/smokejumper/dist/cli.js', `const fs = require('node:fs'); const busy = ${JSON.stringify(join(s.folder, 'busy'))}; const look = () => fs.existsSync(busy + '/alpha.' + process.pid) ? fs.writeFileSync(process.argv[3] + '/seen', process.pid + ' ' + fs.readdirSync(busy).join(' ')) : setTimeout(look, 10); look();`);
+    await tool(s, 'alpha', 'after', ['run']);
+    const [pid, ...marks] = readFileSync(join(s.folder, 'runs/alpha/b990/seen'), 'utf8').split(' ');
+    expect(marks.sort()).toEqual([`alpha.${pid}`, `alpha.${process.pid}`].sort());
   });
 });
 
@@ -186,6 +213,12 @@ describe('a slow crawl', () => {
     await expect(crawlSite(s, 'alpha', 'after', waits().wait)).rejects.toThrow('alpha: only the crawl with Lighthouse is left; set both aside');
     expect(calls(s, 'alpha/b990')).toHaveLength(2);
   });
+  it('is not what a crash of the second crawl leaves: then only that one is done again', async () => {
+    const s = scoring({ crashAt: 3 });
+    await expect(crawlSite(s, 'alpha', 'after', waits().wait)).rejects.toThrow('alpha: the crawl left no report');
+    expect(await crawlSite(s, 'alpha', 'after', waits().wait)).toEqual({ site: 'alpha', refused: false, crawls: 2 });
+    expect(calls(s, 'alpha/b990').at(-1)).toMatch(/ --lighthouse$/);
+  });
 });
 
 describe('packSite', () => {
@@ -213,6 +246,19 @@ describe('accept', () => {
     expect(calls(s, 'alpha/b990').slice(3)).toEqual([`spec proposals ${pack} --json`, `spec accept ${pack} home --proposal d1`, `spec accept ${pack} about --proposal d2`, 'run --run-id specrun']);
     await expect(accept(s, 'alpha', 'after')).rejects.toThrow('alpha: the journeys of the build after have run already');
   });
+  it('can be called again when the journeys crashed after the drafts were accepted', async () => {
+    const s = scoring({ crash: true });
+    await packSite(s, 'beta', 'after');
+    await expect(accept(s, 'beta', 'after')).rejects.toThrow('beta: the journeys left no report');
+    put(s.folder, 'runs/beta/fake.json', {});
+    expect(await accept(s, 'beta', 'after')).toEqual([]);
+    expect(calls(s, 'beta/b990').at(-1)).toBe('run --run-id specrun');
+  });
+  it('names a draft that cannot be accepted any more', async () => {
+    const s = scoring({ second: 'stale' });
+    await packSite(s, 'beta', 'after');
+    expect(await accept(s, 'beta', 'after')).toEqual(['about is stale']);
+  });
 });
 
 describe('tool', () => {
@@ -223,7 +269,16 @@ describe('tool', () => {
     vi.unstubAllEnvs();
     expect(code).toBe(0);
     expect(readFileSync(join(s.folder, 'runs/beta/b987/last-review.out'), 'utf8')).toBe('host=0 key=undefined\n');
-    expect(readFileSync(join(s.folder, 'runs/beta/b987/commands.log'), 'utf8')).toMatch(/^beta before exit=0 secs=\d+ at=\S+ args=review x\n$/);
+    expect(readFileSync(join(s.folder, 'runs/beta/b987/commands.log'), 'utf8')).toMatch(/^beta before exit=0 secs=\d+ at=\S+ run=- args=review x\n$/);
+  });
+  it('runs nothing more in a build that is frozen, because its output would break the seal', async () => {
+    const s = scoring();
+    put(s.folder, 'runs/beta/b990/friction.md', 'x');
+    freeze(s, 'after');
+    await expect(tool(s, 'beta', 'after', ['runs'])).rejects.toThrow('the build after is frozen: no command runs in it any more');
+    s.builds.before!.frozen = join(s.folder, 'earlier.sha256');
+    await expect(tool(s, 'beta', 'before', ['runs'])).rejects.toThrow('the build before is frozen');
+    expect(brokenFreeze(s, 'after')).toEqual([]);
   });
   it('names a build that is not installed', async () => {
     const s = scoring();

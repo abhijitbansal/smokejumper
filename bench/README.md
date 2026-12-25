@@ -28,7 +28,7 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 - `sites`: `baseURL` is the origin of `url` unless it is given.
 - `repeats`: the sites whose AI part is done twice. The second run lies in `<folder>-repeat`; `repeat` in a build names another folder.
 - `builds`: the runs of a site are in `<runs>/<site>/<folder>/`. The folder name must hold a digit, so that it can be hidden in a text. `frozen` is the seal that the scoring of the build before made of it. `tool` is the folder in which `npm install` put the packed build.
-- `hide`: further words that would tell a reviewer the build, such as the name of a script that the notes of the build before mention.
+- `hide`: further words that would tell a reviewer the build, such as the name of a script that the notes of the build before mention, or the path of the skill copies. The folders named here are hidden without it.
 - `lists`: the frozen blind lists, `<site>-A.md` and `<site>-B.md`, with their seal `<lists>.sha256` beside the folder.
 - `ledger`: the labels of all earlier sittings. `ledger` writes the next one and its seal `<file>.sha256`.
 
@@ -37,18 +37,18 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 `P` is the private folder of the scoring.
 
 1. **Prepare.** Pack the build from its commit (`npm pack` in `packages/cli`) and install the file in a folder of its own, with the Playwright and Lighthouse versions of the build before. Copy its `skills/smokejumper` too: the site agents read that copy. Write `scoring.json`. Write the commit into a copy of `SETTLEMENT.md`.
-2. **Crawl.** `node bench/bench.ts crawl P after`, then `node bench/bench.ts load P`. When a crawl is too slow, move both crawls of the site out of `runs/full`, outside the folder of the build and unread, and run `crawl` again for that site. When a site refused, take it out of `sites` and `repeats` in `scoring.json` before the next step: it has no result, for either build.
-3. **Packs.** `node bench/bench.ts pack P after`. This makes the copies of the repeat sites too.
-4. **Site agents, stage 1.** One per site and one per repeat, with the start prompt below. Read their drafts when their last message is there: they may only read. Then `node bench/bench.ts accept P <site> after` (`after2` for a repeat).
+2. **Crawl.** `node bench/bench.ts crawl P after`, then `node bench/bench.ts load P`. When a crawl is too slow, move both crawls of the site out of `runs/full`, outside the folder of the build and unread, and run `crawl` again for that site. When a site refused, in this step or a later one before the freeze, take it out of `sites` and `repeats` in `scoring.json`: it has no result, for either build. Do not run the nine sites and the unseen ones at the same time: each folder counts its own browsers, five at most.
+3. **Packs.** `node bench/bench.ts pack P after`. This makes the copies of the repeat sites too. A pack that lacks a route is set aside; try once more later. When the page is gone for good, treat the site as one that refused.
+4. **Site agents, stage 1.** One per site and one per repeat, with the start prompt below. Read their drafts when their last message is there: they may only read. Then `node bench/bench.ts accept P <site> after` (`after2` for a repeat). After a crash call it again.
 5. **Site agents, stage 2.** The message below, to the same agent. An agent with nothing to note leaves no `friction.md`: put an empty one there.
-6. **Freeze.** `node bench/bench.ts freeze P before`, which checks the older build against its earlier seal, and `node bench/bench.ts freeze P after`. From here on neither the runs nor `scoring.json` may change.
+6. **Freeze.** `node bench/bench.ts freeze P before`, which checks the older build against its earlier seal (`frozen`; it says so when none is named), and `node bench/bench.ts freeze P after`. From here on neither the runs nor `scoring.json` may change, and `tool` runs nothing more in them.
 7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. Look at one report and at ten setup notes yourself all the same.
 8. **What the sites have fixed.** One reader (Opus, medium) with `briefs/gone-reader.md`, `P/review` as R and the runs of the new build. The file is `P/lead/gone/gone.json`, `[]` when nothing is gone. Seal it before the labels: `node bench/bench.ts seal P gone`.
 9. **Reviewers.** Two at the same time, with the reviewer prompt below. `node bench/bench.ts check P A` says what is missing in a file; send that back to the reviewer and change nothing yourself.
 10. **Seal and score.** `node bench/bench.ts seal P A`, `node bench/bench.ts seal P B`, then `node bench/bench.ts score P`. The figures are also in `P/lead/figures.json`.
 11. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
 
-The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`.
+The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`.
 
 ## Prompts
 

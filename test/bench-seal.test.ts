@@ -1,7 +1,7 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { brokenSeals, seal } from '../bench/seal';
+import { brokenSeals, refuseUnsealed, seal, sealFile } from '../bench/seal';
 import { newFolder, put } from './helpers/bench-scoring';
 
 const sealed = (): { folder: string; file: string } => {
@@ -12,6 +12,20 @@ const sealed = (): { folder: string; file: string } => {
   seal(join(folder, 'A'), file);
   return { folder, file };
 };
+
+describe('sealFile', () => {
+  it('holds one file, whatever lies beside it, and notices a change', () => {
+    const folder = newFolder();
+    const file = put(folder, 'ledger.json', 'one');
+    put(folder, 'closed/x', 'x');
+    chmodSync(join(folder, 'closed'), 0);
+    sealFile(file);
+    expect(() => refuseUnsealed(file, false)).not.toThrow();
+    writeFileSync(file, 'two');
+    expect(() => refuseUnsealed(file, false)).toThrow('ledger.json changed');
+    chmodSync(join(folder, 'closed'), 0o700);
+  });
+});
 
 describe('seal', () => {
   it('holds while nothing changes', () => {

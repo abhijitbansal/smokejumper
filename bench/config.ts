@@ -134,6 +134,9 @@ export function folderOf(scoring: Scoring, site: string, variant: Variant): stri
   return join(build.runs, site, variant.endsWith('2') ? build.repeat : build.folder);
 }
 
+/** The seal over the runs of a build. */
+export const frozenFile = (scoring: Scoring, role: Role): string => join(scoring.folder, `frozen-${role}.sha256`);
+
 /** The runs of one kind that have a report, oldest first (a run id starts with its time). */
 export function runsOf(scoring: Scoring, site: string, variant: Variant, kind: RunKind): string[] {
   const base = join(folderOf(scoring, site, variant), '.smokejumper', 'runs', kind);

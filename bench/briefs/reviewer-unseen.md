@@ -23,7 +23,7 @@ Also:
 
 Judge against the evidence: S/<site>/evidence/{crawl,journeys}/screenshots and snapshots. `picture` in a row is a path from S/<site>. Some of these pages hold faults on purpose or odd content: judge what is there. A page whose purpose is to show a fault still has that fault: label it real when the tool describes it rightly.
 
-Write {{LABELS}}/<your letter>/<site>.json: {"rows":[{id,label,defect,why?}], "pool":[{id,label,defect,why?,code?,explained?}], "blind":[]}. Check with a small script (python3 -I, kept in your folder) that every id is there once.
+Write {{LABELS}}/<your letter>/<site>.json: {"rows":[{id,label,defect,why?}], "pool":[{id,label,defect,code,why?,explained?}], "blind":[]}. Check with a small script (python3 -I, kept in your folder) that every id is there once.
 At the end <your letter>/report.md: per site what stood out and what you were unsure of; for the tool as a whole its most frequent wrong or useless kinds of row, with ids. No totals and no score.
 
 Report every issue you find, including ones you are uncertain about or consider low-severity. Do not filter for importance or confidence at this stage: a separate verification step will do that.

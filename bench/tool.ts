@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { folderOf, readJson, runsOf, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
+import { basename, dirname, join } from 'node:path';
+import { folderOf, frozenFile, readJson, runsOf, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Report } from './report.ts';
 
 /**
@@ -22,8 +22,10 @@ export function isRefused(errors: string, report: Pick<Report, 'pages' | 'findin
 const refusalFile = (scoring: Scoring, site: string): string => join(scoring.folder, 'refused', site);
 export const hasRefused = (scoring: Scoring, site: string): boolean => existsSync(refusalFile(scoring, site));
 
+export const TAKE_OUT = 'Take it out of scoring.json (README.md, step 2)';
+
 export function refuseRefused(scoring: Scoring, site: string): void {
-  if (hasRefused(scoring, site)) throw new Error(`${site} refused before: it gets no further request`);
+  if (hasRefused(scoring, site)) throw new Error(`${site} refused before: it gets no further request. ${TAKE_OUT}`);
 }
 
 const opensPages = (args: readonly string[]): boolean => !['review', 'analyze', 'compare', 'history', 'report', 'runs', 'spec'].includes(args[0]!) && !(args[0] === 'plan' && args.includes('--ingest'));
@@ -45,18 +47,37 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** Marks a site as open; the mark of a process that ended does not count. Gives back what takes the mark away. */
-function occupy(scoring: Scoring, site: string): () => void {
+interface Marks {
+  add: (pid: number) => void;
+  free: () => void;
+}
+
+/**
+ * Marks a site as open with an empty file `busy/<site>.<process>`. Each process writes its own mark first and looks then, so of
+ * two that come at the same time at least one sees the other. The process of the build has a mark too, because it goes on when
+ * this one is stopped. The mark of a process that ended does not count.
+ */
+function occupy(scoring: Scoring, site: string): Marks {
   const folder = join(scoring.folder, 'busy');
   mkdirSync(folder, { recursive: true });
-  const isBusy = (name: string): boolean => isAlive(Number(readFileSync(join(folder, name), 'utf8')) || 0);
-  const busy = readdirSync(folder).filter(isBusy);
-  if (busy.includes(site)) throw new Error(`${site} is busy: another command has it open`);
-  if (busy.length >= MOST_BROWSERS) throw new Error(`five browsers are at work (${busy.join(', ')}): wait for one`);
-  const mark = join(folder, site);
-  rmSync(mark, { force: true });
-  writeFileSync(mark, String(process.pid), { flag: 'wx' });
-  return () => rmSync(mark, { force: true });
+  const own: string[] = [];
+  const add = (pid: number): void => {
+    writeFileSync(join(folder, `${site}.${pid}`), '');
+    own.push(`${site}.${pid}`);
+  };
+  const free = (): void => own.forEach((name) => rmSync(join(folder, name), { force: true }));
+  if (existsSync(join(folder, `${site}.${process.pid}`))) throw new Error(`${site} is busy: this process has it open`);
+  add(process.pid);
+  const marks = readdirSync(folder).filter((name) => !own.includes(name) && /\.[1-9]\d*$/.test(name));
+  const others = marks.filter((name) => isAlive(Number(name.split('.').at(-1))));
+  for (const name of marks) if (!others.includes(name)) rmSync(join(folder, name), { force: true });
+  const sites = [...new Set(others.map((name) => name.slice(0, name.lastIndexOf('.'))))];
+  const problem = sites.includes(site) ? `${site} is busy: another command has it open` : sites.length >= MOST_BROWSERS ? `five browsers are at work (${sites.join(', ')}): wait for one` : undefined;
+  if (problem !== undefined) {
+    free();
+    throw new Error(problem);
+  }
+  return { add, free };
 }
 
 /** The same surroundings for every build: no setting of this computer reaches the tool. */
@@ -65,11 +86,12 @@ function environment(): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(kept), SMOKEJUMPER_PLAIN: '1', SMOKEJUMPER_RUN_ID_HOST: '0' };
 }
 
-function start(cli: string, cwd: string, args: readonly string[]): Promise<number> {
+function start(cli: string, cwd: string, args: readonly string[], started?: (pid: number) => void): Promise<number> {
   const [out, err] = [openSync(join(cwd, `last-${args[0]}.out`), 'w'), openSync(join(cwd, `last-${args[0]}.err`), 'w')];
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, '--cwd', cwd, ...args], { stdio: ['ignore', out, err], env: environment() });
     for (const file of [out, err]) closeSync(file);
+    if (child.pid !== undefined) started?.(child.pid);
     child.on('error', reject);
     child.on('close', (code) => resolve(code ?? 1));
   });
@@ -81,20 +103,24 @@ export async function tool(scoring: Scoring, site: string, variant: Variant, arg
   const installed = scoring.builds[role]?.tool;
   if (installed === undefined) throw new Error(`scoring.json: builds.${role}.tool is needed to run the build`);
   if (!/^[a-z-]+$/.test(args[0] ?? '')) throw new Error(`${JSON.stringify(args[0])} is no command`);
+  // its output would break the seal
+  if (existsSync(frozenFile(scoring, role)) || scoring.builds[role]!.frozen !== undefined) throw new Error(`the build ${role} is frozen: no command runs in it any more`);
   const visits = opensPages(args);
   if (visits) refuseRefused(scoring, site);
   const cwd = folderOf(scoring, site, variant);
   mkdirSync(cwd, { recursive: true });
-  const free = visits ? occupy(scoring, site) : () => undefined;
+  const marks = visits ? occupy(scoring, site) : undefined;
   const [begun, before] = [Date.now(), lastReport(scoring, site, variant, args[0]!)];
   try {
-    const code = await start(join(installed, 'node_modules', 'smokejumper', 'dist', 'cli.js'), cwd, args);
-    const line = `${site} ${variant} exit=${code} secs=${Math.round((Date.now() - begun) / 1000)} at=${new Date().toISOString()} args=${args.join(' ')}`;
+    const code = await start(join(installed, 'node_modules', 'smokejumper', 'dist', 'cli.js'), cwd, args, marks?.add);
+    const last = lastReport(scoring, site, variant, args[0]!);
+    const run = last === undefined || last === before ? '-' : basename(last);
+    const line = `${site} ${variant} exit=${code} secs=${Math.round((Date.now() - begun) / 1000)} at=${new Date().toISOString()} run=${run} args=${args.join(' ')}`;
     appendFileSync(join(cwd, 'commands.log'), `${line.replace(/[\r\n]+/g, ' ')}\n`);
     if (visits) noteRefusal(scoring, site, variant, args[0]!, before);
     return code;
   } finally {
-    free();
+    marks?.free();
   }
 }
 

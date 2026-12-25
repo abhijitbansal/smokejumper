@@ -141,9 +141,27 @@ describe('layOut', () => {
 
   it('checks the setup notes for words that tell the build too', () => {
     const folder = prepared();
-    put(folder, 'runs/beta/b990/friction.md', '- x9.9.0y was slow\n');
+    // the word is only there once both passages about git inside it are gone
+    put(folder, 'scoring.json', { ...SCORING, lists: 'lists', ledger: 'ledger.json', hide: ['/secret/place'] });
+    put(folder, 'runs/beta/b990/friction.md', '- /secret<sp<span data-part="dirty">x</span>an data-part="dirty">y</span>/place was slow\n');
     frozen(folder);
-    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('setup.json still says 9.9.0');
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('setup.json still says /secret/place');
+  });
+
+  it('hides in a note what tells the build of another site, and the folder of the scoring', () => {
+    const folder = prepared();
+    put(folder, 'runs/beta/b990/friction.md', `- TOOL ${folder} alpha before, siteBuild42\n`);
+    frozen(folder);
+    layOut(readScoring(folder), 'a seed');
+    expect(read<Array<{ text: string }>>(folder, 'review/setup.json').map((note) => note.text)).toContain('TOOL (hidden) (hidden), (hidden)');
+  });
+
+  it('lets a blind list name a day and a version of the site', () => {
+    const folder = prepared();
+    put(folder, 'lists/beta-B.md', '# Blind list B\n- B1. news of 2027-01-02, siteBuild42\n');
+    sealed(folder);
+    frozen(folder);
+    expect(layOut(readScoring(folder), 'a seed').sites).toHaveLength(2);
   });
 
   it('gives each reviewer the first number that no earlier sitting used', () => {

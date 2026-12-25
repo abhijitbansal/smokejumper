@@ -1,10 +1,11 @@
-import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { folderOf, readJson, runsOf, type Role, type Scoring, type Site, type Variant } from './config.ts';
+import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { folderOf, frozenFile, readJson, runsOf, type Role, type Scoring, type Site, type Variant } from './config.ts';
+import { refuseWords } from './hide.ts';
 import { median } from './numbers.ts';
 import type { Report } from './report.ts';
 import { brokenSeals, filesUnder, seal } from './seal.ts';
-import { hasRefused, refuseRefused, tool } from './tool.ts';
+import { hasRefused, refuseRefused, TAKE_OUT, tool } from './tool.ts';
 
 /** The steps that run a build on a site: crawls, spec packs, journeys. Sites are only read. */
 
@@ -44,21 +45,21 @@ export interface Crawled {
   crawls: number;
 }
 
-const lastCrawlHadLighthouse = (folder: string): boolean => {
+const hadLighthouse = (folder: string, run: string): boolean => {
   const log = join(folder, 'commands.log');
-  const crawls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line.includes(' args=crawl ')) : [];
-  return crawls.at(-1)?.endsWith(' --lighthouse') ?? false;
+  return existsSync(log) && readFileSync(log, 'utf8').split('\n').some((line) => line.includes(` run=${basename(run)} `) && line.endsWith(' --lighthouse'));
 };
 
 /** The crawls of one build on one site: two, or one of an unseen site. A site that refuses gets no further request, in this call or a later one. */
 export async function crawlSite(scoring: Scoring, id: string, role: Role, wait: Wait = sleep): Promise<Crawled> {
   const site = siteOf(scoring, id);
   refuseRefused(scoring, id);
+  refuseWords([scoring.builds[role]?.folder ?? [], scoring.builds[role]?.repeat ?? []].flat());
   const done = (): string[] => runsOf(scoring, id, role, 'full');
   const wanted = isUnseen(scoring) ? 1 : 2;
   if (done().length >= wanted) throw new Error(`${id}: the build ${role} has ${done().length} finished crawl${wanted === 1 ? '' : 's'} already`);
   const folder = folderOf(scoring, id, role);
-  if (done().length === 1 && lastCrawlHadLighthouse(folder)) throw new Error(`${id}: only the crawl with Lighthouse is left; set both aside and crawl twice`);
+  if (done().length === 1 && hadLighthouse(folder, done()[0]!)) throw new Error(`${id}: only the crawl with Lighthouse is left; set both aside and crawl twice`);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'smokejumper.config.yaml'), configOf(site, isUnseen(scoring)));
   while (done().length < wanted) {
@@ -77,6 +78,7 @@ const loadsOf = (run: string): number[] => readJson<Report>(join(run, 'report.js
 export function loadRatios(scoring: Scoring, id: string): Array<{ run: string; ratio: number; counts: boolean }> {
   const [old, now] = [runsOf(scoring, id, 'before', 'full'), runsOf(scoring, id, 'after', 'full')];
   if (old.length !== 2 || now.length !== 2) throw new Error(`${id}: two crawls of each build are needed; there are ${old.length} and ${now.length}`);
+  if ([...old, ...now].some((run) => loadsOf(run).length === 0)) throw new Error(`${id}: a crawl holds no page load`);
   const base = median(old.flatMap(loadsOf));
   return now.map((run) => {
     const ratio = median(loadsOf(run)) / base;
@@ -112,51 +114,78 @@ function copyForRepeat(scoring: Scoring, id: string, role: Role): void {
 
 const FIRST_ROUTES = 4;
 
-/** The routes of a site from `scoring.json`, or the first of its crawl in the order of the report. */
+/** The routes of a site from `scoring.json`, or the first pages of its crawl that opened, in the order of the report. */
 function routesFor(scoring: Scoring, id: string, role: Role): string[] {
   const { routes } = siteOf(scoring, id);
   if (routes.length > 0) return routes;
   const { pages } = readJson<Report>(join(lastOf(runsOf(scoring, id, role, 'full'), `crawl of ${id}`), 'report.json'));
-  return [...new Set(pages.flatMap((page) => page.route ?? []))].slice(0, FIRST_ROUTES);
+  return [...new Set(pages.filter((page) => (page.status ?? 200) < 400).flatMap((page) => page.route ?? []))].slice(0, FIRST_ROUTES);
+}
+
+/** Out of the folder that `accept` reads, so that nobody drafts from a pack that was refused. */
+function setAside(pack: string): void {
+  const to = join(dirname(dirname(pack)), 'specs-refused');
+  mkdirSync(to, { recursive: true });
+  renameSync(pack, join(to, basename(pack)));
 }
 
 /** The spec pack of one site, for the same routes with every build, and the copies of a repeat site. */
 export async function packSite(scoring: Scoring, id: string, role: Role): Promise<void> {
   const copy = scoring.repeats.includes(id) ? folderOf(scoring, id, `${role}2`) : undefined;
   if (copy !== undefined && existsSync(copy)) throw new Error(`${copy} exists: the pack of a repeat site is made once`);
+  const before = packsOf(scoring, id, role).at(-1);
   const code = await tool(scoring, id, role, ['plan', '--pack', ...routesFor(scoring, id, role), '--run-id', 'specs']);
-  if (hasRefused(scoring, id)) throw new Error(`${id} refused during the spec pack: it gets no further request`);
   const skipped = readFileSync(join(folderOf(scoring, id, role), 'last-plan.err'), 'utf8').split('\n').find((line) => line.startsWith('warning: skipped '));
-  if (skipped !== undefined) throw new Error(`${id}: the pack lacks a route: ${skipped}`);
-  if (code !== 0) throw new Error(`${id}: the spec pack ended with ${code}, see last-plan.err`);
+  const problem = hasRefused(scoring, id)
+    ? `${id} refused during the spec pack: it gets no further request. ${TAKE_OUT}`
+    : skipped !== undefined
+      ? `${id}: the pack lacks a route: ${skipped}`
+      : code !== 0
+        ? `${id}: the spec pack ended with ${code}, see last-plan.err`
+        : undefined;
+  if (problem !== undefined) {
+    const pack = packsOf(scoring, id, role).at(-1);
+    if (pack !== undefined && pack !== before) setAside(pack);
+    throw new Error(problem);
+  }
   if (copy !== undefined) copyForRepeat(scoring, id, role);
 }
 
-function proposalsIn(value: unknown): Array<{ spec: string; digest: string }> {
+interface Draft {
+  spec: string;
+  digest: string;
+  state: string;
+}
+
+function proposalsIn(value: unknown): Draft[] {
   if (typeof value !== 'object' || value === null) return [];
   const { digest, specId, state } = value as { digest?: unknown; specId?: unknown; state?: unknown };
-  const own = (state === undefined || state === 'pending') && typeof digest === 'string' && typeof specId === 'string' ? [{ spec: specId, digest }] : [];
+  const own = typeof digest === 'string' && typeof specId === 'string' ? [{ spec: specId, digest, state: String(state) }] : [];
   return [...own, ...Object.values(value).flatMap(proposalsIn)];
 }
 
-/** Accepts the drafts of the site agent as they are written and runs the journeys once. Read the drafts before. */
-export async function accept(scoring: Scoring, id: string, variant: Variant): Promise<void> {
+/**
+ * Accepts the drafts of the site agent as they are written and runs the journeys once. Read the drafts before. Gives back what
+ * could not be accepted. After a crash it can be called again: the tool takes a draft that is accepted already as done.
+ */
+export async function accept(scoring: Scoring, id: string, variant: Variant): Promise<string[]> {
   refuseRefused(scoring, id);
   if (runsOf(scoring, id, variant, 'specrun').length > 0) throw new Error(`${id}: the journeys of the build ${variant} have run already`);
   const pack = lastOf(packsOf(scoring, id, variant), `spec pack of ${id}`);
   await tool(scoring, id, variant, ['spec', 'proposals', pack, '--json']);
   const drafts = proposalsIn(readJson(join(folderOf(scoring, id, variant), 'last-spec.out')));
   if (drafts.length === 0) throw new Error(`${id}: the pack holds no draft`);
-  for (const { spec, digest } of drafts) {
+  const usable = (draft: Draft): boolean => draft.state === 'pending' || draft.state === 'accepted';
+  if (!drafts.some(usable)) throw new Error(`${id}: no draft can be accepted: ${drafts.map((d) => `${d.spec} is ${d.state}`).join(', ')}`);
+  for (const { spec, digest } of drafts.filter(usable)) {
     const code = await tool(scoring, id, variant, ['spec', 'accept', pack, spec, '--proposal', digest]);
     if (code !== 0) throw new Error(`${id}: the draft ${spec} was not accepted, see last-spec.err`);
   }
   await tool(scoring, id, variant, ['run', '--run-id', 'specrun']);
-  if (hasRefused(scoring, id)) throw new Error(`${id} refused during the journeys: it gets no further request`);
+  if (hasRefused(scoring, id)) throw new Error(`${id} refused during the journeys: it gets no further request. ${TAKE_OUT}`);
   if (runsOf(scoring, id, variant, 'specrun').length === 0) throw new Error(`${id}: the journeys left no report, see last-run.err`);
+  return drafts.filter((draft) => !usable(draft)).map((draft) => `${draft.spec} is ${draft.state}`);
 }
-
-const frozenFile = (scoring: Scoring, role: Role): string => join(scoring.folder, `frozen-${role}.sha256`);
 
 /** Everything in the folders of a build but the browser traces, which nobody reads. */
 function frozenPart(scoring: Scoring, role: Role): (file: string) => boolean {
@@ -173,7 +202,8 @@ function frozenPart(scoring: Scoring, role: Role): (file: string) => boolean {
  * an earlier scoring: its seal of then (`frozen`) must still hold, and is taken over.
  */
 export function freeze(scoring: Scoring, role: Role): number {
-  const { runs, frozen } = scoring.builds[role]!;
+  if (scoring.builds[role] === undefined) throw new Error(`this scoring has no build "${role}"`);
+  const { runs, frozen } = scoring.builds[role];
   const [wanted, file] = [frozenPart(scoring, role), frozenFile(scoring, role)];
   if (frozen === undefined) return seal(runs, file, wanted).length;
   const broken = brokenSeals(runs, frozen, wanted);

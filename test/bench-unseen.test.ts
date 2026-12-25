@@ -46,7 +46,7 @@ describe('the unseen sites', () => {
   });
 
   it('stops when a pool still names the build', () => {
-    expect(() => layOutUnseen(prepared('x9.9.0y'), 'seed')).toThrow('alpha/pool.json still says 9.9.0');
+    expect(() => layOutUnseen({ ...prepared('/secret<span data-part="dirty">x</span>/place'), hide: ['/secret/place'] }, 'seed')).toThrow('alpha/pool.json still says /secret/place');
   });
 
   it('scores sealed labels: each kind of finding for itself, over all sites', () => {

@@ -111,7 +111,7 @@ function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
   // a note may quote the call of `bench.ts tool <folder> <site> <build>`
   const calls = variantsOf(scoring, runs.id).flatMap((variant) => [`${runs.id} ${variant}`, ...(variant.endsWith('2') ? [variant] : [])]);
   // whole paths first, so that no other part of a path tells the build
-  const paths = builds.flatMap((build) => [build.runs, build.tool ?? []].flat());
+  const paths = [scoring.folder, ...builds.flatMap((build) => [build.runs, build.tool ?? [], build.frozen === undefined ? [] : dirname(build.frozen)].flat())];
   return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), [...scoring.hide, ...calls, ...paths], builds.flatMap((build) => [build.folder, build.repeat]));
 }
 
@@ -130,7 +130,7 @@ export function refuseTells(siteFolder: string, site: string, hider: Hider): voi
     if (name.startsWith('evidence/') || name.startsWith('pictures/')) continue;
     const raw = readFileSync(join(siteFolder, name), 'utf8');
     // parsed, so a file that hiding broke stops the lay-out too
-    const words = hider.tells(name.endsWith('.json') ? textsOf(JSON.parse(raw)) : raw);
+    const words = name.startsWith('blind-') ? hider.tellsFolder(raw) : hider.tells(name.endsWith('.json') ? textsOf(JSON.parse(raw)) : raw);
     if (words.length > 0) throw new Error(`${site}/${name} still says ${words.join(', ')}`);
   }
 }
@@ -160,10 +160,12 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
 
 function putNotes(sitting: Sitting, hiders: ReadonlyMap<string, Hider>): void {
   const { scoring, random, review, key } = sitting;
+  // a note of one site may speak of another
+  const hide = (text: string): string => [...hiders.values()].reduce((t, hider) => hider.hide(t), text);
   const notes = scoring.sites.flatMap(({ id }) =>
     variantsOf(scoring, id).flatMap((variant) => {
       const log = readFileSync(join(folderOf(scoring, id, variant), 'friction.md'), 'utf8');
-      return notesIn(log).map((text) => ({ site: id, variant, text: hiders.get(id)!.hide(text) }));
+      return notesIn(log).map((text) => ({ site: id, variant, text: hide(text) }));
     }),
   );
   const shown = shuffled(notes, random).map(({ site, variant, text }, i) => {

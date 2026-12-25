@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { REVIEWERS, readScoring, refuseGit, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
 import { figuresOf, nextLedger } from './figures.ts';
 import { layOut } from './layout.ts';
@@ -7,8 +7,8 @@ import { checkReviewer, readSitting, SEALS, sealPart, type Sealed } from './mate
 import { fixed } from './numbers.ts';
 import { printed } from './print.ts';
 import { accept, brokenFreeze, crawlSite, freeze, isFrozen, loadRatios, packSite } from './run.ts';
-import { seal } from './seal.ts';
-import { tool } from './tool.ts';
+import { sealFile } from './seal.ts';
+import { hasRefused, TAKE_OUT, tool } from './tool.ts';
 import { layOutUnseen, printedUnseen, scoreUnseen } from './unseen.ts';
 
 /** The one entry of the benchmark: `node bench/bench.ts <command> <folder>`. `README.md` gives the order. */
@@ -68,7 +68,7 @@ const RUNNING: Record<string, Command> = {
       const role = oneOf(build, ROLES, 'build');
       return eachSite(sitesOf(scoring, named), async (site) => {
         const { refused, crawls } = await crawlSite(scoring, site, role);
-        if (refused) throw new Error(`${site} REFUSED, stopped after ${crawls} finished crawls: take it out of scoring.json (README.md, step 2)`);
+        if (refused) throw new Error(`${site} REFUSED, stopped after ${crawls} finished crawls. ${TAKE_OUT}`);
         return `${crawls} finished crawls`;
       });
     },
@@ -76,13 +76,13 @@ const RUNNING: Record<string, Command> = {
   load: {
     args: '[site ...]',
     help: 'the load rule: which crawls of the new build count',
-    run: (scoring, named) => {
-      const slow = sitesOf(scoring, named).flatMap((site) => loadRatios(scoring, site).map((crawl) => {
-        say(`${site} ${crawl.run} ${fixed(crawl.ratio, 2)} ${crawl.counts ? 'counts' : 'TOO SLOW: set both crawls of the site aside unread and crawl again'}`);
-        return crawl.counts;
-      }));
-      return slow.includes(false) ? 1 : 0;
-    },
+    run: (scoring, named) => eachSite(sitesOf(scoring, named), async (site) => {
+      if (hasRefused(scoring, site)) throw new Error(`${site} refused. ${TAKE_OUT}`);
+      const crawls = loadRatios(scoring, site);
+      for (const crawl of crawls) say(`${site} ${crawl.run} ${fixed(crawl.ratio, 2)} ${crawl.counts ? 'counts' : 'TOO SLOW: set both crawls of the site aside unread and crawl again'}`);
+      if (crawls.some((crawl) => !crawl.counts)) throw new Error(`${site}: a crawl is too slow`);
+      return 'both crawls count';
+    }),
   },
   pack: {
     args: '<before|after> [site ...]',
@@ -103,6 +103,7 @@ const RUNNING: Record<string, Command> = {
       const variant = oneOf(build, VARIANTS, 'build');
       if (command.length === 0) throw new Usage('tool needs a command of smokejumper');
       const forbidden = command.find((arg) => /^--(?:cwd|config|pack)(?:=|$)/.test(arg)) ?? (AGENT_COMMANDS.includes(command[0]!) && (command[0] !== 'plan' || command.includes('--ingest')) ? undefined : command[0]);
+      if (command[0] === 'report' && (!command.includes('--print') || command.length !== 2)) throw new Usage('report is not for a site agent; accepted: report --print, which opens nothing');
       if (forbidden !== undefined) throw new Usage(`${forbidden} is not for a site agent; accepted: ${AGENT_COMMANDS.join(', ')} (plan with --ingest only)`);
       const code = await tool(scoring, site, variant, command);
       say(`exit ${code}: read last-${command[0]}.out and last-${command[0]}.err`);
@@ -113,7 +114,8 @@ const RUNNING: Record<string, Command> = {
     args: '<site> <build>',
     help: 'accept the drafts as written and run them once; after the last message of stage 1',
     run: async (scoring, [named, build]) => {
-      await accept(scoring, oneOf(named, sitesOf(scoring, []), 'site'), oneOf(build, VARIANTS, 'build'));
+      const left = await accept(scoring, oneOf(named, sitesOf(scoring, []), 'site'), oneOf(build, VARIANTS, 'build'));
+      if (left.length > 0) say(`not accepted: ${left.join(', ')}`);
       say('the journeys have run');
       return 0;
     },
@@ -124,6 +126,7 @@ const RUNNING: Record<string, Command> = {
     run: (scoring, [build]) => {
       const role = oneOf(build, ROLES, 'build');
       if (!isFrozen(scoring, role)) say(`${role}: ${freeze(scoring, role)} files frozen`);
+      if (role === 'before' && scoring.builds.before?.frozen === undefined) say('builds.before.frozen is not set, so nothing says that these runs are still those of the earlier scoring');
       const broken = brokenFreeze(scoring, role);
       say(broken.length === 0 ? `${role}: nothing changed` : broken.join('\n'));
       return broken.length === 0 ? 0 : 1;
@@ -182,7 +185,7 @@ const LATER: Record<string, Command> = {
       if (file === undefined) throw new Usage('ledger needs the file to write');
       const target = refuseGit(resolve(file));
       writeFileSync(target, `${JSON.stringify(nextLedger(readSitting(scoring)), null, 1)}\n`, { flag: 'wx' });
-      seal(dirname(target), `${target}.sha256`, (name) => name === basename(target));
+      sealFile(target);
       say(`written: ${target}, and its seal`);
       return 0;
     },

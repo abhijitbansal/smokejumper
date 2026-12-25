@@ -12,13 +12,19 @@ export interface Hider {
   hideIn: (value: unknown) => unknown;
   /** the words of the runs that are still in a text */
   tells: (text: string) => string[];
+  /** the folders of the builds in a text that was not hidden: a blind list, which may name any day or version */
+  tellsFolder: (text: string) => string[];
 }
 
 const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** In serialised JSON and in an address a letter or a digit may end an escape: `\n`, `\u003c`, `%2F`. */
+const ESCAPE = '(?<=\\\\[nrtbf]|\\\\u[0-9a-f]{4}|%[0-9a-f]{2})';
 /** `word`, not inside a longer word, number or version; a `v` or a `_` may stand before it. */
-const whole = (word: string): string => `(?<![A-UW-Za-uw-z0-9]|\\d\\.)${escaped(word)}(?![A-Za-z0-9]|\\.\\d)`;
-/** Wider than `whole`: any letter may touch the word, so that `tells` finds what `hide` left. */
-const loose = (word: string): string => `(?<!\\d|\\d\\.)${escaped(word)}(?!\\d|\\.\\d)`;
+const whole = (word: string): string => `(?:(?<![A-UW-Za-uw-z0-9]|\\d\\.)|${ESCAPE})${escaped(word)}(?![A-Za-z0-9]|\\.\\d)`;
+/** The version of the tool looks like nothing else, so any letter may touch it. */
+const loose = (word: string): string => `(?:(?<!\\d|\\d\\.)|${ESCAPE})${escaped(word)}(?!\\d|\\.\\d)`;
+/** Any form of a commit from seven characters on. */
+const commitish = (commit: string): string => `(?:(?<![0-9a-f])|${ESCAPE})${commit.slice(0, 7)}[0-9a-f]{0,33}(?![0-9a-f])`;
 
 /** Only a run inside a repository says anything about git, so the whole passage goes and not only its values. */
 const GIT_PASSAGES = [
@@ -30,8 +36,14 @@ const GIT_PASSAGES = [
 ];
 const RUN_ID = /(?<!\d)\d{8}-\d{6}-(?:[a-z0-9-]+-)?[0-9a-f]{4}(?![0-9a-z])/g;
 const SHORTEST_BRANCH = 6;
-/** The version of a site such as `1` would be hidden in every number of a text, and tells nobody anything. */
-const isTelling = (version: string): boolean => version.length >= 3 && /\D/.test(version);
+/**
+ * The version of the site can be any text: `dev`, `4.5`. It tells the builds apart only when they saw different ones, and then
+ * only a version that stands for nothing else is hidden: with a letter and a digit, with two dots, or a long number.
+ */
+function siteVersions(runs: readonly RunFacts[]): string[] {
+  const seen = new Set(runs.map((r) => r.run?.app?.version ?? ''));
+  return seen.size < 2 ? [] : [...seen].filter((version) => /\d/.test(version) && (/[A-Za-z]/.test(version) || /\..*\./.test(version) || /^\d{6,}$/.test(version)));
+}
 const DAY = 86_400_000;
 
 const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
@@ -43,46 +55,65 @@ function daysAround(startedAt: string | undefined): string[] {
 
 const longestFirst = (words: Iterable<string>): string[] => [...new Set(words)].filter((word) => word !== '').sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
 
-/** `words`: further words of `scoring.json`; `folders`: the folders of the builds, whose names must be no ordinary words. */
-export function hiderOf(runs: readonly RunFacts[], words: readonly string[], folders: readonly string[]): Hider {
-  for (const folder of folders) if (!/\d/.test(folder)) throw new Error(`the build folder ${JSON.stringify(folder)} must hold a digit: an ordinary word cannot be hidden in a text`);
-  const commits = runs.flatMap((r) => r.run?.git?.commit ?? []);
+/** The names of fields are the tool's own, except one that holds more than letters, such as an address. */
+const isPlain = (key: string): boolean => /^[A-Za-z]+$/.test(key);
+
+function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
+  if (typeof value === 'string') return hide(value);
+  if (Array.isArray(value)) return value.map((inner) => hiddenIn(inner, hide));
+  if (typeof value !== 'object' || value === null) return value;
+  const fields: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    let name = isPlain(key) ? key : hide(key);
+    while (Object.hasOwn(fields, name)) name += ' +';
+    fields[name] = hiddenIn(inner, hide);
+  }
+  return fields;
+}
+
+/** Everything that tells a build, with the pattern that finds it. `hide` and `tells` use the same ones, so nothing that was hidden can stop a lay-out. */
+function patternsOf(runs: readonly RunFacts[], words: readonly string[], folders: readonly string[]): { word: string; pattern: string }[] {
   const branches = runs.flatMap((r) => r.run?.git?.branch ?? []).filter((branch) => branch.length >= SHORTEST_BRANCH);
-  const versions = longestFirst(runs.flatMap((r) => [r.tool?.version ?? '', r.run?.app?.version ?? '']).filter(isTelling));
-  const names = longestFirst([...words, ...folders, ...branches]);
-  const shortCommits = longestFirst(commits.flatMap((commit) => [40, 12, 11, 10, 9, 8, 7].map((length) => commit.slice(0, length))));
+  const commits = runs.flatMap((r) => r.run?.git?.commit ?? []);
+  return [
+    ...longestFirst(runs.map((r) => r.tool?.version ?? '')).map((word) => ({ word, pattern: loose(word) })),
+    ...longestFirst([...words, ...folders, ...branches, ...siteVersions(runs)]).map((word) => ({ word, pattern: whole(word) })),
+    ...longestFirst(commits.map((commit) => commit.slice(0, 7))).map((word) => ({ word, pattern: commitish(word) })),
+  ];
+}
+
+const anyOf = (patterns: readonly { pattern: string }[]): RegExp | undefined => (patterns.length === 0 ? undefined : new RegExp(patterns.map((p) => p.pattern).join('|'), 'gi'));
+
+export function refuseWords(folders: readonly string[]): void {
+  for (const folder of folders) if (!/\d/.test(folder)) throw new Error(`the build folder ${JSON.stringify(folder)} must hold a digit: an ordinary word cannot be hidden in a text`);
+}
+
+/** `words`: further words of `scoring.json`, and paths; `folders`: the folders of the builds, whose names must be no ordinary words. */
+export function hiderOf(runs: readonly RunFacts[], words: readonly string[], folders: readonly string[]): Hider {
+  refuseWords(folders);
+  const patterns = patternsOf(runs, words, folders);
+  // a path goes first and whole: a day hidden inside it would leave its other words
+  const [paths, values] = [anyOf(patterns.filter((p) => p.word.startsWith('/'))), anyOf(patterns.filter((p) => !p.word.startsWith('/')))];
   const days = longestFirst(runs.flatMap((r) => daysAround(r.run?.startedAt)));
-  const compactDays = days.map((day) => day.replaceAll('-', ''));
-  const alternatives = [...longestFirst([...versions, ...names]), ...shortCommits].map(whole).join('|');
-  const values = alternatives === '' ? undefined : new RegExp(alternatives, 'gi');
-  const dayWithTime = days.length === 0 ? undefined : new RegExp(`(?<!\\d)(?:${[...days, ...compactDays].join('|')})(?:T[0-9:.]+Z| \\d{2}:\\d{2} UTC)?(?!\\d)`, 'g');
+  const allDays = [...days, ...days.map((day) => day.replaceAll('-', ''))];
+  const dayWithTime = days.length === 0 ? undefined : new RegExp(`(?<!\\d)(?:${allDays.join('|')})(?:T[0-9:.]+Z| \\d{2}:\\d{2} UTC)?(?!\\d)`, 'g');
+  const replaced = (text: string, pattern: RegExp | undefined, by: string): string => (pattern === undefined ? text : text.replace(pattern, by));
   const hide = (text: string): string => {
-    let hidden = GIT_PASSAGES.reduce((t, passage) => t.replace(passage, ''), text).replace(RUN_ID, '(run)').replaceAll('Also reported: ', 'Also: ');
-    if (dayWithTime !== undefined) hidden = hidden.replace(dayWithTime, '(day)');
-    return values === undefined ? hidden : hidden.replace(values, '(hidden)');
+    const bare = GIT_PASSAGES.reduce((t, passage) => t.replace(passage, ''), replaced(text, paths, '(hidden)')).replace(RUN_ID, '(run)').replaceAll('Also reported: ', 'Also: ');
+    return replaced(replaced(bare, dayWithTime, '(day)'), values, '(hidden)');
   };
-  const hideIn = (value: unknown): unknown => {
-    if (typeof value === 'string') return hide(value);
-    if (Array.isArray(value)) return value.map(hideIn);
-    if (typeof value !== 'object' || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, hideIn(inner)]));
-  };
-  const has = (text: string, pattern: string): boolean => new RegExp(pattern, 'i').test(text);
+  const found = (text: string, of: readonly { word: string; pattern: string }[]): string[] => of.filter((p) => new RegExp(p.pattern, 'i').test(text)).map((p) => p.word);
   return {
     hide,
-    hideIn,
-    tells: (text) => [
-      ...versions.filter((word) => has(text, loose(word))),
-      ...names.filter((word) => has(text, whole(word))),
-      ...shortCommits.filter((commit) => commit.length === 7 && has(text, `(?<![0-9a-f])${commit}`)),
-      ...[...days, ...compactDays].filter((day) => has(text, `(?<!\\d)${day}(?!\\d)`)),
-    ],
+    hideIn: (value) => hiddenIn(value, hide),
+    tells: (text) => [...found(text, patterns), ...allDays.filter((day) => new RegExp(`(?<!\\d)${day}(?!\\d)`).test(text))],
+    tellsFolder: (text) => found(text, folders.map((word) => ({ word, pattern: whole(word) }))),
   };
 }
 
-/** Every text of a JSON value, one a line. */
+/** Every text of a JSON value, one a line, and the names of its fields. */
 export function textsOf(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value !== 'object' || value === null) return '';
-  return Object.values(value).map(textsOf).join('\n');
+  return Object.entries(value).map(([key, inner]) => `${isPlain(key) ? '' : key}\n${textsOf(inner)}`).join('\n');
 }

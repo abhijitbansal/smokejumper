@@ -129,8 +129,29 @@ describe('bench', () => {
     expect(await bench('seal', sitting(), 'A')).toMatchObject({ code: 1, err: expect.stringContaining('seal "gone" first') });
   });
 
-  it.each([[['crawl', 'https://x.example']], [['run']], [['plan', '--pack', '/']], [['plan', '/']], [['spec', 'accept', 'x']], [['review', 'x', '--cwd', '/']], [['review', '--config=/x']]])('lets a site agent not run %j', async (command) => {
+  it.each([[['crawl', 'https://x.example']], [['run']], [['plan', '--pack', '/']], [['plan', '/']], [['spec', 'accept', 'x']], [['review', 'x', '--cwd', '/']], [['review', '--config=/x']], [['report', 'x']], [['report', '--print', '--live']], [['report', '--print', '--zip=/x', '--force']]])('lets a site agent not run %j', async (command) => {
     expect(await bench('tool', sitting(), 'alpha', 'after', ...command)).toMatchObject({ code: 2, err: expect.stringContaining('is not for a site agent') });
+  });
+
+  it('says when a freeze compared the build before with nothing', async () => {
+    const folder = sitting();
+    expect(await bench('freeze', folder, 'before')).toMatchObject({ code: 0, out: expect.stringContaining('builds.before.frozen is not set, so nothing says that these runs are still those of the earlier scoring') });
+  });
+
+  it('freezes no build that the scoring lacks', async () => {
+    const folder = sitting();
+    const { builds, ...rest } = JSON.parse(readFileSync(join(folder, 'scoring.json'), 'utf8'));
+    put(folder, 'scoring.json', { ...rest, builds: { after: builds.after } });
+    expect(await bench('freeze', folder, 'before')).toMatchObject({ code: 1, err: 'this scoring has no build "before"\n' });
+  });
+
+  it('gives the load of the other sites when one refused', async () => {
+    const folder = sitting();
+    put(folder, 'refused/alpha', 'x');
+    const { err, code } = await bench('load', folder);
+    expect(code).toBe(1);
+    expect(err).toContain('alpha refused. Take it out of scoring.json (README.md, step 2)');
+    expect(err).toContain('beta: a crawl holds no page load');
   });
 
   it('writes no ledger into a git repository', async () => {
