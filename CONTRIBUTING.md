@@ -26,7 +26,8 @@ Dependency install scripts stay off (D41): `pnpm-workspace.yaml` denies esbuild'
 | --- | --- |
 | `npx -y pnpm@12.23.0 typecheck` | `tsc --noEmit` over the whole workspace, one program (D46). |
 | `npx -y pnpm@12.23.0 test` | Every test: the `unit` and `browser` vitest projects. |
-| `npx -y pnpm@12.23.0 vitest run --project unit` | Unit tests only: no browser, no build. |
+| `npx -y pnpm@12.23.0 test:changed` | The tests your branch needs: every unit test, and the browser tests of the packages you changed and of those that depend on them. CI picks by the same rule. |
+| `npx -y pnpm@12.23.0 vitest run --project unit` | Unit tests only, with no browser. Build once before: the build copies the skill files that some of them read. |
 | `npx -y pnpm@12.23.0 vitest run --project browser` | Browser tests only. Their global setup builds the CLI and starts one browser server. |
 | `npx -y pnpm@12.23.0 build` | Builds the CLI with tsup into `packages/cli/dist/` (`cli.js`, `index.js`, `index.d.ts`). |
 | `npx -y pnpm@12.23.0 eval` | The fixture eval (below). |
@@ -102,10 +103,31 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 ## Tests
 
-- `unit` runs `*.test.ts` with no browser. `browser` runs `*.browser.test.ts`; its global setup (`test/browser-server.ts`) builds the CLI and launches one browser server, and test files run in parallel against it. Unit-only runs never build.
+- `unit` runs `*.test.ts` with no browser. `browser` runs `*.browser.test.ts`; its global setup (`test/browser-server.ts`) builds the CLI and launches one browser server, and test files run in parallel against it. Unit-only runs never build, so in a fresh clone run `build` once.
 - CLI tests run the built `packages/cli/dist/cli.js` in a child process, connected to the shared browser through `SMOKEJUMPER_BROWSER_WS` (D84).
 - Write and review tests with the test-quality skill, [.agents/skills/test-quality/SKILL.md](.agents/skills/test-quality/SKILL.md) (also linked as `.claude/skills/test-quality`): behaviour over structure, exact oracles, the edge-case pass, a failing run seen first, and every guardrail shown firing.
 - Property tests use `fast-check` and `@fast-check/vitest`. Mutation testing (`npx -y pnpm@12.23.0 mutate`) uses the unit-only `vitest.mutation.config.ts`, so it starts no browser; its incremental state and reports are in `.stryker-tmp/`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` checks a pull request in about five minutes, and one that changes only texts in about two. [docs/ci/README.md](docs/ci/README.md) has the figures.
+
+| Job | What it runs | When |
+| --- | --- | --- |
+| `plan` | `scripts/ci-plan.ts`: the changed paths of the whole pull request decide which jobs run | always |
+| `unit` | every unit test on Node 24, in six parts; they also hold the docs, the skill and the workflows to their rules | always |
+| `oldest` | every unit test on Node 22.18.0, the oldest supported one | not for texts |
+| `types` | `typecheck` and `build` | not for texts |
+| `browser` | the browser tests, in six parts of about the same length | those of the changed packages and of every package that depends on them |
+| `eval` | the fixture eval | not for texts |
+| `verify` | reads how all the others ended | always; it is the one required check |
+
+- **In doubt, everything runs.** Texts are `docs/`, `skills/`, `commands/`, `site/` (it has a workflow of its own), `.changeset/`, `.agents/` and the texts at the root. A file under `src/` or `test/` of a package counts for that package. Any other path runs everything: a config, the lockfile, a workflow, a fixture, a script, a new folder.
+- **A pull request into another branch runs everything too,** also when it changes only texts: GitHub keeps its check when it moves to `main`, and it then brings the code of that branch along.
+- **`main` runs everything,** and there the browser tests and the `eval` run on Node 22.18.0 too. Look at that run after a merge and before a release.
+- **`verify` passes only when every job that the plan named has passed.** A job that was skipped for any other reason fails it. A new job goes into its `needs`; `test/ci-workflow.test.ts` fails otherwise.
+- **The parts are balanced by `test/browser-times.json`.** A new test file needs no entry. When one part takes much longer than the others, run `node scripts/ci-times.ts <run id> --write` with a full run.
+- **A test that sometimes fails is a fault to fix.** There is no retry and no way to let a step fail unseen.
 
 ## The fixture and the eval loop
 

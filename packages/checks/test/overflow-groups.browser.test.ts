@@ -29,31 +29,42 @@ describe('overflow, boxes of one size on several pages (D457)', () => {
     expect(r.warnings).toEqual([]);
     return r.findings;
   };
-  const boxes = async (path: string) => (await scan(path)).map((f) => [f.details?.['tag'], f.details?.['leftEdge'], f.details?.['rightEdge']]);
-
-  it('records the tag and both edges of every element it names', async () => {
-    expect(await boxes('/groups/a.html')).toEqual([['aside', 0, 399], ['aside', 0, 399]]);
-    expect(await boxes('/groups/b.html')).toEqual([['aside', 0, 399], ['table', 16, 610]]);
-    expect(await boxes('/groups/c.html')).toEqual([['aside', 0, 399]]);
-  });
+  const edges = (findings: RunOutcome['findings']) => findings.map((f) => [f.details?.['tag'], f.details?.['leftEdge'], f.details?.['rightEdge']]);
+  const boxes = async (path: string) => edges(await scan(path));
 
   it('records the left edge of the control that stands for what is inside it', async () => {
     expect(await boxes('/groups/link.html')).toEqual([['a', 8, 399]]);
   });
 
-  it('makes one group of the notes of three routes and keeps the table apart', async () => {
-    const findings: RunOutcome['findings'] = [];
-    for (const path of ['/groups/a.html', '/groups/b.html', '/groups/c.html']) findings.push(...(await scan(path)));
-    const report = buildReport(
-      { pages: [], findings, flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-23T09:00:00.000Z', durationMs: 1, budgetExhausted: false },
-      { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: env.server.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 },
-      { baseline: null, specs: [] },
-    );
-    const groups = new Map<string, string[]>();
-    for (const f of report.findings) groups.set(f.groupKey!, [...(groups.get(f.groupKey!) ?? []), `${f.route} ${f.details?.['tag'] as string}`]);
-    expect([...groups.values()].map((members) => members.sort()).sort((a, b) => b.length - a.length)).toEqual([
-      ['/groups/a.html aside', '/groups/a.html aside', '/groups/b.html aside', '/groups/c.html aside'],
-      ['/groups/b.html table'],
-    ]);
+  describe('the three routes, each scanned once for both tests', () => {
+    let a: RunOutcome['findings'];
+    let b: RunOutcome['findings'];
+    let c: RunOutcome['findings'];
+    // three passes: more than the default limit of a hook on a loaded machine
+    beforeAll(async () => {
+      a = await scan('/groups/a.html');
+      b = await scan('/groups/b.html');
+      c = await scan('/groups/c.html');
+    }, 60_000);
+
+    it('records the tag and both edges of every element it names', () => {
+      expect(edges(a)).toEqual([['aside', 0, 399], ['aside', 0, 399]]);
+      expect(edges(b)).toEqual([['aside', 0, 399], ['table', 16, 610]]);
+      expect(edges(c)).toEqual([['aside', 0, 399]]);
+    });
+
+    it('makes one group of the notes of three routes and keeps the table apart', () => {
+      const report = buildReport(
+        { pages: [], findings: [...a, ...b, ...c], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-23T09:00:00.000Z', durationMs: 1, budgetExhausted: false },
+        { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: env.server.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 },
+        { baseline: null, specs: [] },
+      );
+      const groups = new Map<string, string[]>();
+      for (const f of report.findings) groups.set(f.groupKey!, [...(groups.get(f.groupKey!) ?? []), `${f.route} ${f.details?.['tag'] as string}`]);
+      expect([...groups.values()].map((members) => members.sort()).sort((x, y) => y.length - x.length)).toEqual([
+        ['/groups/a.html aside', '/groups/a.html aside', '/groups/b.html aside', '/groups/c.html aside'],
+        ['/groups/b.html table'],
+      ]);
+    });
   });
 });

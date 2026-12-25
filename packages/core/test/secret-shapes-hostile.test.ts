@@ -59,13 +59,29 @@ describe('a scan of hostile text ends', () => {
 });
 
 describe('a very long text is searched or refused, never a crash', () => {
-  it.each([
-    ['a private key body of 16,000,000 characters', `${PEM}\n${'A'.repeat(16_000_000)}`],
-    ['a query value of 4,000,000 characters', `/a?b=${'x'.repeat(4_000_000)}`],
-    ['a query value of 4,000,000 characters full of brackets', `/a?b=${'x)'.repeat(2_000_000)}`],
-  ])('%s', (_name, text) => {
-    expect(() => maskSecrets(text)).not.toThrow();
-    expect(() => redactText(text)).not.toThrow();
+  // booleans below: a failed match would print the whole text
+  it('a private key body of 16,000,000 characters is cut before the key, and the text says so', () => {
+    const text = `${PEM}\n${'A'.repeat(16_000_000)}`;
+    for (const out of [maskSecrets(text), redactText(text)]) {
+      expect(out.includes('A'.repeat(64))).toBe(false);
+      expect(out.endsWith('characters not shown: too long to search for secrets]')).toBe(true);
+    }
+  });
+
+  // under the cap and with no secret in it: nothing is cut and nothing masked
+  it('a query value of 4,000,000 characters is returned as it is', () => {
+    const text = `/a?b=${'x'.repeat(4_000_000)}`;
+    expect(maskSecrets(text) === text).toBe(true);
+    expect(redactText(text) === text).toBe(true);
+  });
+
+  // `redactText` may refuse, whole, a text that overruns the pattern engine, and on Node 24 it does so here: it is searched
+  // or refused, and never given in part
+  it('a query value of 4,000,000 characters full of brackets is returned as it is or refused whole', () => {
+    const text = `/a?b=${'x)'.repeat(2_000_000)}`;
+    expect(maskSecrets(text) === text).toBe(true);
+    const out = redactText(text);
+    expect(out === text || out === '…[4000005 characters not shown: too long to search for secrets]').toBe(true);
   });
 
   const token = 'gh' + 'p_' + 'a1B2'.repeat(9);

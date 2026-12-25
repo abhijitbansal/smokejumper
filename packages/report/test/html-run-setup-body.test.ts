@@ -54,8 +54,8 @@ const ESCAPED = '&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;amp;&lt;scrip
 const rows = (html: string, name: string): string[] => [...html.matchAll(new RegExp(`<li ${name}="[\\s\\S]*?</li>`, 'g'))].map((m) => m[0]);
 
 describe('the real shapes of the setup fixtures', () => {
-  it.each([['the example', exampleReport()], ['the full one', fullReport()], ['a run with no config file', setupReport({ config: defaultsOnly() })]] as const)('%s parses with the report schema', (_name, report) => {
-    expect(() => ReportSchema.parse(report)).not.toThrow();
+  it.each([['the example', exampleReport()], ['the full one', fullReport()], ['a run with no config file', setupReport({ config: defaultsOnly() })]] as const)('%s parses with the report schema, which drops nothing of it', (_name, report) => {
+    expect(ReportSchema.parse(report)).toEqual(report);
   });
 });
 

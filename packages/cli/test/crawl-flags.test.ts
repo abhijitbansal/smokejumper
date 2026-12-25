@@ -191,6 +191,21 @@ describe('crawl --auth', () => {
   });
 });
 
+// `crawl.robots` (D439) for a site that is not the config's baseURL; what a crawl then requests is in robots.browser.test.ts
+describe('crawl.robots in the plan of a crawl of another site', () => {
+  const robotsProject = (crawl?: { robots: 'ignore' }): Promise<string> =>
+    tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: BASE, ...(crawl ? { crawl } : {}) }) });
+  const crawlOf = async (crawl?: { robots: 'ignore' }) => planOf(await prepare('http://127.0.0.1:9/', {}, await robotsProject(crawl))).crawl;
+
+  it('does not obey robots.txt with crawl.robots: ignore', async () => {
+    expect(await crawlOf({ robots: 'ignore' })).not.toHaveProperty('obeyRobots');
+  });
+
+  it('obeys it by default (control)', async () => {
+    expect(await crawlOf()).toHaveProperty('obeyRobots', true);
+  });
+});
+
 // which crawls are runs of the project folder, for the git state `buildRunReport` records (D346 (8))
 describe('a crawl that is not a run of the project folder', () => {
   it('is marked anonymous for another origin than the project baseURL, and is not marked noConfig', async () => {

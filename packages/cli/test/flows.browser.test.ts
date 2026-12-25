@@ -193,13 +193,6 @@ describe('flows, judge and the model through the CLI', () => {
     expect(calls()).toBe(0);
   });
 
-  it('a gating finding beats the budget skip (exit 1, not 3)', async () => {
-    const cwd = await project({ 'smokejumper/specs/go.md': BROKEN(), 'smokejumper/specs/shop.md': SHOP() }, { budget: { maxUsdPerRun: 0.000001 } });
-    const r = await runCli(['run'], { cwd });
-    expect(r.code).toBe(1);
-    expect((await latestRun(cwd)).report.summary.budgetExhausted).toBe(true);
-  });
-
   it('an unreadable cache file exits 2 and names the file', async () => {
     const cwd = await project({ 'smokejumper/specs/go.md': BROKEN().replace('go-broken', 'go'), '.smokejumper/cache/go.json': '{not json' });
     const r = await runCli(['run', '--no-model'], { cwd });

@@ -8,7 +8,15 @@ import { parse } from '../packages/spec/node_modules/yaml';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CI_FILE = join(root, '.github', 'workflows', 'ci.yml');
 const text = readFileSync(CI_FILE, 'utf8');
-const ci = parse(text) as { on: Record<string, unknown>; permissions?: Record<string, string> };
+interface CiJob {
+  needs?: string | string[];
+  if?: string;
+  outputs?: Record<string, string>;
+  'continue-on-error'?: unknown;
+  'timeout-minutes'?: number;
+  steps: Array<{ run?: string; if?: string; 'continue-on-error'?: unknown; env?: Record<string, string> }>;
+}
+const ci = parse(text) as { on: Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, CiJob> };
 
 describe('ci workflow', () => {
   it('only reads the repository, at the workflow level', () => {
@@ -24,6 +32,53 @@ describe('ci workflow', () => {
   it('still runs on pull requests and on pushes to main, and on nothing else', () => {
     expect(Object.keys(ci.on).sort()).toEqual(['pull_request', 'push']);
     expect(ci.on.push).toEqual({ branches: ['main'] });
+  });
+
+  // `verify` is the required check of main (D524): a job it does not wait for could fail and the pull request would still merge
+  it('has one last job named verify that waits for every other job and runs whatever they did', () => {
+    const { verify, ...others } = ci.jobs;
+    expect([...(verify?.needs as string[])].sort()).toEqual(Object.keys(others).sort());
+    expect(verify?.if).toBe('always()');
+    expect(verify?.steps.at(-1)).toEqual({ env: { NEEDS: '${{ toJSON(needs) }}' }, run: 'node scripts/ci-verify.ts' });
+  });
+
+  it('leaves a job out only on the word of the plan, and never the unit tests', () => {
+    const { plan, unit, verify: _verify, ...planned } = ci.jobs;
+    expect([plan?.if, unit?.if, unit?.needs]).toEqual([undefined, undefined, undefined]);
+    expect(Object.keys(planned).sort()).toEqual(['browser', 'eval', 'oldest', 'types']);
+    for (const [name, job] of Object.entries(planned)) {
+      expect(job.needs, name).toBe('plan');
+      expect(job.if, name).toBe(`contains(fromJSON(needs.plan.outputs.run), '${name}')`);
+    }
+    expect(Object.keys(plan?.outputs ?? {}).sort()).toEqual(['nodes', 'run', 'shards']);
+  });
+
+  it.each([
+    ['unit', 'unit'],
+    ['oldest', 'unit'],
+  ])('splits the unit tests of the job %s into as many parts as it starts, so none is left out', (name, project) => {
+    const job = ci.jobs[name] as CiJob & { strategy: { matrix: { shard: number[] } } };
+    const command = job.steps.at(-1)?.run ?? '';
+    const parts = Number(/^pnpm exec vitest run --project (\w+) --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(command)?.[2]);
+    expect(command).toContain(`--project ${project} `);
+    expect(job.strategy.matrix.shard).toEqual(Array.from({ length: parts }, (_, i) => i + 1));
+  });
+
+  it('runs in each job what its name says', () => {
+    const runs = Object.fromEntries(Object.entries(ci.jobs).map(([name, job]) => [name, job.steps.flatMap((step) => step.run ?? [])]));
+    expect(runs.plan).toEqual(['node scripts/ci-plan.ts']);
+    expect(runs.types).toEqual(expect.arrayContaining(['pnpm typecheck', 'pnpm build']));
+    expect(runs.browser?.at(-1)).toBe('echo "$FILES" | xargs pnpm exec vitest run --project browser');
+    expect(runs.eval).toContain('pnpm eval');
+  });
+
+  it('hides no failure: no step or job may fail unseen, none is conditional, and each job has a time limit', () => {
+    for (const [name, job] of Object.entries(ci.jobs)) {
+      expect(job['timeout-minutes'], name).toBeLessThanOrEqual(15);
+      expect(job['continue-on-error'], name).toBeUndefined();
+      for (const step of job.steps) expect([step.if, step['continue-on-error']], `${name}: ${step.run}`).toEqual([undefined, undefined]);
+    }
+    expect(text).not.toMatch(/\|\| true|--retry/);
   });
 });
 

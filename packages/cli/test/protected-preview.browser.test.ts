@@ -86,27 +86,21 @@ describe('protected previews through the CLI (D154)', () => {
     tempProject({ 'smokejumper.config.yaml': config(http, baseURL), [`smokejumper/specs/one.md`]: spec(route) });
   const HEADERS = { headers: { 'X-Bypass': SECRET } };
 
-  it('a page behind a required header loads when http.headers is set, and gates on the 401 without it', async () => {
+  // D357: the run records that it sent access, so `review` and `review --ingest` need not see the config or the variable again
+  it('a page behind a required header loads when http.headers is set, and gates on the 401 without it; report.run.httpAccess is true with the header and absent without', async () => {
     const without = await project();
     expect((await runCli(['run'], { cwd: without })).code).toBe(1);
-    expect((await latestRun(without)).report.findings.map((f: { message: string }) => f.message)).toContain('GET /clean returned 401 (document)');
+    const bare = (await latestRun(without)).report;
+    expect(bare.findings.map((f: { message: string }) => f.message)).toContain('GET /clean returned 401 (document)');
+    expect('httpAccess' in bare.run).toBe(false);
 
     const cwd = await project(HEADERS);
     const r = await runCli(['run', '--json'], { cwd });
     expect(r.stderr).toContain('PASS');
     expect(r.code).toBe(0);
-    expect((await latestRun(cwd)).report.pages[0]).toMatchObject({ route: '/clean', status: 200 });
-  });
-
-  // D357: the run records that it sent access, so `review` and `review --ingest` need not see the config or the variable again
-  it('report.run.httpAccess is true when the config sends a header, and absent when it sends none (positive control)', async () => {
-    const without = await project();
-    await runCli(['run'], { cwd: without });
-    expect('httpAccess' in (await latestRun(without)).report.run).toBe(false);
-
-    const withHeaders = await project(HEADERS);
-    expect((await runCli(['run'], { cwd: withHeaders })).code).toBe(0);
-    expect((await latestRun(withHeaders)).report.run.httpAccess).toBe(true);
+    const sent = (await latestRun(cwd)).report;
+    expect(sent.pages[0]).toMatchObject({ route: '/clean', status: 200 });
+    expect(sent.run.httpAccess).toBe(true);
   });
 
   it('report.run.httpAccess is true when only SMOKEJUMPER_HEADERS of the run supplied the header, and the value is not in the report', async () => {

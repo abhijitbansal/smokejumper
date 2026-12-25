@@ -11,8 +11,13 @@ import { client, QUICK } from './flow-executor-harness';
 
 const page = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body><main>${body}</main></body></html>`;
 
-/** Opens `url` 7 s after the click, past the time a tab is the click's, and writes Done after that. */
-const later = (url: string): string => `setTimeout(() => window.open('${url}'), 7000); setTimeout(() => { document.querySelector('h1').textContent = 'Done'; }, 8500)`;
+/**
+ * The time a tab counts as the click's, in the tests of one that comes too late: the product's is 5 s, which
+ * flow-tabs.test.ts holds on both sides. Their tabs open at 3 s.
+ */
+const SHORT_CLAIM_MS = 1500;
+/** Opens `url` 3 s after the click, past the time a tab is the click's in these tests, and writes Done after that. */
+const later = (url: string): string => `setTimeout(() => window.open('${url}'), 3000); setTimeout(() => { document.querySelector('h1').textContent = 'Done'; }, 4500)`;
 
 let browser: Browser;
 let site: TestServer;
@@ -48,16 +53,16 @@ beforeAll(async () => {
       '/link-late': respond.html(page('<h1>Shop</h1><button>Ask</button><a href="/help" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Help</a>')),
       // the same from a button, which says nothing about a tab
       '/window-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 1000)">Help</button>')),
-      // on either side of the 5 seconds in which a tab counts as the click's
+      // within the 5 seconds in which a tab counts as the click's, and (the two below) past the shorter time of their tests
       '/window-in-time': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 3500)">Help</button>')),
-      '/window-too-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 7000)">Help</button>')),
-      '/partner-too-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 7000)">Partner</button>`)),
+      '/window-too-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 3000)">Help</button>')),
+      '/partner-too-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 3000)">Partner</button>`)),
       // a tab whose page answers after the flow has given up waiting for it
       '/link-slow': respond.html(page('<h1>Shop</h1><a href="/help-slow" target="_blank">Help</a>')),
       '/help-slow': respond.delay(3000, respond.html(page('<h1>Help centre</h1><button onclick="this.after(\'Sent\')">Ask</button>'))),
       '/partner-late': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Partner</a>`)),
       '/partner-window-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 1000)">Partner</button>`)),
-      // a click that downloads, in a new tab that never comes, and a tab the page opens by itself 7 s later
+      // a click that downloads, in a new tab that never comes, and a tab the page opens by itself 3 s later
       '/export-own': respond.html(page(`<h1>Shop</h1><a href="/export.csv" target="_blank" onclick="${later('/help')}">Export</a>`)),
       '/export-partner': respond.html(page(`<h1>Shop</h1><a href="/export.csv" target="_blank" onclick="${later(`${other.url}/x`)}">Export</a>`)),
       '/export.csv': (_req, res) => {
@@ -89,7 +94,7 @@ const tabSpec = (url: string, steps: string[], expectation?: string): Spec =>
   ).spec;
 
 /** `untracked` opens one more page before the flow: a tab that no step of the flow is heard to open. */
-async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false, timeouts: Partial<typeof QUICK> = {}) {
+async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false, timeouts: Partial<typeof QUICK & { tabClaimMs: number }> = {}) {
   const dir = await makeTempDir('sj-tabs-');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await blockNonLoopback(context);
@@ -192,7 +197,8 @@ describe('a tab that opens a moment after the click', () => {
   });
 
   it('is where every clause of the expectation is read, one that held on the first page too', async () => {
-    const { result } = await late(tabSpec('/window-late', ['Click Help'], 'shows "Shop" and goes to /help'));
+    // a failing expectation is looked for until `resolveMs` is over; the tab opens 1 s after the click
+    const { result } = await run(tabSpec('/window-late', ['Click Help'], 'shows "Shop" and goes to /help'), null, QUICK.settleMs, false, { resolveMs: 2500 });
     expect(result.expect).toMatchObject({ status: 'failed', error: 'no visible element matches {"text":"Shop"}' });
   });
 
@@ -208,7 +214,8 @@ describe('a tab that opens a moment after the click', () => {
     ['on the app', '/export-own'],
     ['on another origin', '/export-partner'],
   ])('is not the tab of a click that only downloaded, %s', async (_what, url) => {
-    const { result } = await run(tabSpec(url, ['Click Export'], 'shows "Done"'), null, QUICK.settleMs, false, { resolveMs: 9000 });
+    // Done shows 4.5 s after the click, well inside the time the expectation is looked for
+    const { result } = await run(tabSpec(url, ['Click Export'], 'shows "Done"'), null, QUICK.settleMs, false, { resolveMs: 6000, tabClaimMs: SHORT_CLAIM_MS });
     expect(result.error).toBeUndefined();
     expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed' }], expect: { status: 'passed' } });
     expect(site.requests.map((r) => r.url)).toContain('/export.csv'); // positive control: the click asked for the file
@@ -238,14 +245,17 @@ describe('a tab that opens a moment after the click', () => {
     expect(result).toMatchObject({ status: 'passed', expect: { status: 'passed' } });
   });
 
-  it('is not followed when it opens later than that, and the expectation that fails says so', async () => {
-    const { result } = await waiting(tabSpec('/window-too-late', ['Click Help'], 'shows "Help centre"'));
+  // these two look for the expectation past the 3 s of their tab, so it is there while they still wait
+  const tooLate = (spec: Spec) => run(spec, null, QUICK.settleMs, false, { resolveMs: 4500, tabClaimMs: SHORT_CLAIM_MS });
+
+  it('is not followed when it opens after the time a tab is the click\'s, and the expectation that fails says so', async () => {
+    const { result } = await tooLate(tabSpec('/window-too-late', ['Click Help'], 'shows "Help centre"'));
     expect(result).toMatchObject({ status: 'failed', expect: { status: 'failed', error: 'no visible element matches {"text":"Help centre"} (a tab opened later and was not followed)' } });
     expect(site.requests.map((r) => r.url)).toContain('/help'); // the tab did open
   });
 
   it('fails nothing on its account when a later one is for another origin, which still gets no request', async () => {
-    const { result } = await waiting(tabSpec('/partner-too-late', ['Click Partner'], 'goes to /x'));
+    const { result } = await tooLate(tabSpec('/partner-too-late', ['Click Partner'], 'goes to /x'));
     expect(result.expect).toMatchObject({ status: 'failed', error: expect.stringMatching(/does not match "\/x" \(a tab opened later and was not followed\)$/) });
     expect(result.steps).toMatchObject([{ status: 'passed' }]);
     expect(other.requests).toEqual([]);

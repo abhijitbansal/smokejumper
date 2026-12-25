@@ -25,3 +25,11 @@ globalThis.fetch = (async (input, init) => {
   }
   return realFetch(input, init);
 }) as typeof fetch;
+
+// A commit starts `git maintenance run --auto --detach`, which repacks the repository while the test goes on: the next git command
+// then failed now and then with "could not parse HEAD" (D524). A test that gives git a config of its own this way replaces it.
+if (process.env.GIT_CONFIG_COUNT === undefined) {
+  process.env.GIT_CONFIG_COUNT = '1';
+  process.env.GIT_CONFIG_KEY_0 = 'maintenance.auto';
+  process.env.GIT_CONFIG_VALUE_0 = 'false';
+}

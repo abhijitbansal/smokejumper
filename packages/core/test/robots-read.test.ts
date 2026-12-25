@@ -66,6 +66,7 @@ describe('readRobots: the body', () => {
     ['says it is gzip and is not', sent(RULES, { 'content-encoding': 'gzip' })],
     ['is packed in a way that is not read', sent(RULES, { 'content-encoding': 'zstd' })],
     ['has status 503', respond.text(503, RULES)],
+    ['is missing: status 404, whatever the body says', respond.text(404, RULES)],
     ['ends before its stated length', ((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/plain', 'content-length': '999' });
       res.write(RULES, () => res.destroy());

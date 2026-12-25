@@ -39,7 +39,7 @@ export interface RunOptions {
   otherSite?: string;
   /** The pass carries credentials (a saved sign-in, http access): destructive paths are never requested, and its link probe skips them as `run.ts` makes it do. */
   guardDestructive?: boolean;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; logReadMs?: number };
 }
 
 export interface Env {

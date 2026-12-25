@@ -21,7 +21,7 @@ export interface FlowExecutorOptions {
    * milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to
    * settle, and 30000 for a page to load
    */
-  timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number; loadMs?: number };
+  timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number; loadMs?: number; tabClaimMs?: number };
 }
 
 export interface ConfiguredFlowExecutor extends FlowExecutor {
@@ -218,7 +218,7 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
     for (let attempt = 1; attempt <= 2; attempt++) {
       attempts = attempt;
       // before the first goto, so that a tab the page opens while it loads is heard of
-      const tabs = watchTabs(page, guard, env.timeouts.actionMs);
+      const tabs = watchTabs(page, guard, env.timeouts.actionMs, undefined, env.timeouts.tabClaimMs);
       try {
         setPhase(`flow:${flow.id}:0`);
         await gotoStart(page, startUrl, guard);
@@ -292,6 +292,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     idleMs: opts.timeouts?.idleMs ?? 2000,
     settleMs: opts.timeouts?.settleMs ?? 300,
     ...(opts.timeouts?.loadMs === undefined ? {} : { loadMs: opts.timeouts.loadMs }),
+    ...(opts.timeouts?.tabClaimMs === undefined ? {} : { tabClaimMs: opts.timeouts.tabClaimMs }),
   };
   const warnings: string[] = [];
   const warn = (w: string): void => {

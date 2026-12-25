@@ -87,13 +87,16 @@ Rules: build inputs whose expected outcome you know (no re-implementing the code
 
 ## Flakiness
 
-A flaky test is a bug in the test or the code, and it erodes trust in every other test (Fowler, "Eradicating Non-Determinism in Tests"). The usual causes are lack of isolation, asynchronous behaviour, remote services, time, and leaked resources. Fix the cause; never add retries or longer sleeps. If a fix must wait, quarantine the test with a reason, a date and an owner in the skip message, never a silent `.skip`. To reproduce, run the file many times, shuffled, under load (for example alongside the rest of the browser project).
+A flaky test is a bug in the test or the code, and it erodes trust in every other test (Fowler, "Eradicating Non-Determinism in Tests"). The usual causes are lack of isolation, asynchronous behaviour, remote services, time, and leaked resources. Fix the cause; never add retries or longer sleeps. Two causes seen here: a signal that does not always come (wait for the state itself, not for the event), and a program that goes on after its command has ended (`git commit` starts a repack; `vitest.setup.ts` turns it off). If a fix must wait, quarantine the test with a reason, a date and an owner in the skip message, never a silent `.skip`. To reproduce, run the file many times, shuffled, under load (for example alongside the rest of the browser project).
 
 ## Speed
 
 - Measure before optimising: `npx -y pnpm@12.23.0 vitest run --project unit --reporter=verbose` and the same for `--project browser`.
 - A unit test over 1 s or a browser test over 10 s needs a reason in a comment.
 - Share expensive setup per file (`beforeAll`) when isolation allows; never share mutable state.
+- While you work, run `npx -y pnpm@12.23.0 test:changed`: every unit test, and the browser tests of the packages you changed and of those that depend on them. CI picks by the same rule and splits the browser files by their measured time, so one very long file makes the whole run longer: keep a file under three minutes, and split it by behaviour when it grows past that.
+- A test that waits for a limit of the product gets that limit as an argument (`timeouts` of `runPagePass`), short but at least 1 s away from what it races. One test keeps the real limit.
+- Before you remove a test, name the other test that catches the same fault and show it: plant one fault, see both fail. Then ask the owner. A test that is slow, but alone in catching a likely or a severe fault (sign-in, secrets, a wrong pass or fail, user data), stays.
 - Run CPU-bound suites in parallel. Fixed waits are what make browser tests slow, so remove them rather than adding workers.
 
 ## Anti-patterns to reject in review

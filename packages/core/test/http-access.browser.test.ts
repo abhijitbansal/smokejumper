@@ -71,6 +71,8 @@ describe('protected previews: http headers and credentials (D154)', () => {
         '/pixel.svg': respond.text(200, PIXEL, 'image/svg+xml'),
         '/data': respond.json(200, { ok: true }, { 'access-control-allow-origin': '*' }),
         '/linked': page('Linked on the other origin'),
+        // HTML, not the pixel: a document with no `body` makes the pass wait out the 10 s of its text snapshot
+        '/spec-page': page('A spec page on the other origin'),
         '/challenge.svg': (_req, res) => {
           res.writeHead(401, { 'www-authenticate': 'Basic realm="other"', 'content-type': 'text/plain' });
           res.end('other realm');
@@ -164,14 +166,14 @@ describe('protected previews: http headers and credentials (D154)', () => {
     const spec = mkSpec('/elsewhere');
     const outcome = await executeRun(
       plan(spec, {
-        targets: [{ spec, url: `${other.url}/pixel.svg`, viewports: [1440], flowViewport: null }],
+        targets: [{ spec, url: `${other.url}/spec-page`, viewports: [1440], flowViewport: null }],
         http: { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } },
       }),
       { checks: [linkProbe], log: silentLogger, browser },
     );
     expect(statusOf(outcome)).toBe(200);
     expect(outcome.findings.map((f) => f.target)).toEqual(['probe:200']); // the link probe asked that origin too
-    expect(sent(other).map((r) => r.url).sort()).toEqual(['/linked', '/pixel.svg']);
+    expect(sent(other).map((r) => r.url).sort()).toEqual(['/linked', '/spec-page']);
     expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
   });
 

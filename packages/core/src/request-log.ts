@@ -122,10 +122,10 @@ export interface ResourceTimingSample {
   startTime: number;
 }
 
-/** Longest the page may take to answer the Resource Timing read before the join is skipped. */
-const RESOURCE_TIMING_READ_MS = 5000;
-
-/** Longest `settle` waits for the size and header reads: a read that never answers (Playwright can hang `sizes()`) is abandoned. */
+/**
+ * Longest `settle` waits for the size and header reads, and longest the page may take to answer the Resource Timing read before
+ * the join is skipped: a read that never answers (Playwright can hang `sizes()`, a stalled page answers nothing) is abandoned.
+ */
 export const READ_SETTLE_MS = 5000;
 
 /** How much longer than the limit `settlePending` lets a request stay pending, so one that ends just past the limit is seen to end. */
@@ -191,7 +191,7 @@ export function pairResourceTiming(
 
 export interface RequestRecorder {
   readonly entries: RequestLogEntry[];
-  /** Waits up to `READ_SETTLE_MS` for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
+  /** Waits up to `readMs` of the recorder (`READ_SETTLE_MS` by default) for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
   settle(): Promise<void>;
   /**
    * Resolves when every request that is pending at the call, is not a stream and is not named by `ignore`, has finished,
@@ -205,7 +205,7 @@ export interface RequestRecorder {
   attachResourceTiming(page: Page): Promise<void>;
 }
 
-async function readResourceTiming(page: Page): Promise<ResourceTimingSample[]> {
+async function readResourceTiming(page: Page, limitMs: number): Promise<ResourceTimingSample[]> {
   const read = page.evaluate(() =>
     performance.getEntriesByType('resource').map((e) => {
       const r = e as PerformanceResourceTiming & { renderBlockingStatus?: string };
@@ -221,7 +221,7 @@ async function readResourceTiming(page: Page): Promise<ResourceTimingSample[]> {
   );
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('resource timing read timed out')), RESOURCE_TIMING_READ_MS);
+    timer = setTimeout(() => reject(new Error('resource timing read timed out')), limitMs);
   });
   try {
     return await Promise.race([read, timeout]);
@@ -353,7 +353,7 @@ async function settlePending(st: RecorderState, page: Page, limitMs: number, ign
   });
 }
 
-async function settle(st: RecorderState): Promise<void> {
+async function settle(st: RecorderState, limitMs: number): Promise<void> {
   const now = Date.now();
   for (const { entry, t0 } of st.entries.values()) {
     if (isOpen(entry) && (st.waitedFor === undefined || st.waitedFor.has(entry))) entry.pendingMs = now - t0;
@@ -364,7 +364,7 @@ async function settle(st: RecorderState): Promise<void> {
     return true;
   })();
   const expired = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), READ_SETTLE_MS);
+    timer = setTimeout(() => resolve(false), limitMs);
   });
   const finished = await Promise.race([drained, expired]);
   clearTimeout(timer);
@@ -372,10 +372,10 @@ async function settle(st: RecorderState): Promise<void> {
   if (!finished) st.pending.clear();
 }
 
-async function attachResourceTiming(st: RecorderState, target: Page): Promise<void> {
+async function attachResourceTiming(st: RecorderState, target: Page, limitMs: number): Promise<void> {
   const { log } = st;
   try {
-    const samples = await readResourceTiming(target);
+    const samples = await readResourceTiming(target, limitMs);
     // only a request that finished has a Resource Timing entry: pairing the others would shift every later request of
     // the same URL onto the wrong sample
     const finished = log.map((_entry, i) => i).filter((i) => log[i]?.ms !== undefined && log[i]?.failure === undefined);
@@ -396,13 +396,13 @@ async function attachResourceTiming(st: RecorderState, target: Page): Promise<vo
  * Records the requests of `page`. `scrub` (`RunDeps.scrubSaved`) takes the run's known secrets out of an address or a failure that the
  * cut would shorten, before the cut; the rest of the entries are scrubbed when the log is written (`requestLogText`).
  */
-export function recordRequests(page: Page, phase: () => string = () => 'load', scrub?: (text: string) => string): RequestRecorder {
+export function recordRequests(page: Page, phase: () => string = () => 'load', scrub?: (text: string) => string, readMs = READ_SETTLE_MS): RequestRecorder {
   const st: RecorderState = { log: [], rawUrls: [], entries: new Map(), waitedFor: undefined, pending: new Set(), watchers: new Set() };
   listen(page, st, phase, scrub);
   return {
     entries: st.log,
     settlePending: (limitMs, ignore) => settlePending(st, page, limitMs, ignore),
-    settle: () => settle(st),
-    attachResourceTiming: (target) => attachResourceTiming(st, target),
+    settle: () => settle(st, readMs),
+    attachResourceTiming: (target) => attachResourceTiming(st, target, readMs),
   };
 }

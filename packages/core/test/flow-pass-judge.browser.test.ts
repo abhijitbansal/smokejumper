@@ -318,9 +318,6 @@ describe('flow pass', () => {
 
     it('a reload that answers 500 adds no finding and does not change the flows page evidence, and the input is still saved', async () => {
       const site = await startServerErrorAfterFlow(SHOP_HTML);
-      // a listener check like failed-requests: a finding for every response of 400 or more
-      const failed: string[] = [];
-      const failedRequests = failedStatusListener(failed);
       const flows: FlowExecutor = {
         async run(page, input) {
           await page.evaluate(() => { document.cookie = 'flowdone=1; path=/'; });
@@ -328,7 +325,9 @@ describe('flow pass', () => {
         },
       };
       const runWith = async (deps: { judge?: Judge; captureJudgeInputs?: boolean }) => {
-        failed.length = 0;
+        // a listener check like failed-requests: a finding for every response of 400 or more. Each run has its own list,
+        // because the runs are at once and the findings are made from the list
+        const failed: string[] = [];
         const s = spec(FLOW_NEXT, INVARIANTS);
         const runDir = await makeTempDir('sj-fp-');
         const outcome = await executeRun(
@@ -336,13 +335,17 @@ describe('flow pass', () => {
             mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
             specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
           },
-          { checks: [failedRequests], log: silentLogger, browser, flows, ...deps },
+          { checks: [failedStatusListener(failed)], log: silentLogger, browser, flows, ...deps },
         );
-        return { outcome, runDir };
+        return { outcome, runDir, failed };
       };
       try {
-        const off = await runWith({});
-        const on = await runWith({ captureJudgeInputs: true });
+        // the server tells a run by its own cookie, so the three can run at once
+        const [off, on, judged] = await Promise.all([
+          runWith({}),
+          runWith({ captureJudgeInputs: true }),
+          runWith({ judge: { async judge() { return []; } } }),
+        ]);
         expect(off.outcome.flows.map((f) => f.status)).toEqual(['passed']);
         expect(off.outcome.findings).toEqual([]);
         expect(on.outcome.findings).toEqual(off.outcome.findings);
@@ -353,10 +356,9 @@ describe('flow pass', () => {
         expect(await readFile(join(on.runDir, 'snapshots/shop-judge.yml'), 'utf8')).toContain('Server error');
         expect(on.outcome.warnings).toEqual([]);
         // and the check was live during the reload: it saw the 500, after its findings were taken
-        expect(failed).toEqual(['500 /shop']);
+        expect(on.failed).toEqual(['500 /shop']);
         // positive control: the check does turn a 500 it sees before its findings are taken into a finding (the order of
         // a run with a judge, which reloads before the checks evaluate, unchanged by D236)
-        const judged = await runWith({ judge: { async judge() { return []; } } });
         expect(judged.outcome.findings.map((f) => f.target)).toEqual(['500 /shop']);
       } finally {
         await site.close();
@@ -429,8 +431,10 @@ describe('flow pass', () => {
       const failing = '<script>fetch("/boom").catch(() => {})</script>';
       const [first, second] = [await shop(failing), await shop(failing)];
       try {
-        const off = await runAt(first, [375, 1440], { checks: [failedStatusListener([])] });
-        const { outcome, runDir } = await runAt(second, [375, 1440], { checks: [failedStatusListener([])], captureJudgeInputs: true });
+        const [off, { outcome, runDir }] = await Promise.all([
+          runAt(first, [375, 1440], { checks: [failedStatusListener([])] }),
+          runAt(second, [375, 1440], { checks: [failedStatusListener([])], captureJudgeInputs: true }),
+        ]);
         expect(outcome.judgeInputs).toEqual([
           {
             specId: 'shop', route: '/shop', url: `${second.url}/shop`, viewport: 1440,
@@ -544,15 +548,18 @@ describe('flow pass', () => {
     it('has no entry when capture is off, when a judge exists, or when the spec has no invariants', async () => {
       const site = await startServer({ routes: { '/shop': respond.html(okPage) } });
       try {
-        const off = await runFlowless(site, {});
         const passJudge: Judge = { async judge(_p, i) { return [{ specId: i.spec.id, route: '/shop', invariant: 'Totals add up', verdict: 'pass', reason: 'ok', evidence: {} }]; } };
-        const judged = await runFlowless(site, { judge: passJudge, captureJudgeInputs: true });
-        const none = await runFlowless(site, { captureJudgeInputs: true }, FLOWLESS(''));
+        const [off, judged, none, saved] = await Promise.all([
+          runFlowless(site, {}),
+          runFlowless(site, { judge: passJudge, captureJudgeInputs: true }),
+          runFlowless(site, { captureJudgeInputs: true }, FLOWLESS('')),
+          runFlowless(site, { captureJudgeInputs: true }),
+        ]);
         expect(off.outcome.judgeInputs).toEqual([]);
         expect(judged.outcome.judgeInputs).toEqual([]);
         expect(none.outcome.judgeInputs).toEqual([]);
         // positive control: the same run with capture on and no judge does save the entry
-        expect((await runFlowless(site, { captureJudgeInputs: true })).outcome.judgeInputs).toHaveLength(1);
+        expect(saved.outcome.judgeInputs).toHaveLength(1);
       } finally {
         await site.close();
       }

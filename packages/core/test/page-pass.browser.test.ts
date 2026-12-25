@@ -191,7 +191,8 @@ describe('runPagePass', () => {
     const r = await runPagePass(await input({ url: `${server.url}/external.html`, checks: [] }));
     const log = JSON.parse(readFileSync(join(runDir, r.page.requestLog!), 'utf8')) as Array<{ url: string; failure?: string }>;
     const ext = log.find((e) => e.url.startsWith('https://example.com'));
-    expect(ext?.failure).toBeTruthy();
+    // the text of a blocked request: a name that does not resolve fails in other words
+    expect(ext?.failure).toContain('net::ERR_BLOCKED_BY_CLIENT');
   });
 
   describe('the request log redacts secrets in query strings', () => {

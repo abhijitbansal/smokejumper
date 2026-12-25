@@ -74,6 +74,9 @@ async function login(cwd: string, person: (page: Page) => Promise<void>, options
   };
   const untilDone = async (page: Page): Promise<void> => {
     await person(page);
+    // `auth login` opens the page and waits only until its document arrives. Playwright 1.64.1 sometimes never answers a close that
+    // is asked for in that moment (8 of 916 tries on one slow processor, 0 of 969 once the page had loaded), and no person is that fast
+    await page.waitForLoadState('load');
     await page.close();
   };
   const code = await runAuthLogin('user', options, f.io, { openWindow, untilDone, launch: () => connectBrowser() });

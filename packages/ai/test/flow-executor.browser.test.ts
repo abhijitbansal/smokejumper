@@ -27,6 +27,8 @@ describe('flow executor', () => {
         // a click that starts a redirect off the app only after the executor has looked, and no card field to fill afterwards
         '/pay-ok': respond.html('<!doctype html><html lang="en"><title>pay</title><body><main><button>Start</button><label>Card <input></label></main></body></html>'),
         '/pay-late': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="setTimeout(() => { location.href = '/out'; }, 150)">Start</button></main></body></html>`),
+        // the same, but well after the look: a slow machine must not see the redirect in the step that clicked
+        '/pay-after': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="setTimeout(() => { location.href = '/out'; }, 1100)">Start</button></main></body></html>`),
         // the same button, but its own click navigates off the app at once (a direct navigation, aborted by the guard)
         '/pay-leave': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="location.href = '${other.url}/x'">Start</button><label>Card <input></label></main></body></html>`),
         // a page that is sent off the app by a timer while the executor is still polling its expectation
@@ -286,8 +288,9 @@ describe('flow executor', () => {
     await close();
   });
 
-  // 2000 ms of settling keeps a margin over 1 s: the 150 ms redirect of /pay-late always lands inside it
-  const SLOW_SETTLE = { ...QUICK, settleMs: 2000 };
+  // the redirect of /pay-after comes 1.1 s after the click: over 1 s after the look that ends the step, and over 1 s before the
+  // settle ends
+  const SLOW_SETTLE = { ...QUICK, settleMs: 2200 };
   const slowSettleExecutor = (cacheDir: string, c: ModelClient | null) =>
     createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: SLOW_SETTLE });
 
@@ -295,7 +298,7 @@ describe('flow executor', () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([]);
     const hitsBefore = other.requests.length;
-    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-late', '  - id: last\n    steps:\n      - Click Start\n'));
+    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-after', '  - id: last\n    steps:\n      - Click Start\n'));
     expect(result.status).toBe('failed');
     expect(result.attempts).toBe(1);
     expect(result.error).toContain(`navigated off-origin to ${other.url}`);
@@ -321,7 +324,7 @@ describe('flow executor', () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([]);
     const hitsBefore = other.requests.length;
-    const { result, close } = await run(slowSettleExecutor(dir, withClient ? client(fake) : null), spec('pay-late', '  - id: between\n    steps:\n      - Click Start\n      - Click Start\n'));
+    const { result, close } = await run(slowSettleExecutor(dir, withClient ? client(fake) : null), spec('pay-after', '  - id: between\n    steps:\n      - Click Start\n      - Click Start\n'));
     expect(fake.requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toHaveLength(2);
@@ -355,7 +358,7 @@ describe('flow executor', () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([]);
     const hitsBefore = other.requests.length;
-    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-late', '  - id: before-expect\n    steps:\n      - Click Start\n    expect: \'shows "Start"\'\n'));
+    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-after', '  - id: before-expect\n    steps:\n      - Click Start\n    expect: \'shows "Start"\'\n'));
     expect(fake.requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed' })]);

@@ -15,7 +15,7 @@ import { links, stubCheck } from './page-pass-harness';
 const KNOWN = 'KNOWN-VALUE-7f3a91';
 const HOME = '/Users/alice';
 const PAGE = `<!doctype html><html lang="en"><title>t</title><body><main><h1>Hello</h1>
-<a href="/@fs${HOME}/project/a.ts?ref=${KNOWN}">source</a>
+<a id="a" href="/@fs${HOME}/project/a.ts?ref=${KNOWN}">source</a>
 <script>fetch('/api/${KNOWN}/items'); fetch('/@fs${HOME}/project/b.ts');</script></main></body></html>`;
 
 /** What the CLI builds from the secret values: here the two values of this file (the CLI does not replace a home folder). */
@@ -73,6 +73,8 @@ describe('a text the run saves', () => {
     const plain = await pagePass();
     const scrubbed = await pagePass({ scrub });
 
+    // the finding names an element of the page, so its evidence holds a picture of it, and that is compared too
+    expect(plain.result.findings.map((f) => f.evidence.pictures?.length)).toEqual([1]);
     expect(JSON.stringify(scrubbed.result.findings)).toBe(JSON.stringify(plain.result.findings));
     expect(scrubbed.result.page.status).toBe(plain.result.page.status);
     expect(scrubbed.result.page.requestLog).toBe(plain.result.page.requestLog);

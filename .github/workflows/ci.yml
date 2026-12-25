@@ -1,3 +1,4 @@
+# How the jobs fit together, and why `verify` is the only required check: CONTRIBUTING.md, "Continuous integration" (D524).
 name: ci
 on:
   pull_request: {}
@@ -5,37 +6,157 @@ on:
     branches: [main]
 permissions:
   contents: read
+# a new push to a pull request makes the run of the old one worthless; a run on main always ends
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
 jobs:
-  verify:
+  plan:
     runs-on: ubuntu-latest
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      nodes: ${{ steps.plan.outputs.nodes }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      # the merge commit and both of its parents: the first one is the base, so the diff is the whole pull request
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/ci-plan.ts
+
+  # Always whole and never planned: these tests also read the docs, the skill and the workflows. No browser.
+  unit:
+    name: unit (${{ matrix.shard }} of 6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - run: pnpm install --frozen-lockfile
-      - run: npx playwright install --with-deps chromium
-      - run: pnpm typecheck
-      - run: pnpm test
+      # it also copies the skills into the package, which the tests of `smokejumper skills` read
       - run: pnpm build
-      - run: pnpm eval
-  # The oldest Node the package supports (engines in packages/cli/package.json). Not a required check.
-  verify-node22:
+      - run: pnpm exec vitest run --project unit --shard=${{ matrix.shard }}/6
+
+  # The oldest Node the package supports (engines in packages/cli/package.json).
+  oldest:
+    name: unit on Node 22.18 (${{ matrix.shard }} of 3)
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.run), 'oldest')
     runs-on: ubuntu-latest
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.18.0'
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - run: pnpm install --frozen-lockfile
-      - run: npx playwright install --with-deps chromium
-      - run: pnpm typecheck
-      - run: pnpm test
+      # it also copies the skills into the package, which the tests of `smokejumper skills` read
       - run: pnpm build
+      - run: pnpm exec vitest run --project unit --shard=${{ matrix.shard }}/3
+
+  types:
+    name: types and build
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.run), 'types')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+
+  browser:
+    name: browser (Node ${{ matrix.node }}, ${{ matrix.shard.name }})
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.run), 'browser')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(needs.plan.outputs.nodes) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: npx playwright install chromium
+      - name: browser tests of this shard
+        env:
+          FILES: ${{ matrix.shard.files }}
+        run: echo "$FILES" | xargs pnpm exec vitest run --project browser
+
+  eval:
+    name: eval (Node ${{ matrix.node }})
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.run), 'eval')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ${{ fromJSON(needs.plan.outputs.nodes) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: npx playwright install chromium
       - run: pnpm eval
+
+  # The one required check of `main`. It waits for every other job and passes only when each one the plan named has passed.
+  verify:
+    needs: [plan, unit, oldest, types, browser, eval]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-verify.ts

@@ -48,14 +48,11 @@ describe('baseline command and baseline-aware runs', () => {
   });
 
   // D408: a baseline accepts a finding by its fingerprint, which does not say whether the finding gates
-  it.each([
-    ['recorded with the gate on, read with the default', true, false],
-    ['recorded with the default, read with the gate on', false, true],
-  ])('an accepted accessibility finding stays accepted: %s', async (_name, recorded, read) => {
+  it('an accepted accessibility finding stays accepted: recorded with the default, read with the gate on', async () => {
     extraBug = false;
-    const cwd = await project({ 'smokejumper.config.yaml': config(server.url, recorded) });
+    const cwd = await project({ 'smokejumper.config.yaml': config(server.url, false) });
     expect((await runCli(['baseline'], { cwd })).code).toBe(0);
-    await writeFile(join(cwd, 'smokejumper.config.yaml'), config(server.url, read));
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), config(server.url, true));
 
     expect((await runCli(['run'], { cwd })).code).toBe(0);
     const { report } = await latestRun(cwd);

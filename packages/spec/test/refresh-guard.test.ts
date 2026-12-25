@@ -60,6 +60,7 @@ describe('the refresh guard on a compact file', () => {
   const guard = (next: string, changes: Record<string, unknown>) => () => checkRefreshedCompact(TWO, next, 'home', changes, YAML_FILE);
 
   it('accepts what the transform wrote', () => {
+    expect(GOOD).toContain('purpose: Home page');
     expect(guard(GOOD, { purpose: 'Home page' })).not.toThrow();
   });
 
@@ -94,6 +95,7 @@ describe('the refresh guard on a .md spec', () => {
   const guard = (next: string, changes: Record<string, unknown>) => () => checkRefreshedMarkdown(MD, next, 'home', changes, MD_FILE);
 
   it('accepts what the transform wrote', () => {
+    expect(GOOD).toContain('summary: S');
     expect(guard(GOOD, { summary: 'S' })).not.toThrow();
   });
 

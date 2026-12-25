@@ -345,7 +345,9 @@ describe('the outcome machinery', () => {
   });
 
   it('a command with no invocation on its io sets nothing and does not throw', () => {
-    expect(() => setOutcome({}, 'runs', { runs: 1 })).not.toThrow();
+    const io = {};
+    setOutcome(io, 'runs', { runs: 1 });
+    expect(io).toEqual({});
   });
 
   it('leaves no outcome for a usage error, which no action ran for', async () => {

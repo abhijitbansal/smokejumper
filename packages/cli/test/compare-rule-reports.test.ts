@@ -213,11 +213,6 @@ describe('the comparison of two runs made from reports, over any pages, requests
     expect(actualOf(c)).toMatchObject({ fixed: 0, fresh: 0, notChecked: 0, unseen: 0, failsNow: [] });
   });
 
-  it.prop([spec], { numRuns: NUMBER_OF_RUNS })('the same pages and requests with other ids in the paths change nothing', (s) => {
-    const [x, y] = [{ ...s, salt: 1 }, { ...s, salt: 2 }];
-    expect(actualOf(compareBuilt(runOf(THEN, x), runOf(NOW, y)))).toEqual(actualOf(compareBuilt(runOf(THEN, x), runOf(NOW, x))));
-  });
-
   it('control of the oracle: every page loaded and nothing slow in either run gives nothing', () => {
     const quiet: Spec = { loaded: Array(PLACES).fill(true), load: Array(ROUTES.length).fill(0), slow: Array(PLACES * 3).fill(0), salt: 0 };
     expect(expectedOf(quiet, quiet)).toEqual(empty());

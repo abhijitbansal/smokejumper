@@ -75,7 +75,7 @@ function isNewTabRequest(request: Request): boolean {
   }
 }
 
-export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: () => number = () => performance.now()): FlowTabs {
+export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: () => number = () => performance.now(), claimMs: number = TAB_CLAIM_MS): FlowTabs {
   const context = first.context();
   /** The tabs that count as an action's; a later one is in none of these lists. */
   const opened: Page[] = [];
@@ -100,7 +100,7 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   let effect: TabEffect = 'none';
   /** A link that opens a new tab was clicked, and the first sign of the tab has not been waited for. */
   let expected = false;
-  const tooLate = (): boolean => !running && actedAt !== null && now() - actedAt > TAB_CLAIM_MS;
+  const tooLate = (): boolean => !running && actedAt !== null && now() - actedAt > claimMs;
   const onPage = (page: Page): void => {
     coming = coming.filter((at) => now() - at <= PAGE_AFTER_REQUEST_MS);
     if (coming.length > 0) {

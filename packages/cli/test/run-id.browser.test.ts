@@ -38,34 +38,41 @@ describe('--run-id on the commands that make a run', () => {
     expect(r.stderr.endsWith(`report: ${join(runsOf(cwd), 'pr-42', id, 'report.html')}\n`)).toBe(true);
   });
 
-  it('a second run with the same name keeps the first one', async () => {
-    const cwd = await tempProject();
-    const args = ['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'];
-    expect((await runCli(args, { cwd })).code).toBe(0);
-    const first = (await top(cwd)).trim();
-    expect((await runCli(args, { cwd })).code).toBe(0);
-    const second = (await top(cwd)).trim();
-    expect(second).not.toBe(first);
-    const group = (await readdir(join(runsOf(cwd), 'pr-42'))).sort();
-    expect(group).toHaveLength(3);
-    expect(group).toContain('latest.txt');
-    expect(group).toContain(first.split('/')[1]);
-    expect(await readFile(join(runsOf(cwd), 'pr-42', 'latest.txt'), 'utf8')).toBe(`${second.split('/')[1]}\n`);
-    expect((await readRun(cwd, first)).run.runName).toBe('pr-42');
-  });
+  describe('two runs with the same name', () => {
+    let cwd: string;
+    let codes: Array<number | null>;
+    let first: string;
+    let second: string;
+    // two crawls, once for both tests: more than the default limit of a hook on a loaded machine
+    beforeAll(async () => {
+      cwd = await tempProject();
+      const args = ['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'];
+      const a = await runCli(args, { cwd });
+      first = (await top(cwd)).trim();
+      const b = await runCli(args, { cwd });
+      second = (await top(cwd)).trim();
+      codes = [a.code, b.code];
+    }, 60_000);
 
-  it('the report of a second run of the group says what changed since the first, and the first says there was none (D337)', async () => {
-    const cwd = await tempProject();
-    const args = ['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'];
-    expect((await runCli(args, { cwd })).code).toBe(0);
-    const first = (await top(cwd)).trim();
-    expect((await runCli(args, { cwd })).code).toBe(0);
-    const second = (await top(cwd)).trim();
-    const htmlOf = (ref: string) => readFile(join(runsOf(cwd), ref, 'report.html'), 'utf8');
-    expect(await htmlOf(first)).toContain('data-part="perf-previous-none"');
-    const later = await htmlOf(second);
-    expect(later).toContain('data-part="perf-previous"');
-    expect(later).toContain(`Compared with run ${first}, the previous run of this group`);
+    it('a second run with the same name keeps the first one', async () => {
+      expect(codes).toEqual([0, 0]);
+      expect(second).not.toBe(first);
+      const group = (await readdir(join(runsOf(cwd), 'pr-42'))).sort();
+      expect(group).toHaveLength(3);
+      expect(group).toContain('latest.txt');
+      expect(group).toContain(first.split('/')[1]);
+      expect(await readFile(join(runsOf(cwd), 'pr-42', 'latest.txt'), 'utf8')).toBe(`${second.split('/')[1]}\n`);
+      expect((await readRun(cwd, first)).run.runName).toBe('pr-42');
+    });
+
+    it('the report of a second run of the group says what changed since the first, and the first says there was none (D337)', async () => {
+      expect(codes).toEqual([0, 0]);
+      const htmlOf = (ref: string) => readFile(join(runsOf(cwd), ref, 'report.html'), 'utf8');
+      expect(await htmlOf(first)).toContain('data-part="perf-previous-none"');
+      const later = await htmlOf(second);
+      expect(later).toContain('data-part="perf-previous"');
+      expect(later).toContain(`Compared with run ${first}, the previous run of this group`);
+    });
   });
 
   it('an unnamed crawl keeps the 0.1.0 layout (control)', async () => {
