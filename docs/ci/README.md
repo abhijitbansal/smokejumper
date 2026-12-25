@@ -45,7 +45,7 @@ No test failed again and again on Node 22 only. A test that failed a single time
 
 | What | Before | After |
 | --- | --- | --- |
-| A pull request that changes everything | 20.8 to 32.9 minutes, median 28.2 | 4.8 to 5.9 minutes, ten green runs in a row of one commit (run 51684241461, attempts 1 to 10; from the start of the run to its end). Ten runs before the last fix took 5.0 to 6.0 (run 51672175499) |
+| A pull request that changes everything | 20.8 to 32.9 minutes, median 28.2 | 4.8 to 6.2 minutes, ten green runs in a row of one commit (run 51684241461, attempts 1 to 10; from the start of the run to its end). Ten runs before the last fix took 5.0 to 6.0 (run 51672175499) |
 | A pull request that changes only texts | the same | 1.5 to 2.0 minutes, the longest 1 minute 57 seconds: ten green runs in a row (run 51655642424, attempts 1 to 10) |
 | The longest job | `verify-node22`, median 28.1 minutes | `eval`, 4.3 to 4.6 minutes; the browser parts take 2.9 to 4.2 |
 
