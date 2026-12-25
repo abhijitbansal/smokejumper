@@ -99,7 +99,7 @@ function flowOn(at: string, snapshot: string, reply: unknown) {
   const cached: unknown[] = [];
   const fake = fakeModel([{ when: 'URL:', reply }]);
   const context = {};
-  const page = { url: () => at, context: () => context, locator: () => ({ ariaSnapshot: async () => snapshot }), goto: async (url: string) => void sent.push(url), on: () => undefined, off: () => undefined };
+  const page = { url: () => at, context: () => context, ariaSnapshot: async () => snapshot, evaluate: async () => false, goto: async (url: string) => void sent.push(url), on: () => undefined, off: () => undefined };
   const ctx = {
     page,
     base: new URL(APP),
@@ -166,7 +166,7 @@ describe('a resolver answer that writes the mask', () => {
     const stale = { kind: 'step', actions: [{ kind: 'click', target: { css: 'a[href="/invite/REDACTED"]' } }] };
     const f = flowOn(at, '- heading "Welcome"', { actions: [{ kind: 'goto', path: '/invite/REDACTED' }] });
     f.ctx.cache.get = () => stale as ReturnType<FlowRunCtx['cache']['get']>;
-    const nothing = { filter: () => nothing, count: async () => 0, ariaSnapshot: async () => '- heading "Welcome"' };
+    const nothing = { filter: () => nothing, count: async () => 0 };
     f.ctx.page.locator = () => nothing as unknown as ReturnType<FlowRunCtx['page']['locator']>;
     const result = await resolveStep(f.ctx, f.trace, 0, 'Open the invitation again');
     expect(asked(f.fake.requests[0]!)).toContain('Previous attempt failed: no visible element matches {"css":"a[href=\\"/invite/REDACTED\\"]"}');

@@ -94,6 +94,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('impact.ignore', 'value', 'none', 'Changed files that never select a spec.', { default: [] }),
   row('impact.global', 'value', 'none', 'Changed files that select every spec.', { default: [] }),
   row('capture.fullPage', 'value', 'same', 'Save a full-page screenshot with each page pass.', { default: true }),
+  row('capture.hide', 'value', 'none', 'CSS selectors of boxes, such as a cookie notice, to leave out of the full-page pictures.', { default: [] }),
   row('checks.security.enabled', 'value', 'same', 'Run the security check at all.', { default: true }),
   securityRule('secret-in-url', 'A request URL that carries a secret.'),
   securityRule('secret-in-page', 'A secret in the page text or the console.'),

@@ -15,6 +15,10 @@ const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr'])
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
 const REFUSED_FAILURE = /^net::ERR_(?:HTTP2_PROTOCOL_ERROR|CONNECTION_RESET|EMPTY_RESPONSE)$/;
 const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers; open the page yourself to check)';
+// a file of another site that came when it was asked for again: the server was busy for a moment (D531)
+const CAME_NOTE = ' (not gating: the other site gave the file when it was asked again)';
+const ASK_AGAIN_MS = 5000;
+const MAX_ASKED_AGAIN = 10;
 const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
 const IMAGE_NOTE = ' (not gating: an image of another site; open the page to see the gap)';
 // the failure of a request that was stopped on this side, by an extension or by the run itself
@@ -86,6 +90,34 @@ function askedFor(req: Request): string {
   return first.url();
 }
 
+/** The most redirects the second request goes along with. */
+const MAX_MOVES = 5;
+
+/**
+ * Whether the file at `url` comes now. It is asked for outside the browser, so no other check hears of it, and without a
+ * cookie or any other header of the visitor. The guards of the browser do not hold there, so it stays on the origin that the
+ * page asked: a redirect to another one is not followed and counts as no file.
+ */
+async function comesNow(url: string, userAgent: string | undefined): Promise<boolean> {
+  try {
+    const signal = AbortSignal.timeout(ASK_AGAIN_MS);
+    let at = new URL(url);
+    for (let moves = 0; moves <= MAX_MOVES; moves++) {
+      const res = await fetch(at, { headers: userAgent === undefined ? {} : { 'user-agent': userAgent }, signal, redirect: 'manual' });
+      await res.body?.cancel();
+      const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (to === null) return res.ok;
+      const next = new URL(to, at);
+      if (next.origin !== at.origin) return false;
+      at = next;
+    }
+    return false;
+  } catch {
+    // no answer is a second failure, and the finding stays as it is
+    return false;
+  }
+}
+
 function isPrefetch(req: { headers(): Record<string, string> }): boolean {
   const h = req.headers();
   return (
@@ -109,6 +141,8 @@ class FailedRequestsSession implements CheckSession {
   private readonly beforeSignIn = new WeakSet<Request>();
   /** Failed images of another origin, by the address asked for: reported only when the page shows a gap for one. */
   private readonly images = new Map<string, Seen>();
+  /** Scripts and stylesheets of another site that a server error kept away, with the browser's name for itself: asked for once more. */
+  private readonly toAskAgain = new Map<Seen, string | undefined>();
   /** Why the page did not say which images stand empty. */
   private unreadImages: string | undefined;
   /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
@@ -152,23 +186,39 @@ class FailedRequestsSession implements CheckSession {
   /**
    * Cross-origin scripts and stylesheets break the page, and an image that leaves a gap is missed; other cross-origin
    * failures (beacons, analytics, tracking pixels) stay ignored (R2). One that another site refused us is advisory; an
-   * origin of `apiOrigins` is the app's own, and there it gates.
+   * origin of `apiOrigins` is the app's own, and there it gates. One that a server error kept away is asked for once more.
    */
   private addCrossOrigin(req: Request, outcome: string, extra: { status?: number; failure?: string }): void {
     const type = req.resourceType();
     if (type === 'image') this.holdImage(req, outcome, extra);
     if (type !== 'script' && type !== 'stylesheet') return;
+    const own = (this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin);
     const refused =
-      !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin) &&
+      !own &&
       (REFUSED_STATUSES.has(extra.status ?? 0) || REFUSED_FAILURE.test(extra.failure ?? ''));
-    this.add({
+    const entry: Seen = {
       target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
       message: `Cross-origin ${type} ${req.url()} failed: ${outcome}${refused ? REFUSED_NOTE : ''}`,
       severity: 'medium',
       gating: !refused,
       request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
       phase: this.ctx.phase(),
-    });
+    };
+    this.add(entry);
+    const isStored = this.seen.get(entry.target)?.texts.get(entry.message) === entry;
+    if (isStored && !own && (extra.status ?? 0) >= 500 && req.method() === 'GET') this.toAskAgain.set(entry, req.headers()['user-agent']);
+  }
+
+  /** The file that comes at the second request is advice under a text of its own, so that a failure in a later step is heard. */
+  private async askAgain(): Promise<void> {
+    const asked = [...this.toAskAgain].slice(0, MAX_ASKED_AGAIN);
+    this.toAskAgain.clear();
+    const came = await Promise.all(asked.map(([entry, userAgent]) => comesNow(entry.request.url, userAgent)));
+    for (const [i, [entry]] of asked.entries()) {
+      if (came[i] !== true) continue;
+      this.seen.get(entry.target)?.texts.delete(entry.message);
+      this.add({ ...entry, message: `${entry.message}${CAME_NOTE}`, gating: false });
+    }
   }
 
   /** A fetch or XHR to an origin named in apiOrigins (D154): reported like a same-origin one, with the host and path in the target (D211). */
@@ -283,6 +333,10 @@ class FailedRequestsSession implements CheckSession {
 
   /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
   async collect(page: Page): Promise<void> {
+    await Promise.all([this.askAgain(), this.readImages(page)]);
+  }
+
+  private async readImages(page: Page): Promise<void> {
     if (this.images.size === 0) return;
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<never>((_resolve, reject) => {

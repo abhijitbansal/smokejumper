@@ -376,8 +376,8 @@ export interface RunPlan {
   http?: HttpOptions;
   /** Config `apiOrigins`, as origins. */
   apiOrigins?: string[];
-  /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
-  capture?: { fullPage: boolean };
+  /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass; `hide` leaves the boxes of these selectors out of it. Absent means off. */
+  capture?: { fullPage: boolean; hide?: readonly string[] };
   /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
   perf?: { thresholds: PerfThresholds; gateBudgets?: boolean; longRequests?: readonly string[] };
   /** Config `checks.security.rules`. Absent means every rule is on. */

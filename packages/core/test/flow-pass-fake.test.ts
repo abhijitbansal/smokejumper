@@ -31,7 +31,6 @@ function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; 
     },
     screenshot: async () => void tab.pictures++,
     waitForLoadState: async () => undefined,
-    waitForTimeout: async () => undefined,
   };
   const context = {
     route: async () => undefined,

@@ -80,7 +80,7 @@ describe('analyze reads the runs a real crawl wrote', () => {
 
   it('the pack and an ingested answer end in the report, and the verdict of the run stays', async () => {
     const runDir = join(runsDir(), await topRef());
-    const packed = await runCli(['analyze', 'e2e'], { cwd });
+    const packed = await runCli(['analyze', 'e2e'], { cwd, env: { npm_config_user_agent: 'npm/11.0.0' } });
     expect(packed.code, packed.stderr).toBe(0);
     expect(packed.stdout).toBe(`${join(runDir, 'analysis', 'pack.md')}\n`);
 
@@ -108,7 +108,7 @@ describe('analyze reads the runs a real crawl wrote', () => {
     const before = await readJson(join(runDir, 'report.json'));
     // the command the pack prints names its two paths in single quotes; a temp folder has no quote of its own
     const paths = [...(pack.ingestCommand as string).matchAll(/'([^']*)'/g)].map((m) => m[1] as string);
-    expect(pack.ingestCommand.startsWith('smokejumper analyze ')).toBe(true);
+    expect(pack.ingestCommand).toMatch(/^npx smokejumper analyze '/);
     expect(paths).toEqual([runDir, pack.answerPath]);
 
     const ingested = await runCli(['analyze', paths[0] as string, '--ingest', paths[1] as string], { cwd });

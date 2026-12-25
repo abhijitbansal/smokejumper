@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises';
+import type { Io } from '../io';
 import { delimiter, dirname, join, sep } from 'node:path';
 
 /** What a hint says when it cannot tell how the tool was started: it works from a project install, from the npx cache and from a global install. */
@@ -58,4 +59,17 @@ export async function launcherPrefix(input: { env: Readonly<Record<string, strin
   const [onPath, running, cwd] = await Promise.all([byManager ? null : firstOnPath(input.env['PATH']), realOrNull(entryFile), input.cwd === undefined ? null : realOrNull(input.cwd)]);
   const prefix = prefixFor({ userAgent, typedAsIs: onPath !== null && onPath === running });
   return prefix === NPX_PREFIX && running !== null && cwd !== null && isInProject(running, cwd) ? NO_INSTALL_PREFIX : prefix;
+}
+
+/**
+ * The first words of a command that a pack prints for its reader (D533): as `launcherPrefix`, and `node <file>` for a file that
+ * nobody installed, which `npx smokejumper` would download in another version. With no entry file nothing is known, and the
+ * bare name stands.
+ */
+export async function startedAs(io: Pick<Io, 'env' | 'cwd'> & Partial<Pick<Io, 'entryFile' | 'platform'>>): Promise<string> {
+  const { entryFile, platform } = io;
+  if (entryFile === undefined) return BARE_PREFIX;
+  const prefix = await launcherPrefix({ env: io.env, cwd: io.cwd, entryFile, ...(platform === undefined ? {} : { platform }) });
+  const byManager = (io.env['npm_config_user_agent'] ?? '') !== '';
+  return prefix === NPX_PREFIX && !byManager && platform !== 'win32' ? `node '${entryFile.replace(/'/g, `'\\''`)}'` : prefix;
 }

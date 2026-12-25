@@ -1,7 +1,7 @@
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { launcherPrefix, prefixFor } from '../src/next-steps/launcher';
+import { launcherPrefix, prefixFor, startedAs } from '../src/next-steps/launcher';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const NPX = 'npx smokejumper';
@@ -92,5 +92,37 @@ describe('the prefix of a tool installed in the project', () => {
     ['the file is a checkout of the tool', 'packages/cli/dist/cli.js', '.'],
   ])('stays npx smokejumper when %s', async (_what, entry, from) => {
     expect(await installed(entry, from)).toBe(NPX);
+  });
+});
+
+describe('startedAs, the first words of a command that a pack prints', () => {
+  const file = async (...at: string[]): Promise<{ dir: string; entry: string }> => {
+    const dir = await makeTempDir('sj-launch-');
+    const entry = join(dir, ...at);
+    await mkdir(dirname(entry), { recursive: true });
+    await writeFile(entry, '// cli');
+    return { dir, entry };
+  };
+
+  it('is node with the running file, when it was started so', async () => {
+    const { dir, entry } = await file("it's mine", 'cli.js');
+    expect(await startedAs({ env: { PATH: '/nowhere' }, cwd: dir, entryFile: entry, platform: 'darwin' })).toBe(`node '${entry.replace("'", "'\\''")}'`);
+  });
+
+  it('is npx without a download for the install of the project', async () => {
+    const { dir, entry } = await file('node_modules', 'smokejumper', 'cli.js');
+    expect(await startedAs({ env: { PATH: '/nowhere' }, cwd: dir, entryFile: entry, platform: 'darwin' })).toBe('npx --no-install smokejumper');
+  });
+
+  it.each([
+    ['a package manager started it from its own cache', { npm_config_user_agent: 'npm/11.5.1' }, 'darwin', 'npx smokejumper'],
+    ['the quoting of the shell is not known', {}, 'win32', 'npx smokejumper'],
+  ] as const)('is npx when %s', async (_name, env, platform, expected) => {
+    const { dir, entry } = await file('cache', 'cli.js');
+    expect(await startedAs({ env, cwd: dir, entryFile: entry, platform })).toBe(expected);
+  });
+
+  it('is the bare name when nobody can say how it was started', async () => {
+    expect(await startedAs({ env: {}, cwd: '/' })).toBe('smokejumper');
   });
 });

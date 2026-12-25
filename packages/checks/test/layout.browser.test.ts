@@ -43,7 +43,7 @@ describe('layout check on a page whose CSP refuses style attributes', () => {
 describe('layout check', () => {
   let env: Env;
   beforeAll(async () => {
-    env = await createEnv();
+    env = await createEnv({ routes: { '/api/none': respond.json(200, { items: [], total: 0 }), '/api/settings': respond.json(200, { currency: 'EUR' }) } });
   });
   afterAll(() => env.close());
 
@@ -157,6 +157,30 @@ describe('layout check', () => {
       ['a next block that is hidden', 'clean-spills-next-hidden'],
     ])('says nothing of %s', async (_name, page) => {
       expect(await found(page)).toEqual([]);
+    });
+  });
+
+  describe('empty', () => {
+    it('reports a page that got empty lists and shows nothing, and never fails the run', async () => {
+      const findings = await run('trigger-empty');
+      expect(findings).toMatchObject([{ checkId: 'layout', severity: 'medium', gating: false, selector: 'main', target: 'empty:GET /api/none', details: { ruleId: 'empty', calls: ['GET /api/none'] } }]);
+      expect(findings[0]?.message).toBe('main shows nothing below its headings and controls: GET /api/none answered 200 with an empty list, and the page does not say so');
+    });
+
+    it.each([
+      ['a page that says there is nothing', 'clean-empty-said'],
+      ['a page that shows other content', 'clean-empty-elsewhere'],
+      ['a page whose data holds no list', 'clean-empty-no-list'],
+      ['a form', 'clean-empty-form'],
+      ['a list drawn as buttons', 'clean-empty-cards'],
+      ['a list of titles', 'clean-empty-headings'],
+    ])('says nothing of %s', async (_name, page) => {
+      expect(await found(page)).toEqual([]);
+    });
+
+    it('is suppressed by a selector of the main part', async () => {
+      const [finding] = await run('trigger-empty', { checksConfig: { layout: { ignore: [{ pattern: 'main', reason: 'an empty shop is fine here' }] } } as never });
+      expect(finding?.suppressedBy).toMatchObject({ pattern: 'main' });
     });
   });
 

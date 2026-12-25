@@ -252,8 +252,10 @@ const PLACES_PER_ROW = 10;
 
 /** A finding that names no element and no request, as a speed tip may, is named by what it says. */
 function placesCell(group: FindingGroup): RawCell {
-  const places = [...new Set(group.members.map((m) => target(m) || m.message))];
-  const word = group.members.every((m) => m.selector !== undefined) ? 'element' : 'place';
+  // a dead link is known by its address, which its message says, and not by where it stands
+  const isLinks = group.first.source === 'broken-links';
+  const places = [...new Set(group.members.map((m) => (isLinks ? '' : target(m)) || m.message))];
+  const word = isLinks ? 'dead link' : group.members.every((m) => m.selector !== undefined) ? 'element' : 'place';
   const shown = places.slice(0, PLACES_PER_ROW).map(cell);
   const hidden = places.length - shown.length;
   if (hidden > 0) shown.push(`…and ${plural(hidden, `more ${word}`)} in the full report`);

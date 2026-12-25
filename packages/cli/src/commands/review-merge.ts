@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
+import { applyDecisions, type Decided } from './review-decide';
 import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { dropRepeats, type Dropped } from './review-repeats';
@@ -165,11 +166,11 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
 
 /**
  * The answer of `--ingest`, from one file or several (D443). Each file is checked on its own, and its errors name it when
- * there are several. Then what repeats a code check or an earlier file is dropped (`dropRepeats`), what names one fault on
+ * there are several. Then the decisions of the answers are carried out (`applyDecisions`), what repeats a code check or an earlier file is dropped (`dropRepeats`), what names one fault on
  * several pages is joined (`joinAcrossPages`), and the whole is checked once: a verdict for every invariant, the limits
  * over all. Two findings that stay alike are told apart by a number.
  */
-export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { dropped?: Dropped[]; joins?: Join[]; warnings?: string[] } {
+export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { decided?: Decided; dropped?: Dropped[]; joins?: Join[]; warnings?: string[] } {
   const several = parts.length > 1;
   const checked = parts.map((part) => ({ name: several ? `${basename(part.file)} ` : '', result: checkPart(part, ctx, several) }));
   const errors = checked.flatMap(({ name, result }) => (result.ok ? [] : result.errors.map((e) => (name === '' ? e : `${name.trim()}: ${e}`))));
@@ -177,12 +178,16 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
-  const { kept, dropped } = dropRepeats(good.map(({ file, answer }) => ({ name: file, findings: answer.findings })), ctx.codeFindings, ctx.context.widths);
-  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat());
+  const settled = applyDecisions(good, ctx.context.widths);
+  if (!settled.ok) return settled;
+  const { decided, files } = settled;
+  const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);
+  const leads = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.leads.has(keptAt[i]?.[j] ?? -1) === true)));
+  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat(), leads);
   const findings = numbered(onePerFault);
   if (!several) {
-    const { answer, updates } = good[0] as (typeof good)[number];
-    return { ok: true, answer: { ...answer, findings }, updates, dropped, joins, warnings };
+    const { answer: { same: _same, leaveOut: _leaveOut, ...answer }, updates } = good[0] as (typeof good)[number];
+    return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings };
   }
 
   const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length);
@@ -193,5 +198,5 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
   const unpaged = findings.map(({ alsoOn: _checked, ...finding }) => finding);
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, dropped, joins, warnings } : whole;
+  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings } : whole;
 }

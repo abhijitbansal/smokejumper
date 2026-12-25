@@ -1,9 +1,10 @@
 /**
- * The `layout` check: a box that stays on the screen over text or a control (`covered`), and content that reaches out of its
- * block into the next one (`spills`). Both are advisory: a finding never fails a run, and a page it cannot read is a warning.
+ * The `layout` check: a box that stays on the screen over text or a control (`covered`), content that reaches out of its block
+ * into the next one (`spills`), and a page that shows nothing for the empty lists it got (`empty`). All are advisory: a finding never fails a run, and a page it cannot read is a warning.
  */
 import type { Page } from 'playwright';
 import { redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
+import { blankMain, EmptyAnswers, type EmptyPage } from './empty-page';
 import { evalInPage } from './in-page';
 import { LAYOUT_HELPERS, scanLayout, type LayoutCandidate, type LayoutScan } from './layout-scan';
 import { flagOf, listOf, numberOf, recordOf, selectorOf, stringOf } from './scan-answer';
@@ -63,9 +64,23 @@ function message(c: LayoutCandidate, width: number): string {
 class LayoutSession implements CheckSession {
   private result: LayoutScan | null = null;
   private failure: string | null = null;
-  constructor(private readonly ctx: CheckContext) {}
+  private readonly answers: EmptyAnswers;
+  private empty: (EmptyPage & { calls: string[] }) | null = null;
+  constructor(private readonly ctx: CheckContext) {
+    this.answers = new EmptyAnswers(new Set([ctx.origin, ...(ctx.apiOrigins ?? [])]));
+  }
 
-  async setup(): Promise<void> {}
+  async setup(page: Page): Promise<void> {
+    this.answers.listen(page);
+  }
+
+  /** The page is read last: a list that came late has been drawn by then. */
+  private async readEmpty(page: Page): Promise<void> {
+    const calls = await this.answers.calls();
+    if (calls.length === 0) return;
+    const main = await blankMain(page, this.ctx.suppressions.map((s) => s.pattern));
+    this.empty = main === null ? null : { ...main, calls };
+  }
 
   private async measure(page: Page): Promise<LayoutScan> {
     const arg = { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, max: MAX_PER_RULE, minBox: MIN_BOX_PX, topBar: TOP_BAR, spill: SPILL_PX, named: NAMED, maxBoxes: MAX_BOXES, budgetMs: BUDGET_MS };
@@ -78,12 +93,14 @@ class LayoutSession implements CheckSession {
       const first = await this.measure(page);
       if (first.candidates.length === 0) {
         this.result = first;
+        await this.readEmpty(page);
         return;
       }
       await page.waitForTimeout(RECHECK_MS);
       const second = await this.measure(page);
       const stable = new Set(first.candidates.map((c) => `${c.rule}:${c.selector}`));
       this.result = { ...second, cut: first.cut || second.cut, late: first.late || second.late, candidates: second.candidates.filter((c) => stable.has(`${c.rule}:${c.selector}`)) };
+      await this.readEmpty(page);
     } catch (error) {
       this.failure = `layout could not read the page: ${(error as Error).message.split('\n')[0]}`;
     }
@@ -105,7 +122,7 @@ class LayoutSession implements CheckSession {
   async evaluate(): Promise<RawFinding[]> {
     const r = this.result;
     if (!r) return [];
-    return r.candidates.map((found): RawFinding => {
+    const boxes = r.candidates.map((found): RawFinding => {
       // masked before it is cut (D291): the page sends each name whole
       const c = found.covered === undefined ? found : { ...found, covered: found.covered.map((name) => redactAndCut(name, SHOWN_NAME_CHARS)) };
       const details: Record<string, unknown> = { ruleId: c.rule, viewportWidth: r.viewportWidth };
@@ -126,6 +143,23 @@ class LayoutSession implements CheckSession {
       if (ignored) finding.suppressedBy = ignored;
       return finding;
     });
+    return this.empty === null ? boxes : [...boxes, this.emptyFinding(this.empty, r.viewportWidth)];
+  }
+
+  private emptyFinding({ selector, ignoreIdx, calls }: EmptyPage & { calls: string[] }, viewportWidth: number): RawFinding {
+    const more = calls.length - NAMED;
+    const named = `${calls.slice(0, NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+    const ignored = ignoreIdx >= 0 ? this.ctx.suppressions[ignoreIdx] : undefined;
+    return {
+      checkId: 'layout',
+      severity: 'medium',
+      gating: false,
+      message: `${selector} shows nothing below its headings and controls: ${named} answered 200 with an empty list, and the page does not say so`,
+      target: `empty:${calls.slice(0, NAMED).join(' ')}`,
+      selector,
+      details: { ruleId: 'empty', viewportWidth, calls: calls.slice(0, NAMED) },
+      ...(ignored ? { suppressedBy: ignored } : {}),
+    };
   }
 }
 

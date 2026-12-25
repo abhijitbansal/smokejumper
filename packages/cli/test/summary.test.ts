@@ -281,6 +281,15 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     expect(lines(out).filter((l) => l.startsWith('INCOMPLETE:'))).toEqual(['INCOMPLETE: 1 flow needs a model or a cached action']);
   });
 
+  it('gives the reason of the first step that no rule could take', () => {
+    const report = incomplete({ needModel: 1 });
+    const step = { index: 1, text: 'Open the menu', status: 'skipped-no-model', reason: 'this sentence is not one of the step forms' } as const;
+    report.flows = [{ specId: 'shop', route: '/shop', flowId: 'buy', viewport: 1440, status: 'skipped-no-model', attempts: 1, steps: [step], modelCalls: 0, durationMs: 1 } as unknown as (typeof report.flows)[number]];
+    expect(lines(summary(report, '/r/report.html', {}))).toContain(
+      'INCOMPLETE: 1 flow needs a model or a cached action (shop/buy step 2 "Open the menu": this sentence is not one of the step forms)',
+    );
+  });
+
   it('prints the reason with --quiet too, like the flow line', () => {
     expect(reasonLine(summary(incomplete({ skipped: true }), '/r/report.html', { quiet: true }))).toBe('INCOMPLETE: 1 page pass skipped for the time budget');
   });

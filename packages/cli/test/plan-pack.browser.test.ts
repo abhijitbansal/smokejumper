@@ -202,13 +202,14 @@ describe('plan --pack', () => {
   it('prints the path of pack.md, and the pack names the exact ingest command', async () => {
     const cwd = await project();
 
-    const r = await runCli(['plan', '--all', '--pack'], { cwd });
+    // the command is written as the tool was started (D533), here by npx, whatever started the tests
+    const r = await runCli(['plan', '--all', '--pack'], { cwd, env: { npm_config_user_agent: 'npm/11.0.0' } });
 
     const runDir = await runDirOf(cwd);
     expect(r.stdout).toBe(`${join(runDir, 'plan', 'pack.md')}\n`);
     expect(r.stderr).toContain('plan --pack: packed 1 route, skipped 2 that already have a spec');
     const answerPath = join(runDir, 'plan', 'answer.json');
-    const ingest = `smokejumper plan --ingest '${answerPath}'`;
+    const ingest = `npx smokejumper plan --ingest '${answerPath}'`;
     expect((await readJson(join(runDir, 'plan', 'pack.json'))).ingestCommand).toBe(ingest);
     const md = await readFile(r.stdout.trim(), 'utf8');
     expect(md).toContain(`\`\`\`sh\n${ingest}\n\`\`\``);

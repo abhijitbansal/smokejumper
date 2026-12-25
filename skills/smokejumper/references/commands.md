@@ -403,7 +403,7 @@ Options:
 
 ## review
 
-No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers; `--no-visual`; `--variants <n>`; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
+No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -416,7 +416,7 @@ Arguments:
                       "latest" (default)
 
 Options:
-  --max-pages <n>     review at most this many routes, and the start page on top
+  --max-pages <n>     review at most this many routes, the start page among them
                       (default 25)
   --widths <w,w>      screen sizes to review, comma-separated: widths or names
                       of the run's screens (default: the smallest and the
@@ -428,6 +428,8 @@ Options:
   --ingest <file>     attach an agent's answer file to the run's report as an
                       advisory review (replaces an earlier one), instead of
                       writing a pack; repeat it to merge several files
+  --check             with --ingest: check the answer files, name each finding
+                      and the likely repeats, and write nothing
   --no-visual         write no picture jobs (review/visual-<n>.md), which judge
                       the pictures of the pages
   --not-run <reason>  record why no AI review ran (unattended or declined) in

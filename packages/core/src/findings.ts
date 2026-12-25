@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { redactText } from './redact.ts';
 import type { FindingSource, Severity } from './types';
 
 const HASH_SEGMENT = /(?<=\/)(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,})(?=[/?#\s"')]|$)/gi;
@@ -105,6 +106,27 @@ export function pageScrollShape(target: string, details: Record<string, unknown>
   const edges = `${leftEdge}..${rightEdge} at ${viewportWidth}`;
   if (!PLAIN_TAGS.has(tag)) return `page-scroll ${tag} ${edges}`;
   return ENDS_NAMED.test(target) ? `${boxShape(target)} ${edges}` : null;
+}
+
+/** What the console check puts behind the words of a message that does not fail the run. */
+const LOWERED_NOTE = / \(not gating: [\s\S]*\)$/;
+/** What can stand behind an address in a sentence: the end, a quote, a bracket, a space, or a mark before one of these. */
+const ADDRESS_ENDS = /^(?:[.,:;!?]*(?:$|["'`’”»)\]}>\s]))/;
+
+/**
+ * The target part of the groupKey of a console message that names the address of the page it was written on: the same words
+ * on another page are the same fault (D527). The browser writes such messages itself, as for a file asked for over http.
+ * Null for a message that does not name its page, whose target already is one on every page.
+ */
+export function ownPageShape(finding: { target: string; message: string; url: string }): string | null {
+  const [kind = ''] = finding.target.split(':', 1);
+  const said = finding.message.slice(finding.message.indexOf(': ') + 2).replace(LOWERED_NOTE, '');
+  const page = redactText(finding.url).replace(/#.*$/s, '');
+  if (page === '') return null;
+  const [before = '', ...parts] = said.split(page);
+  // the start page is how every address of the site begins, so what follows must end the address
+  const named = parts.reduce((text, part) => `${text}${ADDRESS_ENDS.test(part) ? '<this page>' : page}${part}`, before);
+  return named === said ? null : `${kind}:${normalizeMessage(named)}`;
 }
 
 /** The most compound selectors that say what a control is; the ones further out differ from page to page. */

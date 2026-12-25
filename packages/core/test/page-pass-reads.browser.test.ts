@@ -26,7 +26,7 @@ describe('runPagePass', () => {
   });
 
   describe('page text snapshot (D232)', () => {
-    const SNAPSHOT_CAP = 50_000;
+    const SNAPSHOT_CAP = 200_000;
     const html = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body>${body}</body></html>`;
 
     async function passOver(body: string, over: Partial<PagePassInput> = {}) {
@@ -58,8 +58,8 @@ describe('runPagePass', () => {
       expect(readFileSync(join(dir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello\\u{E0067}\\u{E006F}"');
     });
 
-    it('cuts a 60,000 character page at 50,000 characters plus a marker and does not mark the page incomplete', async () => {
-      const { r, dir } = await passOver(`<main><p>${'word '.repeat(12_000)}</p></main>`);
+    it('cuts a 240,000 character page at 200,000 characters plus a marker and does not mark the page incomplete', async () => {
+      const { r, dir } = await passOver(`<main><p>${'word '.repeat(48_000)}</p></main>`);
       const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');
       expect(text.length).toBe(SNAPSHOT_CAP + '\n[truncated]'.length);
       expect(text.endsWith('\n[truncated]')).toBe(true);
@@ -67,7 +67,7 @@ describe('runPagePass', () => {
       expect(r.warnings).toEqual([]);
     });
 
-    it('redacts a user-info password that the 50,000 character cut would otherwise split before its "@"', async () => {
+    it('redacts a user-info password that the 200,000 character cut would otherwise split before its "@"', async () => {
       const url = 'https://ci:hunter2secret@host.example/x';
       const prefix = 'https://ci:hunter2se'; // the cut falls after this, before the "@"
       // Where the URL starts in the snapshot depends on Playwright's format, so measure it: the same markup with a one-word run.
@@ -116,21 +116,11 @@ describe('runPagePass', () => {
         const open = context.newPage.bind(context);
         context.newPage = async () => {
           const p = await open();
-          const locator = p.locator.bind(p);
-          p.locator = ((selector: string, options?: Parameters<Page['locator']>[1]) => {
-            const real = locator(selector, options);
-            if (selector !== 'body') return real;
-            return new Proxy(real, {
-              get: (target, prop) => {
-                const value = Reflect.get(target, prop, target);
-                if (prop !== 'ariaSnapshot') return value;
-                return (...args: unknown[]) => {
-                  calls.push(args);
-                  return (value as (...a: unknown[]) => Promise<string>).apply(target, args);
-                };
-              },
-            });
-          }) as Page['locator'];
+          const real = p.ariaSnapshot.bind(p);
+          p.ariaSnapshot = async (...args) => {
+            calls.push(args);
+            return real(...args);
+          };
           return p;
         };
       };
@@ -140,31 +130,46 @@ describe('runPagePass', () => {
       expect(readFileSync(join(dir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello"');
     });
 
+    it('keeps the text of a page that started a navigation which was answered with 204', async () => {
+      const own = await startServer({
+        routes: { '/page': respond.html(html(`<main><h1>Hello</h1></main><script>addEventListener('load', () => setTimeout(() => { location.href = '/none'; }, 50))</script>`)), '/none': respond.status(204) },
+      });
+      try {
+        const r = await runPagePass(await input({ url: `${own.url}/page`, route: '/page', key: 'page@1440', checks: [] }));
+        expect(r.warnings).toEqual([]);
+        expect(own.requests.map((q) => q.url)).toContain('/none');
+        expect(readFileSync(join(runDir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello"');
+      } finally {
+        await own.close();
+      }
+    });
+
+    it('reads a document that has no body, such as a drawing', async () => {
+      const own = await startServer({ routes: { '/page': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><title>Floor plan</title><text y="20">Kitchen</text></svg>', 'image/svg+xml') } });
+      try {
+        const r = await runPagePass(await input({ url: `${own.url}/page`, route: '/page', key: 'page@1440', checks: [] }));
+        expect(r.warnings.filter((w) => w.startsWith('snapshot'))).toEqual([]);
+        expect(readFileSync(join(runDir, r.page.snapshot as string), 'utf8')).toContain('Kitchen');
+      } finally {
+        await own.close();
+      }
+    });
+
     it('warns "snapshot failed: <first line>", sets no snapshot field and finishes the pass when the capture times out', async () => {
-      // the locator is Playwright's, so the failure is injected at that boundary: only `body`'s aria snapshot rejects
+      // the call is Playwright's, so the failure is injected at that boundary
       const failBodySnapshot = async (context: BrowserContext): Promise<void> => {
         await blockNonLoopback(context);
         const open = context.newPage.bind(context);
         context.newPage = async () => {
           const p = await open();
-          const locator = p.locator.bind(p);
-          p.locator = ((selector: string, options?: Parameters<Page['locator']>[1]) => {
-            const real = locator(selector, options);
-            if (selector !== 'body') return real;
-            return new Proxy(real, {
-              get: (target, prop) =>
-                prop === 'ariaSnapshot'
-                  ? async () => {
-                      throw new Error('locator.ariaSnapshot: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator');
-                    }
-                  : Reflect.get(target, prop, target),
-            });
-          }) as Page['locator'];
+          p.ariaSnapshot = async () => {
+            throw new Error('page.ariaSnapshot: Timeout 10000ms exceeded.\nCall log:\n  - waiting for the page');
+          };
           return p;
         };
       };
       const { r, dir } = await passOver('<main><h1>Hello</h1></main>', { onContext: failBodySnapshot });
-      expect(r.warnings).toEqual(['snapshot failed: locator.ariaSnapshot: Timeout 10000ms exceeded.']);
+      expect(r.warnings).toEqual(['snapshot failed: page.ariaSnapshot: Timeout 10000ms exceeded.']);
       expect(r.page.snapshot).toBeUndefined();
       expect(existsSync(join(dir, 'snapshots/page@1440.yml'))).toBe(false);
       expect(r.page).toMatchObject({ status: 200, screenshot: 'screenshots/page@1440.png' });

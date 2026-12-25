@@ -12,7 +12,9 @@ const clip = (selector: string) => ({ kind: 'clip', selector, ignoreIdx: -1, scr
 
 async function findings(first: unknown[], second: unknown[]) {
   const scans = [first, second].map((candidates) => ({ candidates, examined: 10, total: 10, capped: false, pageScrollCut: false, late: false, viewportWidth: 375 }));
-  const page = { evaluate: () => Promise.resolve(scans.shift()), waitForTimeout: async () => {} } as unknown as Page;
+  // after the two scans: a page that cannot be scrolled, whose clipped text stays where it is
+  const still = { boxes: [[50]], y: 0, over: true };
+  const page = { evaluate: () => Promise.resolve(scans.shift() ?? still), waitForTimeout: async () => {} } as unknown as Page;
   const session = overflow.create({ suppressions: [{ pattern: '.ticker', reason: 'moves' }] } as unknown as CheckContext);
   await session.collect(page);
   return (await session.evaluate()).map((f) => [f.target, f.gating, f.details?.['rightEdge'], f.suppressedBy?.reason]);

@@ -1,3 +1,4 @@
+import { pause } from './pause';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
@@ -77,6 +78,8 @@ export interface PagePassInput {
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
+  /** CSS selectors of boxes that the full-page picture and its slices leave out (`capture.hide`). */
+  hide?: readonly string[];
   /** The widths of the run: with `fullPage`, slices are saved at the narrowest and the widest only. Absent: at this one. */
   runWidths?: readonly number[];
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
@@ -208,7 +211,7 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
       st.idleTimedOut = true;
       warnings.push(idleWarning(input.url, st.networkIdleMs));
     }
-    await st.page.waitForTimeout(st.settleMs);
+    await pause(st.page, st.settleMs);
     // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
     st.landing = classify(st);
   }

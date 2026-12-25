@@ -156,7 +156,9 @@ describe('the picture jobs of review', () => {
     expect(command).toBe(
       `smokejumper review '${dir}' --ingest '${at('answer.json')}' --ingest '${at('visual-answer-1.json')}' --ingest '${at('visual-answer-2.json')}' --ingest '${at('visual-answer-3.json')}'`,
     );
-    expect(md).toContain('Leave out the `--ingest` of a job you did not do.');
+    expect(md).toContain('leave out the `--ingest` of a job you did not do');
+    expect(md).toContain('Run the line below with ` --check` at its end.');
+    expect(md).toContain('add your decisions to `answer.json`; change no other answer file');
   });
 
   it('pack.md of one job names the one file', async () => {
@@ -397,10 +399,10 @@ describe('a picture job and the page text it may open', () => {
 });
 
 describe('a picture job and a page text the run cut', () => {
-  const NOTE = '(cut at 50,000 characters)';
+  const NOTE = '(cut at 200,000 characters)';
 
   it.each([
-    ['says so beside a page text the run cut', savedPageText('x'.repeat(50_001), 50_000), true],
+    ['says so beside a page text the run cut', savedPageText('x'.repeat(200_001), 200_000), true],
     ['says nothing beside a whole one that ends with the same words', 'short\n[truncated]', false],
   ])('%s', async (_name, text, isCut) => {
     const p = await project(report([pg('/long', 375, { snapshot: 'snapshots/long@375.yml' })]));

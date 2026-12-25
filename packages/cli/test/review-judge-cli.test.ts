@@ -220,7 +220,7 @@ describe('review with invariants to judge (D236)', () => {
     it('writes a pack with only the invariants section and prints pack.md', async () => {
       const { cwd, dir } = await judgeProject();
       const r = await review(cwd, [dir, '--judge-only']);
-      expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'review', 'pack.md')}\n` });
+      expect(r).toMatchObject({ code: 0, stderr: 'packed the invariants of 1 page\n', stdout: `${join(dir, 'review', 'pack.md')}\n` });
       const pack = await readJson(join(dir, 'review', 'pack.json'));
       expect(pack.judgeOnly).toBe(true);
       expect(pack.routes).toEqual([]);

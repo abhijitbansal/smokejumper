@@ -8,11 +8,11 @@ import { destructiveRoute, maskPath } from './destructive-paths';
 import { addressPaths, isHashPage, routeOfUrl } from './hash-page';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
-import { findScroller, FULL_PAGE_MAX_HEIGHT, scrollThrough, takeScrollerSlices, takeSlices, type Slices } from './page-slices';
+import { findScroller, FULL_PAGE_MAX_HEIGHT, hiddenIn, scrollThrough, takeScrollerSlices, takeSlices, type Slices } from './page-slices';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
-export const SNAPSHOT_MAX_CHARS = 50_000;
+export const SNAPSHOT_MAX_CHARS = 200_000;
 export const SNAPSHOT_TIMEOUT_MS = 10_000;
 /** A full-page picture is cut to this size (defined beside the slices, which end where it does). */
 export { FULL_PAGE_MAX_HEIGHT };
@@ -170,7 +170,7 @@ async function takeWholePage(st: PagePassState, rel: string): Promise<{ width: n
     st.readMs,
   );
   const shown = { width: Math.min(doc.width, FULL_PAGE_MAX_WIDTH), height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) };
-  await st.page.screenshot({ path: join(st.input.runDir, rel), fullPage: true, scale: 'css', clip: { x: 0, y: 0, ...shown }, timeout: FULL_PAGE_TIMEOUT_MS });
+  await st.page.screenshot({ path: join(st.input.runDir, rel), fullPage: true, scale: 'css', clip: { x: 0, y: 0, ...shown }, timeout: FULL_PAGE_TIMEOUT_MS, ...hiddenIn(st) });
   return { ...shown, pageHeight: doc.height };
 }
 

@@ -66,6 +66,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const target =(name: string) => respond.html(page(`<h1>${name}</h1>`));
     links = await startServer({
       routes: {
+        '/advert': respond.html(page(`<p>Lamps and chairs for every room of the house</p><button hidden>Order</button><iframe id="advert" title="" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`)),
         // a button whose name only holds the word comes first in the order the rules try
         '/exact': respond.html(page('<button>Copy api key</button><a href="/reference">api</a><a href="/building">Building APIs…</a>')),
         '/two': respond.html(page('<a href="/reference">api</a><a href="/building">api</a><button>Copy api key</button>')),
@@ -448,6 +449,13 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const { result, warnings } = await runLinks(url, `Click "${name}"`, `shows "${after}"`);
     expect(result).toMatchObject({ status: 'passed' });
     expect(warnings).toEqual([]);
+  });
+
+  it('names the box that covers the page when a step or an expectation finds nothing', async () => {
+    const step = await runLinks('/advert', 'Click "Order"');
+    expect(step.result.steps).toMatchObject([{ status: 'skipped-no-model', reason: 'no visible element is named "Order"; the page is covered by <iframe id="advert">' }]);
+    const expected = await runLinks('/advert', 'Go to /advert', 'shows "Thank you"');
+    expect(expected.result.expect?.error).toMatch(/^no visible element matches .*; the page is covered by <iframe id="advert">$/);
   });
 
   it('presses no switch whose name only holds the name when two texts say exactly it', async () => {

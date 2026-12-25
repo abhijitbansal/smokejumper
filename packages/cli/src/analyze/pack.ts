@@ -142,7 +142,7 @@ function citableOf(stats: AnalysisStats, journeys: readonly JourneyLog[]): strin
  * lists to it. Pure: the purposes of the routes come from the caller, which read them from the specs, and `compared` is the
  * compare run as the caller read it.
  */
-export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun, journeys: readonly JourneyLog[] = []): AnalysisPack {
+export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun, journeys: readonly JourneyLog[] = [], started = 'smokejumper'): AnalysisPack {
   const byRoute = new Map<string, PageStats[]>();
   for (const page of stats.pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
   const flagCount = (route: string): number => stats.flags.filter((f) => f.route === route).length;
@@ -162,7 +162,7 @@ export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes
     runWidths: [...new Set(stats.pages.map((p) => p.viewport))].sort(byNumber),
     citable: citableOf(stats, journeys),
     answerPath,
-    ingestCommand: `smokejumper analyze ${shellQuote(runDir)} --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${started} analyze ${shellQuote(runDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
 

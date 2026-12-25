@@ -1,13 +1,14 @@
 import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, REVIEW_LEVELS, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
+import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { renderHtml } from '../report-page';
 import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { cutSnapshots } from './review-cut';
@@ -24,7 +25,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { pagesSaid } from './review-join';
+import { checkLines, decisionLines, droppedLines, joinedLines, levelsOf } from './review-check';
 import { alreadyKnown, keptSeverity, namedElsewhere, knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
@@ -39,6 +40,8 @@ export interface ReviewOptions extends GlobalOptions {
   widths?: string;
   /** the answer files of `--ingest` (repeatable, D443) */
   ingest?: string[];
+  /** with `--ingest`: check the files, print their findings and write nothing (D532) */
+  check?: boolean;
   /** commander's key for `--no-visual`: `true` unless the flag was given */
   visual?: boolean;
   judgeOnly?: boolean;
@@ -238,6 +241,12 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     const named = answerFiles.map(plainLine).join(' and ');
     return usageError(io, `${named} ${answerFiles.length === 1 ? 'is' : 'are'} not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
+  if (options.check === true) {
+    for (const line of [...(merged.warnings ?? []).map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged)]) io.err(`${line}\n`);
+    const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
+    for (const line of checkLines(files, merged)) io.out(`${line}\n`);
+    return 0;
+  }
   const judgeOnly = packed?.judgeOnly === true;
   // a finding that an earlier review rated higher keeps that rating: its known entry leaves the list
   const { findings, raised } = keptSeverity(merged.answer.findings, judgeOnly ? [] : (packed?.known ?? []));
@@ -246,18 +255,21 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
+  let proposed = 0;
   const refreshing = {
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
     run: async (): Promise<SpecRefreshRun> => {
       const access = runSignedIn(report);
       const readSpecIds = [...pageSpecIds(report), ...refresh.refreshable.map((o) => o.specId)];
-      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: merged.updates, reviewer: merged.answer.reviewer, io, options, access, readSpecIds });
+      const { proposals, changed, proposed: count = 0 } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: merged.updates, reviewer: merged.answer.reviewer, io, options, access, readSpecIds });
+      proposed = count;
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
   const code = await writeReport(dir, place, next, io, options, refreshing);
   if (code !== 0) return code;
-  setOutcome(io, 'review', { specUpdates: merged.updates.length });
+  // the hint about proposals is given only when there are some: an update of a draft is written at once
+  setOutcome(io, 'review', { specUpdates: proposed });
   // never silent: what was dropped is said also with --quiet, and counts with what was attached
   for (const warning of merged.warnings ?? []) io.err(`warning: ${plainLine(warning)}\n`);
   const tooLong = judgeOnly ? 0 : (packed?.knownTooLong ?? 0);
@@ -267,15 +279,17 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   for (const { finding, run } of raised) {
     io.err(`${plainLine(`raised ${JSON.stringify(finding.title)} (${finding.route}) to severity ${finding.severity}: the review of ${siteValue(run)} reported it so`)}\n`);
   }
-  const dropped = merged.dropped ?? [];
-  for (const d of dropped) io.err(`dropped ${plainLine(`${d.file} findings[${d.index}] ${JSON.stringify(d.finding.title)} (${d.finding.route}): ${d.reason}`)}\n`);
+  for (const line of [...decisionLines(merged), ...droppedLines(merged)]) io.err(`${line}\n`);
   for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(findings, packed?.known ?? [])) {
     io.err(`${plainLine(`${JSON.stringify(finding.title)} (${finding.route}): the review of ${siteValue(entry.run)} reported this title on ${entry.route}`)}\n`);
   }
-  const joins = merged.joins ?? [];
-  for (const { into, joined } of joins) io.err(`joined ${joined} findings into ${plainLine(`${JSON.stringify(into.title)} (${into.route}): also on ${pagesSaid(into.alsoOn ?? [])}`)}\n`);
+  for (const line of joinedLines(merged)) io.err(`${line}\n`);
   if (options.quiet !== true) {
-    const counts = { dropped: dropped.length, joinedAway: joins.reduce((sum, j) => sum + j.joined - 1, 0), again: judgeOnly ? 0 : alreadyKnown(findings, packed?.known ?? []) };
+    const counts = {
+      leftOut: merged.decided?.leftOut.length ?? 0,
+      dropped: merged.dropped?.length ?? 0,
+      joinedAway: (merged.joins ?? []).reduce((sum, j) => sum + j.joined - 1, 0) + (merged.decided?.joins ?? []).reduce((sum, j) => sum + j.members.length - 1, 0),
+      again: judgeOnly ? 0 : alreadyKnown(findings, packed?.known ?? []) };
     io.err(`${attachedLine(judgeOnly, findings, packed, review, counts)}\n`);
   }
   return 0;
@@ -285,6 +299,7 @@ const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${o
 
 /** What became of the findings of the answer files before they were attached, and how many an earlier review had too. */
 interface AttachedCounts {
+  leftOut: number;
   dropped: number;
   joinedAway: number;
   again: number;
@@ -294,17 +309,14 @@ interface AttachedCounts {
  * What an ingest attached: `attached 21 findings (2 high, 19 low), 14 verdicts`. A judge-only answer attached verdicts
  * alone.
  */
-function attachedLine(judgeOnly: boolean, findings: ReadonlyArray<{ severity: string }>, packed: PackedJudge | undefined, review: Record<string, unknown>, { dropped, joinedAway, again }: AttachedCounts): string {
-  const levels = REVIEW_LEVELS.flatMap((level) => {
-    const n = findings.filter((f) => f.severity === level).length;
-    return n === 0 ? [] : [`${n} ${level}`];
-  });
+function attachedLine(judgeOnly: boolean, findings: ReadonlyArray<{ severity: string }>, packed: PackedJudge | undefined, review: Record<string, unknown>, { leftOut, dropped, joinedAway, again }: AttachedCounts): string {
   const gathered = [
+    ...(leftOut === 0 ? [] : [`${leftOut} left out by the reviewer`]),
     ...(dropped === 0 ? [] : [`${dropped} dropped as ${dropped === 1 ? 'a repeat' : 'repeats'}`]),
     ...(joinedAway === 0 ? [] : [`${joinedAway} joined into ${joinedAway === 1 ? 'another' : 'others'}`]),
   ];
-  const of = [...(gathered.length === 0 ? [] : [`${findings.length + dropped + joinedAway} in the files`]), ...gathered].join(', ');
-  const counts = [levels.join(', '), of].filter((part) => part !== '').join('; ');
+  const of = [...(gathered.length === 0 ? [] : [`${findings.length + leftOut + dropped + joinedAway} in the files`]), ...gathered].join(', ');
+  const counts = [levelsOf(findings), of].filter((part) => part !== '').join('; ');
   const parts = judgeOnly ? [] : [`${counted(findings.length, 'finding')}${counts === '' ? '' : ` (${counts})`}`];
   if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
   // one line with what was attached: what an earlier review reported is in the report too, apart from the findings
@@ -524,6 +536,7 @@ function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFla
   const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widthParts: undefined, variants: 1 };
   // --no-visual shapes a pack of routes: with a command that writes none it is named with that command's flag
   const noVisual = (flag: string): string[] => (options.visual === false ? [`--no-visual cannot be used with ${flag}`] : []);
+  if (options.check === true && options.ingest === undefined) return { problems: ['--check needs --ingest <file>: it checks answer files'], flags };
   if (options.notRun !== undefined) return { problems: [...notRunProblems(options), ...noVisual('--not-run')], flags };
   if (options.judgeOnly === true) return { problems: [...judgeOnlyProblems(options), ...noVisual('--judge-only')], flags };
   if (options.ingest !== undefined) return { problems: [...ingestProblems(options), ...noVisual('--ingest')], flags };
@@ -591,9 +604,10 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
 }
 
 /** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
-function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined): ReturnType<typeof buildReviewPack> {
+function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string): ReturnType<typeof buildReviewPack> {
   const { judge, tagged } = plan;
   return buildReviewPack(plan.scoped, dir, {
+    startedAs: started,
     maxPages: flags.maxPages,
     variants: flags.variants,
     ...(widths ? { widths } : {}),
@@ -650,7 +664,7 @@ async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io:
 }
 
 /** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
-async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
+async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io, quiet: boolean): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
   const cut = await cutSnapshots(plan.linked.report, pack.runDir);
@@ -677,8 +691,23 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   if (!written.ok) return usageError(io, written.message);
   for (const path of written.removed) io.err(removedAnswerWarning(path));
   await clearVisualPass(pack.runDir, new Set(jobFiles.map(([name]) => name)), io);
+  if (!quiet) io.err(`${packedLine(pack, jobs.length)}\n`);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
+}
+
+/** What the pack holds, in numbers: the size of the work before the file is opened (D533). */
+function packedLine(pack: ReturnType<typeof buildReviewPack>, jobs: number): string {
+  const all = pack.routes.length + pack.leftOutRoutes.length;
+  const routes = all > pack.routes.length ? `${pack.routes.length} of ${counted(all, 'route')}` : counted(pack.routes.length, 'route');
+  const known = pack.routes.reduce((sum, r) => sum + (r.known?.findings.length ?? 0), 0);
+  const parts = [
+    ...(pack.routes.length > 0 ? [routes] : []),
+    ...(jobs > 0 ? [counted(jobs, 'picture job')] : []),
+    ...(known > 0 ? [`${known} known ${known === 1 ? 'finding' : 'findings'}`] : []),
+    ...(pack.invariants.length > 0 ? [`the invariants of ${counted(pack.invariants.length, 'page')}`] : []),
+  ];
+  return `packed ${parts.join(', ')}`;
 }
 
 /** The widths `--widths` asks for, a name being one of the run's screens or a preset; undefined without the flag. */
@@ -700,7 +729,7 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const planned = await planPack(io, options, report, dir);
   if (typeof planned === 'number') return planned;
   const plan = planned.value;
-  const pack = packOf(plan, dir, flags, widths);
+  const pack = packOf(plan, dir, flags, widths, await startedAs(io));
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
@@ -709,7 +738,7 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
   const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
-  return writePack({ ...pack, routes }, note, plan, io);
+  return writePack({ ...pack, routes }, note, plan, io, options.quiet === true);
 }
 
 /**
@@ -724,7 +753,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
   return withSession(callerIo, options, 'review', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
-    setOutcome(io, 'review', { mode: options.notRun !== undefined ? 'not-run' : options.ingest !== undefined ? 'ingest' : 'pack' });
+    setOutcome(io, 'review', { mode: options.notRun !== undefined ? 'not-run' : options.check === true ? 'check' : options.ingest !== undefined ? 'ingest' : 'pack' });
     const read = readFlags(options);
     if (read.problems.length > 0) {
       for (const problem of read.problems) io.err(`error: ${problem}\n`);
@@ -755,11 +784,12 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('review')
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
-    .option('--max-pages <n>', `review at most this many routes, and the start page on top (default ${DEFAULT_MAX_PAGES})`)
+    .option('--max-pages <n>', `review at most this many routes, the start page among them (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack; repeat it to merge several files", collectTag)
+    .option('--check', 'with --ingest: check the answer files, name each finding and the likely repeats, and write nothing')
     .option('--no-visual', 'write no picture jobs (review/visual-<n>.md), which judge the pictures of the pages')
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')

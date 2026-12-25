@@ -1,3 +1,4 @@
+import { pause } from './pause';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
@@ -301,7 +302,7 @@ async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boole
   try {
     await loadDocument(page, url, { waitUntil: 'load', timeout: st.navigationMs });
     await page.waitForLoadState('networkidle', { timeout: st.networkIdleMs }).catch(() => undefined);
-    await page.waitForTimeout(st.settleMs);
+    await pause(page, st.settleMs);
     // a flow that signs out sends the reload to the login page; the flows already ran on the right page, so this
     // is a warning, no finding (D135)
     const after = classify(st);
@@ -335,7 +336,7 @@ async function settleLanding(st: FlowPassState): Promise<void> {
   } catch {
     st.warnings.push(idleWarning(st.url, st.networkIdleMs));
   }
-  await st.page.waitForTimeout(st.settleMs);
+  await pause(st.page, st.settleMs);
   // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
   st.landing = classify(st);
 }
@@ -538,6 +539,17 @@ async function captureNarrow(st: FlowPassState): Promise<void> {
 }
 
 /**
+ * The page a journey left may have only begun to load: its last step is done as soon as what it expects holds. The picture
+ * waits as a page pass does (D534). A page that never falls quiet is pictured as it stands: nothing is judged by this wait.
+ */
+async function settleAfterFlows(st: FlowPassState): Promise<void> {
+  if (st.flows.length === 0) return;
+  await st.page.waitForLoadState('load', { timeout: st.networkIdleMs }).catch(() => undefined);
+  await st.page.waitForLoadState('networkidle', { timeout: st.networkIdleMs }).catch(() => undefined);
+  await pause(st.page, st.settleMs);
+}
+
+/**
  * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
  * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
  */
@@ -578,6 +590,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const stopped = stoppedRequestWarning(st.stoppedRequests, raw);
   if (stopped !== undefined) st.warnings.push(stopped);
 
+  await settleAfterFlows(st);
   const screenshot = await takeScreenshot(st);
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;

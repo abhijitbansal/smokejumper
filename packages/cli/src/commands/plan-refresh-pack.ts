@@ -1,3 +1,4 @@
+import { startedAs } from '../next-steps/launcher';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRunDir, hasHttpAccess, redactText } from '@smokejumper/core';
@@ -96,7 +97,7 @@ function attachLines(pack: PlanPack): string[] {
     pack.ingestCommand,
     '```',
     '',
-    'Run it from the folder, and with the `--cwd` or `--config` you gave `plan --refresh`: the ingest refuses a project other than the one the pack was built for. Run it the way you ran `plan --refresh`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise. It validates every update, lists every problem and writes nothing when any is found; otherwise it rewrites the tool-written fields of draft specs in place, writes every other change to `spec-proposals.json` in the run folder and prints one line per update. It never writes a new spec; a spec that changed since this pack was written is not touched.',
+    'Run it from the folder, and with the `--cwd` or `--config` you gave `plan --refresh`: the ingest refuses a project other than the one the pack was built for. It starts as you started `plan --refresh`; when it does not run, start it the way you did. It validates every update, lists every problem and writes nothing when any is found; otherwise it rewrites the tool-written fields of draft specs in place, writes every other change to `spec-proposals.json` in the run folder and prints one line per update. It never writes a new spec; a spec that changed since this pack was written is not touched.',
     '',
   ];
 }
@@ -212,7 +213,7 @@ async function writeRefreshPack(
     baseURL: redactText(baseURL),
     routes,
     answerPath,
-    ingestCommand: `smokejumper plan --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${await startedAs(io)} plan --ingest ${shellQuote(answerPath)}`,
     refreshable: offeredSpecs(specs, new Set(specs.map((s) => s.frontmatter.route))),
     // the pages were read with the config's header or basic auth (`setup.config` has `SMOKEJUMPER_HEADERS` applied): what they show is signed-in text (D356)
     ...(hasHttpAccess(config.http) ? { access: true } : {}),

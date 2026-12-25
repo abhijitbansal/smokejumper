@@ -5,6 +5,7 @@ import { reviewAnswerJsonSchema } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
+import { withoutAttachedLine } from './attached-line';
 import { catchAllReport } from './report-fixture';
 import { RUN_ID, pg, report, TWO_ROUTES, project, review } from './review-shared';
 import { heldReport, redactedReport } from './share-copy-helpers';
@@ -98,7 +99,7 @@ describe('review finds the run', () => {
     // the process is in another folder: only --cwd leads to the project
     const f = fakeIo(await makeTempDir('sj-elsewhere-'));
     const code = await runCli(['review', `./.smokejumper/runs/${RUN_ID}`, '--cwd', cwd], f.io);
-    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
+    expect({ code, stderr: withoutAttachedLine(f.stderr()) }).toEqual({ code: 0, stderr: '' });
     expect(f.stdout()).toBe(`${join(dir, 'review', 'pack.md')}\n`);
   });
 
