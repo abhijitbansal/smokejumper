@@ -77,6 +77,28 @@ function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
   });
 }
 
+/** How many calls, and which share of all of them, must be on time before the others may be late. */
+const MIN_ON_TIME = 4;
+const ON_TIME_SHARE = 0.6;
+
+/**
+ * Whether the calls stand on one schedule with exactly one for each turn, most of them on time and the rest late (D547). A page
+ * that is busy sends a poll late and the next one on time again, so the two gaps around it are uneven and even close together. A
+ * second call of the same turn is a duplicate, however regular the others are.
+ */
+function isOnSchedule(entries: readonly DuplicateLogEntry[]): boolean {
+  if (entries.length <= MIN_ON_TIME) return false;
+  const interval = median(entries.slice(1).map((e, i) => e.t - (entries[i] as DuplicateLogEntry).t));
+  if (interval < 200) return false;
+  // any of the first calls may be the late one, so each is tried as the one that is on time
+  return entries.slice(0, 5).some((anchor, at) => {
+    const late = entries.map((e, i) => (e.t - anchor.t) / interval - (i - at));
+    const onTime = entries.filter((e, i) => e.heardOnly !== true && Math.abs(late[i] as number) <= 0.1).length;
+    // the first call is not excused: a page that asks twice as it opens, and polls from then on, looks the same
+    return late.every((share, i) => share >= -0.2 && share < (i === 0 ? 0.2 : 0.9)) && onTime >= Math.max(MIN_ON_TIME, entries.length * ON_TIME_SHARE);
+  });
+}
+
 /**
  * The log with the best time known for each send. This process hears of a request at or after the send, late and unevenly on a
  * loaded computer: an even poll looked like a duplicate. The browser's own time is the start on the network, which is later than
@@ -132,7 +154,7 @@ export function findDuplicateRequests(
     });
     if (kept.length < 2) continue;
     const times = kept.map((e) => e.t);
-    if (isPolling(kept)) continue;
+    if (isPolling(kept) || isOnSchedule(kept)) continue;
     const close = times.some((t, i) => i > 0 && t - (times[i - 1] as number) <= opts.windowMs);
     if (!close) continue;
     const first = kept[0] as DuplicateLogEntry;

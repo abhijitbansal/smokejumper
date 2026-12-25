@@ -77,6 +77,11 @@ describe('duplicate-requests check', () => {
     },
   );
 
+  it('raises nothing on a page that polls while the page itself is busy now and then', async () => {
+    const r = await run('clean-polling-busy.html');
+    expect(summarize(r)).toEqual([]);
+  });
+
   // On a loaded computer this process hears of a request late, and the polls of a page look bunched together: that is this
   // process's clock, not the page's. Seen on GitHub's runners: the poller of clean-polling was a gating finding.
   it('raises nothing on a page that polls while this process is too busy to hear of each request in time', async () => {
