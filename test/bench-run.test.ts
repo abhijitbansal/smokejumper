@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readScoring, type Scoring } from '../bench/config';
-import { accept, brokenFreeze, crawlSite, freeze, isRefused, loadRatios, packSite, tool } from '../bench/run';
+import { accept, brokenFreeze, crawlSite, freeze, loadRatios, packSite } from '../bench/run';
+import { isRefused, tool } from '../bench/tool';
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 
 /** A stand-in for the installed tool: it writes down how it was called and leaves the run a real one would leave. */
@@ -13,19 +15,20 @@ const log = path.join(cwd, 'calls.txt'); fs.appendFileSync(log, rest.join(' ') +
 const n = fs.readFileSync(log, 'utf8').split('\\n').length; const name = rest[rest.indexOf('--run-id') + 1];
 const plan = JSON.parse(fs.existsSync(path.join(cwd, '../fake.json')) ? fs.readFileSync(path.join(cwd, '../fake.json'), 'utf8') : '{}');
 const run = path.join(cwd, '.smokejumper/runs', name, '2027010' + n + '-000000-aaaa');
+if (command === 'plan' && plan.packErr) console.error(plan.packErr);
 if (command === 'crawl' && plan.err) { console.error(plan.err); process.exit(2); }
 if (rest.includes('--run-id')) { fs.mkdirSync(run, { recursive: true });
   if (command === 'plan') { fs.mkdirSync(run + '/plan'); fs.writeFileSync(run + '/plan/pack.md', 'answer in ' + run); }
   else fs.writeFileSync(run + '/report.json', JSON.stringify({ findings: [], pages: plan.pages || [{ metrics: { loadMs: 100 } }], summary: { exitCode: 0 } })); }
 if (rest[1] === 'proposals') console.log(JSON.stringify({ proposals: [{ specId: 'home', digest: 'd1' }, { specId: 'about', digest: 'd2' }] }));
-if (command === 'review') console.log('host=' + process.env.SMOKEJUMPER_RUN_ID_HOST);
+if (command === 'review') console.log('host=' + process.env.SMOKEJUMPER_RUN_ID_HOST + ' key=' + process.env.SMOKEJUMPER_API_KEY);
 `;
 
 function scoring(fake?: object): Scoring {
   const folder = newFolder();
   put(folder, 'scoring.json', SCORING);
   for (const build of ['b987', 'b990']) put(folder, `tools/${build}/node_modules/smokejumper/dist/cli.js`, FAKE);
-  if (fake !== undefined) put(folder, 'runs/alpha/fake.json', fake);
+  if (fake !== undefined) for (const site of ['alpha', 'beta']) put(folder, `runs/${site}/fake.json`, fake);
   return readScoring(folder);
 }
 const calls = (s: Scoring, at: string): string[] => readFileSync(join(s.folder, 'runs', at, 'calls.txt'), 'utf8').trim().split('\n');
@@ -90,6 +93,62 @@ describe('an unseen site', () => {
   });
 });
 
+describe('a site that refused', () => {
+  const refusing = { pages: [{ route: '/', status: 429 }] };
+  it('gets no browser of any command, and the commands without one still work', async () => {
+    const s = scoring();
+    put(s.folder, 'refused/alpha', 'x');
+    for (const args of [['crawl', 'https://alpha.example/'], ['run', '--run-id', 'specrun'], ['plan', '--pack', '/']]) await expect(tool(s, 'alpha', 'after', args)).rejects.toThrow('alpha refused before: it gets no further request');
+    expect(existsSync(join(s.folder, 'runs/alpha/b990/calls.txt'))).toBe(false);
+    expect(await tool(s, 'alpha', 'after', ['review', 'x'])).toBe(0);
+  });
+  it('is noted when the journeys meet the refusal, so the repeat does not run', async () => {
+    const s = scoring();
+    await crawlSite(s, 'alpha', 'after', waits().wait);
+    await packSite(s, 'alpha', 'after');
+    put(s.folder, 'runs/alpha/fake.json', refusing);
+    await expect(accept(s, 'alpha', 'after')).rejects.toThrow('alpha refused during the journeys');
+    await expect(accept(s, 'alpha', 'after2')).rejects.toThrow('alpha refused before');
+  });
+  it('is noted when a pack meets it', async () => {
+    const s = scoring({ packErr: 'warning: skipped /: status 429' });
+    await expect(packSite(s, 'beta', 'after')).rejects.toThrow('beta refused');
+    expect(existsSync(join(s.folder, 'refused/beta'))).toBe(true);
+  });
+});
+
+describe('packSite, when something is wrong', () => {
+  it('takes no pack that lacks a route', async () => {
+    await expect(packSite(scoring({ packErr: 'warning: skipped /about: status 404' }), 'beta', 'after')).rejects.toThrow('beta: the pack lacks a route: warning: skipped /about: status 404');
+  });
+  it('asks the site nothing when the copies are there already', async () => {
+    const s = scoring();
+    await crawlSite(s, 'alpha', 'after', waits().wait);
+    await packSite(s, 'alpha', 'after');
+    const before = calls(s, 'alpha/b990').length;
+    await expect(packSite(s, 'alpha', 'after')).rejects.toThrow('b990-repeat exists');
+    expect(calls(s, 'alpha/b990')).toHaveLength(before);
+  });
+});
+
+describe('browsers', () => {
+  it('two commands never open one site at the same time', async () => {
+    const s = scoring();
+    put(s.folder, 'busy/alpha', `${process.pid}`);
+    await expect(tool(s, 'alpha', 'after', ['run'])).rejects.toThrow('alpha is busy');
+    expect(existsSync(join(s.folder, 'runs/alpha/b990/calls.txt'))).toBe(false);
+  });
+  it('five sites at once is the most, and a mark of a process that ended does not count', async () => {
+    const s = scoring();
+    for (const n of [1, 2, 3, 4]) put(s.folder, `busy/s${n}`, `${process.pid}`);
+    put(s.folder, 'busy/s5', '999999999');
+    expect(await tool(s, 'alpha', 'after', ['run'])).toBe(0);
+    expect(existsSync(join(s.folder, 'busy/alpha'))).toBe(false);
+    put(s.folder, 'busy/s5', `${process.pid}`);
+    await expect(tool(s, 'alpha', 'after', ['run'])).rejects.toThrow('five browsers are at work');
+  });
+});
+
 describe('isRefused', () => {
   const link = (n: number) => ({ groupKey: `${n}`, source: 'links', message: `/p${n} returns 429`, status: 'new', gating: false, route: '/' });
   it('two links that answer 429 are no refusal, three are', () => {
@@ -108,6 +167,24 @@ describe('loadRatios', () => {
     run('b990', '20270201-000000-aaaa', [125, 125, 900]);
     run('b990', '20270202-000000-aaaa', [126, 126, 126]);
     expect(loadRatios(s, 'alpha')).toEqual([{ run: '20270201-000000-aaaa', ratio: 1.25, counts: true }, { run: '20270202-000000-aaaa', ratio: 1.26, counts: false }]);
+  });
+});
+
+describe('loadRatios, without two crawls', () => {
+  it('says so, because a site that was forgotten would pass', () => {
+    const s = scoring();
+    put(s.folder, 'runs/alpha/b987/.smokejumper/runs/full/20270101-000000-aaaa/report.json', { findings: [], pages: [], summary: { exitCode: 0 } });
+    expect(() => loadRatios(s, 'alpha')).toThrow('alpha: two crawls of each build are needed');
+  });
+});
+
+describe('a slow crawl', () => {
+  it('is done again together with the other one, so that the second has Lighthouse', async () => {
+    const s = scoring();
+    await crawlSite(s, 'alpha', 'after', waits().wait);
+    rmSync(join(s.folder, 'runs/alpha/b990/.smokejumper/runs/full/20270102-000000-aaaa'), { recursive: true });
+    await expect(crawlSite(s, 'alpha', 'after', waits().wait)).rejects.toThrow('alpha: only the crawl with Lighthouse is left; set both aside');
+    expect(calls(s, 'alpha/b990')).toHaveLength(2);
   });
 });
 
@@ -141,9 +218,11 @@ describe('accept', () => {
 describe('tool', () => {
   it('runs the build in its own folder, keeps the output beside it and names no computer', async () => {
     const s = scoring();
+    vi.stubEnv('SMOKEJUMPER_API_KEY', 'invented');
     const code = await tool(s, 'beta', 'before', ['review', 'x']);
+    vi.unstubAllEnvs();
     expect(code).toBe(0);
-    expect(readFileSync(join(s.folder, 'runs/beta/b987/last-review.out'), 'utf8')).toBe('host=0\n');
+    expect(readFileSync(join(s.folder, 'runs/beta/b987/last-review.out'), 'utf8')).toBe('host=0 key=undefined\n');
     expect(readFileSync(join(s.folder, 'runs/beta/b987/commands.log'), 'utf8')).toMatch(/^beta before exit=0 secs=\d+ at=\S+ args=review x\n$/);
   });
   it('names a build that is not installed', async () => {
@@ -156,13 +235,32 @@ describe('tool', () => {
 describe('freeze', () => {
   it('holds the answers of the agents and the reports, and notices a change', async () => {
     const s = scoring();
-    for (const site of ['alpha', 'beta']) for (const file of ['friction.md', '.smokejumper/runs/full/20270101-000000-aaaa/report.json', '.smokejumper/runs/full/20270101-000000-aaaa/review/answer.json', '.smokejumper/runs/full/20270101-000000-aaaa/trace.bin']) put(s.folder, `runs/${site}/b990/${file}`, file);
+    for (const site of ['alpha', 'beta']) for (const file of ['friction.md', '.smokejumper/runs/full/20270101-000000-aaaa/report.json', '.smokejumper/runs/full/20270101-000000-aaaa/review/answer.json', '.smokejumper/runs/full/20270101-000000-aaaa/traces/t.zip', '.smokejumper/runs/full/20270101-000000-aaaa/screenshots/p.png']) put(s.folder, `runs/${site}/b990/${file}`, file);
     put(s.folder, 'runs/alpha/b987/friction.md', 'the other build');
-    expect(freeze(s, 'after')).toBe(6);
+    expect(freeze(s, 'after')).toBe(8);
     put(s.folder, 'runs/alpha/b987/friction.md', 'changed');
-    put(s.folder, 'runs/alpha/b990/.smokejumper/runs/full/20270101-000000-aaaa/trace.bin', 'changed');
+    put(s.folder, 'runs/alpha/b990/.smokejumper/runs/full/20270101-000000-aaaa/traces/t.zip', 'changed');
     expect(brokenFreeze(s, 'after')).toEqual([]);
     put(s.folder, 'runs/alpha/b990/friction.md', 'changed');
-    expect(brokenFreeze(s, 'after')).toEqual(['alpha/b990/friction.md changed']);
+    put(s.folder, 'runs/alpha/b990/.smokejumper/runs/full/20270101-000000-aaaa/screenshots/p.png', 'changed');
+    expect(brokenFreeze(s, 'after')).toEqual(['alpha/b990/.smokejumper/runs/full/20270101-000000-aaaa/screenshots/p.png changed', 'alpha/b990/friction.md changed']);
+  });
+  it('holds the repeats too', () => {
+    const s = scoring();
+    put(s.folder, 'runs/alpha/b990-repeat/friction.md', 'one');
+    freeze(s, 'after');
+    put(s.folder, 'runs/alpha/b990-repeat/friction.md', 'two');
+    expect(brokenFreeze(s, 'after')).toEqual(['alpha/b990-repeat/friction.md changed']);
+  });
+  it('takes the seal of an earlier scoring for the build before, and refuses what changed since', () => {
+    const s = scoring();
+    const file = put(s.folder, 'runs/alpha/b987/friction.md', 'one');
+    s.builds.before!.frozen = join(s.folder, 'earlier.sha256');
+    put(s.folder, 'earlier.sha256', `${createHash('sha256').update('one').digest('hex')}  alpha/b987/friction.md\n`);
+    put(s.folder, 'runs/alpha/b987/friction.md', 'two');
+    expect(() => freeze(s, 'before')).toThrow('the build before is not as it was frozen: alpha/b987/friction.md changed');
+    writeFileSync(file, 'one');
+    expect(freeze(s, 'before')).toBe(1);
+    expect(brokenFreeze(s, 'before')).toEqual([]);
   });
 });

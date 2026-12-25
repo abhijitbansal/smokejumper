@@ -32,6 +32,9 @@ describe('problemsOf a reviewer’s file', () => {
     ['a label that does not exist', (l) => (l.rows[0]!.label = 'maybe' as never), 'rows: alpha-r01 has the label "maybe"; accepted: real, trivial, false, unverified'],
     ['a finding without a defect number', (l) => (l.pool[0]!.defect = undefined as never), 'pool: R001 has no defect number'],
     ['an anomaly that does not say whether it explains', (l) => delete l.pool[1]!.explained, 'pool: N001 does not say `explained`'],
+    ['a finding that does not say whether a code check had it', (l) => delete l.pool[0]!.code, 'pool: R001 does not say `code`'],
+    ['the same as a word', (l) => (l.pool[0]!.code = 'true' as never), 'pool: R001 does not say `code`'],
+    ['a file without a list', (l) => delete (l as Partial<SiteLabels>).blind, 'blind: a list is needed'],
     ['a listed problem that is left out', (l) => l.blind.pop(), 'blind B: B1 is not there'],
     ['a listed problem matched with an unknown id', (l) => (l.blind[0]!.ids = ['R777']), 'blind A: A1 names R777, which is not in the material'],
     ['a severity that does not exist', (l) => (l.blind[0]!.severity = 'big' as never), 'blind A: A1 has the severity "big"; accepted: critical, high, medium, low'],
@@ -41,11 +44,13 @@ describe('problemsOf a reviewer’s file', () => {
     ['a shown clarity that is not whole', (l) => (l.clarityShown = { X: [1] }), 'clarityShown X: five numbers from 0 to 3 are needed'],
   ])('names %s', (_, change, message) => expect(problemsOf(but(change), MATERIAL)).toEqual([message]));
 
-  it('a row must take the number of a known defect or a new one from 1001 on', () => {
-    const material = { ...MATERIAL, defects: [4] };
+  it('a row must take the number of a known defect or a new one from the first free number on', () => {
+    const material = { ...MATERIAL, defects: [4], firstNew: 1001 };
     expect(problemsOf(but((l) => (l.rows[0]!.defect = 4)), material)).toEqual([]);
     expect(problemsOf(but((l) => (l.rows[0]!.defect = 5)), material)).toEqual(['rows: alpha-r01 has the defect 5, which is not in the list of known defects; new ones start at 1001']);
     expect(problemsOf(but((l) => (l.rows[0]!.defect = 1000)), material)).toHaveLength(1);
+    // an earlier sitting used 1001 already, for a defect that no build reports now
+    expect(problemsOf(LABELS, { ...material, firstNew: 1002 })).toEqual(['rows: alpha-r01 has the defect 1001, which is not in the list of known defects; new ones start at 1002']);
   });
 });
 

@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readScoring } from '../bench/config';
 import type { Key } from '../bench/figures';
 import { layOut } from '../bench/layout';
 import { freeze } from '../bench/run';
-import { brokenSeals, filesUnder } from '../bench/seal';
+import { brokenSeals, filesUnder, seal } from '../bench/seal';
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 
 const read = <T>(folder: string, name: string): T => JSON.parse(readFileSync(join(folder, name), 'utf8')) as T;
@@ -19,11 +19,11 @@ function putRun(folder: string, site: string, build: 'b987' | 'b990', kind: 'ful
   const finding = (groupKey: string) => ({ groupKey, source: 'links', message: `${groupKey} is broken`, status: 'new', gating: true, route: '/', viewports: [375], evidence: { screenshot: 'screenshots/p.png' } });
   put(folder, `${base}/report.json`, {
     tool: { name: 'smokejumper', version: VERSIONS[build] },
-    run: { id, startedAt: `${day}T03:04:05.000Z`, git: { commit: COMMITS[build], branch: 'feat/branch-name' }, app: { version: 'siteBuild42' } },
+    run: { id, startedAt: `${day}T03:04:05.000Z`, git: { commit: COMMITS[build], branch: 'feat/branch-name' }, app: { version: build === 'b987' ? '1' : 'siteBuild42' } },
     findings: [finding('shared'), finding(`only-${build === 'b987' ? 'one' : 'two'}`)],
     pages: [{}],
     summary: { exitCode: 1 },
-    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `made by ${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }] }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
+    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `line\nv${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }] }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
   });
   put(folder, `${base}/summary.md`, `# ${id}\nCommit \`${COMMITS[build].slice(0, 7)}\` on \`feat/branch-name\`.\nsmokejumper ${VERSIONS[build]} ${day}\n`);
   put(folder, `${base}/report.html`, `<html><p>smokejumper ${VERSIONS[build]}, ${day} 03:04 UTC, ${join(folder, base)}</p></html>`);
@@ -50,9 +50,16 @@ function prepared(): string {
   }
   const known = ['alpha', 'beta'].map((site) => ({ site, groupKey: 'shared', label: 'real', defect: 4 }));
   put(folder, 'ledger.json', { A: known, B: known });
+  sealed(folder);
   return folder;
 }
 
+/** The seals of what earlier scorings hand on. */
+function sealed(folder: string): void {
+  for (const file of ['ledger.json.sha256', 'lists.sha256']) rmSync(join(folder, file), { force: true });
+  seal(folder, join(folder, 'ledger.json.sha256'), (file) => file === 'ledger.json');
+  seal(join(folder, 'lists'), join(folder, 'lists.sha256'));
+}
 const frozen = (folder: string): string => {
   for (const role of ['before', 'after'] as const) freeze(readScoring(folder), role);
   return folder;
@@ -109,6 +116,7 @@ describe('layOut', () => {
   ])('refuses %s, and leaves nothing half made', (_, change, message) => {
     const folder = prepared();
     change(folder);
+    sealed(folder);
     frozen(folder);
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
     expect(existsSync(join(folder, 'review'))).toBe(false);
@@ -118,16 +126,41 @@ describe('layOut', () => {
   it('names the file and the word when something still tells the build', () => {
     const folder = prepared();
     put(folder, 'lists/beta-A.md', '- A1. seen in b987\n');
+    sealed(folder);
     frozen(folder);
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow('beta/blind-A.md still says b987');
   });
 
   it('refuses answers that are not frozen, or changed since', () => {
     const folder = prepared();
-    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('the answers of the site agents are not frozen: there is no seal frozen-before.sha256, there is no seal frozen-after.sha256');
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('the reports of the build before are not as they were frozen: there is no seal frozen-before.sha256');
     frozen(folder);
     put(folder, 'runs/beta/b990/friction.md', '- added later\n');
-    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('not frozen: beta/b990/friction.md changed');
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('the reports of the build after are not as they were frozen: beta/b990/friction.md changed');
+  });
+
+  it('checks the setup notes for words that tell the build too', () => {
+    const folder = prepared();
+    put(folder, 'runs/beta/b990/friction.md', '- x9.9.0y was slow\n');
+    frozen(folder);
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow('setup.json still says 9.9.0');
+  });
+
+  it('gives each reviewer the first number that no earlier sitting used', () => {
+    const folder = prepared();
+    const known = (defect: number) => ['alpha', 'beta'].map((site) => ({ site, groupKey: 'shared', label: 'real', defect }));
+    put(folder, 'ledger.json', { A: known(1007), B: known(4) });
+    sealed(folder);
+    frozen(folder);
+    layOut(readScoring(folder), 'a seed');
+    expect(read<{ next: number }>(folder, 'review/alpha/defects-A.json').next).toBe(1008);
+    expect(read<{ next: number }>(folder, 'review/alpha/defects-B.json').next).toBe(1001);
+  });
+
+  it.each([['ledger.json', 'ledger.json changed'], ['lists/beta-B.md', 'beta-B.md changed']])('refuses %s when it is not as it was sealed', (name, message) => {
+    const folder = frozen(prepared());
+    writeFileSync(join(folder, name), `${readFileSync(join(folder, name), 'utf8')} `);
+    expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
   });
 
   it('never runs twice', () => {

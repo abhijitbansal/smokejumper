@@ -47,9 +47,11 @@ export interface SiteMaterial {
   letters: string[];
   /** the defects of this site that this reviewer's list already numbers; absent: the numbers are free */
   defects?: number[];
+  /** the first number that no earlier label of this site has */
+  firstNew?: number;
 }
 
-/** New defects start here, so that a new one never shares its number with a known one. */
+/** New defects start here, or after the highest number of the earlier labels. */
 export const FIRST_NEW_DEFECT = 1001;
 
 const isOneOf = (value: unknown, accepted: readonly string[]): boolean => accepted.includes(value as string);
@@ -90,14 +92,17 @@ const whole = (answers: number[] | undefined): boolean => Array.isArray(answers)
 
 export function problemsOf(labels: SiteLabels, material: SiteMaterial): string[] {
   const clarityProblems = (name: 'clarity' | 'clarityShown'): string[] => material.letters.filter((letter) => !whole(labels[name]?.[letter])).map((letter) => `${name} ${letter}: five numbers from 0 to 3 are needed`);
-  const { defects } = material;
-  const oddDefects = defects === undefined ? [] : labels.rows.filter((r) => Number.isInteger(r.defect) && r.defect < FIRST_NEW_DEFECT && !defects.includes(r.defect));
+  const missing = (['rows', 'pool', 'blind'] as const).filter((name) => !Array.isArray(labels[name]));
+  if (missing.length > 0) return missing.map((name) => `${name}: a list is needed`);
+  const { defects, firstNew = FIRST_NEW_DEFECT } = material;
+  const oddDefects = defects === undefined ? [] : labels.rows.filter((r) => Number.isInteger(r.defect) && r.defect < firstNew && !defects.includes(r.defect));
   return [
     ...idProblems('rows', labels.rows.map((r) => r.id), material.rows, 'has no label'),
     ...labelProblems('rows', labels.rows),
-    ...oddDefects.map((r) => `rows: ${r.id} has the defect ${r.defect}, which is not in the list of known defects; new ones start at ${FIRST_NEW_DEFECT}`),
+    ...oddDefects.map((r) => `rows: ${r.id} has the defect ${r.defect}, which is not in the list of known defects; new ones start at ${firstNew}`),
     ...idProblems('pool', labels.pool.map((r) => r.id), material.pool, 'has no label'),
     ...labelProblems('pool', labels.pool),
+    ...labels.pool.filter((r) => typeof r.code !== 'boolean').map((r) => `pool: ${r.id} does not say \`code\``),
     ...labels.pool.filter((r) => r.id.startsWith('N') && typeof r.explained !== 'boolean').map((r) => `pool: ${r.id} does not say \`explained\``),
     ...blindProblems(labels.blind, material),
     ...clarityProblems('clarity'),

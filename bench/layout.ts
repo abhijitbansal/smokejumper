@@ -4,12 +4,13 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REVIEWERS, folderOf, readJson, runsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Key, Known } from './figures.ts';
-import { hiderOf, type Hider, type RunFacts } from './hide.ts';
-import { itemsOf } from './material.ts';
+import { hiderOf, textsOf, type Hider, type RunFacts } from './hide.ts';
+import { FIRST_NEW_DEFECT } from './labels.ts';
+import { itemsOf, SEALED_SCORING } from './material.ts';
 import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
 import type { Report } from './report.ts';
-import { brokenFreeze } from './run.ts';
-import { filesUnder, seal } from './seal.ts';
+import { refuseThawed } from './run.ts';
+import { filesUnder, refuseUnsealed, seal } from './seal.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
 
@@ -108,8 +109,10 @@ interface Sitting {
 function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
   const builds = ROLES.map((role) => scoring.builds[role]!);
   // a note may quote the call of `bench.ts tool <folder> <site> <build>`
-  const calls = variantsOf(scoring, runs.id).map((variant) => `${runs.id} ${variant}`);
-  return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), [...scoring.hide, ...calls], builds.flatMap((build) => [build.folder, build.repeat]));
+  const calls = variantsOf(scoring, runs.id).flatMap((variant) => [`${runs.id} ${variant}`, ...(variant.endsWith('2') ? [variant] : [])]);
+  // whole paths first, so that no other part of a path tells the build
+  const paths = builds.flatMap((build) => [build.runs, build.tool ?? []].flat());
+  return hiderOf([...runs.crawls, ...runs.reviewed].map((r) => r.report as RunFacts), [...scoring.hide, ...calls, ...paths], builds.flatMap((build) => [build.folder, build.repeat]));
 }
 
 function putLists(scoring: Scoring, site: string, siteFolder: string): void {
@@ -122,10 +125,12 @@ function putLists(scoring: Scoring, site: string, siteFolder: string): void {
 }
 
 /** Only what a tell would give away in the reports and the pools: the evidence is the page itself, the same for both builds. */
-function refuseTells(siteFolder: string, site: string, hider: Hider): void {
+export function refuseTells(siteFolder: string, site: string, hider: Hider): void {
   for (const name of filesUnder(siteFolder)) {
     if (name.startsWith('evidence/') || name.startsWith('pictures/')) continue;
-    const words = hider.tells(readFileSync(join(siteFolder, name), 'utf8'));
+    const raw = readFileSync(join(siteFolder, name), 'utf8');
+    // parsed, so a file that hiding broke stops the lay-out too
+    const words = hider.tells(name.endsWith('.json') ? textsOf(JSON.parse(raw)) : raw);
     if (words.length > 0) throw new Error(`${site}/${name} still says ${words.join(', ')}`);
   }
 }
@@ -137,11 +142,13 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   const pool = aiPool(runs.reviewed, random);
   const code = codePool(runs.reviewed);
   const isKnown = (groupKey: string): boolean => REVIEWERS.every((who) => ledger[who].some((k) => k.site === id && k.groupKey === groupKey));
-  const rows = rowsToLabel({ site: id, crawls: runs.crawls, isKnown, details: sitting.details, random });
-  const hidden = (value: unknown): string => hider.hide(`${JSON.stringify(value, null, 1)}\n`);
-  write(join(folder, 'pool.json'), hidden({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: code.code }));
-  write(join(folder, 'rows.json'), hidden(withPictures(rows.rows, folder)));
-  for (const who of REVIEWERS) write(join(folder, `defects-${who}.json`), hidden(knownDefects(ledger[who], id, runs.crawls.map((c) => c.report))));
+  const rows = rowsToLabel({ site: id, crawls: runs.crawls, isKnown, reporting: runs.reviewed, details: sitting.details, random });
+  write(join(folder, 'pool.json'), hider.hideIn({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: code.code }));
+  write(join(folder, 'rows.json'), hider.hideIn(withPictures(rows.rows, folder)));
+  for (const who of REVIEWERS) {
+    const mine = ledger[who].filter((k) => k.site === id);
+    write(join(folder, `defects-${who}.json`), { next: Math.max(FIRST_NEW_DEFECT, ...mine.map((k) => k.defect + 1)), known: hider.hideIn(knownDefects(mine, id, runs.crawls.map((c) => c.report))) });
+  }
   const [x, y] = shuffled(ROLES, random);
   key.letters[id] = { X: x!, Y: y! };
   key.findings[id] = { ...pool.key, ...code.key, ...rows.key };
@@ -164,6 +171,8 @@ function putNotes(sitting: Sitting, hiders: ReadonlyMap<string, Hider>): void {
     key.notes[id] = { site, variant };
     return { id, text };
   });
+  const words = new Set([...hiders.values()].flatMap((hider) => hider.tells(textsOf(shown.map((note) => note.text)))));
+  if (words.size > 0) throw new Error(`setup.json still says ${[...words].join(', ')}`);
   write(join(review, 'setup.json'), shown);
 }
 
@@ -175,6 +184,8 @@ export function putBriefs(scoring: Scoring, review: string, briefs: Record<strin
 }
 
 export interface LaidOut {
+  /** how many problems the frozen lists hold: `PROTOCOL.md` says 144 and 161 */
+  listed: Record<Reviewer, number>;
   sites: Array<{ site: string; ai: number; anomalies: number; rows: number }>;
   notes: number;
 }
@@ -197,18 +208,18 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
   write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);
   const count = (site: string, prefix: string): number => Object.keys(sitting.key.findings[site]!).filter((id) => id.startsWith(prefix)).length;
-  return { sites: runs.map(({ id }) => ({ site: id, ai: count(id, 'R'), anomalies: count(id, 'N'), rows: Object.keys(sitting.key.rows[id]!).length })), notes: Object.keys(sitting.key.notes).length };
+  const listed = (who: Reviewer): number => runs.map(({ id }) => itemsOf(readFileSync(join(sitting.review, id, `blind-${who}.md`), 'utf8')).length).reduce((a, b) => a + b, 0);
+  return { listed: { A: listed('A'), B: listed('B') }, sites: runs.map(({ id }) => ({ site: id, ai: count(id, 'R'), anomalies: count(id, 'N'), rows: Object.keys(sitting.key.rows[id]!).length })), notes: Object.keys(sitting.key.notes).length };
 }
 
 /** Once per scoring. Built in a folder of its own and moved into place at the end, so a refusal leaves nothing half made. */
 export function inPlace<T>(scoring: Scoring, make: (work: string) => T): T {
   for (const name of ['review', 'lead', 'labels']) if (existsSync(join(scoring.folder, name))) throw new Error(`${name} exists: a sitting is laid out once`);
-  const roles = ROLES.filter((role) => scoring.builds[role] !== undefined);
-  const thawed = roles.flatMap((role) => brokenFreeze(scoring, role));
-  if (thawed.length > 0) throw new Error(`the answers of the site agents are not frozen: ${thawed.slice(0, 5).join(', ')}`);
+  refuseThawed(scoring);
   const work = join(scoring.folder, `.layout-${randomUUID()}`);
   try {
     const made = make(work);
+    copyFileSync(join(scoring.folder, 'scoring.json'), join(work, 'lead', 'sealed', SEALED_SCORING));
     seal(join(work, 'review'), join(work, 'lead', 'material.sha256'));
     seal(join(work, 'lead', 'sealed'), join(work, 'lead', 'lead.sha256'));
     for (const name of ['review', 'lead']) renameSync(join(work, name), join(scoring.folder, name));
@@ -222,5 +233,7 @@ export function inPlace<T>(scoring: Scoring, make: (work: string) => T): T {
 export function layOut(scoring: Scoring, seed: string = randomUUID()): LaidOut {
   if (scoring.builds.before === undefined) throw new Error('scoring.json: the lay-out needs builds.before; without it use `unseen-layout`');
   if (scoring.lists === undefined || scoring.ledger === undefined) throw new Error('scoring.json: the lay-out needs `lists` and `ledger`');
+  refuseUnsealed(scoring.lists, true);
+  refuseUnsealed(scoring.ledger, false);
   return inPlace(scoring, (work) => build(scoring, seed, work));
 }

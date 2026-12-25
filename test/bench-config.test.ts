@@ -24,6 +24,9 @@ describe('readScoring', () => {
     ['an unknown key of a site', { ...SCORING, sites: [{ id: 'alpha', url: 'https://alpha.example/', routes: [], path: 1 }] }, 'sites[0]: unknown key "path"; accepted: id, url, baseURL, routes, exclude'],
     ['another rubric', { ...SCORING, rubric: 2 }, 'rubric 2 is not the rubric of these scripts (1)'],
     ['a start that is no address', { ...SCORING, sites: [{ id: 'alpha', url: 'file:///etc', routes: [] }] }, 'sites[0].url: "file:///etc" is not an http address'],
+    ['a text where a list of words is needed', { ...SCORING, hide: 'abc' }, 'hide: a list of words is needed'],
+    ['a site that is repeated twice', { ...SCORING, repeats: ['alpha', 'alpha'] }, 'repeats: "alpha" stands twice'],
+    ['a repeat in the folder of the build', { ...SCORING, builds: { ...SCORING.builds, after: { folder: 'b990', repeat: 'b990', runs: 'runs' } } }, 'builds.after: the repeat needs a folder of its own'],
     ['no site', { ...SCORING, sites: [] }, 'sites: at least one is needed'],
     ['a site twice', { ...SCORING, sites: [SCORING.sites[0], SCORING.sites[0]] }, 'sites: "alpha" stands twice'],
     ['a site id that leaves the folder', { ...SCORING, sites: [{ id: '../alpha', url: 'https://alpha.example/', routes: [] }] }, 'sites[0].id: "../alpha" is not made of a-z, 0-9 and -'],
@@ -36,7 +39,13 @@ describe('readScoring', () => {
   });
 
   it('refuses a folder inside the public repository', () => {
-    expect(() => readScoring(join(root, 'bench'))).toThrow('is inside the public repository');
+    expect(() => readScoring(join(root, 'bench'))).toThrow('is inside a git repository');
+  });
+  it.each(['lists', 'ledger'])('refuses %s inside a git repository', (key) => {
+    expect(() => readScoring(written({ ...SCORING, [key]: join(root, 'bench') }))).toThrow('is inside a git repository');
+  });
+  it('refuses runs inside a git repository', () => {
+    expect(() => readScoring(written({ ...SCORING, builds: { after: { folder: 'b990', runs: join(root, 'bench/runs') } } }))).toThrow('is inside a git repository');
   });
 
   it('names the file when there is no scoring.json', () => {

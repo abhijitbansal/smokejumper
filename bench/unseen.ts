@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { REVIEWERS, readJson, type Reviewer, type Scoring } from './config.ts';
 import { hiderOf, type RunFacts } from './hide.ts';
 import type { FindingLabel, Label, SiteLabels } from './labels.ts';
-import { inPlace, KINDS, putBriefs, putEvidence, reviewedRun, withPictures, write } from './layout.ts';
+import { inPlace, KINDS, putBriefs, putEvidence, refuseTells, reviewedRun, withPictures, write } from './layout.ts';
 import { labelsFile, refuseBroken } from './material.ts';
 import { aiPool, codePool, randomOf, rowsToLabel, sharedKeys, type Random } from './pool.ts';
 import { crawlOf } from './report.ts';
@@ -21,13 +21,13 @@ function putSite(scoring: Scoring, id: string, review: string, random: Random): 
   const runs = KINDS.map((kind) => reviewedRun(scoring, id, 'after', kind));
   const { folder, repeat } = scoring.builds.after;
   const hider = hiderOf(runs.map((run) => run.report as RunFacts), scoring.hide, [folder, repeat]);
-  const hidden = (value: unknown): string => hider.hide(`${JSON.stringify(value, null, 1)}\n`);
   const crawl = runs[0]!;
   const pool = aiPool(runs, random);
   const rows = rowsToLabel({ site: id, crawls: [{ variant: 'after', folder: crawl.folder, report: crawl.report }], isKnown: () => false, details: sharedKeys([crawl.report], [crawl.report]), random });
-  write(join(review, id, 'pool.json'), hidden({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: codePool([crawl]).code }));
-  write(join(review, id, 'rows.json'), hidden(withPictures(rows.rows, join(review, id))));
+  write(join(review, id, 'pool.json'), hider.hideIn({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: codePool([crawl]).code }));
+  write(join(review, id, 'rows.json'), hider.hideIn(withPictures(rows.rows, join(review, id))));
   for (const { run, folder: from } of runs) putEvidence(from, join(review, id, 'evidence', run));
+  refuseTells(join(review, id), id, hider);
   const { counted } = crawlOf(crawl.report);
   return {
     ...Object.fromEntries(Object.entries(rows.groupKeys).map(([row, groupKey]) => [row, counted.get(groupKey) === true ? 'must fix' : 'advice'] as const)),

@@ -4,6 +4,7 @@ import { REVIEWERS, readJson, runsOf, type Reviewer, type Role, type Scoring } f
 import type { Gone, Key, Known, ScoringData } from './figures.ts';
 import { problemsOf, problemsOfSetup, type SetupLabels, type SiteLabels, type SiteMaterial } from './labels.ts';
 import { crawlOf, type Report } from './report.ts';
+import { refuseThawed } from './run.ts';
 import { brokenSeals, seal } from './seal.ts';
 
 /**
@@ -15,6 +16,8 @@ import { brokenSeals, seal } from './seal.ts';
  *   lead/*.sha256      the seals
  */
 export const SEALS = ['material', 'lead', 'gone', 'A', 'B'] as const;
+/** The copy of `scoring.json` under the seal of the lead. */
+export const SEALED_SCORING = 'scoring.json';
 export type Sealed = (typeof SEALS)[number];
 
 const FOLDERS: Record<Sealed, string[]> = { material: ['review'], lead: ['lead', 'sealed'], gone: ['lead', 'gone'], A: ['labels', 'A'], B: ['labels', 'B'] };
@@ -23,6 +26,11 @@ const sealFile = (scoring: Scoring, what: Sealed): string => join(scoring.folder
 
 /** The names of the problems of a blind list: `- R1. text`, `1. F1. text`, `7. text` or `**B2.** text`. */
 export const itemsOf = (list: string): string[] => [...list.matchAll(/^(?:[-*] )?(?:\d+\. )?(?:\*\*)?([A-Z]{0,3}\d+)[.:)]/gm)].map((match) => match[1] as string);
+
+function defectsIn(file: string): Pick<SiteMaterial, 'defects' | 'firstNew'> {
+  const { next, known } = readJson<{ next: number; known: Array<{ defect: number }> }>(file);
+  return { defects: known.map((d) => d.defect), firstNew: next };
+}
 
 interface Pool {
   ai: Array<{ id: string }>;
@@ -43,8 +51,16 @@ export function materialOf(scoring: Scoring, site: string, who: Reviewer): SiteM
     code: ids(pool.code),
     blind: { A: list('A'), B: list('B') },
     letters: compared ? ['X', 'Y'] : [],
-    ...(existsSync(defects) ? { defects: readJson<Array<{ defect: number }>>(defects).map((d) => d.defect) } : {}),
+    ...(existsSync(defects) ? defectsIn(defects) : {}),
   };
+}
+
+function goneProblems(scoring: Scoring): string[] {
+  const listed = new Set(scoring.sites.flatMap(({ id }) => Object.entries(materialOf(scoring, id, 'A').blind).flatMap(([list, items]) => items.map((item) => `${id} ${list} ${item}`))));
+  const gone = readJson<Gone[]>(join(scoring.folder, 'lead', 'gone', 'gone.json'));
+  if (!Array.isArray(gone)) return ['gone: a list is needed'];
+  const names = gone.map(({ site, list, item }) => `${site} ${list} ${item}`);
+  return names.flatMap((name, i) => (!listed.has(name) ? [`gone: ${name} is in no blind list`] : names.indexOf(name) !== i ? [`gone: ${name} stands twice`] : []));
 }
 
 export const labelsFile = (scoring: Scoring, who: Reviewer, name: string): string => join(scoring.folder, 'labels', who, `${name}.json`);
@@ -65,7 +81,13 @@ export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
 
 /** Seals one part. The labels of a reviewer are sealed only when they are complete. */
 export function sealPart(scoring: Scoring, what: Sealed): number {
+  if (what === 'gone') {
+    const problems = goneProblems(scoring);
+    if (problems.length > 0) throw new Error(`the list is wrong, so it is not sealed:\n  ${problems.join('\n  ')}`);
+  }
   if (what === 'A' || what === 'B') {
+    // nobody decides what a site has fixed after seeing a label
+    if (scoring.builds.before !== undefined && !existsSync(sealFile(scoring, 'gone'))) throw new Error('seal "gone" first: it is decided before a label is opened');
     const problems = checkReviewer(scoring, what);
     if (problems.length > 0) throw new Error(`the labels of ${what} are not complete, so they are not sealed:\n  ${problems.join('\n  ')}`);
   }
@@ -80,6 +102,9 @@ export function refuseBroken(scoring: Scoring): void {
     return broken.length === 0 ? [] : [`the seal "${what}" does not hold: ${broken.slice(0, 5).join(', ')}${broken.length > 5 ? ` and ${broken.length - 5} more` : ''}`];
   });
   if (broken.length > 0) throw new Error(broken.join('\n'));
+  const written = (...name: string[]): string => readFileSync(join(scoring.folder, ...name), 'utf8');
+  if (written('scoring.json') !== written('lead', 'sealed', SEALED_SCORING)) throw new Error('scoring.json changed since the lay-out');
+  refuseThawed(scoring);
   const incomplete = REVIEWERS.flatMap((who) => checkReviewer(scoring, who).map((problem) => `${who}: ${problem}`));
   if (incomplete.length > 0) throw new Error(`the labels are not complete:\n  ${incomplete.join('\n  ')}`);
 }

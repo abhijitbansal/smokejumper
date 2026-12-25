@@ -57,7 +57,7 @@ const shareOf = (items: readonly Listed[]): Share => [items.filter((item) => ite
 export function found(items: readonly Listed[]): { points: number; lists: Record<List, Share>; mediumUp: Share } {
   const lists = { A: shareOf(items.filter((item) => item.list === 'A')), B: shareOf(items.filter((item) => item.list === 'B')) };
   const shares = Object.values(lists).filter(([, of]) => of > 0).map(([hits, of]) => hits / of);
-  return { points: 20 * mean(shares), lists, mediumUp: shareOf(items.filter((item) => item.severity !== 'low')) };
+  return { points: shares.length === 0 ? 0 : 20 * mean(shares), lists, mediumUp: shareOf(items.filter((item) => item.severity !== 'low')) };
 }
 
 function added(rows: readonly Row[], once: boolean, counts: (row: Row) => boolean): Share {

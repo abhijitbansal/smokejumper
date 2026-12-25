@@ -80,5 +80,5 @@ export function crawlOf(report: Report): CrawlFacts {
   const exitCode = report.summary?.exitCode ?? report.stats?.exitCode;
   if (exitCode === undefined) throw new Error('the report names no exit code');
   const counted = new Map([...problems].filter(([key, findings]) => isMustFix(findings) || drawn.has(key)).map(([key, findings]) => [key, isMustFix(findings)]));
-  return { counted, end: { keys: [...counted].filter(([, must]) => must).map(([key]) => key), incomplete: report.pages.filter((page) => Boolean(page.incomplete)).length, exitCode } };
+  return { counted, end: { keys: [...counted].filter(([, must]) => must).map(([key]) => key), incomplete: report.pages.filter((page) => Boolean(page.incomplete) || page.status === 403 || page.status === 429).length, exitCode } };
 }

@@ -40,10 +40,10 @@ describe('sampleOf: the drawn advice', () => {
 
 describe('crawlOf', () => {
   it('gives what counts, the problems that fail the run and how the run ended', () => {
-    const crawl = crawlOf(report([finding('m', { gating: true }), finding('a'), finding('a-again')], { pages: [{ incomplete: true }, {}], summary: { exitCode: 1 } }));
+    const crawl = crawlOf(report([finding('m', { gating: true }), finding('a'), finding('a-again')], { pages: [{ incomplete: true }, {}, { status: 429 }, { status: 403, incomplete: true }, { status: 404 }], summary: { exitCode: 1 } }));
     // the two pieces of advice have other messages, so both are drawn
     expect([...crawl.counted]).toEqual([['m', true], ['a', false], ['a-again', false]]);
-    expect(crawl.end).toEqual({ keys: ['m'], incomplete: 1, exitCode: 1 });
+    expect(crawl.end).toEqual({ keys: ['m'], incomplete: 3, exitCode: 1 });
   });
   it('reads the exit code of an older report from its stats', () => {
     expect(crawlOf({ findings: [], pages: [], summary: {}, stats: { exitCode: 2 } } as unknown as Report).end.exitCode).toBe(2);

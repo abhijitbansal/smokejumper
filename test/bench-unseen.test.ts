@@ -51,7 +51,7 @@ describe('the unseen sites', () => {
     for (const who of ['A', 'B'] as const) {
       for (const site of ['alpha', 'beta']) {
         const rows = read<Array<{ id: string }>>(scoring, `review/${site}/rows.json`).map(({ id }) => ({ id, label: 'real', defect: 1 }));
-        put(scoring.folder, `labels/${who}/${site}.json`, { rows, pool: [{ id: 'R001', label: 'real', defect: 1 }, { id: 'R002', label: 'false', defect: 2 }], blind: [] });
+        put(scoring.folder, `labels/${who}/${site}.json`, { rows, pool: [{ id: 'R001', label: 'real', defect: 1, code: false }, { id: 'R002', label: 'false', defect: 2, code: false }], blind: [] });
       }
     }
     expect(() => scoreUnseen(scoring)).toThrow('the seal "A" does not hold');

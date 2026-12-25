@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { Role, Variant } from './config.ts';
 import type { Known } from './figures.ts';
 import { problemsIn, crawlOf, type AgentRow, type Finding, type Report } from './report.ts';
@@ -135,6 +135,7 @@ function rowOf(findings: readonly Finding[], folder: string, details: ReadonlySe
   const shown = only(first.details ?? {}, details);
   const text = JSON.stringify(shown);
   const picture = findings.map((finding) => finding.evidence?.screenshot).find((name) => name !== undefined);
+  if (picture !== undefined && !join(folder, picture).startsWith(join(folder, sep))) throw new Error(`a picture leaves its run: ${picture}`);
   return {
     check: first.source,
     message: messageOf(first),
@@ -151,7 +152,7 @@ function rowOf(findings: readonly Finding[], folder: string, details: ReadonlySe
  * The problems of the code checks that this sitting has to label: every counted one without a label, and as many that have
  * one, mixed in as controls. The reviewer is not told which are which, nor which fail a run.
  */
-export function rowsToLabel(input: { site: string; crawls: readonly CrawlRun[]; isKnown: (groupKey: string) => boolean; details: Record<string, ReadonlySet<string>>; random: Random }): { rows: RowToLabel[]; key: KeyPart; groupKeys: Record<string, string> } {
+export function rowsToLabel(input: { site: string; crawls: readonly CrawlRun[]; isKnown: (groupKey: string) => boolean; reporting?: readonly Run[]; details: Record<string, ReadonlySet<string>>; random: Random }): { rows: RowToLabel[]; key: KeyPart; groupKeys: Record<string, string> } {
   const seen = new Map<string, { row: Omit<RowToLabel, 'id'>; variants: Set<Variant> }>();
   for (const { variant, folder, report } of input.crawls) {
     const problems = problemsIn(report);
@@ -162,6 +163,7 @@ export function rowsToLabel(input: { site: string; crawls: readonly CrawlRun[]; 
       seen.set(groupKey, entry);
     }
   }
+  for (const { variant, report } of [...input.crawls, ...(input.reporting ?? [])]) for (const groupKey of problemsIn(report).keys()) seen.get(groupKey)?.variants.add(variant);
   const fresh = [...seen.keys()].filter((groupKey) => !input.isKnown(groupKey));
   const controls = shuffled([...seen.keys()].filter(input.isKnown).sort(), input.random).slice(0, fresh.length);
   const key: KeyPart = {};
@@ -197,12 +199,14 @@ export function notesIn(log: string): string[] {
   const notes: string[] = [];
   let praise = false;
   let open = false;
+  let text = false;
   for (const line of log.split('\n')) {
-    if (line.startsWith('#')) [praise, open] = [/worked|observations/i.test(line), false];
+    if (line.startsWith('#')) [praise, open] = [/worked|observations/i.test(line) && !/\bnot\b|n't/i.test(line), false];
     else if (praise) continue;
     else if (POINT.test(line)) [open] = [true, notes.push(line.replace(POINT, '').trim())];
     else if (open && /^\s+\S/.test(line)) notes.push(`${notes.pop()} ${line.trim()}`);
-    else open = false;
+    else [open, text] = [false, text || line.trim() !== ''];
   }
+  if (text && notes.length === 0) throw new Error('the notes hold text and no point of a list: an obstacle would be lost');
   return notes;
 }

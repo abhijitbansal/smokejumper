@@ -8,7 +8,7 @@ Read only S, the rubric S/RUBRIC.md and your own folder. Nothing else in the fol
 
 Finish one site completely (all of 1 to 4, file written) before you open the next, so that nothing is lost when your context fills up.
 
-1. Rows (S/<site>/rows.json, may be empty). Problems of the code checks. Label each: real, trivial, false or unverified, per the rubric, with one sentence of evidence and a defect number. S/<site>/defects-<your letter>.json lists the defects that already have a number: when a row is one of these, take that number; else take a new one from 1001 on. The list says nothing about whether they are real. `picture` is a path from S/<site>.
+1. Rows (S/<site>/rows.json, may be empty). Problems of the code checks. Label each: real, trivial, false or unverified, per the rubric, with one sentence of evidence and a defect number. S/<site>/defects-<your letter>.json lists under `known` the defects that already have a number: when a row is one of these, take that number; else take a new one, from `next` on. The list says nothing about whether they are real. `picture` is a path from S/<site>.
 2. Pool (S/<site>/pool.json). `ai` (R...) are findings of the AI review, `anomaly` (N...) of the analysis, `code` (C...) is context: what the code checks said.
    - Label EVERY R row and EVERY N row: real, trivial, false or unverified. "Trivial": true, but a reasonable owner would not act on it.
    - `code`: true when a C row already names the same defect at the same place.

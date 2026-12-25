@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 
 /** The rubric these scripts compute (`RUBRIC.md`). Another rubric is another version of the scripts, never a change of this one. */
 export const RUBRIC = 1;
@@ -25,6 +24,8 @@ export interface Build {
   runs: string;
   /** the folder the build is installed in (`node_modules/smokejumper`); only the crawls need it */
   tool?: string;
+  /** the seal `frozen-after.sha256` of the scoring in which this build was the new one */
+  frozen?: string;
 }
 
 export type Role = 'before' | 'after';
@@ -84,18 +85,27 @@ function siteOf(site: Site, where: string): Site {
 const isPlainName = (name: unknown): boolean => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name);
 
 function buildOf(build: NonNullable<NonNullable<Written['builds']>[Role]>, folder: string, where: string): Build {
-  known(build, ['folder', 'repeat', 'runs', 'tool'], where);
+  known(build, ['folder', 'repeat', 'runs', 'tool', 'frozen'], where);
   const repeat = build.repeat ?? `${build.folder}-repeat`;
   for (const name of [build.folder, repeat]) if (!isPlainName(name)) throw new Error(`${where}: ${JSON.stringify(name)} is no plain folder name`);
+  if (repeat === build.folder) throw new Error(`${where}: the repeat needs a folder of its own`);
   if (typeof build.runs !== 'string') throw new Error(`${where}.runs is needed`);
-  return { folder: build.folder, repeat, runs: resolve(folder, build.runs), ...(build.tool === undefined ? {} : { tool: resolve(folder, build.tool) }) };
+  return { folder: build.folder, repeat, runs: refuseGit(resolve(folder, build.runs)), ...(build.tool === undefined ? {} : { tool: resolve(folder, build.tool) }), ...(build.frozen === undefined ? {} : { frozen: resolve(folder, build.frozen) }) };
 }
 
-/** Reads and checks `scoring.json`. The folder must lie outside this repository, which is public. */
+/** The private half is in no git repository: not in this one, which is public, nor in another checkout of it. */
+export function refuseGit(path: string): string {
+  let at = path;
+  while (!existsSync(at)) at = dirname(at);
+  for (at = realpathSync.native(at); ; at = dirname(at)) {
+    if (existsSync(join(at, '.git'))) throw new Error(`${path} is inside a git repository: the private half stays outside`);
+    if (at === dirname(at)) return path;
+  }
+}
+
+/** Reads and checks `scoring.json`. */
 export function readScoring(folderArgument: string): Scoring {
-  const folder = existsSync(folderArgument) ? realpathSync(folderArgument) : resolve(folderArgument);
-  const repository = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
-  if (folder === repository || folder.startsWith(repository + sep)) throw new Error(`${folder} is inside the public repository: the private half stays outside`);
+  const folder = refuseGit(existsSync(folderArgument) ? realpathSync.native(folderArgument) : resolve(folderArgument));
   const raw = readJson<Written>(join(folder, 'scoring.json'));
   known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger'], 'scoring.json');
   if (raw.rubric !== RUBRIC) throw new Error(`rubric ${raw.rubric} is not the rubric of these scripts (${RUBRIC})`);
@@ -105,12 +115,14 @@ export function readScoring(folderArgument: string): Scoring {
   if (twice(ids) !== undefined) throw new Error(`sites: ${JSON.stringify(twice(ids))} stands twice`);
   const repeats = raw.repeats ?? [];
   for (const id of repeats) if (!ids.includes(id)) throw new Error(`repeats: ${JSON.stringify(id)} is no site of this scoring`);
+  if (twice(repeats) !== undefined) throw new Error(`repeats: ${JSON.stringify(twice(repeats))} stands twice`);
+  if (raw.hide !== undefined && !(Array.isArray(raw.hide) && raw.hide.every((word) => typeof word === 'string'))) throw new Error('hide: a list of words is needed');
   known(raw.builds ?? {}, ['before', 'after'], 'builds');
   if (raw.builds?.after === undefined) throw new Error('builds.after is needed');
   const after = buildOf(raw.builds.after, folder, 'builds.after');
   const before = raw.builds.before === undefined ? undefined : buildOf(raw.builds.before, folder, 'builds.before');
   if (before !== undefined && join(before.runs, before.folder) === join(after.runs, after.folder)) throw new Error('builds: before and after are the same folder');
-  const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, resolve(folder, raw[key])]])));
+  const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, refuseGit(resolve(folder, raw[key]))]])));
   return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths };
 }
 

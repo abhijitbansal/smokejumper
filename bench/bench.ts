@@ -1,12 +1,14 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { REVIEWERS, readScoring, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
+import { basename, dirname, join, resolve } from 'node:path';
+import { REVIEWERS, readScoring, refuseGit, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
 import { figuresOf, nextLedger } from './figures.ts';
 import { layOut } from './layout.ts';
 import { checkReviewer, readSitting, SEALS, sealPart, type Sealed } from './material.ts';
 import { fixed } from './numbers.ts';
 import { printed } from './print.ts';
-import { accept, brokenFreeze, crawlSite, freeze, loadRatios, packSite, tool } from './run.ts';
+import { accept, brokenFreeze, crawlSite, freeze, isFrozen, loadRatios, packSite } from './run.ts';
+import { seal } from './seal.ts';
+import { tool } from './tool.ts';
 import { layOutUnseen, printedUnseen, scoreUnseen } from './unseen.ts';
 
 /** The one entry of the benchmark: `node bench/bench.ts <command> <folder>`. `README.md` gives the order. */
@@ -28,6 +30,8 @@ function oneOf<T extends string>(value: string | undefined, accepted: readonly T
 }
 
 const ROLES: readonly Role[] = ['before', 'after'];
+/** What `briefs/site-agent.md` allows: nothing that opens a browser or accepts a proposal. */
+const AGENT_COMMANDS: readonly string[] = ['review', 'analyze', 'plan', 'compare', 'history', 'report', 'runs'];
 const VARIANTS: readonly Variant[] = ['before', 'after', 'before2', 'after2'];
 /** Crawls of this many sites at once: more of them slow each other down, and then the load rule sets them aside. */
 const SITES_AT_ONCE = 3;
@@ -64,7 +68,8 @@ const RUNNING: Record<string, Command> = {
       const role = oneOf(build, ROLES, 'build');
       return eachSite(sitesOf(scoring, named), async (site) => {
         const { refused, crawls } = await crawlSite(scoring, site, role);
-        return refused ? `REFUSED, stopped after ${crawls} finished crawls` : `${crawls} finished crawls`;
+        if (refused) throw new Error(`${site} REFUSED, stopped after ${crawls} finished crawls: take it out of scoring.json (README.md, step 2)`);
+        return `${crawls} finished crawls`;
       });
     },
   },
@@ -73,7 +78,7 @@ const RUNNING: Record<string, Command> = {
     help: 'the load rule: which crawls of the new build count',
     run: (scoring, named) => {
       const slow = sitesOf(scoring, named).flatMap((site) => loadRatios(scoring, site).map((crawl) => {
-        say(`${site} ${crawl.run} ${fixed(crawl.ratio, 2)} ${crawl.counts ? 'counts' : 'TOO SLOW: set it aside unread and crawl once more'}`);
+        say(`${site} ${crawl.run} ${fixed(crawl.ratio, 2)} ${crawl.counts ? 'counts' : 'TOO SLOW: set both crawls of the site aside unread and crawl again'}`);
         return crawl.counts;
       }));
       return slow.includes(false) ? 1 : 0;
@@ -97,6 +102,8 @@ const RUNNING: Record<string, Command> = {
       const site = oneOf(named, sitesOf(scoring, []), 'site');
       const variant = oneOf(build, VARIANTS, 'build');
       if (command.length === 0) throw new Usage('tool needs a command of smokejumper');
+      const forbidden = command.find((arg) => /^--(?:cwd|config|pack)(?:=|$)/.test(arg)) ?? (AGENT_COMMANDS.includes(command[0]!) && (command[0] !== 'plan' || command.includes('--ingest')) ? undefined : command[0]);
+      if (forbidden !== undefined) throw new Usage(`${forbidden} is not for a site agent; accepted: ${AGENT_COMMANDS.join(', ')} (plan with --ingest only)`);
       const code = await tool(scoring, site, variant, command);
       say(`exit ${code}: read last-${command[0]}.out and last-${command[0]}.err`);
       return code;
@@ -113,11 +120,13 @@ const RUNNING: Record<string, Command> = {
   },
   freeze: {
     args: '<before|after>',
-    help: 'write the hashes of the reports and answers of one build, once; then check them',
+    help: 'write the hashes of the runs and answers of one build once; called again, check them',
     run: (scoring, [build]) => {
       const role = oneOf(build, ROLES, 'build');
-      say(`${role}: ${freeze(scoring, role)} files frozen`);
-      return brokenFreeze(scoring, role).length === 0 ? 0 : 1;
+      if (!isFrozen(scoring, role)) say(`${role}: ${freeze(scoring, role)} files frozen`);
+      const broken = brokenFreeze(scoring, role);
+      say(broken.length === 0 ? `${role}: nothing changed` : broken.join('\n'));
+      return broken.length === 0 ? 0 : 1;
     },
   },
 };
@@ -127,9 +136,9 @@ const JUDGING: Record<string, Command> = {
     args: '',
     help: 'lay out review/ for the two reviewers and lead/ for the lead, once',
     run: (scoring) => {
-      const { sites, notes } = layOut(scoring);
+      const { sites, notes, listed } = layOut(scoring);
       for (const { site, ai, anomalies, rows } of sites) say(`${site}: ${ai} AI findings, ${anomalies} anomalies, ${rows} rows of the code checks`);
-      say(`${notes} setup notes`);
+      say(`${notes} setup notes, ${listed.A} and ${listed.B} listed problems`);
       return 0;
     },
   },
@@ -171,8 +180,10 @@ const LATER: Record<string, Command> = {
     help: 'write the labels that the next scoring starts from',
     run: (scoring, [file]) => {
       if (file === undefined) throw new Usage('ledger needs the file to write');
-      writeFileSync(file, `${JSON.stringify(nextLedger(readSitting(scoring)), null, 1)}\n`, { flag: 'wx' });
-      say(`written: ${file}`);
+      const target = refuseGit(resolve(file));
+      writeFileSync(target, `${JSON.stringify(nextLedger(readSitting(scoring)), null, 1)}\n`, { flag: 'wx' });
+      seal(dirname(target), `${target}.sha256`, (name) => name === basename(target));
+      say(`written: ${target}, and its seal`);
       return 0;
     },
   },

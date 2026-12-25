@@ -62,6 +62,21 @@ describe('rowsToLabel', () => {
     expect(rows.find((row) => row.id === fresh)).toMatchObject({ check: 'links', message: 'message fresh', routes: ['/'], count: 1, details: { ruleId: 'r' }, picture: '/r/2/screenshots/p.png' });
     expect(Object.values(groupKeys).filter((name) => name.startsWith('known'))).toHaveLength(1);
   });
+  it('keeps in the key every run that reports the problem, also one that did not draw it', () => {
+    const others = Array.from({ length: 11 }, (_, i) => finding(`o${i}`, { gating: false, details: { ruleId: `o${i}` } }));
+    const late = { variant: 'after2' as const, run: 'journeys' as const, report: report({ findings: [...others, finding('fresh', { gating: false, details: { ruleId: 'last' } })] }) };
+    const { key, groupKeys } = rowsToLabel({ ...input, reporting: [late] });
+    expect(key[Object.keys(groupKeys).find((id) => groupKeys[id] === 'fresh')!]).toEqual(['after', 'after2']);
+    expect(Object.values(groupKeys)).not.toContain('o1');
+  });
+  it('cuts long details', () => {
+    const long = report({ findings: [finding('fresh', { details: { ruleId: 'x'.repeat(5000) } })] });
+    expect(String(rowsToLabel({ ...input, crawls: [{ variant: 'after', folder: '/r', report: long }] }).rows[0]!.details)).toHaveLength(700);
+  });
+  it('refuses a picture outside the run', () => {
+    const outside = report({ findings: [finding('fresh', { evidence: { screenshot: '../../secret.png' } })] });
+    expect(() => rowsToLabel({ ...input, crawls: [{ variant: 'after', folder: '/r/2', report: outside }] })).toThrow('a picture leaves its run: ../../secret.png');
+  });
   it('does not say that a row fails the run, nor which rows are controls', () => {
     for (const row of rowsToLabel(input).rows) expect(Object.keys(row)).not.toEqual(expect.arrayContaining(['gating']));
     expect(JSON.stringify(rowsToLabel(input).rows)).not.toMatch(/gating|known"|control/);
@@ -93,5 +108,12 @@ describe('notesIn a friction log', () => {
   });
   it('leaves out what stands under praise', () => {
     expect(notesIn('## Worked well\n- nice\n## Friction\n- bad\n### Observations\n- so\n')).toEqual(['bad']);
+  });
+  it('keeps what stands under "has not worked"', () => {
+    expect(notesIn('## What has not worked\n- bad\n')).toEqual(['bad']);
+  });
+  it('refuses a log whose text holds no point, because an obstacle would be lost', () => {
+    expect(() => notesIn('# Friction\n\nThe pack was unclear.\n')).toThrow('the notes hold text and no point of a list');
+    expect(notesIn('# Friction\n')).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 
 - The same config for every build: address, concurrency 2, at most 12 pages, at most 20 minutes, and the excluded paths of the site. No other setting, also where one would help. No specs in the folder.
 - Two crawls per site, at least 60 seconds apart, the second with Lighthouse. Three sites at a time, one crawl per site at a time, never more than five browsers on the computer.
-- **Load rule.** A crawl counts when its median page load is at most 1.25 times the median of both crawls of the build before. A slower one is set aside before anybody reads it, and crawled once more. Findings are not looked at for this.
+- **Load rule.** A crawl counts when its median page load is at most 1.25 times the median of both crawls of the build before. When one of the two is slower, both are set aside before anybody reads them, and the site is crawled twice again. Findings are not looked at for this.
 - **Refusal.** A site that answers 403 or 429 on a page or on its start, or 429 on three links or more, gets no further request in this scoring. It is not replaced. The settlement names it as a site with no result.
 - Sites are only read: no cart, order, sign-up, sign-in, comment or post.
 - A run is not repeated because its result is bad. A site that answers with empty lists on the day counts as it is, and is named.
@@ -48,7 +48,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 - Two fresh reviewers judge both builds together, without knowing which is which and without seeing each other's files. Order of rows and the letters X and Y are drawn per site.
 - What tells a build is taken out: names, versions, commits, days, run ids, the detail fields that only one build writes. Two things cannot be hidden: the wording of a message, and the look of the report in part 4.
 - Rows that need a label are the problems without one, with as many old ones mixed in. An old row keeps its old label whatever is said now; how often both agree is printed.
-- The labels of a reviewer are checked and sealed before anything is computed. The scripts refuse to score when a seal is missing or broken.
+- The labels of a reviewer are checked and sealed before anything is computed. The scripts refuse to score when a seal is missing or broken, or when a run, an answer or `scoring.json` changed since.
 - The scripts are not changed after the labels are opened. A fault in them is fixed with a test, and the settlement names it with the figures before and after.
 
 ## Counting
@@ -58,7 +58,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 - **Part 2.** An item is found when any row of the build names it: code checks, AI review, analysis, crawl or journeys. A finding that a build no longer reports earns nothing.
 - **Part 3.** Nothing to judge gives 0 points for that share.
 - **Part 4.** A summary that a release shows on top of the report is **hidden** for the score, because the build before has none. The reviewers then answer the five questions again with it shown; that figure stands beside the score and never in it.
-- **Part 5.** A page the tool marks as not checked, and a refusal that was checked as if it were the page, count as incomplete.
+- **Part 5.** A page the tool marks as not checked, and a page that answered 403 or 429, count as incomplete.
 - **Part 6.** Each distinct obstacle once, at the weight 1 (a message of the tool solved it), 2 (it needed the docs) or 3 (no setting solves it). The sum times 5/9, taken from 10, not below 0. Because about eleven agents write down every obstacle, this part has been 0 for every build. So two figures stand beside it: the sum without the floor, and how many obstacles that the build before met were not met again by any run of the new one.
 - **A listed problem that its site has fixed** leaves part 2 for both builds. The total with it still counted is given beside. A fresh reader who knows no label decides this from the pictures and page texts of the new crawls, before the labels are opened, and the list is sealed. The problem stays when the place was not reached.
 
@@ -66,7 +66,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 
 Fixed on 2026-12-24, before any figure of the build it will judge first.
 
-- The question is answered once, over parts 1 to 5 of each site, the mean of both reviewers: an exact two-sided sign-flip test over the nine sites. A gain is claimed for a mean above 0 with p below 0.05. Otherwise the text says that no difference was shown.
+- The question is answered once, over parts 1 to 5 of each site, the mean of both reviewers: every row counted, with the listed problems left out that their site has fixed: an exact two-sided sign-flip test over the nine sites. A gain is claimed for a mean above 0 with p below 0.05, and a loss for a mean below 0. Otherwise the text says that no difference was shown.
 - The same test on parts 2, 3 and 4 explains where a difference comes from. Four tests find something by chance more often than one, so none of these three is announced as a gain of the release alone.
 - Part 6 is no part of the test, because it has no figure per site.
 - Target: 80 of 100. One scoring at the end of a release, then the numbers go out as they come, both ways of counting.

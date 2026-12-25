@@ -17,7 +17,7 @@ Label EVERY row of rows.json and every R and N row:
 
 Also:
 - `defect`: a number per site. The same defect gets the same number, however it is worded, whatever page it is filed under, whichever kind of row it is. A fault of the page frame is one defect however many pages show it.
-- R rows: `code`: true when a C row already names the same defect at the same place.
+- R and N rows: `code`: true when a C row already names the same defect at the same place.
 - N rows: `explained`: true when it says what happens, why, and what to do.
 - `why`: one sentence of evidence on the first row of each defect.
 

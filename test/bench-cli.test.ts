@@ -65,10 +65,12 @@ function sitting(): string {
   const known = [{ site: 'alpha', groupKey: 'key-b987', label: 'trivial', defect: 1 }];
   put(folder, 'lead/sealed/ledger.json', { A: known, B: known });
   put(folder, 'lead/gone/gone.json', []);
+  put(folder, 'lead/sealed/scoring.json', readFileSync(join(folder, 'scoring.json'), 'utf8'));
   return folder;
 }
 
 async function sealAll(folder: string): Promise<void> {
+  for (const role of ['before', 'after']) expect(await bench('freeze', folder, role)).toMatchObject({ code: 0 });
   for (const what of ['material', 'lead', 'gone', 'A', 'B']) expect(await bench('seal', folder, what)).toMatchObject({ code: 0 });
 }
 
@@ -105,10 +107,43 @@ describe('bench', () => {
     expect(err).toContain(`the seal "${what}" does not hold: ${file.split('/').pop()} changed`);
   });
 
+  it('refuses to score when a report or the scoring itself changed after the lay-out', async () => {
+    const folder = sitting();
+    await sealAll(folder);
+    const file = 'runs/alpha/b990/.smokejumper/runs/full/20270102-000000-bbbb/report.json';
+    const report = readFileSync(join(folder, file), 'utf8');
+    writeFileSync(join(folder, file), `${report} `);
+    expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining('the reports of the build after are not as they were frozen: alpha/b990/') });
+    writeFileSync(join(folder, file), report);
+    writeFileSync(join(folder, 'scoring.json'), `${readFileSync(join(folder, 'scoring.json'), 'utf8')} `);
+    expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining('scoring.json changed since the lay-out') });
+  });
+
+  it('seals no list of fixed problems that names an unknown one', async () => {
+    const folder = sitting();
+    put(folder, 'lead/gone/gone.json', [{ site: 'alpha', list: 'A', item: 'A9', why: 'x' }, { site: 'alpha', list: 'A', item: 'A1', why: 'x' }, { site: 'alpha', list: 'A', item: 'A1', why: 'x' }]);
+    expect(await bench('seal', folder, 'gone')).toMatchObject({ code: 1, err: expect.stringContaining('gone: alpha A A9 is in no blind list\n  gone: alpha A A1 stands twice') });
+  });
+
+  it('seals no labels before the list of fixed problems is sealed', async () => {
+    expect(await bench('seal', sitting(), 'A')).toMatchObject({ code: 1, err: expect.stringContaining('seal "gone" first') });
+  });
+
+  it.each([[['crawl', 'https://x.example']], [['run']], [['plan', '--pack', '/']], [['plan', '/']], [['spec', 'accept', 'x']], [['review', 'x', '--cwd', '/']], [['review', '--config=/x']]])('lets a site agent not run %j', async (command) => {
+    expect(await bench('tool', sitting(), 'alpha', 'after', ...command)).toMatchObject({ code: 2, err: expect.stringContaining('is not for a site agent') });
+  });
+
+  it('writes no ledger into a git repository', async () => {
+    const folder = sitting();
+    await sealAll(folder);
+    expect(await bench('ledger', folder, join(root, 'next.json'))).toMatchObject({ code: 1, err: expect.stringContaining('is inside a git repository') });
+  });
+
   it('refuses to score before the labels are sealed', async () => {
     const folder = sitting();
     await bench('seal', folder, 'material');
     await bench('seal', folder, 'lead');
+    for (const role of ['before', 'after']) await bench('freeze', folder, role);
     expect(await bench('score', folder)).toMatchObject({ code: 1, out: '', err: expect.stringContaining('the seal "gone" does not hold: there is no seal gone.sha256') });
   });
 
@@ -154,6 +189,7 @@ describe('bench', () => {
   it('refuses to seal labels that are not complete, and says what is missing', async () => {
     const folder = sitting();
     put(folder, 'labels/B/beta.json', { ...labels(false), pool: [] });
+    await bench('seal', folder, 'gone');
     expect(await bench('check', folder, 'B')).toMatchObject({ code: 1, out: expect.stringContaining('beta: pool: R001 has no label') });
     expect(await bench('seal', folder, 'B')).toMatchObject({ code: 1, err: expect.stringContaining('beta: pool: R001 has no label') });
     expect(await bench('check', folder, 'A')).toMatchObject({ code: 0, out: expect.stringContaining('A: complete') });

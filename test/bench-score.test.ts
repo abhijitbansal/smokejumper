@@ -41,6 +41,8 @@ describe('found: real problems are found (20)', () => {
   });
   it('a site with an item in one list only is counted by that list', () => {
     expect(found([item('A', '1', true), item('A', '2', false)]).points).toBe(10);
+    // a site whose listed problems are all fixed
+    expect(found([]).points).toBe(0);
   });
 });
 

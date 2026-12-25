@@ -34,6 +34,11 @@ describe('seal', () => {
     put(folder, 'A/x.txt', 'abc');
     expect(seal(join(folder, 'A'), join(folder, 's'))).toEqual(['ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  x.txt']);
   });
+  it('does not see the file that a look with the Finder leaves', () => {
+    const { folder, file } = sealed();
+    put(folder, 'A/.DS_Store', 'x');
+    expect(brokenSeals(join(folder, 'A'), file)).toEqual([]);
+  });
   it('refuses an empty folder', () => {
     const folder = newFolder();
     expect(() => seal(folder, join(folder, '..', 'never.sha256'))).toThrow('holds no file to seal');
