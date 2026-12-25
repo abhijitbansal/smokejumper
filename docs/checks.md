@@ -88,10 +88,11 @@ Limits: at most 5000 elements are examined per page; on a larger page the rest a
 
 ## layout
 
-Advisory: a `layout` finding has severity `medium`, never gates, and is a thing to look at at that width. Two rules (`details.ruleId`), at most 10 findings of each per page:
+Advisory: a `layout` finding has severity `medium`, never gates, and is a thing to look at at that width. Three rules (`details.ruleId`), at most 10 findings of each per page:
 
 - **`covered`.** A `position: fixed` or `sticky` box, opaque, visible and at least 40 px high and wide, lies over visible text or a control of the page: at three of the five points of it (the centre and the four inner corners) the box is what is drawn. Opaque means an image, a video, a canvas or a form control, a background colour, or a background picture. An `iframe` counts only with a background of its own or its box's, a gradient with a fully transparent stop does not count, and neither does anything under an `opacity` below 0.9. A box does not cover what is drawn at the centre: what a hit test finds at the corners of a round button is what lies behind it. An element with `pointer-events: none` is read with its clicks on for that moment, so a box behind a disabled button does not cover it either. One finding per box, naming up to three of the covered texts. Message: `div.cookie-banner covers "Start a project" at 375px`. `details.covered` holds the named texts and `details.count` how many are under the box. **A box that shows a button** (a cookie banner, a toast with a close button) hides plain text only until it is closed, so under such a box only controls count. One box is one row on every route: the row is told apart by the box, not by what it covers or where the box stands among its siblings.
 - **`spills`.** Text or a control reaches more than 8 px below or beside its block and into the block that follows it (the next sibling). One finding per tag and class list, named by the first, with `details.sameKind` = how many more and `details.past` = the pixels. Message: `Content of div.card reaches 30px past it into the block that follows, at 375px`.
+- **`empty`.** The page asked its own origin or an `apiOrigins` one for data (a `GET` by fetch or XHR), an answer was 200 with JSON whose lists are all empty, and the main part of the page (`main`, else `body`) shows no word and no picture besides headings, labels, buttons, fields and menus. A page that says there is nothing (`No orders yet`) is quiet. `details.calls` holds up to three of the calls. Message: `main shows nothing below its headings and controls: GET /api/products answered 200 with an empty list, and the page does not say so` (D538).
 
 Not reported:
 
@@ -100,7 +101,7 @@ Not reported:
 
 `covered` looks at the screen as the page loads: what a bar at the bottom hides at the very end of a long page is not seen.
 
-Suppress with CSS selectors in `checks.layout.ignore` ([specs.md](specs.md#layoutignore-css-selectors)); the selector names the covering box or the block that spills. At most 5000 elements are examined per page, and at most 50 fixed or sticky boxes are looked under. Each of the two scans of `layout` has 5 s in the page, each of `overflow` 10 s; a scan that runs out says `layout stopped after 5 s and examined part of the page only` (or `overflow`), and the page's `capped` lists the check, so a finding that is missing is not read as fixed. A selector over 1,000 characters is cut. A page the check cannot read is a warning, and the page's `capped` lists `layout`; it is never `incomplete`.
+Suppress with CSS selectors in `checks.layout.ignore` ([specs.md](specs.md#layoutignore-css-selectors)); the selector names the covering box or the block that spills, or for `empty` the main part. At most 5000 elements are examined per page, and at most 50 fixed or sticky boxes are looked under. Each of the two scans of `layout` has 5 s in the page, each of `overflow` 10 s; a scan that runs out says `layout stopped after 5 s and examined part of the page only` (or `overflow`), and the page's `capped` lists the check, so a finding that is missing is not read as fixed. A selector over 1,000 characters is cut. A page the check cannot read is a warning, and the page's `capped` lists `layout`; it is never `incomplete`.
 
 ## duplicate-requests
 

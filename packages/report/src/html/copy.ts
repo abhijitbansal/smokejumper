@@ -872,6 +872,7 @@ const TITLE_MAX = 80;
 const RULES = new Map<string, RuleCopy>([
   ...A11Y_RULES.map(([rule, title, todo]) => [`a11y/${rule}`, { title, todo }] as [string, RuleCopy]),
   ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
+  ['layout/empty', { title: 'The page shows nothing for the data it got', todo: 'Check whether the empty answer is right. When it is, say so on the page, with a way on. When it is not, look at the call. A tip does not fail the run.' }],
   ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
