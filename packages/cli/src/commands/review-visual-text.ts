@@ -43,7 +43,7 @@ For every page, answer all ${two ? 'ten' : 'nine'} questions once${two ? ', look
 4. Size and space: is one item of a set a different size from the others? Is there a large empty area? Are gaps between equal items uneven, is a list too long or dense to scan, or does a header use much of the first ${two ? 'phone ' : ''}screen?
 5. Pictures: is one missing, blank, cut off, stretched or not matching its name?
 6. State: does a control that works look disabled, or plain text look clickable, or a link or list look like plain text or an input? For each switch, menu or icon that can be on or off, can you tell its state? Is the current page or tab unmarked?
-7. Reading: is any text hard to read because of colour, size or what is behind it?
+7. Reading: is any text hard to read because of colour, size or what is behind it? Is a state, an error, a link in running text or a line of a chart told apart by colour alone? Does a picture hold words that stand nowhere else?
 8. Repeats and gaps: is the same thing shown twice, or are there two controls for one job? Is something a visitor needs here absent (a page title, a label, a choice, a way back)?
 9. Words: is there filler text, a typo, a wrong name, a label that says too little, or the same thing written two ways?${tenth}${compare}
 
@@ -67,7 +67,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 
 - \`reviewer\`: an object. Its two keys, \`model\` and \`harness\`, are strings and both optional, so \`{}\` is valid.
 - \`answers\`: one entry per page and question, not per width. \`route\` is a string, \`question\` a whole number from 1 to ${two ? 10 : 9}, \`found\` true or false. \`found\` is true only when one of your findings holds what you saw.
-- \`findings\`: \`route\`, \`title\`, \`detail\`, \`loss\` and \`evidence\` are strings; \`category\` is \`"visual"\`, \`"layout"\` or, for question 9, \`"wording"\`; \`severity\` and \`confidence\` are \`"high"\`, \`"medium"\` or \`"low"\`; ${viewport}${alsoOn}.
+- \`findings\`: \`route\`, \`title\`, \`detail\`, \`loss\` and \`evidence\` are strings; \`category\` is \`"visual"\`, \`"layout"\`, for question 9 \`"wording"\` or, for what colour alone says, \`"accessibility"\`; \`severity\` and \`confidence\` are \`"high"\`, \`"medium"\` or \`"low"\`; ${viewport}${alsoOn}.
 - \`title\` is 1 to 120 characters, \`detail\` 1 to 1000, \`evidence\` and \`loss\` 1 to 500. Unknown keys are rejected.
 - Do not attach it: whoever reviews pack.md attaches the answers.
 
