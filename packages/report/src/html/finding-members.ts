@@ -197,8 +197,11 @@ export function anchorsOf(g: FindingGroup): string {
 
 const fold = (summary: string, items: string, attrs = ''): string => `<details class="also"${attrs}><summary>${e(summary)}</summary><ul>${items}</ul></details>`;
 
+/** Whether a member is named by its element: a dead link is known by its address, which its message says. */
+const isNamedByElement = (m: Finding): boolean => m.selector !== undefined && m.source !== 'broken-links';
+
 /** A selector is named by its end, which holds the element; a finding with none is named by what was seen. */
-const elementName = (m: Finding): string => (m.selector === undefined ? cutText(m.message || m.id, LINE_MAX) : cutText(m.selector, LINE_MAX, 'end'));
+const elementName = (m: Finding): string => (m.selector === undefined || !isNamedByElement(m) ? cutText(m.message || m.id, LINE_MAX) : cutText(m.selector, LINE_MAX, 'end'));
 
 /** How many more elements a listed one of a sideways scroll stands for: the summary above the list counts them. */
 const alikeOf = (m: Finding): string => {
@@ -218,7 +221,7 @@ function onThisPage(g: FindingGroup): string {
       const items = elements.map(
         (m, i) => `<li data-el="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#finding-${e(m.id)}" data-also="${e(m.id)}"><code>${e(elementName(m))}</code></a>${alikeOf(m)}</li>`,
       );
-      const summary = COPY.findings.moreHere(moreElementsOn(g.members, route), elements.every((m) => m.selector !== undefined));
+      const summary = COPY.findings.moreHere(moreElementsOn(g.members, route), elements.every(isNamedByElement));
       return fold(summary, items.join(''), ` data-here="${e(route)}"${at === 0 ? '' : ' hidden'}`);
     })
     .join('');

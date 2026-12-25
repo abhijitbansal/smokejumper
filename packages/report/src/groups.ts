@@ -130,13 +130,36 @@ function joinCards(groups: readonly FindingGroup[]): FindingGroup[] {
   return cards.map((card) => groupOf(card.members));
 }
 
+/** As many dead links of the same pages as are one card: fewer are read faster as rows of their own. */
+const MANY_DEAD_LINKS = 5;
+
+/** What dead links have in common when one look at their page finds them all: how they failed and the pages that hold them. */
+function deadLinkKey(g: FindingGroup): string | null {
+  return g.first.source === 'broken-links' ? JSON.stringify([g.status, levelOf(g), g.first.details?.['status'] ?? null, [...g.routes].sort()]) : null;
+}
+
+/** Many dead links of the same pages as one card, in the place of the first (D528); a few stay apart. */
+function joinDeadLinks(groups: readonly FindingGroup[]): FindingGroup[] {
+  const byKey = new Map<string, FindingGroup[]>();
+  for (const g of groups) {
+    const key = deadLinkKey(g);
+    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), g]);
+  }
+  return groups.flatMap((g) => {
+    const alike = byKey.get(deadLinkKey(g) ?? '') ?? [];
+    if (alike.length < MANY_DEAD_LINKS) return [g];
+    return alike[0] === g ? [groupOf(alike.flatMap((one) => one.members))] : [];
+  });
+}
+
 /**
  * The cards of the readable formats, in the order each first appears: the findings of one `groupKey`, then the groups of one
- * component (D472), then those of one rule on one page whose elements are built alike (and of one contrast colour pair).
+ * component (D472), then those of one rule on one page whose elements are built alike (and of one contrast colour pair), and many dead links of the
+ * same pages.
  * `report.json` keeps every finding and every `groupKey`; every count of the readable formats is of these cards.
  */
 export function groupFindings(findings: readonly Finding[]): FindingGroup[] {
-  return joinCards(joinComponents(findings));
+  return joinDeadLinks(joinCards(joinComponents(findings)));
 }
 
 /** The members of a card with the first of each `groupKey` ahead of the others: the order in which their proof is worth showing. */
