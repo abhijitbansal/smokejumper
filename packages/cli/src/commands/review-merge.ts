@@ -1,8 +1,9 @@
 import { basename } from 'node:path';
-import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
+import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
 import { applyDecisions, type Decided } from './review-decide';
 import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
+import { settleSummary } from './review-summary';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
@@ -34,6 +35,7 @@ function judgeOnlyProblems(answer: ReviewAnswer): string[] {
   const problems: string[] = [];
   if (answer.findings.length > 0) problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
   if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack');
+  if ((answer.summary?.length ?? 0) > 0) problems.push('summary: a judge-only pack holds no findings to sum up; leave the key out');
   if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass');
   return problems;
 }
@@ -168,9 +170,9 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
  * The answer of `--ingest`, from one file or several (D443). Each file is checked on its own, and its errors name it when
  * there are several. Then the decisions of the answers are carried out (`applyDecisions`), what repeats a code check or an earlier file is dropped (`dropRepeats`), what names one fault on
  * several pages is joined (`joinAcrossPages`), and the whole is checked once: a verdict for every invariant, the limits
- * over all. Two findings that stay alike are told apart by a number.
+ * over all. Two findings that stay alike are told apart by a number. The summary is checked last, against what is left (`settleSummary`).
  */
-export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { decided?: Decided; dropped?: Dropped[]; joins?: Join[]; warnings?: string[] } {
+export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { decided?: Decided; dropped?: Dropped[]; joins?: Join[]; warnings?: string[]; summary?: StoredReviewSummary[] } {
   const several = parts.length > 1;
   const checked = parts.map((part) => ({ name: several ? `${basename(part.file)} ` : '', result: checkPart(part, ctx, several) }));
   const errors = checked.flatMap(({ name, result }) => (result.ok ? [] : result.errors.map((e) => (name === '' ? e : `${name.trim()}: ${e}`))));
@@ -183,11 +185,14 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);
   const leads = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.leads.has(keptAt[i]?.[j] ?? -1) === true)));
-  const { findings: onePerFault, joins } = joinAcrossPages(kept.flat(), leads);
+  const { findings: onePerFault, joins, members } = joinAcrossPages(kept.flat(), leads);
   const findings = numbered(onePerFault);
+  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes });
+  if (!summed.ok) return summed;
+  const summary = summed.summary === undefined ? {} : { summary: summed.summary };
   if (!several) {
-    const { answer: { same: _same, leaveOut: _leaveOut, ...answer }, updates } = good[0] as (typeof good)[number];
-    return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings };
+    const { answer: { same: _same, leaveOut: _leaveOut, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
+    return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings, ...summary };
   }
 
   const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length);
@@ -198,5 +203,5 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
   const unpaged = findings.map(({ alsoOn: _checked, ...finding }) => finding);
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings } : whole;
+  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings, ...summary } : whole;
 }

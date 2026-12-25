@@ -1,5 +1,7 @@
 export { renderJson } from './json';
 export { cardCounts } from './card-counts';
+export { SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, summaryLines } from './ai-summary';
+export { groupFindings, type FindingGroup } from './groups';
 export { renderHtml } from './html';
 export { linkedFiles, listedFiles, renderShareCopy, shareElement, shareKindOf, shareRankOf, sizeText, withSendNote, SHARE_COPY_LIMIT_BYTES, type ListedFiles, type ShareFile, type ShareGone, type ShareKind, type ShareParts } from './html/share-copy';
 export { renderLiveHtml } from './html/live';
@@ -35,4 +37,4 @@ export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, t
 export { renderJunit } from './junit';
 export { renderMarkdown, renderAnomaliesMarkdown, type MarkdownOptions } from './markdown';
 export { ANOMALIES_START, ANOMALIES_END, spliceAnomalies } from './anomalies';
-export { REVIEW_START, REVIEW_END, renderReviewLine, spliceReview } from './review-line';
+export { REVIEW_START, REVIEW_END, renderReviewBlock, renderReviewLine, spliceReview } from './review-line';

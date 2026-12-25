@@ -94,6 +94,7 @@ const STRINGS: Record<string, string> = {
   'overview.aiTitle': 'Did an AI look?',
   'overview.aiReview': 'Review of the pages',
   'overview.aiSuggestTitle': 'AI suggestions (advisory)',
+  'hint.aiSummary': 'An AI agent wrote these lines after it read the report. They can be wrong, and they do not change pass or fail. The numbers and links behind each line come from the report.',
   'hint.aiSuggest': 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
   'overview.aiAnalysis': 'Anomalies in the numbers',
 

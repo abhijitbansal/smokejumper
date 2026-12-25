@@ -1,9 +1,10 @@
 import type { Report } from '@smokejumper/core';
+import { summaryMarkdown } from './ai-summary';
 import { failedRules, namedRules } from './failed-rules';
 import { escapeMarkdown } from './markdown-text';
 import { coverageFacts } from './review-coverage';
 
-/** The two lines that delimit the AI review line of a Markdown summary (D317). `markdown.ts` takes them from here, so nothing here imports it. */
+/** The two lines that delimit the AI review of a Markdown summary (D317). `markdown.ts` takes them from here, so nothing here imports it. */
 export const REVIEW_START = '<!-- smokejumper:review:start -->';
 export const REVIEW_END = '<!-- smokejumper:review:end -->';
 
@@ -39,6 +40,12 @@ export function renderReviewLine(report: Report): string | null {
   return line === null || failed.length === 0 ? line : `${line}; judged as failed: ${namedRules(failed, NAMED_RULES, escapeMarkdown)}`;
 }
 
+/** What stands between the review markers: the AI summary when there is one (D541), then the review line. Null without a line. */
+export function renderReviewBlock(report: Report): string | null {
+  const line = renderReviewLine(report);
+  return line === null ? null : [...summaryMarkdown(report), line].join('\n');
+}
+
 function reviewStateLine(report: Report): string | null {
   const review = report.review;
   if (review !== undefined) {
@@ -61,7 +68,7 @@ function reviewStateLine(report: Report): string | null {
 }
 
 /**
- * `summary` with `line` between the review markers: in place of an earlier block, else after the summary sentence, else at the
+ * `summary` with `line` (`renderReviewBlock`) between the review markers: in place of an earlier block, else after the summary sentence, else at the
  * end; both markers and the line are removed when `line` is null. Pure text: every other byte of `summary` comes back as it was.
  */
 export function spliceReview(summary: string, line: string | null): string {
