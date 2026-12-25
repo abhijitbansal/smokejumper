@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -799,7 +799,7 @@ export interface Report {
     ingestedAt: string;
     /** `pages`: a review of a pack of routes; `judge-only`: verdicts only, no page reviewed (D314). Absent in a review stored before 0.3.0. */
     kind?: 'pages' | 'judge-only';
-    findings: ReviewFinding[];
+    findings: StoredReviewFinding[];
     /** what the pack offered and what the reviewer said it looked at (D314); absent for a judge-only review and when the run had no readable `review/pack.json` */
     coverage?: StoredReviewCoverage;
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */

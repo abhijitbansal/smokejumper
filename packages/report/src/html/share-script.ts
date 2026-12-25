@@ -25,7 +25,7 @@ export const SHARE_CSS = `
 .sc-note summary{cursor:pointer}
 .sc-note ul{margin:6px 0 0;padding-left:20px}
 .sc-on .sc-nojs{display:none}
-html:not(.sc-on) img[data-sc-img]{display:none}
+html:not(.sc-on) img[data-sc-img],html:not(.sc-on) img[data-sc-img]+i{display:none}
 .sc-on a[data-sc]{cursor:pointer;text-decoration:underline}
 .sc-on .shot a[data-sc],.sc-on a.thumb[data-sc]{text-decoration:none}
 /* a picture that is not loaded yet holds some room, so that the ones below it are not all seen at once */

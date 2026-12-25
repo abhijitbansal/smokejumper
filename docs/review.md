@@ -162,6 +162,7 @@ One JSON file with `reviewer` (required: an object whose `model`, up to 200 char
 | `title` | 1 to 120 characters |
 | `detail` | 1 to 1000 characters |
 | `evidence` | 1 to 500 characters: the exact quoted text, or the screenshot and what it shows. No evidence, no finding |
+| `at` | optional: the visible text of the one element it is about, copied from the page exactly, up to 200 characters. The report then draws a box round that element, on the picture that shows it. There is no box when the page has the text more than once or not at all, when it moved while the page was pictured, or when the run is of a version before 0.6.0; the finding stays, and `--check` says why |
 | `suggestion` | optional, up to 500 characters |
 | `loss` | 1 to 500 characters: what a visitor cannot do, misreads, misses or mistrusts because of it. Required for every finding of the [visual pass](#the-visual-pass), optional otherwise |
 

@@ -1217,6 +1217,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     screenshots/<id>-<visit>@<width>.png  the element of a finding in its surroundings, with a box round it; `<visit>` is 8 characters for the page visit (plus `-2` and so on for a second finding with one id, and `-flows` after the width for a spec's flows)
     screenshots/site-icon.png     the icon of the site, drawn by the tool as a PNG of 64 px; absent when the site has none
     snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, hidden characters shown as `\u{XXXX}` codes, at most 200,000 characters)
+    snapshots/<key>.places.json   where each visible text of that page stood in its pictures, masked like the page text; the box round a finding of the AI review comes from it
     requests/<key>.json           every request of a page pass
     lighthouse/<key>.json         the Lighthouse result of a route, URLs redacted, with `--lighthouse` (the `<key>` of its `pages[].lighthouse.report`)
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed

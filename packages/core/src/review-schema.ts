@@ -37,10 +37,19 @@ const reviewFindingShape = {
   suggestion: z.string().max(500).optional(),
   /** What a visitor cannot do, misreads, misses or mistrusts because of it (D443). A finding of the visual pass needs one (`ReviewAnswerContext.visual`). */
   loss: z.string().min(1).max(500).optional(),
+  /** The visible text of the one element it is about, copied from the page (D545): the tool looks for it and draws a box round it. */
+  at: z.string().trim().min(1).max(200).optional(),
 };
 
 /** A finding as the answer file writes it: closed, so a misspelt key is an error the writer can fix. */
 export const reviewFindingSchema = z.object(reviewFindingShape).strict();
+
+/** Where a finding is (D545), as the tool measured it and never as the answer says: a box in one picture of the run, both in px of that picture. */
+export const storedReviewPlaceSchema = z.object({
+  picture: z.string(),
+  box: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
+  size: z.object({ width: z.number(), height: z.number() }),
+});
 
 /**
  * A finding as `report.json` stores it: read like the rest of the report, so a key a newer writer added is dropped, not
@@ -61,6 +70,8 @@ export const storedReviewFindingSchema = z.object({
   evidence: z.string(),
   suggestion: z.string().optional(),
   loss: z.string().optional(),
+  at: z.string().optional(),
+  place: storedReviewPlaceSchema.optional(),
 });
 
 /**
@@ -204,6 +215,8 @@ export const reviewAnswerSchema = z
   .strict();
 
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+export type StoredReviewPlace = z.infer<typeof storedReviewPlaceSchema>;
+export type StoredReviewFinding = z.infer<typeof storedReviewFindingSchema>;
 export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;

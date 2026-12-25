@@ -11,6 +11,7 @@ import { isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
+import { readPlaces, savePlaces } from './page-places';
 import { readSite, siteOf } from './site-mark';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
@@ -421,9 +422,11 @@ export async function saveRecording(
 async function readPage(st: PagePassState) {
   const links = await readLinks(st);
   const screenshot = await takePageScreenshot(st);
+  const first = await readPlaces(st);
   const full = await takeFullPageScreenshot(st);
   // a page that moved on while it was pictured is not the one asked for: its text is not taken either
   const snapshot = full.moved ? undefined : await takeSnapshot(st);
+  if (snapshot !== undefined) await savePlaces(st, { first, last: await readPlaces(st) }, { snapshot, screenshot, pictures: full.pictured ?? [] });
   return { ...links, screenshot, ...full, snapshot };
 }
 

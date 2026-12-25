@@ -32,6 +32,7 @@ import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
 import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
 import { mergeAnswers } from './review-merge';
+import { placer, unplacedLines, withPlaces } from './review-place';
 import { countedSummary, storedReview } from './review-stored';
 import { splitShared } from './review-findings';
 import { isVisualAnswerName, isVisualFile, jobRecord, pagePictures, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
@@ -158,13 +159,15 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   if (options.check === true) {
     for (const line of [...(merged.warnings ?? []).map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged)]) io.err(`${line}\n`);
     const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
+    for (const line of await unplacedLines(files, placer(dir, report))) io.err(`${line}\n`);
     for (const line of checkLines(files, merged, packed?.judgeOnly === true ? undefined : report.findings)) io.out(`${line}\n`);
     return 0;
   }
   const judgeOnly = packed?.judgeOnly === true;
   // a finding that an earlier review rated higher keeps that rating: its known entry leaves the list
   const { findings, raised } = keptSeverity(merged.answer.findings, judgeOnly ? [] : (packed?.known ?? []));
-  const review = storedReview(raw, packed, { ...merged.answer, findings }, merged.summary);
+  const located = judgeOnly ? findings : await withPlaces(findings, placer(dir, report));
+  const review = storedReview(raw, packed, { ...merged.answer, findings: located }, merged.summary);
   const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), ...countedSummary(raw, report, review), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;

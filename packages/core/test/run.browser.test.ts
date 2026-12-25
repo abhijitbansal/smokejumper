@@ -445,20 +445,19 @@ describe('executeRun', () => {
       ['an empty headers object', { headers: {} }],
     ] as const)('makes one probe context per auth state when %s holds no header and no credential', async (_name, http) => {
       const created = await contextsOf(http);
-      expect(created).toHaveLength(1);
-      expect(created[0]?.extraHTTPHeaders).toBeUndefined();
+      expect(created).toHaveLength(2); // the second one asks for the icon of the site (D543)
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, undefined]);
     });
 
-    // the last context of each is the before-load probe of the one page pass, which carries the access too (F4, D352)
+    // then come the before-load probe of the one page pass (F4, D352) and the request for the icon (D543): both carry the access too
     it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one), and one for the page pass probe', async () => {
       const created = await contextsOf({ headers: { 'x-a': '1' } });
-      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }, { 'x-a': '1' }]);
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }, { 'x-a': '1' }, { 'x-a': '1' }]);
     });
 
     it('makes two when there is a credential, and one for the page pass probe', async () => {
       const created = await contextsOf({ credentials: { username: 'u', password: 'p' } });
-      expect(created).toHaveLength(3);
-      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true, true]);
+      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true, true, true]);
     });
 
     // F19: `new URL(url)` threw inside the dispatcher, so a check that asked about a URL that does not parse (an anchor

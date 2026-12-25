@@ -8,7 +8,7 @@
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import { isRunPath } from './parts';
-import { namedPictures, pagePicturesByName } from './review-picture';
+import { pagePicturesByName, shownPictures } from './review-picture';
 import { SHARE_CSS, SHARE_DIALOG, SHARE_SCRIPT, SHARE_SCRIPT_HASH, SHARE_WORDS as WORDS } from './share-script';
 
 /** The most bytes of a copy, the whole file. */
@@ -135,7 +135,7 @@ function reviewedPictures(report: Report): Set<string> {
   const strong = (report.review?.findings ?? []).filter((f) => f.severity !== 'low');
   if (strong.length === 0) return new Set();
   const byName = pagePicturesByName(report);
-  return new Set(strong.flatMap((f) => namedPictures(f, byName).map((picture) => picture.path)));
+  return new Set(strong.flatMap((f) => shownPictures(f, byName).map((picture) => picture.path)));
 }
 
 /** The rank of a file of this report: 0 is kept longest. A file with two roles takes the one that keeps it longest. */

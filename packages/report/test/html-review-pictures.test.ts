@@ -1,6 +1,6 @@
 /** The pictures of an AI finding on the Review tab: the ones it names, never one the run did not take, and no box. */
 import { describe, expect, it } from 'vitest';
-import type { PageResult, Report, ReviewFinding } from '@smokejumper/core';
+import type { PageResult, Report, ReviewFinding, StoredReviewFinding } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
 import { shareRankOf } from '../src/html/share-copy';
 import { report, tab, textOf } from './helpers';
@@ -16,9 +16,9 @@ const PAGES = [pass('/a', 'a', 375), pass('/a', 'a', 1440), pass('/b', 'b', 375)
 
 const said = (over: Partial<ReviewFinding> = {}): ReviewFinding =>
   ({ route: '/a', category: 'layout', severity: 'high', confidence: 'high', title: 'T', detail: 'D', evidence: 'E', ...over });
-const reviewed = (findings: ReviewFinding[], over: Partial<Report> = {}): Report =>
+const reviewed = (findings: StoredReviewFinding[], over: Partial<Report> = {}): Report =>
   report([], { pages: PAGES, review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', findings }, ...over });
-const reviewTab = (findings: ReviewFinding[], over?: Partial<Report>): string => tab(renderHtml(reviewed(findings, over)), 'review');
+const reviewTab = (findings: StoredReviewFinding[], over?: Partial<Report>): string => tab(renderHtml(reviewed(findings, over)), 'review');
 const sources = (html: string): string[] => [...html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1] as string);
 
 describe('the pictures of an AI finding', () => {
@@ -62,6 +62,62 @@ describe('the pictures of an AI finding', () => {
   it('never shows a listed path that leaves the run folder', () => {
     const html = reviewTab([said({ evidence: 'evil.png and a@375.png' })], { pages: [...PAGES, pass('/x', 'x', 375, { screenshot: '../evil.png' })] });
     expect(sources(html)).toEqual(['screenshots/a@375.png']);
+  });
+});
+
+describe('the box round the fault of an AI finding (D545)', () => {
+  const place = { picture: 'screenshots/a@375-full.png', box: { x: 40, y: 1500, width: 120, height: 40 }, size: { width: 375, height: 3000 } };
+  const placed = (over: Partial<StoredReviewFinding> = {}): StoredReviewFinding => ({ ...said(), at: 'Pro plan', place, ...over });
+  /** The box in px of the picture, worked out from the styles a browser draws it with. */
+  const drawn = (html: string) => {
+    const shape = /class="marked" [^>]*style="aspect-ratio:(\d+)\/(\d+)"/.exec(html) as RegExpExecArray;
+    const [width, height] = [Number(shape[1]), Number(shape[2])];
+    const shares = (tag: string) => Object.fromEntries([...(new RegExp(`<${tag} [^>]*style="([^"]*)"`).exec(html) as RegExpExecArray)[1]!.matchAll(/(\w+):(-?[\d.]+)%/g)].map((m) => [m[1], Number(m[2]) / 100]));
+    const [image, mark] = [shares('img'), shares('i')] as [Record<string, number>, Record<string, number>];
+    const scale = (image.width as number) * width / 375;
+    return {
+      x: ((mark.left as number) - (image.left as number)) * width / scale, y: ((mark.top as number) - (image.top as number)) * height / scale,
+      width: (mark.width as number) * width / scale, height: (mark.height as number) * height / scale,
+    };
+  };
+
+  it.each([
+    ['in the middle of a long picture', place.box],
+    ['at the top left corner', { x: 0, y: 0, width: 60, height: 20 }],
+    ['at the foot of the page', { x: 300, y: 2960, width: 75, height: 40 }],
+    ['as large as the picture', { x: 0, y: 0, width: 375, height: 3000 }],
+  ])('stands where the tool measured it: %s', (_where, box) => {
+    const html = reviewTab([placed({ place: { ...place, box } })]);
+    const at = drawn(html);
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(at[side] - box[side]), side).toBeLessThan(1);
+    expect(sources(html)).toEqual([place.picture]);
+    expect(textOf(html)).toContain('/a at 375 px, the whole page. The box is round “Pro plan”, the text the review names.');
+  });
+
+  it('comes before the other pictures the finding names, which are not marked', () => {
+    const html = reviewTab([placed({ evidence: 'a@375.png and a@375-full.png' })]);
+    expect(sources(html)).toEqual(['screenshots/a@375-full.png', 'screenshots/a@375.png']);
+    expect(html.match(/<i style=/g)).toHaveLength(1);
+    expect(textOf(html)).toContain('/a at 375 px, the first screen. The review names this picture too.');
+  });
+
+  it.each([
+    ['the run lists no such picture', { ...place, picture: 'screenshots/other@375.png' }],
+    ['the path leaves the run folder', { ...place, picture: '../a@375-full.png' }],
+    ['the box is outside the picture', { ...place, box: { ...place.box, y: 2990 } }],
+    ['the box has no size', { ...place, box: { ...place.box, width: 0 } }],
+    ['the picture has no size', { ...place, size: { width: 0, height: 0 } }],
+  ])('is not drawn when %s', (_why, broken) => {
+    const html = reviewTab([placed({ evidence: 'a@375.png', place: broken })]);
+    expect(html).not.toContain('class="marked"');
+    expect(sources(html)).toEqual(['screenshots/a@375.png']);
+    expect(textOf(html)).toContain('The review names the picture, not the exact place, so nothing is marked on it.');
+  });
+
+  it('writes the words of the page as text', () => {
+    const html = reviewTab([placed({ at: '"><script>x</script>' })]);
+    expect(html).not.toContain('<script>x');
+    expect(html).toContain('&lt;script&gt;x');
   });
 });
 

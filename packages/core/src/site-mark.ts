@@ -148,7 +148,7 @@ async function isVisible(node: Element): Promise<boolean> {
  * nothing. False, and no file, for a picture that shows nothing.
  */
 async function drawIcon(st: PagePassState, bytes: Buffer, type: string, timeout: number): Promise<boolean> {
-  const context = await st.input.browser.newContext({ ...httpContextOptions(undefined), viewport: { width: ICON_PX, height: ICON_PX }, offline: true });
+  const context = await st.input.browser.newContext({ ...httpContextOptions(st.input.http), viewport: { width: ICON_PX, height: ICON_PX }, offline: true });
   try {
     const page = await context.newPage();
     const style = `display:block;width:${ICON_PX}px;height:${ICON_PX}px;object-fit:contain`;

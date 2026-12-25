@@ -470,6 +470,7 @@ const EXAMPLE_ANSWER = `{
       "title": "Typo in the pricing heading",
       "detail": "The h1 reads \\"Pricng that scales\\"; the nav and the page title say \\"Pricing\\".",
       "evidence": "heading \\"Pricng that scales\\"",
+      "at": "Pricng that scales",
       "suggestion": "Change \\"Pricng\\" to \\"Pricing\\"."
     }
   ],
@@ -689,6 +690,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- `route` is one of the routes in this pack, written as below. `viewport` (optional) is a width of this run: ' + pack.runWidths.join(', ') + '. The screenshots of this pack are at ' + pack.widths.join(' and ') + '.',
     '- `reviewed` (optional) lists what you looked at: `{ route, url?, viewports? }`, each a route, a URL and widths of this pack. A finding may also carry `url`, the page it was seen on: a URL this pack lists under its route.',
     '- `category` is one of ' + CHECKLIST.map(([name]) => name).join(', ') + ', other. `severity` and `confidence` are high, medium or low.',
+    '- `at` (optional) is the visible text of the one element the finding is about, copied from the page exactly, up to 200 characters. The report then draws a box round it. Leave it out when no single text names the element.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     ...(asksVersion ? [APP_VERSION_ASK] : []),
     ...(pack.routes.some((r) => r.known !== undefined) ? [GONE_ASK] : []),

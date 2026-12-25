@@ -173,7 +173,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
     );
     expect(statusOf(outcome)).toBe(200);
     expect(outcome.findings.map((f) => f.target)).toEqual(['probe:200']); // the link probe asked that origin too
-    expect(sent(other).map((r) => r.url).sort()).toEqual(['/linked', '/spec-page']);
+    expect(sent(other).map((r) => r.url).sort()).toEqual(['/favicon.ico', '/linked', '/spec-page']); // the icon of the site is asked of the page's own origin (D543)
     expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
   });
 
@@ -206,6 +206,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
     // the page itself is asked first by hand (a HEAD, F4); what the browser asked is the GETs
     expect(app.requests.filter((r) => r.method === 'HEAD').map((r) => r.url)).toEqual(['/sub-to-other']);
     expect(app.requests.filter((r) => r.method !== 'HEAD').map((r) => [r.url, r.headers['x-bypass']]).sort()).toEqual([
+      ['/favicon.ico', BYPASS],
       ['/fetch-to-other', BYPASS],
       ['/img-to-other', BYPASS],
       ['/sub-to-other', BYPASS],
@@ -349,8 +350,9 @@ describe('protected previews: http headers and credentials (D154)', () => {
       spyBrowser.mockRestore();
       spyApi.mockRestore();
     }
-    expect(contexts).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // the page pass and the flows pass
-    expect(apis).toEqual(Array.from({ length: probeContexts }, () => ({ ignoreHTTPSErrors: true })));
+    expect(contexts).toEqual(Array.from({ length: 3 }, () => ({ ignoreHTTPSErrors: true }))); // the page pass, the drawing of the icon and the flows pass
+    // one more than the link probes: the request for the icon
+    expect(apis).toEqual(Array.from({ length: probeContexts + 1 }, () => ({ ignoreHTTPSErrors: true })));
   });
 
   it('a trace records no header value or password in its context options (the requests it sent are in its network log, which docs/config.md says)', async () => {

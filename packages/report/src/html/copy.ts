@@ -359,6 +359,8 @@ export const COPY = {
     whole: 'the whole page',
     part: (n: number) => `part ${n} of the page`,
     notMarked: 'The review names the picture, not the exact place, so nothing is marked on it.',
+    marked: (at: string) => `The box is round “${at}”, the text the review names.`,
+    alsoNamed: 'The review names this picture too.',
     showFirst: 'Show the first screen of the page',
     notNamed: 'The review names no picture, so the fault may be further down.',
   },

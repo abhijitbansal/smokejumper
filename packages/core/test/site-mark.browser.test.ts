@@ -5,10 +5,11 @@ import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
-import { tinyPng } from '../../cli/test/report-fixture';
 import { runPagePass, type PagePassInput } from '../src/index';
 import { createInput, stubCheck } from './page-pass-harness';
 
+/** One grey pixel. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGM4AwAAzgDN1GaQsAAAAABJRU5ErkJggg==', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0a0"/></svg>';
 const head = (links: string, rest = ''): string =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Acme  Shop</title><meta name="description" content="Tools for &lt;b&gt;small&lt;/b&gt; teams.">${links}${rest}</head><body><main><h1>Hi</h1></main></body></html>`;
@@ -132,7 +133,7 @@ describe('the site mark of a page pass', () => {
   });
 
   it('takes the usual address, a PNG and an icon inside the page', async () => {
-    const usual = await pass({ '/': respond.html(head('')), '/favicon.ico': (_req, res) => void res.end(tinyPng()) });
+    const usual = await pass({ '/': respond.html(head('')), '/favicon.ico': (_req, res) => void res.end(PNG) });
     expect(usual.result.site?.icon).toBe('screenshots/site-icon.png');
     const inside = await pass({ '/': respond.html(head(`<link rel="shortcut icon" href="data:image/svg+xml,${encodeURIComponent(SVG)}">`)) });
     expect((await middle(inside.icon as Buffer)).slice(2)).toEqual([0, 170, 0, 255]);

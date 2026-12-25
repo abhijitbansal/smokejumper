@@ -25,6 +25,7 @@ An answer:
       "title": "Typo in the pricing heading",
       "detail": "The h1 reads \"Pricng that scales\"; the nav and the page title say \"Pricing\".",
       "evidence": "heading \"Pricng that scales\"",
+      "at": "Pricng that scales",
       "suggestion": "Change \"Pricng\" to \"Pricing\"."
     }
   ],
@@ -64,6 +65,7 @@ An answer:
 | `title` | yes | 1 to 120 characters |
 | `detail` | yes | 1 to 1000 characters |
 | `evidence` | yes | 1 to 500 characters: the exact quoted text, or the screenshot path and what it shows |
+| `at` | no | the visible text of the one element the finding is about, copied from the page exactly, up to 200 characters. The report draws a box round it, when the page has that text once. Leave it out when no single text names the element; `--check` says why a text gives no box |
 | `suggestion` | no | up to 500 characters |
 | `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of a picture job's answer (`visual-answer-1.json` and so on) needs it; in `answer.json` it is optional |
 

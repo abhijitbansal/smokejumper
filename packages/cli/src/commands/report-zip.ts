@@ -45,7 +45,7 @@ const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'spec
 const FOLDERS: Readonly<Record<string, RegExp>> = {
   screenshots: /\.(?:png|jpe?g|webp)$/,
   requests: /\.json$/,
-  snapshots: /\.yml$/,
+  snapshots: /\.(?:yml|json)$/,
   lighthouse: /\.json$/,
   analysis: /\.(?:md|json)$/,
   review: /\.(?:md|json)$/,

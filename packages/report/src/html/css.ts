@@ -322,6 +322,9 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .pics figure{max-width:340px;margin-top:0}
 #review .pics details figure{margin-top:6px}
 #review .pics img{max-height:420px}
+#review .marked{position:relative;display:block;width:340px;max-width:100%;overflow:hidden;border:1px solid var(--hair)}
+#review .marked img{position:absolute;max-width:none;max-height:none;border:0}
+#review .marked i{position:absolute;box-sizing:content-box;margin:-4px;padding:2px;border:2px solid var(--crit);outline:2px solid var(--ground)}
 @media screen and (max-width:899px){
 #review table.stack{display:block;min-width:0}
 #review table.stack caption,#review table.stack tbody{display:block}
