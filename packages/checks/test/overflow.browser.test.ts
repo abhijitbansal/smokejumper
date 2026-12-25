@@ -67,7 +67,7 @@ describe('overflow check', () => {
   });
 
   it('keeps every finding when the scroll step cannot read the page', async () => {
-    const r = await run('trigger-long-selector.html', 375);
+    const r = await run('trigger-unreadable-scroll.html', 375);
     expect(r.findings.map((f) => [(f.details as { kind: string }).kind, f.gating]).sort()).toEqual([['clip', true], ['page-scroll', true]]);
     expect(r.page.incomplete).toBeUndefined();
   });
