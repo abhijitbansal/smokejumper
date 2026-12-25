@@ -1,7 +1,7 @@
 /**
  * The Routes tab: a strip that says how many routes were checked, then one row per route (problems first, then the routes that
- * could not be checked, then the clean ones in a fold). A row has the route, a mark for every screen size of the run, what the
- * AI saw of it, a thumbnail of each size and a fold with the load times and what the spec says. Then the user
+ * could not be checked, then the clean ones in a fold). A row has the route, what the AI saw of it, its counts as links, for every screen
+ * size of the run its width and state over a thumbnail and a fold with the load times and what the spec says. Then the user
  * journeys in a panel of their own. A thumbnail is the pass's own screenshot scaled by the stylesheet, so there is no second
  * image file and, with `loading="lazy"`, no script is needed to load it.
  *
@@ -14,6 +14,7 @@ import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { criticalityChip, fmtMs, isRunPath, panel, scrollTable } from './parts';
+import { countLinks } from './route-counts';
 import { routeFacts, type Mark, type RouteFacts, type SpecView } from './routes-facts';
 import { isLoadTime } from './speed-facts';
 import { urlList } from './tab-findings';
@@ -32,12 +33,12 @@ const isControlTag = (tag: string): boolean => TAG_CONTROL_PATTERN.test(tag);
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The number in a box, drawn by the stylesheet in the shape of its state; a screen reader reads the width, the screen's name and the state in words, and a screen with a name shows it on hover. */
+/** The width, the screen's name and the state in words, after a mark that the stylesheet draws in the shape of the state; a screen with a name shows its size on hover. */
 function widthMark(width: number, mark: Mark, screens: PageCtx['report']['run']['screens']): string {
   const screen = screens?.find((s) => s.width === width);
   const name = COPY.sizes.name(width, screens ?? []);
   const title = screen === undefined || name === null ? '' : ` title="${e(COPY.sizes.withSize(screen))}"`;
-  return `<span data-width-mark="${e(width)}" data-mark="${mark}" data-w="${e(width)}"${title}>${e(width)}<span class="vh"> px${name === null ? '' : `, ${e(name)}`}: ${e(COPY.routes.mark[mark])}</span></span>`;
+  return `<span data-width-mark="${e(width)}" data-mark="${mark}" data-w="${e(width)}"${title}><b>${e(width)} px</b>${name === null ? '' : `, ${e(name)}`}: ${e(COPY.routes.mark[mark])}</span>`;
 }
 
 function thumbnail(p: PageResult): string {
@@ -45,10 +46,14 @@ function thumbnail(p: PageResult): string {
   return `<a class="thumb" data-w="${e(p.viewport)}" href="${href}"><img loading="lazy" alt="${e(p.route)} at ${e(p.viewport)} px" src="${href}"></a>`;
 }
 
-/** The thumbnails of a route: for each screen size, the first page pass that has a screenshot of the run. */
-function thumbnails(f: RouteFacts, widths: readonly number[]): string {
-  const shots = widths.flatMap((w) => f.passes.find((p) => p.viewport === w && isRunPath(p.screenshot)) ?? []);
-  return shots.length === 0 ? '' : `<div class="thumbs">${shots.map(thumbnail).join('')}</div>`;
+/** Each screen size of the run: its width and state, over the screenshot of the first page pass of that size that has one. */
+function sizes(ctx: PageCtx, f: RouteFacts, widths: readonly number[]): string {
+  const items = f.marks.map((mark, i) => {
+    const width = widths[i] as number;
+    const shot = f.passes.find((p) => p.viewport === width && isRunPath(p.screenshot));
+    return `<div data-w="${e(width)}">${widthMark(width, mark, ctx.report.run.screens)}${shot === undefined ? '' : thumbnail(shot)}</div>`;
+  });
+  return items.length === 0 ? '' : `<div class="sizes">${items.join('')}</div>`;
 }
 
 interface AiCoverage {
@@ -127,12 +132,12 @@ function routeRow(ctx: PageCtx, f: RouteFacts, widths: readonly number[], ai: Ai
   const urls = f.urls.length > 1 ? ` <span class="muted">${e(COPY.findings.urls(f.urls.length))}</span>` : '';
   const head = `<div class="head"><a href="#findings" data-route="${e(f.route)}"><code>${e(f.route)}</code></a>${criticalityChip(f.criticality)}${urls}${aiMarks(f.route, ai)}</div>`;
   const purpose = f.spec.purpose === undefined ? '' : `<small>${e(f.spec.purpose)}</small>`;
-  const items = f.state === 'unchecked' ? COPY.category.unchecked : COPY.routes.items(f.items.must, f.items.should, f.items.look);
+  const items = f.state === 'unchecked' ? e(COPY.category.unchecked) : countLinks(f.route, f.items);
   // D140: the checks that did not complete are on the row, and only when there are some
   const incompleteIds = [...new Set(f.passes.flatMap((p) => p.incomplete ?? []))];
   const incomplete = incompleteIds.length === 0 ? '' : `<span class="items">${e(COPY.routes.incomplete(incompleteIds))}</span>`;
-  const status = `<div class="status"><span class="marks">${f.marks.map((m, i) => widthMark(widths[i] as number, m, ctx.report.run.screens)).join('')}</span><span class="items">${e(items)}</span>${incomplete}</div>`;
-  return `<article ${attrs}>${head}${purpose}${status}${thumbnails(f, widths)}${rowFold(ctx, f, widths)}</article>`;
+  const status = `<div class="status"><span class="items">${items}</span>${incomplete}</div>`;
+  return `<article ${attrs}>${head}${purpose}${status}${sizes(ctx, f, widths)}${rowFold(ctx, f, widths)}</article>`;
 }
 
 /** One control per tag in use (a tag of a route in the run that matches the pattern), by name, with the number of its routes. Hidden: only the script shows it. */

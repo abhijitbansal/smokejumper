@@ -8,6 +8,7 @@
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import { isRunPath } from './parts';
+import { namedPictures, pagePicturesByName } from './review-picture';
 import { SHARE_CSS, SHARE_DIALOG, SHARE_SCRIPT, SHARE_SCRIPT_HASH, SHARE_WORDS as WORDS } from './share-script';
 
 /** The most bytes of a copy, the whole file. */
@@ -115,7 +116,7 @@ export function linkedFiles(page: string): string[] {
 }
 
 /** The rank of each role: a file is left out from the highest number down (D416). */
-const RANK = { boxed: 0, rest: 1, cleanLog: 2, otherShot: 3, cleanShot: 4, wholePage: 5 } as const;
+const RANK = { boxed: 0, rest: 1, reviewed: 2, cleanLog: 3, otherShot: 4, cleanShot: 5, wholePage: 6 } as const;
 
 /** The files that a page pass with a problem, or a finding that is not ignored, names. */
 function problemFiles(report: Report): Set<string> {
@@ -129,15 +130,25 @@ function problemFiles(report: Report): Set<string> {
   return names;
 }
 
+/** The pictures that a finding of the AI review names, a small one left out: a reader of the copy needs them to follow it. */
+function reviewedPictures(report: Report): Set<string> {
+  const strong = (report.review?.findings ?? []).filter((f) => f.severity !== 'low');
+  if (strong.length === 0) return new Set();
+  const byName = pagePicturesByName(report);
+  return new Set(strong.flatMap((f) => namedPictures(f, byName).map((picture) => picture.path)));
+}
+
 /** The rank of a file of this report: 0 is kept longest. A file with two roles takes the one that keeps it longest. */
 export function shareRankOf(report: Report): (path: string) => number {
   const boxed = new Set(report.findings.flatMap((f) => (Array.isArray(f.evidence.pictures) ? f.evidence.pictures.map((p) => p.path) : [])));
   const problem = problemFiles(report);
+  const reviewed = reviewedPictures(report);
   const viewport = new Set(report.pages.flatMap((p) => (p.screenshot ? [p.screenshot] : [])));
   const whole = new Set(report.pages.flatMap((p) => (p.screenshotFull ? [p.screenshotFull] : [])));
   const cleanLogs = new Set(report.pages.flatMap((p) => [p.requestLog, p.snapshot].filter((path): path is string => path !== undefined && !problem.has(path))));
   return (path) => {
     if (boxed.has(path)) return RANK.boxed;
+    if (reviewed.has(path)) return RANK.reviewed;
     if (whole.has(path)) return RANK.wholePage;
     if (shareKindOf(path) === 'picture') return viewport.has(path) && !problem.has(path) ? RANK.cleanShot : RANK.otherShot;
     return cleanLogs.has(path) ? RANK.cleanLog : RANK.rest;

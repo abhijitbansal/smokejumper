@@ -150,6 +150,11 @@ const STRINGS: Record<string, string> = {
   'picture.box': 'The box marks the element.',
   'picture.altBox': 'a box round the element',
   'picture.altEdge': 'a dashed line at the right edge of the screen',
+  'reviewPicture.screen': 'the first screen',
+  'reviewPicture.whole': 'the whole page',
+  'reviewPicture.notMarked': 'The review names the picture, not the exact place, so nothing is marked on it.',
+  'reviewPicture.showFirst': 'Show the first screen of the page',
+  'reviewPicture.notNamed': 'The review names no picture, so the fault may be further down.',
   'findings.widthsAll': 'at every screen size',
 
   'a11y.title': 'Accessibility',
@@ -163,7 +168,7 @@ const STRINGS: Record<string, string> = {
 
   'routes.title': 'Routes',
   'routes.howTo':
-    'Each row is a route: an address pattern such as /products/[id]. Boxes show the screen sizes; open a row for the load times. Routes with a problem come first; the rest are folded.',
+    'Each row is a route: an address pattern such as /products/[id]. Over each picture stand its screen width and whether something is to be fixed there. Open a row for the load times. Routes with a problem come first; the rest are folded.',
   'routes.loadAt': 'Page load at each size',
   'routes.lcpAt': 'Main content shown (LCP) at each size',
   'routes.journeys': 'User journeys',
@@ -539,6 +544,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['picture.screen', () => COPY.picture.screen(1440), 'Screen width: 1440 px.'],
   ['picture.plain', () => COPY.picture.plain(375), 'Taken at 375 px. Nothing is marked on this picture.'],
   ['picture.plain', () => COPY.picture.plain(undefined), 'Nothing is marked on this picture.'],
+  ['reviewPicture.part', () => COPY.reviewPicture.part(2), 'part 2 of the page'],
   ['findings.intro', () => COPY.findings.intro(29, 29), '29 findings. Each says what it is, where, why it matters and what to do.'],
   ['findings.intro', () => COPY.findings.intro(1, 1), '1 finding. Each says what it is, where, why it matters and what to do.'],
   ['findings.intro', () => COPY.findings.intro(20, 1), '20 findings, 1 fix. Each says what it is, where, why it matters and what to do.'],

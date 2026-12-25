@@ -89,19 +89,19 @@ describe('shareRankOf', () => {
     ['report.json', 1],
     ['requests/products@375.json', 1],
     ['snapshots/products@375.yml', 1],
-    ['requests/about@375.json', 2],
-    ['snapshots/about@375.yml', 2],
-    ['screenshots/products@375.png', 3],
-    ['screenshots/about@375.png', 4],
-    ['screenshots/products@375-full.png', 5],
-    ['screenshots/about@375-full.png', 5],
+    ['requests/about@375.json', 3],
+    ['snapshots/about@375.yml', 3],
+    ['screenshots/products@375.png', 4],
+    ['screenshots/about@375.png', 5],
+    ['screenshots/products@375-full.png', 6],
+    ['screenshots/about@375-full.png', 6],
   ])('%s is kept in place %i (0 is kept longest)', (path, rank) => expect(shareRankOf(run())(path)).toBe(rank));
 
   it('counts a page whose only finding is ignored as a page with no problem', () => {
     const ignored = run();
     ignored.findings[0]!.status = 'suppressed';
-    expect(shareRankOf(ignored)('screenshots/products@375.png')).toBe(4);
-    expect(shareRankOf(ignored)('requests/products@375.json')).toBe(2);
+    expect(shareRankOf(ignored)('screenshots/products@375.png')).toBe(5);
+    expect(shareRankOf(ignored)('requests/products@375.json')).toBe(3);
   });
 
   it('gives a file with two roles the role that keeps it longest', () => {

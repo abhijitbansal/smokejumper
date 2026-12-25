@@ -3,7 +3,7 @@
  * the AI was offered and what it says it reviewed, the CLI judge's Judgments, the review's own items, and the drafts written for new
  * routes. Every item the AI wrote has `data-ai-item` and its own words for importance and confidence, never a level chip (Fable F27).
  */
-import type { Report } from '@smokejumper/core';
+import type { Report, ReviewFinding } from '@smokejumper/core';
 import { reviewState, type ReviewState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import { coverageFacts } from '../review-coverage';
@@ -11,6 +11,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { lossLine } from './overview-ai';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
+import { pagePicturesByName, reviewPictures } from './review-picture';
 
 type Review = NonNullable<Report['review']>;
 type Coverage = NonNullable<Review['coverage']>;
@@ -101,17 +102,26 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
  * only at a space (`.review-text`), or inside a word only when one word is longer than the cell (a long URL). The kind cell
  * says the importance and the confidence in words, on the review's own scale: a level chip is for the code checks.
  */
-function findingsTable(findings: Review['findings'], caption: string, label: string, item: string): string {
+function findingsTable(findings: Review['findings'], caption: string, label: string, item: string, pictures: (f: ReviewFinding) => string): string {
   const rows = findings
     .map((f) => {
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
       // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
       const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
-      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>`;
+      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>${pictureRow(pictures(f))}`;
     })
     .join('');
   const inner = `<caption>${e(caption)}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`;
   return stackTable('stack-findings', label, inner);
+}
+
+/** The pictures of a finding, in a row of their own under its row: a cell of the table is too narrow to see one. */
+const pictureRow = (pictures: string): string => (pictures === '' ? '' : `<tr class="pics"><td colspan="5">${pictures}</td></tr>`);
+
+/** What draws the pictures of each finding of this report. */
+function picturesFrom(report: Report): (f: ReviewFinding) => string {
+  const byName = pagePicturesByName(report);
+  return (f) => reviewPictures(f, report, byName);
 }
 
 const AI_ROW = ' data-ai-item="finding"';
@@ -120,19 +130,19 @@ const countWords = (n: number): string => `${n} ${n === 1 ? 'finding' : 'finding
 
 /**
  * The `low` findings under one closed line, so the stronger ones lead. A closed fold does not print, so a second, open copy
- * is for print (as the run setup has); it marks no row, so nothing counts a finding twice.
+ * is for print (as the run setup has); it marks no row, so nothing counts a finding twice, and it has no pictures.
  */
-function smallThings(review: Review): string {
+function smallThings(review: Review, pictures: (f: ReviewFinding) => string): string {
   const small = review.findings.filter(isSmall);
   if (small.length === 0) return '';
   const heading = e(COPY.review.smallThings(small.length));
-  const table = (item: string): string => findingsTable(small, `${countWords(small.length)} of low importance`, 'AI review small things table', item);
+  const table = (item: string): string => findingsTable(small, `${countWords(small.length)} of low importance`, 'AI review small things table', item, item === '' ? () => '' : pictures);
   return `<details class="small-things" data-part="small-things"><summary>${heading}</summary>${table(AI_ROW)}</details>
 <div class="small-print" data-part="small-things-print"><h3>${heading}</h3>${table('')}</div>`;
 }
 
 /** The advisory review an agent attached with `review --ingest` (D233): one row per finding, then one per judgment, never counted in the verdict. */
-function itemsPanel(review: Review): string {
+function itemsPanel(review: Review, pictures: (f: ReviewFinding) => string): string {
   const judgments = reviewJudgmentsTable(review.judgments ?? []);
   const by = [review.reviewer.model, review.reviewer.harness].filter((x): x is string => x !== undefined);
   const who = by.length === 0 ? 'Reviewer not named' : `Reviewed by ${by.map(e).join(' in ')}`;
@@ -146,7 +156,7 @@ function itemsPanel(review: Review): string {
   const strong = review.findings.filter((f) => !isSmall(f));
   const table = strong.length === 0
     ? `<p>${e(COPY.review.onlySmall)}</p>`
-    : findingsTable(strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW);
+    : findingsTable(strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW, pictures);
   return panel('AI review (advisory)', `${intro}${table}${judgments}`, { hint: COPY.hint.reviewItems });
 }
 
@@ -196,11 +206,12 @@ function draftsSection(drafts: NonNullable<Report['drafts']>): string {
 export function renderReview(ctx: PageCtx): string {
   const { report } = ctx;
   const state = reviewState(report);
+  const pictures = picturesFrom(report);
   const parts: string[] = [statePanel(report)];
   if (report.review && (state === 'ran' || state === 'ran-empty')) parts.push(coveragePanel(report.review));
   if (report.judgments.length > 0) parts.push(judgmentsSection(report.judgments));
-  if (report.review) parts.push(itemsPanel(report.review), knownSection(report.review));
+  if (report.review) parts.push(itemsPanel(report.review, pictures), knownSection(report.review));
   if (report.drafts && report.drafts.length > 0) parts.push(draftsSection(report.drafts));
-  if (report.review) parts.push(smallThings(report.review));
+  if (report.review) parts.push(smallThings(report.review, pictures));
   return parts.filter((part) => part !== '').join('\n');
 }

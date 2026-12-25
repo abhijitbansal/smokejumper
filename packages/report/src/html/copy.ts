@@ -95,7 +95,7 @@ const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${pl
 const checkedNot = (checked: number, total: number, unit: 'route' | 'URL' = 'route'): string =>
   `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`;
 
-/** The state of a route at one screen size, in words (a mark is a number in a box). */
+/** The state of a route at one screen size, in words (the mark before it has a shape for each). */
 const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out' } as const;
 
 export const COPY = {
@@ -353,6 +353,16 @@ export const COPY = {
     altEdge: 'a dashed line at the right edge of the screen',
   },
 
+  /** The pictures of a finding of the AI review: which part of the page each shows, and that the review names no place on it. */
+  reviewPicture: {
+    screen: 'the first screen',
+    whole: 'the whole page',
+    part: (n: number) => `part ${n} of the page`,
+    notMarked: 'The review names the picture, not the exact place, so nothing is marked on it.',
+    showFirst: 'Show the first screen of the page',
+    notNamed: 'The review names no picture, so the fault may be further down.',
+  },
+
   a11y: {
     title: 'Accessibility',
     impact: {
@@ -370,7 +380,7 @@ export const COPY = {
   routes: {
     title: 'Routes',
     howTo:
-      'Each row is a route: an address pattern such as /products/[id]. Boxes show the screen sizes; open a row for the load times. Routes with a problem come first; the rest are folded.',
+      'Each row is a route: an address pattern such as /products/[id]. Over each picture stand its screen width and whether something is to be fixed there. Open a row for the load times. Routes with a problem come first; the rest are folded.',
     checkedAll,
     checkedNot,
     clean: (n: number) => `${plural(n, 'route')} with no Must fix or Should fix items`,
@@ -395,7 +405,7 @@ export const COPY = {
     tagCount: (n: number) => plural(n, 'route'),
     /** The page lists the first URLs of a route with many, as text. */
     urlsShown: (shown: number, total: number) => `Showing the first ${shown} of ${plural(total, 'URL')}.`,
-    /** What a mark of a screen size says, in words: the mark itself is a number in a box. */
+    /** What a mark of a screen size says, in words, over the picture of that size. */
     mark: MARK_WORDS,
     widthMark: (width: number, mark: keyof typeof MARK_WORDS) => `${width} px: ${MARK_WORDS[mark]}`,
   },

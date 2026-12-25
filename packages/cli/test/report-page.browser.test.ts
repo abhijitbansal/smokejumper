@@ -368,6 +368,24 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
+    it('each count of a route opens as many cards as it says, all of that route', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        const links = await page.locator('#routes .items a').evaluateAll((all) => all.map((a) => ({ href: a.getAttribute('href') ?? '', n: Number.parseInt(a.textContent ?? '', 10) })));
+        expect(new Set(links.map((l) => l.href.split('level=')[1]))).toEqual(new Set(['must', 'should', 'look'])); // control: every level is tried
+        const opened: typeof links = [];
+        for (const { href } of links) {
+          await page.evaluate(() => { location.hash = '#routes'; });
+          await page.locator(`#routes .items a[href="${href}"]`).evaluate((a) => (a as HTMLElement).click());
+          await page.waitForFunction((hash) => location.hash === hash && !(document.getElementById('findings') as HTMLElement).hidden, href.replaceAll('%20', '+'));
+          opened.push({ href, n: await page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.checkVisibility()).length) });
+        }
+        expect(opened).toEqual(links);
+      } finally {
+        await close();
+      }
+    });
+
     it('the width select hides the marks and thumbnails of other widths', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
       try {
