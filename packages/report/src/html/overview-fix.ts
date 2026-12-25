@@ -65,7 +65,7 @@ interface Card {
   groups: FindingGroup[];
 }
 
-const titleFor = (g: FindingGroup): string => titleOf(g.first.source, ruleOf(g), g.first.details?.help);
+export const titleFor = (g: FindingGroup): string => titleOf(g.first.source, ruleOf(g), g.first.details?.help);
 
 /**
  * What two cards must share to be one: the title and the whole line of the thing. A page that could not be checked has no thing,

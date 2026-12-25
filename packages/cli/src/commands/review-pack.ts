@@ -1,3 +1,4 @@
+import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
 import { fingerprint, ranChecks, wasRefused, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
@@ -599,15 +600,6 @@ function visualLines(pack: ReviewPack, jobs: NonNullable<ReviewPack['visualJobs'
   return ['## Separate jobs: the visual pass', '', `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
-/** Several readers name one fault in different words: only a reader of all files can say so (D532). */
-const DECIDE_STEPS = [
-  'When the answer files are written (leave out the `--ingest` of a job you did not do):',
-  '',
-  '1. Run the line below with ` --check` at its end. It writes nothing. It names every finding of every file, such as `visual-answer-1.json#0`, those that may be one problem, and what is wrong with a file.',
-  '2. Read the findings and add your decisions to `answer.json`; change no other answer file. `"same": [["answer.json#2", "visual-answer-1.json#0"]]` makes one finding of those that are one problem, on one page or on several: the first is kept, with the highest severity, all pages and what the others say. `"leaveOut": [{ "finding": "visual-answer-1.json#3", "why": "the menu opens on hover" }]` leaves out one that you checked and that is wrong. Name a finding once.',
-  '3. Run the line. It says what it joined and left out. A repeat in nearly the same words it drops itself.',
-];
-
 function attachLines(pack: ReviewPack): string[] {
   const jobs = pack.visualJobs ?? [];
   const second = jobs.map((job) => ` --ingest ${shellQuote(join(pack.runDir, job.answer))}`).join('');
@@ -615,8 +607,8 @@ function attachLines(pack: ReviewPack): string[] {
     ...(jobs.length > 0 ? visualLines(pack, jobs) : []),
     '## Attach the answer',
     '',
-    ...(jobs.length > 0
-      ? [...DECIDE_STEPS]
+    ...(!pack.judgeOnly
+      ? attachSteps(jobs.length > 0)
       : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
     '',
     '```sh',

@@ -34,7 +34,7 @@ export interface SiteLabels {
   blind: ListedItem[];
   /** five answers from 0 to 3 per letter; the unseen sites have none. `why` is for people. */
   clarity?: Answers;
-  /** the same with the summary of the report shown, once a report has one */
+  /** the same with the summary of the report shown, for the builds that write one (`shown.ts`) */
   clarityShown?: Answers;
 }
 
@@ -88,10 +88,11 @@ function blindProblems(items: readonly ListedItem[], material: SiteMaterial): st
   });
 }
 
-const whole = (answers: number[] | undefined): boolean => Array.isArray(answers) && answers.length === 5 && answers.every((n) => typeof n === 'number' && n >= 0 && n <= 3);
+/** Five answers, each from 0 to 3. */
+export const isWholeAnswer = (answers: number[] | undefined): boolean => Array.isArray(answers) && answers.length === 5 && answers.every((n) => typeof n === 'number' && n >= 0 && n <= 3);
 
 export function problemsOf(labels: SiteLabels, material: SiteMaterial): string[] {
-  const clarityProblems = (name: 'clarity' | 'clarityShown'): string[] => material.letters.filter((letter) => !whole(labels[name]?.[letter])).map((letter) => `${name} ${letter}: five numbers from 0 to 3 are needed`);
+  const clarityProblems = (name: 'clarity' | 'clarityShown'): string[] => material.letters.filter((letter) => !isWholeAnswer(labels[name]?.[letter])).map((letter) => `${name} ${letter}: five numbers from 0 to 3 are needed`);
   const missing = (['rows', 'pool', 'blind'] as const).filter((name) => !Array.isArray(labels[name]));
   if (missing.length > 0) return missing.map((name) => `${name}: a list is needed`);
   const { defects, firstNew = FIRST_NEW_DEFECT } = material;
@@ -106,7 +107,7 @@ export function problemsOf(labels: SiteLabels, material: SiteMaterial): string[]
     ...labels.pool.filter((r) => r.id.startsWith('N') && typeof r.explained !== 'boolean').map((r) => `pool: ${r.id} does not say \`explained\``),
     ...blindProblems(labels.blind, material),
     ...clarityProblems('clarity'),
-    ...(labels.clarityShown === undefined ? [] : material.letters.filter((letter) => letter in labels.clarityShown!).filter((letter) => !whole(labels.clarityShown![letter])).map((letter) => `clarityShown ${letter}: five numbers from 0 to 3 are needed`)),
+    ...(labels.clarityShown === undefined ? [] : material.letters.filter((letter) => letter in labels.clarityShown!).filter((letter) => !isWholeAnswer(labels.clarityShown![letter])).map((letter) => `clarityShown ${letter}: five numbers from 0 to 3 are needed`)),
   ];
 }
 

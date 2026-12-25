@@ -85,6 +85,22 @@ describe('bench', () => {
     expect(await bench('score')).toMatchObject({ code: 2, err: expect.stringContaining('score needs the private folder of the scoring') });
   });
 
+  it('scores a sitting with a summary only when the second answers are sealed, and prints them beside the score', async () => {
+    const folder = sitting();
+    for (const site of ['alpha', 'beta']) put(folder, `lead/sealed/shown/${site}/Y/crawl/summary.md`, 'with it');
+    await sealAll(folder);
+    expect(await bench('score', folder)).toMatchObject({ code: 1, err: expect.stringContaining('the seal "shown" does not hold') });
+    expect(await bench('show', folder)).toMatchObject({ code: 0 });
+    expect(await bench('check', folder, 'A')).toMatchObject({ code: 1, out: expect.stringContaining('shown: there is no file alpha.json') });
+    for (const who of ['A', 'B']) {
+      for (const site of ['alpha', 'beta']) put(folder, `labels-shown/${who}/${site}.json`, { clarityShown: { Y: [3, 3, 3, 3, 2] } });
+      expect(await bench('seal', folder, `shown-${who}`)).toMatchObject({ code: 0 });
+    }
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out).toMatch(/part 4 with the summary shown.*none.*14/);
+  }, 60_000);
+
   it('scores a sealed sitting and prints both ways of counting', async () => {
     const folder = sitting();
     await sealAll(folder);

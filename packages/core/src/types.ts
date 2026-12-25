@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewVisualAnswer } from './review-schema';
+import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -798,6 +798,8 @@ export interface Report {
     pageAnswers?: StoredReviewPageAnswer[];
     /** What an earlier run's review reported on the pages of this one and was not checked again; in no total. */
     known?: StoredReviewKnown[];
+    /** what was found and what to do first, in 1 to 5 bullets of the reviewer; each names findings that the ingest checked (D541) */
+    summary?: StoredReviewSummary[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could

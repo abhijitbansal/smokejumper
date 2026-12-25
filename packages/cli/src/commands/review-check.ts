@@ -1,8 +1,10 @@
 /** What an ingest says of the findings it was given, and what `review --ingest --check` prints of them (D532). */
-import { REVIEW_LEVELS, type ReviewFinding } from '@smokejumper/core';
+import { MAX_SUMMARY_BULLETS, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
+import { levelOf, SUMMARY_TITLE, summaryLines, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
+import { liveMembers, problemCards } from './review-summary';
 import { quotesOf, wordsOf, type Placed } from './review-repeats';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
@@ -61,17 +63,58 @@ function likelyRepeats(open: readonly Placed[]): string[] {
   });
 }
 
-/** The list a reader decides from: every finding under the name `same` and `leaveOut` take, likely repeats, and the counts. */
-export function checkLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, merged: Merged): string[] {
+/** The problems of the code checks that `--check` names; the page has all of them. */
+const MAX_CODE_LINES = 40;
+const LEVELS = ['must', 'should', 'look'] as const;
+const LEVEL_WORDS: Record<(typeof LEVELS)[number], string> = { must: 'must fix', should: 'should fix', look: 'worth a look' };
+
+/** A card under the first name a bullet can give it. A report is input: an id that is none cannot be named, and would start a line of a CI log. */
+function codeLine(card: FindingGroup, level: string): string[] {
+  const live = liveMembers(card);
+  const first = live.find((m) => /^[0-9a-f]{12}$/.test(m.id));
+  if (first === undefined) return [];
+  const pages = new Set(live.map((m) => m.route)).size;
+  return [`${first.id}  ${level}  ${first.route}${pages > 1 ? ` and ${counted(pages - 1, 'more page')}` : ''}  ${first.message}`];
+}
+
+/** What a summary may name beside the findings of the files (D541): a line for each problem of the code checks, the worst first. */
+function codeLines(cards: readonly FindingGroup[]): string[] {
+  if (cards.length === 0) return [];
+  const lines = LEVELS.flatMap((level) => cards.filter((card) => levelOf(card) === level).flatMap((card) => codeLine(card, LEVEL_WORDS[level])));
+  const more = lines.length - MAX_CODE_LINES;
+  return ['problems of the code checks:', ...lines.slice(0, MAX_CODE_LINES), ...(more > 0 ? [`and ${more} more, in report.json`] : []), ''];
+}
+
+/** What the summary is, or that it is the step that is left; nothing for a run with no problem to name. */
+function summaryNote({ summary }: Merged, problems: number): string[] {
+  if (summary !== undefined) return [`summary: ${counted(summary.length, 'bullet')}`];
+  if (problems === 0) return [];
+  const least = Math.min(MIN_SUMMARY_BULLETS, problems);
+  return [`no summary yet: when the findings are settled, add "summary" to answer.json, ${least} to ${MAX_SUMMARY_BULLETS} bullets that name findings of these lists`];
+}
+
+/** The summary as the terminal shows it once it is attached (D541); nothing without one. */
+export function attachedSummary(report: Report | undefined): string[] {
+  const lines = report === undefined ? [] : summaryLines(report);
+  return lines.length === 0 ? [] : [`${SUMMARY_TITLE}:`, ...lines.map((line) => `- ${plainLine(line)}`)];
+}
+
+/**
+ * The list a reader decides from: every finding under the name `same` and `leaveOut` take, likely repeats, the problems of the code
+ * checks under the id a summary takes, and the counts. `codeFindings` is left out for a judge-only pack, which takes no summary. */
+export function checkLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, merged: Merged, codeFindings?: Report['findings']): string[] {
   const all = files.flatMap(({ file, findings }) => findings.map((finding, index): Placed => ({ file, index, finding })));
   const settled = new Set([...(merged.decided?.joins ?? []).flatMap((j) => j.members), ...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])].map(refOf));
   const likely = likelyRepeats(all.filter((p) => !settled.has(refOf(p))));
+  const cards = codeFindings === undefined ? [] : problemCards(codeFindings);
   const total = merged.answer.findings.length;
   const lines = [
     ...all.map((p) => `${refOf(p)}  ${p.finding.severity}  ${p.finding.route}  ${p.finding.title}`),
     '',
     ...(likely.length === 0 ? [] : [...likely, '']),
+    ...codeLines(cards),
     ...files.map(({ file, findings }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}`),
+    ...(codeFindings === undefined ? [] : summaryNote(merged, cards.length + total)),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];
   return lines.map(plainLine);

@@ -42,11 +42,12 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 4. **Site agents, stage 1.** One per site and one per repeat, with the start prompt below. Read their drafts when their last message is there: they may only read. Then `node bench/bench.ts accept P <site> after` (`after2` for a repeat). After a crash call it again.
 5. **Site agents, stage 2.** The message below, to the same agent. An agent with nothing to note leaves no `friction.md`: put an empty one there.
 6. **Freeze.** `node bench/bench.ts freeze P before`, which checks the older build against its earlier seal (`frozen`; it says so when none is named), and `node bench/bench.ts freeze P after`. From here on neither the runs nor `scoring.json` may change, and `tool` runs nothing more in them.
-7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. Look at one report and at ten setup notes yourself all the same.
+7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. The summary of a report and the files packed in a copy for sharing are taken out. A setup note that quotes a message about `summary[...]` tells that one build writes a summary: reword such a note in `friction.md` before the freeze. Look at one report and at ten setup notes yourself all the same.
 8. **What the sites have fixed.** One reader (Opus, medium) with `briefs/gone-reader.md`, `P/review` as R and the runs of the new build. The file is `P/lead/gone/gone.json`, `[]` when nothing is gone. Seal it before the labels: `node bench/bench.ts seal P gone`.
 9. **Reviewers.** Two at the same time, with the reviewer prompt below. `node bench/bench.ts check P A` says what is missing in a file; send that back to the reviewer and change nothing yourself.
-10. **Seal and score.** `node bench/bench.ts seal P A`, `node bench/bench.ts seal P B`, then `node bench/bench.ts score P`. The figures are also in `P/lead/figures.json`.
-11. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
+10. **Seal, then show the summary.** `node bench/bench.ts seal P A` and `node bench/bench.ts seal P B`. `layout` says whether a build writes a summary on top of its report. It is taken out of `review/`, so the reviewers must not have seen it until now. Then `node bench/bench.ts show P`, the message below to the same two reviewers, `check` as before, and `node bench/bench.ts seal P shown-A` and `node bench/bench.ts seal P shown-B`.
+11. **Score.** `node bench/bench.ts score P`. It refuses while the second answers are missing, and prints them beside the score. The figures are also in `P/lead/figures.json`.
+12. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
 
 The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`.
 
@@ -70,6 +71,10 @@ Blind reviewer (Opus, medium), one as A and one as B:
 
 > You are blind reviewer `<A or B>`. Read `<P>/review/BRIEF.md` and do it, then `<P>/review/BRIEF-setup.md`. Your letter is `<A or B>`.
 
+After `show`, to the same reviewers:
+
+> Your files are sealed. Read `<P>/shown/BRIEF-shown.md` and do it. Your letter is still `<A or B>`.
+
 For the unseen sites there is only `BRIEF.md`.
 
 ## The files
@@ -81,6 +86,7 @@ For the unseen sites there is only `BRIEF.md`.
 | `tool.ts` | runs one command of a build; stops at a refusal and at five browsers |
 | `run.ts` | crawls, load rule, packs, accepting drafts, freeze |
 | `layout.ts`, `pool.ts`, `hide.ts` | what the reviewers get |
+| `shown.ts` | part 4 again, with the summary of the report shown |
 | `labels.ts`, `material.ts` | checks of the files of a reviewer, and reading a sealed sitting |
 | `report.ts`, `score.ts`, `figures.ts`, `numbers.ts`, `print.ts` | the figures |
 | `unseen.ts` | the unseen sites |

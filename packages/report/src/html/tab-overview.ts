@@ -1,5 +1,5 @@
 /**
- * The Overview tab, one block per question and in a fixed order (D320): did it pass (health), what to fix first, how this run was
+ * The Overview tab, one block per question and in a fixed order (D320): did it pass (health), what the reviewing agent sums up (D541), what to fix first, how this run was
  * set up, what the problems are by kind and by route, whether a secret leaked (on a green run straight after the health block,
  * D364), what limited the run, whether an AI looked.
  * The setup stands right after the fix list, so that it is found, and before the two tables of counts, which can fill a screen.
@@ -14,6 +14,7 @@ import { aiLeads, aiSuggestions } from './overview-ai';
 import { judgedNames } from './overview-explain';
 import { healthBlock } from './overview-health';
 import { fixList, kindTable } from './overview-fix';
+import { aiSummary } from './overview-summary';
 import { limitsBlock } from './overview-limits';
 import { aiStatus, secretCallout } from './overview-run';
 import { panel, verdictOf } from './parts';
@@ -40,7 +41,7 @@ export function renderOverview(ctx: PageCtx): string {
   const ai = aiSuggestions(ctx);
   const leads = aiLeads(ctx);
   const fixes = [...(leads ? [ai] : []), fixList(ctx), judgedNames(report), ...(leads ? [] : [ai])];
-  const parts = [healthBlock(ctx), ...(green ? [callout] : []), ...fixes, runSetup(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx)];
+  const parts = [healthBlock(ctx), ...(green ? [callout] : []), aiSummary(ctx), ...fixes, runSetup(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx)];
   if (report.warnings.length > 0) parts.push(panel('Warnings', `<ul>${report.warnings.map((w) => `<li>${e(w)}</li>`).join('')}</ul>`, { hint: COPY.hint.warnings }));
   if (report.newRoutes.length > 0) parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`, { hint: COPY.hint.newRoutes }));
   if (report.impact) parts.push(impactPanel(report.impact));
