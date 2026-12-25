@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'README.md' # the Changelog page is built from it
       - '.github/workflows/pages.yml'
   workflow_dispatch: {}
 permissions:

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
 import { SlashTable } from '../components/SlashTable';
+import { logNav } from '../changelog-content';
 import { configNav, footer, howNav, install, site, slash, type InstallStep } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
@@ -135,6 +136,9 @@ export function Install() {
           </a>
           <a className="btn btn--ghost" href={howNav.href}>
             {howNav.label}
+          </a>
+          <a className="btn btn--ghost" href={logNav.href}>
+            {logNav.label}
           </a>
         </p>
       </div>
