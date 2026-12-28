@@ -83,14 +83,16 @@ function pageTextOf(snapshot: string): { text: string; cut: boolean } {
 }
 
 /**
- * Writes the screenshot (`plan/<n>.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
+ * Writes the screenshots (`plan/<n>.png` and `plan/<n>-narrow.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
  * entry of `pack.json`. The page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its
  * snapshots. The route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237).
  */
 export async function writePackRoute(runDir: string, n: number, page: Crawled, route: string, baseURL: string, shared: ReadonlySet<string> = new Set()): Promise<PlanPackRoute> {
   const screenshot = join('plan', `${n}.png`);
+  const narrowScreenshot = join('plan', `${n}-narrow.png`);
   const snapshot = join('plan', `${n}.yml`);
   if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
+  if (page.narrowScreenshot) await writeFile(join(runDir, narrowScreenshot), page.narrowScreenshot);
   const { text, cut } = pageTextOf(page.ariaSnapshot);
   await writeFile(join(runDir, snapshot), `${text}\n`);
   const { links, leftOut } = packLinks(page.links, baseURL, shared);
@@ -107,6 +109,7 @@ export async function writePackRoute(runDir: string, n: number, page: Crawled, r
     links,
     ...(leftOut > 0 ? { linksLeftOut: leftOut } : {}),
     ...(page.screenshot ? { screenshot } : {}),
+    ...(page.narrowScreenshot ? { narrowScreenshot } : {}),
     snapshot,
     ...(cut ? { textCut: true as const } : {}),
     ...(newTabLinks.length > 0 ? { newTabLinks } : {}),
@@ -278,6 +281,14 @@ function sharedSection(pack: PlanPack, shared: readonly string[]): string[] {
   return [`# Links on every route (${shared.length}, same-origin only)`, '', ...shared.map((link) => `- ${linkLine(link, pack.routes, narrowestOf(pack))}`), ''];
 }
 
+/** The pictures of a route, each with the width it was taken at. */
+function pictureLines(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh'): string[] {
+  if (route.screenshot === undefined) return [`- Screenshot: none was saved for this route; ${verb} from the page text only.`];
+  const line = (file: string, width: number | undefined): string => `- Screenshot${width === undefined ? '' : ` at ${width} px`} (first viewport only): ${join(pack.runDir, file)}`;
+  const widest = pack.widths === undefined || pack.widths.length === 0 ? undefined : Math.max(...pack.widths);
+  return [line(route.screenshot, widest), ...(route.narrowScreenshot === undefined ? [] : [line(route.narrowScreenshot, narrowestOf(pack))])];
+}
+
 export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh' = 'draft', shared: readonly string[] = []): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [
@@ -285,7 +296,7 @@ export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft'
     '',
     `- URL: ${siteValue(route.url)}`,
     `- Title: ${route.title === '' ? '(none)' : siteValue([...route.title].slice(0, MAX_TITLE_SHOWN).join(''))}`,
-    route.screenshot === undefined ? `- Screenshot: none was saved for this route; ${verb} from the page text only.` : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
+    ...pictureLines(pack, route, verb),
     `- Page text: ${abs(route.snapshot)}${route.textCut ? ' (cut: the page holds more than this file, so a name that is not in it may still be on the page)' : ''}`,
     ...linkLines(pack, route, shared),
   ];
@@ -403,7 +414,7 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
 /**
  * `plan --pack [routes...] [--routes-file <file>] [--all]`: visits the pages as `plan` does and writes the evidence for an agent's own model to draft the
  * specs from, in a new run directory (`<run>/plan/`): `pack.md`, `pack.json`, `drafts.schema.json`, and per route the
- * screenshot (`<n>.png`) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
+ * screenshots (`<n>.png` at the widest width, `<n>-narrow.png` at the narrowest) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
  * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`. A dynamic route is given as
  * `<route>=<path>` and is packed under its pattern, read at the path (D251).
  */
