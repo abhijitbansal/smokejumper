@@ -42,7 +42,7 @@ function form(attributes: Record<string, string>, ...fields: Fake[]): Fake {
 const isField = (e: Fake): boolean => ['input', 'textarea', 'select'].includes(e.tag) || 'contenteditable' in e.attributes;
 
 const found = (elements: Fake[], selector: string): Fake[] =>
-  selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
+  selector === '[formaction]' ? elements.filter((e) => 'formaction' in e.attributes) : selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
 
 /** The document: the elements and the fields their forms hold. */
 const rootOf = (...elements: Fake[]) => {
@@ -71,6 +71,8 @@ class FakeElement {
 }
 
 beforeAll(() => void vi.stubGlobal('Element', FakeElement));
+beforeAll(() => void vi.stubGlobal('document', { baseURI: 'https://cdn.test/shop/' }));
+beforeAll(() => void vi.stubGlobal('location', { origin: 'https://app.test' }));
 afterAll(() => void vi.unstubAllGlobals());
 
 describe('hasSomethingToProtect', () => {
@@ -96,9 +98,16 @@ describe('hasSomethingToProtect', () => {
     ['a list to pick from in a form that posts', form({ method: 'post' }, el('select', { name: 'country' }))],
     ['a text that can be edited in place, in a form that posts', form({ method: 'post' }, el('div', { contenteditable: '' }))],
     ['a message in a form that posts', form({ method: 'post' }, el('textarea', { name: 'message' }))],
-    ['a form that posts and holds only a button', el('form', { method: 'post', action: '/logout' })],
-    ['a form that posts by its button', el('form', { action: '/order' }, { postButton: true })],
-    ['a form that posts to research grants', el('form', { method: 'post', action: '/research-grants/apply' })],
+    ['a form that posts and holds only a button', el('form', { method: 'post', action: 'https://app.test/logout' })],
+    ['a button that sends hidden fields to the address of the page', form({ method: 'post' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button that sends hidden fields to its own site by its whole address', form({ method: 'post', action: 'https://app.test/cart' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a message sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('textarea', { name: 'message' }))],
+    ['a choice sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('input', { type: 'radio', name: 'plan' }))],
+    ['a button that runs a script of the page', form({ method: 'post', action: 'javascript:save()' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button that posts to an address that cannot be read', form({ method: 'post', action: 'https://' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button with an address of its own beside a form to another site', form({ method: 'post', action: 'https://sandbox.test/open' }, el('button', { formaction: '/order' }))],
+    ['a form that posts by its button', el('form', { action: 'https://app.test/order' }, { postButton: true })],
+    ['a form that posts to research grants', el('form', { method: 'post', action: 'https://app.test/research-grants/apply' })],
     ['a form that posts a field whose id speaks of research in camel case', form({ method: 'post' }, el('input', { id: 'marketResearch' }))],
     ['a form that posts a field whose name speaks of research with a capital', form({ method: 'post' }, el('input', { name: 'Research' }))],
     ['a form that posts a field whose id has search inside a word', form({ method: 'post' }, el('input', { id: 'research-title' }))],
@@ -144,6 +153,8 @@ describe('hasSomethingToProtect', () => {
     ['a field with the id docsearch', el('input', { id: 'docsearch' })],
     ['a checkbox', el('input', { type: 'checkbox' })],
     ['a slider and a colour', el('input', { type: 'range' })],
+    ['a button that opens an example in the sandbox of another site', form({ method: 'POST', action: 'https://sandbox.test/open' }, el('input', { type: 'hidden', name: 'files' }))],
+    ['a button that posts to another site and nothing else', el('form', { method: 'post', action: '//sandbox.test/open' })],
     ['a hidden field and a submit button', el('input', { type: 'hidden' })],
   ])('does not take %s for something to protect', (_name, element) => {
     expect(hasSomethingToProtect(rootOf(element))).toBe(false);

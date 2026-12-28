@@ -168,10 +168,29 @@ function isNewsletter(fields: Element[]): boolean {
   return fields.length === 1 && isEmail(fields[0] as Element) && !fillsPersonal(fields[0] as Element);
 }
 
-/** A form that posts and is neither a search nor a sign-up for news: it changes something on the server. */
+/**
+ * A button that opens another site with data the page itself wrote, such as "Open in Sandbox": the visitor gives nothing, and
+ * nothing changes on the server of this page.
+ */
+function onlyOpensAnotherSite(form: Element): boolean {
+  const given = Array.from(Element.prototype.querySelectorAll.call(form, fieldSelector())).some((field) => !['hidden', 'submit', 'button', 'image'].includes((field as HTMLInputElement).type));
+  // a button may have an address of its own
+  if (given || Element.prototype.querySelectorAll.call(form, '[formaction]').length > 0) return false;
+  try {
+    const action = attributeOf(form, 'action').trim();
+    const to = new URL(action, document.baseURI);
+    // with no address a form goes to its own page, whatever `<base>` says
+    return action !== '' && /^https?:$/.test(to.protocol) && to.origin !== location.origin;
+  } catch {
+    // an address that cannot be read says nothing of where it goes
+    return false;
+  }
+}
+
+/** A form that posts and is neither a search, a sign-up for news nor a button to another site: it changes something on the server. */
 function postsMore(form: Element): boolean {
   const posts = attributeOf(form, 'method').toLowerCase() === 'post' || Element.prototype.querySelector.call(form, '[formmethod="post" i]') !== null;
-  return posts && !isSearchForm(form) && !isNewsletter(fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector())));
+  return posts && !isSearchForm(form) && !onlyOpensAnotherSite(form) && !isNewsletter(fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector())));
 }
 
 /**
@@ -233,4 +252,4 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
 }
 
 /** What `readSecurityDom` calls, in the page, by name. */
-export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isSecret, fillsPersonal, namesOf, namesPersonal, isEmail, isSearchForm, isNewsletter, postsMore, isPersonal, hasSomethingToProtect];
+export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isSecret, fillsPersonal, namesOf, namesPersonal, isEmail, isSearchForm, isNewsletter, onlyOpensAnotherSite, postsMore, isPersonal, hasSomethingToProtect];

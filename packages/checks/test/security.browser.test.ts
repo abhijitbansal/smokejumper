@@ -105,6 +105,7 @@ const routes: Record<string, RouteHandler> = {
   '/search-box': html('<input id="searchInput" aria-label="Find"><input role="searchbox" aria-label="Look up">'),
   // elements that take the place of methods of the document by their names
   '/shadowed-document': html(`<img alt="" name="querySelectorAll"><img alt="" name="querySelector"><p>${AWS}</p>`),
+  '/opens-a-sandbox': html('<form method="post" action="https://sandbox.test/open"><input type="hidden" name="files" value="a"><button>Open in Sandbox</button></form>'),
   '/posts-to-research': html('<form method="post" action="/research-grants/apply"><button>Apply</button></form>'),
   '/surname-named-s': html('<input name="s" id="surname" aria-label="Surname">'),
   '/search-and-message': html('<form method="post" action="/search"><input name="term" aria-label="Term"><textarea name="message" aria-label="Message"></textarea></form>'),
@@ -320,6 +321,7 @@ describe('security: what a page shows of something to protect', () => {
   it.each<[string, string[] | undefined]>([
     ['/number-field', undefined],
     ['/newsletter', clear],
+    ['/opens-a-sandbox', clear],
     ['/lone-text', clear],
     ['/contact', undefined],
     ['/date-field', undefined],
