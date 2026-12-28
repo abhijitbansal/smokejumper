@@ -11,6 +11,7 @@ import { redirectIntoLeftOut } from './left-out';
 import { mergePassWarnings } from './pass-warnings';
 import { runJob, runFlowJob, type Job } from './run-jobs';
 import { runCrawl } from './run-crawl';
+import { settleUnreached } from './run-unreached';
 import { pool, PoolFailure } from './run-pool';
 import { disposeProbes } from './run-probes';
 import { createSession, httpFor, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
@@ -153,7 +154,10 @@ async function runSpecs(s: RunSession): Promise<void> {
   let redirected = 0;
   try {
     await pool(work, plan.concurrency, (w) => w());
+    await settleUnreached(s, true);
   } finally {
+    // a run that broke off records what the first try said
+    await settleUnreached(s, false);
     redirected = await redirects.record();
   }
   if (deps.captureJudgeInputs) await addPageJudgeInputs(s);

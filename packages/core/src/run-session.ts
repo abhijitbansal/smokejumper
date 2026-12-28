@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Unreached } from './run-unreached';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { PageShowed } from './coverage';
@@ -72,6 +73,8 @@ export interface RunSession {
   /** The links those rules left out, each once. */
   robotsLinks: Set<string>;
   budgetExhausted: boolean;
+  /** The passes whose page was not reached: each is asked for once more when the other pages are done (D633). */
+  unreached: Unreached[];
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
   site: RunOutcome['site'];
@@ -116,6 +119,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     queryLinks: new Set(),
     robotsLinks: new Set(),
     budgetExhausted: false,
+    unreached: [],
     appVersion: undefined,
     site: undefined,
     keyOwners: new Map(),

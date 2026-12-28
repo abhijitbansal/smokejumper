@@ -17,6 +17,7 @@ import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
+import { settleUnreached, type PassLinks } from './run-unreached';
 import { emit } from './run-progress';
 import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
@@ -524,10 +525,16 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
   const discovered = new Map<string, boolean>();
   const jobs = roundJobs(c, frontier, round, widest);
   s.scheduled += jobs.length;
-  await pool(jobs, s.plan.concurrency, async (job) => {
-    const found = await runJob(s, job);
+  const note = (found: PassLinks): void => {
     for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
-  });
+  };
+  try {
+    await pool(jobs, s.plan.concurrency, async (job) => note(await runJob(s, job)));
+    for (const found of await settleUnreached(s, true)) note(found);
+  } finally {
+    // a crawl that broke off records what the first try said
+    await settleUnreached(s, false);
+  }
   if (round === 1) markDroppedStartLinks(s);
   const next: string[] = [];
   const found = [...discovered.keys()].sort();

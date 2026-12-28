@@ -119,7 +119,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **New: tell the AI review what matters to you,** in plain words (`review.instructions`). The report says if each wish holds. The review also gives ideas to make a page easier.
 - **New: dark mode and expected redirects.** `colorSchemes: [light, dark]` checks dark mode too, on two screens. `redirectsTo` in a spec says where a page should send a visitor.
 - **New: switch off any check** with `checks.<check>.enabled: false`. The report says which were off.
-- **Fixed: false failures** from a link that answers "too many requests", and, in most cases, from a page that turns automated visits away with 405 or asks for its data on a timer.
+- **Fixed: false failures** from a lost connection, from a link that answers "too many requests" and, mostly, from a page that turns automated visits away (405) or asks for data on a timer.
 - **Fixed: the AI summary** can no longer name a page that is not there. A failing problem it leaves out is listed beside it.
 - **Changed: a run asks more.** On a public app the linked addresses of other sites (100 at most) are asked, with no cookies, and the Tab key is pressed through each page, which takes a little longer.
 - **Changed: a review answer** that leaves a finding out must say that it is wrong or a repeat. The old form is refused.

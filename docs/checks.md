@@ -65,7 +65,7 @@ Four findings are made by the page pass itself, not by a check. They have source
 
 | Message starts | When | Target |
 | --- | --- | --- |
-| `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. | `unreachable` |
+| `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. When the connection broke or timed out and another page of the run did load, the page is loaded once more after the other pages (for at most three addresses that stay lost); a page that loads then has no finding, and a warning says what happened at first. | `unreachable` |
 | `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-sign-in-states)). When the state has no `setup` script, the message ends with `Run smokejumper auth from-chrome <name> to sign in again.` | `redirected-to-login` |
 | `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
 | `Page was redirected to another path` | A page of a spec with `auth` landed on another path of its origin that is not in `loginPaths`: most likely a sign-in page after the saved login expired. Not refreshed. Write the final path as the spec's `route` or `url` if the redirect is normal. | `redirected-elsewhere` |
