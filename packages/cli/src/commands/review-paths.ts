@@ -163,3 +163,10 @@ export async function wholePicture(runDir: string, realRunDir: string, file: str
 
 /** What the full picture is called: "whole page" only where it is one. */
 export const wholeLabel = (top: number | undefined): string => (top === undefined ? 'whole page' : `the top ${top} px in one picture`);
+
+/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
+export function namesRoute(text: string, route: string): boolean {
+  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // the host of a written address is no part of a route
+  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
+}

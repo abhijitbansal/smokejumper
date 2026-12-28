@@ -73,7 +73,8 @@ const QUOTED =
 const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normalText(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
 const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`;
 export const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
-const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
+/** The words of a text that name a part of the page. */
+export const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
 const within =(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && within(a, b);
 

@@ -6,6 +6,7 @@ import { unknownGone } from './review-known';
 import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
 import { dropRepeats, type Dropped } from './review-repeats';
+import { namesRoute } from './review-paths';
 import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
@@ -100,13 +101,6 @@ function numbered(findings: Finding[]): Finding[] {
       return { ...f, title };
     }
   });
-}
-
-/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
-function namesRoute(text: string, route: string): boolean {
-  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // the host of a written address is no part of a route
-  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
 }
 
 /**

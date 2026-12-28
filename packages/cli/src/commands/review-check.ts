@@ -6,7 +6,8 @@ import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
 import { liveMembers, problemCards } from './review-summary';
 import { mayBeOne } from './review-pairs';
-import type { Placed } from './review-repeats';
+import { listed, type Placed } from './review-repeats';
+import { narrowTitle } from './review-same';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
 
@@ -23,10 +24,12 @@ const named = ({ title, route }: ReviewFinding): string => `${JSON.stringify(tit
 
 /** What the answers say is one problem or none, a line each. */
 export function decisionLines({ decided }: Merged): string[] {
-  const joins = (decided?.joins ?? []).map(({ into, members, by, isShortened }) => {
+  const joins = (decided?.joins ?? []).flatMap(({ into, members, by, shortened }) => {
     const pages = into.alsoOn === undefined ? '' : `: also on ${pagesSaid(into.alsoOn)}`;
     const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
-    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? `; its detail has no room for the words of the others: it keeps those of ${refOf(members[0] as Placed)}, with every page, and the answer files keep all` : ''}`;
+    const cut = shortened.map((m) => `${refOf(m)} (its ${listed(m.kept)} ${m.kept.length === 1 ? 'is' : 'are'} kept)`).join(', ');
+    const joined = `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${cut === '' ? '' : `; shortened to fit: ${cut}; the answer files hold the rest`}`;
+    return [joined, ...narrowTitle(members)];
   });
   const left = (decided?.leftOut ?? []).map((out) => {
     const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${out.of.includes('#') ? out.of : `the code finding ${out.of}`}`;

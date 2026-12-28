@@ -5,7 +5,8 @@
  * more than before. Pure.
  */
 import { reviewFindingSchema, type Report, type ReviewAnswer, type ReviewFinding } from '@smokejumper/core';
-import { alone, asOne, otherPages, pagesSaid } from './review-join';
+import { alone, otherPages, pagesSaid } from './review-join';
+import { oneOf } from './review-same';
 import type { Placed } from './review-repeats';
 import { instructionOf, listed, MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
@@ -16,8 +17,8 @@ export interface DecidedJoin {
   members: Placed[];
   /** the file that says so */
   by: string;
-  /** the words of the others did not fit: the first stands with every page */
-  isShortened: boolean;
+  /** the members whose words did not all fit, with what is kept of each (`oneOf`) */
+  shortened: Array<Placed & { kept: string[] }>;
 }
 
 /** `of`: the name of a finding of the files, or the id of a finding of the code checks. */
@@ -78,15 +79,22 @@ function lookUp(files: readonly AnswerFile[]): { find: (ref: string) => Target |
   return { find, targetOf, errors };
 }
 
+/** The widths `members` were seen at, as the end of a detail; empty when one width stands for all, or none has to. */
+function widthsSaid(members: readonly ReviewFinding[], widths: readonly number[]): string {
+  const [first] = members;
+  if (first?.viewport === undefined || members.every((f) => f.viewport === first.viewport)) return '';
+  const at = new Set(members.flatMap((f) => (f.viewport === undefined ? widths : [f.viewport])));
+  return widths.every((w) => at.has(w)) ? '' : ` Seen at ${listed([...at].sort((x, y) => x - y))} px.`;
+}
+
 /** The width of a joined finding: none when its members were seen at all of the run, else the first one's, and the detail names them. */
 function withWidths(finding: ReviewFinding, members: readonly ReviewFinding[], widths: readonly number[]): ReviewFinding {
   if (finding.viewport === undefined || members.every((f) => f.viewport === finding.viewport)) return finding;
-  const at = new Set(members.flatMap((f) => (f.viewport === undefined ? widths : [f.viewport])));
-  if (widths.every((w) => at.has(w))) {
+  const said = widthsSaid(members, widths);
+  if (said === '') {
     const { viewport: _one, ...everywhere } = finding;
     return everywhere;
   }
-  const said = ` Seen at ${listed([...at].sort((x, y) => x - y))} px.`;
   const own = [...sentence(finding.detail)];
   const room = MAX_DETAIL - said.length;
   return { ...finding, detail: `${own.length <= room ? own.join('') : `${own.slice(0, room - 1).join('')}…`}${said}` };
@@ -96,14 +104,12 @@ const topSeverity = (members: readonly ReviewFinding[]): ReviewFinding['severity
   members.map((f) => f.severity).reduce((top, severity) => (SEVERITY_RANK[severity] > SEVERITY_RANK[top] ? severity : top));
 
 /** The members as one finding: the first leads, with the highest level of all, the pages of all and the widths of all. */
-function folded(members: readonly ReviewFinding[], widths: readonly number[]): { finding: ReviewFinding; isShortened: boolean } {
+function folded(members: readonly ReviewFinding[], widths: readonly number[]): { finding: ReviewFinding; kept: ReturnType<typeof oneOf>['kept'] } {
   const [first, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
   const instruction = instructionOf(members);
   const lead = { ...first, severity: topSeverity(members), ...(instruction === undefined ? {} : { instruction }) };
-  const whole = asOne([lead, ...others]);
-  if (whole !== undefined) return { finding: withWidths(whole, members, widths), isShortened: false };
-  const pages = otherPages(members);
-  return { finding: withWidths(pages.length === 0 ? lead : alone({ ...lead, alsoOn: pages }), members, widths), isShortened: true };
+  const { finding, kept } = oneOf([lead, ...others], MAX_DETAIL - widthsSaid(members, widths).length);
+  return { finding: withWidths(finding, members, widths), kept };
 }
 
 /** The repeated finding with the level, the pages and the widths of its repeats, and none of their words. */
@@ -147,11 +153,15 @@ function readDecisions({ file: by, answer }: AnswerFile, files: readonly AnswerF
     const targets = refs.map((ref, i) => targetOf(`same[${g}][${i}]`, ref, by)).filter((t) => t !== undefined);
     const [first, ...others] = targets;
     if (first === undefined || targets.length < refs.length) continue;
-    const { finding, isShortened } = folded(targets.map(findingAt), widths);
+    const { finding, kept } = folded(targets.map(findingAt), widths);
     named.leads.set(keyOf(first), finding);
     for (const member of targets) named.leadOf.set(keyOf(member), first);
     for (const other of others) named.gone.add(keyOf(other));
-    named.joins.push({ into: finding, members: targets.map(placed), by, isShortened });
+    const shortened = others.flatMap((other, i) => {
+      const parts = kept[i];
+      return parts === undefined ? [] : [{ ...placed(other), kept: parts }];
+    });
+    named.joins.push({ into: finding, members: targets.map(placed), by, shortened });
   }
   for (const [i, entry] of (answer.leaveOut ?? []).entries()) {
     const target = targetOf(`leaveOut[${i}].finding`, entry.finding, by);
