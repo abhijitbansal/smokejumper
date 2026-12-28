@@ -2,7 +2,7 @@ import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkAppVersion, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer } from '@smokejumper/core';
-import { renderReviewBlock, spliceReview } from '@smokejumper/report';
+import { renderFixBlock, renderReviewBlock, spliceFixes, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { renderHtml } from '../report-page';
 import { errorText } from '../error-text';
@@ -349,7 +349,7 @@ async function writeReport(
     const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place, onWarning: (text) => io.err(text) }));
     const files: Array<readonly [string, string]> = [];
     // the AI summary and the one AI review line (D317, D541); a run with no summary.md gets none, and no summary.md is created
-    if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewBlock(shown))]);
+    if (summary !== null) files.push(['summary.md', spliceFixes(spliceReview(summary, renderReviewBlock(shown)), renderFixBlock(shown))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
     // every shareable copy the folder already holds gets the new page; none is made here, and the user's name is not read (D339)
     const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files, (text) => io.err(`warning: ${text}\n`)));

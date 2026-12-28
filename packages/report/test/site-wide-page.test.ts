@@ -22,15 +22,15 @@ function between(html: string, from: string, to: string): string {
 }
 const siteBlock = (r: Report): string => {
   const html = overviewOf(r);
-  const after = partsOf(html).slice(partsOf(html).indexOf('site-wide') + 1).find((part) => ['fix-list', 'all-clear', 'advice', 'by-kind'].includes(part));
+  const after = partsOf(html).slice(partsOf(html).indexOf('site-wide') + 1).find((part) => ['advice', 'secret-callout', 'limits', 'details'].includes(part));
   return after === undefined ? partOf(html, 'site-wide') : between(html, 'site-wide', after);
 };
 
 describe('the Site-wide and platform group of the Overview', () => {
-  it('says how many problems reach how many pages, with the likely owner and the pages under it, ahead of the fix list', () => {
+  it('says how many problems reach how many pages, with the likely owner and the pages under it, right after the fix list', () => {
     const r = siteReport(PAGES, [...headers, brokenPage]);
     const order = partsOf(overviewOf(r)).filter((p) => ['health', 'site-wide', 'fix-list'].includes(p));
-    expect(order).toEqual(['health', 'site-wide', 'fix-list']);
+    expect(order).toEqual(['health', 'fix-list', 'site-wide']);
     const said = textOf(siteBlock(r));
     expect(said).toContain('Site-wide and platform 2 problems');
     expect(said).toContain('A safety header is missing');
@@ -50,23 +50,19 @@ describe('the Site-wide and platform group of the Overview', () => {
     expect(block).not.toContain('data-fix=');
   });
 
-  it('shows a problem that fails the run open, as a fix, and the fix list does not tell it again', () => {
-    const r = siteReport(PAGES, [...everywhere, brokenPage]);
-    const html = overviewOf(r);
-    const block = siteBlock(r);
-    expect(block.indexOf('data-fix="logo-p1"')).toBeGreaterThan(-1);
-    expect(block).not.toContain('<details><summary><b>');
-    const list = between(html, 'fix-list', 'by-kind');
+  it('leaves a problem that fails the run to the list of fixes, which says how far it reaches, and does not tell it again', () => {
+    const html = overviewOf(siteReport(PAGES, [...everywhere, brokenPage]));
+    const list = between(html, 'fix-list', 'details');
+    expect(list).toContain('data-fix="logo-p1"');
     expect(list).toContain('href="#finding-clip-one"');
-    expect(list).not.toContain('#finding-logo-p1');
-    expect(textOf(list)).toContain('1 more is under Site-wide and platform above.');
+    expect(textOf(list)).toContain('1 problem on 31 pages');
+    expect(partsOf(html)).not.toContain('site-wide');
   });
 
-  it('never says all clear when the problems that fail the run are all in the group', () => {
-    const html = overviewOf(siteReport(PAGES, everywhere));
-    expect(partsOf(html)).not.toContain('all-clear');
-    expect(partsOf(html)).not.toContain('fix-list');
-    expect(partsOf(html)).toContain('site-wide');
+  it('never says all clear when the only problems are of every page', () => {
+    for (const findings of [everywhere, headers.map((f): Finding => ({ ...f, severity: 'medium' }))]) {
+      expect(partsOf(overviewOf(siteReport(PAGES, findings)))).not.toContain('all-clear');
+    }
   });
 
   it('takes no finding and no count of problems away', () => {
@@ -89,7 +85,7 @@ describe('failures, advice and missing coverage on the Overview', () => {
 
   it('counts the advice apart from the fixes of a run that fails', () => {
     const r = siteReport(routesUpTo(3), [brokenPage, advice, small]);
-    const said = textOf(between(overviewOf(r), 'advice', 'by-kind'));
+    const said = textOf(between(overviewOf(r), 'advice', 'details'));
     expect(said).toContain('Advice, which fails nothing: 1 should fix, 1 worth a look.');
     expect(partOf(overviewOf(r), 'advice')).toContain('href="#findings?level=should"');
   });

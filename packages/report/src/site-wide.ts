@@ -4,7 +4,7 @@
  */
 import { darkWords, ranChecks, type Finding, type Report, type Severity, type SiteWideEntry } from '@smokejumper/core';
 import type { FindingGroup } from './groups';
-import { titleFor } from './html/overview-fix';
+import { titleFor } from './html/fix-cards';
 
 /** The share of the checked pages, and the fewest of them, from which a problem counts as one of every page. */
 const PAGE_SHARE = 0.8;

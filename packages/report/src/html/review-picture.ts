@@ -87,7 +87,7 @@ function isDrawable({ box, size }: StoredReviewPlace): boolean {
  * alone, so the copy to send needs no file more; the link opens it whole. The height is given too: the copy loads a picture once it is
  * on screen, and one of no height yet would stand outside the part that is shown.
  */
-function markedFigure(picture: PagePicture, { box, size }: StoredReviewPlace, at: string): string {
+function markedFigure(picture: PagePicture, { box, size }: StoredReviewPlace, at: string, caption?: string): string {
   const width = Math.min(size.width, Math.max(box.width + 2 * ROOM, LEAST_WIDTH));
   const height = Math.min(size.height, clamp(box.height + 2 * ROOM, width * FLATTEST, width * TALLEST));
   const left = clamp(box.x + box.width / 2 - width / 2, 0, size.width - width);
@@ -96,7 +96,7 @@ function markedFigure(picture: PagePicture, { box, size }: StoredReviewPlace, at
   const where = `${picture.route} at ${picture.viewport} px`;
   const image = `<img loading="lazy" alt="${e(`Screenshot of ${where}, with a box round: ${at}`)}" src="${href}" style="width:${percent(size.width, width)};height:${percent(size.height, height)};left:${percent(-left, width)};top:${percent(-top, height)}">`;
   const mark = `<i style="left:${percent(box.x - left, width)};top:${percent(box.y - top, height)};width:${percent(box.width, width)};height:${percent(box.height, height)}"></i>`;
-  return `<figure><a class="marked" href="${href}" style="aspect-ratio:${Math.round(width)}/${Math.round(height)}">${image}${mark}</a><figcaption>${e(`${where}, ${picture.shows}. ${COPY.reviewPicture.marked(at)}`)}</figcaption></figure>`;
+  return `<figure><a class="marked" href="${href}" style="aspect-ratio:${Math.round(width)}/${Math.round(height)}">${image}${mark}</a><figcaption>${e(caption ?? `${where}, ${picture.shows}. ${COPY.reviewPicture.marked(at)}`)}</figcaption></figure>`;
 }
 
 /** The picture a place is in, when the page passes list it and the place can be drawn. */
@@ -110,6 +110,13 @@ function markedPicture(f: StoredReviewFinding, byName: ReadonlyMap<string, PageP
 export function shownPictures(f: StoredReviewFinding, byName: ReadonlyMap<string, PagePicture>): PagePicture[] {
   const marked = markedPicture(f, byName);
   return [...(marked === undefined ? [] : [marked]), ...namedPictures(f, byName).filter((picture) => picture !== marked)].slice(0, LISTED);
+}
+
+/** The one picture of a finding for a list: the part round its box, when the place was measured. A whole page with no mark is too small to read there, so it stays on Review. */
+export function leadReviewPicture(f: StoredReviewFinding, byName: ReadonlyMap<string, PagePicture>): string {
+  const marked = markedPicture(f, byName);
+  if (marked === undefined || f.place === undefined || f.at === undefined) return '';
+  return `<div class="pic">${markedFigure(marked, f.place, f.at, COPY.picture.screen(marked.viewport))}</div>`;
 }
 
 /** The pictures of one finding as markup; empty when its page has none. */

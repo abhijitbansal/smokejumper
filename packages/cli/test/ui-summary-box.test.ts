@@ -95,9 +95,9 @@ describe('renderSummaryBox', () => {
       '│   plus 1 user journey (1 failed)                         │',
       '│ Must fix 4   Should fix 2   1 suppressed, 1 baseline     │',
       '│ Fix first                                                │',
-      '│   1. [critical] a11y /cart@375,1280: Missing alt text    │',
-      '│   2. [high] overflow /shop@375: Text is clipped          │',
-      '│   3. [high] failed-requests /pay@375: Request failed     │',
+      '│   1. [high] overflow /shop@375: Text is clipped          │',
+      '│   2. [high] failed-requests /pay@375: Request failed     │',
+      '│   3. [critical] a11y /cart@375,1280: Missing alt text    │',
       '│   … and 1 more finding                                   │',
       '│ Slowest pages                                            │',
       '│   /cart@375  2.4s                                        │',
@@ -198,13 +198,14 @@ describe('renderSummaryBox', () => {
     });
 
     // one word, one number: the page and history count cards, so the box does too, and says what its own list counts
-    it('counts cards in Must fix and Should fix, and says that the rest of the list is findings', () => {
+    it('counts cards in Must fix and Should fix, and lists a card once with the number of its other findings', () => {
       const report = withGating(5);
       const one = { ...report, findings: report.findings.map((f) => ({ ...f, groupKey: 'b'.repeat(64) })) };
       const list = rows(renderSummaryBox({ report: one, reportPath: '/r/report.html' }, STYLE_60));
 
       expect(list).toContain('Must fix 1   Should fix 0   1 suppressed, 1 baseline');
-      expect(list).toContain('  … and 2 more findings');
+      expect(list).toContain('  1. [high] overflow /r1@375 and 4 more: Problem 1');
+      expect(list.filter((r) => /^  2\. |more finding/.test(r))).toEqual([]);
     });
 
     it('does not list a suppressed finding that gates, and does not count it', () => {

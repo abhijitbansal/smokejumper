@@ -6,10 +6,10 @@ import type { Finding } from '@smokejumper/core';
 import type { FindingGroup } from '../groups';
 
 /** Worst first: the page does not work; something is missing or cannot be reached; some visitors cannot use a control; the rest. */
-const BROKEN = 0;
-const MISSING = 1;
-const UNUSABLE = 2;
-const OTHER = 3;
+export const BROKEN = 0;
+export const MISSING = 1;
+export const UNUSABLE = 2;
+export const OTHER = 3;
 
 /**
  * A sideways scroll of fewer pixels than this is among the rest. It is `FARTHER_PX` of the overflow check
@@ -35,13 +35,25 @@ function overflowLoss(d: Record<string, unknown>): number {
   return isNumber(rightEdge) && isNumber(viewportWidth) && rightEdge - viewportWidth < FEW_PIXELS ? OTHER : MISSING;
 }
 
+/** The last two labels of a host: `www.shop.example` and `static.shop.example` are one site. Too wide for a suffix such as `co.uk`, which only leaves a problem where it was. */
+const siteOfHost = (host: string): string => (/^[\d.:[\]]+$/.test(host) ? host : host.split('.').slice(-2).join('.'));
+
+/** A script of another site that did not load: an analytics tag, most often, that a blocker or that site stopped. A picture of another site is seen missing. */
+function isOthersFile({ source, request, url }: Finding): boolean {
+  if (source !== 'failed-requests' || request?.resourceType !== 'script' || !URL.canParse(request.url) || !URL.canParse(url)) return false;
+  return siteOfHost(new URL(request.url).hostname) !== siteOfHost(new URL(url).hostname);
+}
+
+/** Whether all that a group says is that scripts of another site did not load. */
+export const isOthersScript = (g: FindingGroup): boolean => g.members.every(isOthersFile);
+
 /** By source; a source with no entry is among the rest. */
 const LOSS: Partial<Record<Finding['source'], (f: Finding) => number>> = {
   page: () => BROKEN,
   flow: () => BROKEN,
   console: (f) => (f.message.startsWith('Uncaught exception') ? BROKEN : OTHER),
   'broken-links': () => MISSING,
-  'failed-requests': () => MISSING,
+  'failed-requests': (f) => (isOthersFile(f) ? OTHER : MISSING),
   overflow: (f) => overflowLoss(f.details ?? {}),
   layout: (f) => (f.details?.ruleId === 'covered' ? MISSING : OTHER),
   a11y: (f) => (CONTROL_RULES.has(f.details?.ruleId) ? UNUSABLE : OTHER),

@@ -181,7 +181,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.4.0.**
 
-- **How this run was set up.** A block of the Overview, under the fix list, shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting with its value (or how many entries it has) and, when changed, its default, then the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
+- **How this run was set up.** A block of the Overview, in "Run details", shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting with its value (or how many entries it has) and, when changed, its default, then the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
 - **A card shows the page you filtered to.** Filter the Findings tab by a route, a screen size or a word, and each card shows that page's own message, pictures and files; "Also on" lists the others. Before, a card always showed the first page it was seen on.
 - **Ignore.** A button on each card collects findings you accept and writes the `smokejumper ignore` command to paste, for this page or everywhere, with your reason.
 - **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
@@ -189,7 +189,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 **New in 0.5.0.**
 
 - A card under "Fix these first" names the element and the amount, such as `button.next, 7 px past the edge at 375 px`. Findings that read the same are one card.
-- When an AI reviewed the pages, the Overview shows its three strongest suggestions under that list, marked advisory. A finding can say what a visitor loses.
+- When an AI reviewed the pages, the Overview shows its strongest suggestions in that list, marked AI. A finding can say what a visitor loses.
 - The Review tab folds its `low` findings under `Small things`.
 
 **New in 0.6.0.**
@@ -202,7 +202,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.7.0.**
 
-- The Overview starts with causes: "Site-wide and platform" holds the problems of most pages or of the server, with the likely owner and the pages. "Fix these first" no longer repeats them.
+- A problem of most pages or of the server is one row, with the likely owner and the pages. Those that cost a visitor nothing are in the closed "Site-wide and platform".
 - Beside the verdict stands how strong the gate was: pages checked of pages tried, approved specs, journeys, the judge and draft failures.
 - A missing header finding shows the headers the page did send, never the value of a cookie or a sign-in.
 

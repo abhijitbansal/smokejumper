@@ -1,5 +1,5 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, ciNote, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { cardCounts } from '@smokejumper/report';
+import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, ciNote, type PageResult, type Report } from '@smokejumper/core';
+import { cardCounts, mustFixOrder } from '@smokejumper/report';
 import { anomalyLine, redirectLines, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
@@ -62,7 +62,6 @@ function provenanceParts(report: Report): Part[][] {
   return lines;
 }
 
-const mustFix = (f: Finding): boolean => f.gating && f.status !== 'suppressed';
 const pageRan = (p: PageResult): boolean => p.kind === 'page' && ranChecks(p);
 
 /** One line of the box: every part is plain text cut together to `columns`, then toned, then padded with spaces to `columns`. */
@@ -166,16 +165,17 @@ function wordRows(text: string, inner: number): string[] {
   return rows;
 }
 
-/** The fixes that must be made first, as many as the box shows. */
+/** The fixes that must be made first, in the order of the report page, as many as the box shows. */
 function addFixes(report: SummaryReport, add: Add, style: Style): void {
-  const fixes = report.findings.filter(mustFix);
+  const fixes = mustFixOrder(report);
   if (fixes.length > 0) {
     add(['Fix first', 'bold']);
-    fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
-      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}: ${plainLine(f.message)}`]);
+    fixes.slice(0, SUMMARY_FIXES).forEach(({ first: f, findings }, i) => {
+      const others = findings > 1 ? ` and ${findings - 1} more` : '';
+      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}${others}: ${plainLine(f.message)}`]);
     });
-    // the list is of findings, not of the cards counted above it, so it says which of the two it counts
-    const rest = fixes.length - SUMMARY_FIXES;
+    // a row is one fix and may mend several findings; the rest are counted as findings, and say so
+    const rest = fixes.slice(SUMMARY_FIXES).reduce((sum, fix) => sum + fix.findings, 0);
     if (rest > 0) add([`  ${style.mode.unicode ? '…' : '...'} and ${plural(rest, 'more finding', 'more findings')}`]);
   }
 }

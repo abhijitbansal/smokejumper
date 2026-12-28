@@ -154,6 +154,8 @@ export const COPY = {
   /** The one sentence of the verdict. `unit` is `URL` for a crawl of one pattern route. */
   verdict: {
     word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
+    /** In place of "Passed" where a journey of a draft spec failed. */
+    wordDrafts: 'A draft failed',
     passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
     passRedirected: (routes: number) => `Nothing to fix: ${redirectCount(routes)}, and no page was checked.`,
     /** An incomplete run that ran out of budget: how much was checked. The causes follow in `incompleteBecause`; a crash has `crashed`. */
@@ -210,12 +212,20 @@ export const COPY = {
     /** Before the first pages in `summary.md`; on the page they are under the line of how far the row reaches. */
     pages: 'Pages',
     morePages: (n: number) => `and ${n} more`,
-    fold: (n: number) => `${n} more that fail nothing`,
   },
   overview: {
     fixTitle: 'Fix these first',
-    fixTitleSuggestions: 'Suggestions',
+    fixTitleSuggestions: 'Worth fixing first',
     fixRest: (n: number) => `Show ${n} more on Findings`,
+    aiRest: (n: number) => `Show ${n} more from the AI review`,
+    andMorePages: (n: number) => `and ${plural(n, 'more page')}`,
+    polishTitle: 'Small polish',
+    polishCount: (n: number) => `${plural(n, 'small thing')} the AI review saw; ${n === 1 ? 'it stops' : 'none stops'} ${n === 1 ? 'no visitor' : 'a visitor'}`,
+    polishEverywhere: 'On several pages',
+    polishLink: 'Read them in full on Review',
+    detailsTitle: 'Run details',
+    detailsHold: (warnings: number) => `how this run was set up, the counts by kind and by route${warnings === 0 ? '' : `, ${plural(warnings, 'warning')}`}`,
+    moreAlikeWarnings: (n: number) => `and ${n} more like it`,
     /** Beside the heading of the fix list: how many problems (groups) its cards stand for, of how many there are (D447). */
     fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
     /** Under a card of several groups, and the link to each of them; its route follows the words. */
@@ -225,9 +235,8 @@ export const COPY = {
     andMore: (n: number) => `and ${n} more`,
     /** After the address of a card of failed requests of one host: how many other addresses it stands for. */
     moreFromHost: (n: number) => `and ${n} more from this host`,
-    /** The strongest suggestions of the AI review, under the fix list (D448). */
-    aiSuggestTitle: 'AI suggestions (advisory)',
-    aiSuggestMark: (severity: string, confidence: string) => `${severity} importance · ${confidence} confidence`,
+    /** After the AI badge of a finding of the AI review in the list of fixes (D448). */
+    aiSuggestMark: (severity: string, confidence: string) => `suggestion, ${severity} importance · ${confidence} confidence`,
     /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
     whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',
@@ -266,8 +275,6 @@ export const COPY = {
     secretLink: 'See where',
     secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
     limitsTitle: 'Not covered by this run',
-    /** Beside a fix list: how many problems of its level stand in the group above and are not told again. */
-    underSite: (n: number) => `${n} more ${n === 1 ? 'is' : 'are'} under Site-wide and platform above.`,
     /** On a failing run, what was found and fails nothing, apart from the fixes. */
     advice: (should: number, look: number) =>
       `Advice, which fails nothing: ${[should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : ''].filter((part) => part !== '').join(', ')}.`,
@@ -825,15 +832,14 @@ export const COPY = {
   /** The "i" hint under the heading of each panel. */
   hint: {
     label: 'About this section',
-    fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
-    fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
+    fix: 'What costs a visitor most comes first. Each says where it is and what to do. Only a Must fix fails the run; what is marked AI is a suggestion of a model.',
+    fixSuggest: 'Nothing fails the run. What costs a visitor most comes first; what is marked AI is a suggestion of a model.',
     site: 'Problems that one change can mend on many pages, or that the server causes. Each is also on Findings.',
     kind: 'The problems counted by kind, so you see where trouble clusters. A problem on three routes counts once here, as in the header. Each row opens Findings.',
     route: 'The routes with the most problems. A problem on three routes counts once on each of the three. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
     aiSummary: 'An AI agent wrote these lines after it read the report. They can be wrong, and they do not change pass or fail. The numbers and links behind each line come from the report.',
-    aiSuggest: 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
     details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',

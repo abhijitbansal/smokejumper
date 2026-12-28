@@ -7,7 +7,7 @@ import type { FindingGroup } from '../groups';
 import { cutText, escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { titleFor } from './overview-fix';
+import { titleFor } from './fix-cards';
 import { panel } from './parts';
 
 /** The findings a bullet links to, and the most characters of the name of one. */

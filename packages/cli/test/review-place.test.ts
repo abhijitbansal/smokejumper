@@ -86,7 +86,8 @@ describe('review --ingest and the place of a finding', () => {
       { picture: SCREEN, box: box(20, 100), size: { width: 375, height: 812 } },
       { picture: 'screenshots/pricing@375-part2.png', box: box(30, 300), size: { width: 375, height: 1200 } },
     ]);
-    expect(html.match(/class="marked"/g)).toHaveLength(2);
+    // once on Review and once in the list of fixes
+    expect(html.match(/class="marked"/g)).toHaveLength(4);
   });
 
   it('takes the picture the finding names when that one shows it', async () => {

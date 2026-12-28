@@ -26,3 +26,17 @@ export function escapeMarkdown(text: string): string {
     .replace(/www\./gi, (m) => `${m}\u200B`)
     .replace(/#(?=\d)/g, '#\u200B');
 }
+
+/**
+ * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
+ * literal there, so no escaping; the fence is one backtick longer than the longest run of
+ * backticks in the text, which keeps the text from ending the span. An empty text becomes one space: two bare
+ * backticks are an unclosed fence that could pair with a later fence and pull the text between them out of its span.
+ */
+export function codeSpan(text: string): string {
+  if (text === '') return '` `';
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  if (longestRun === 0) return `\`${text}\``;
+  const fence = '`'.repeat(longestRun + 1);
+  return `${fence} ${text} ${fence}`;
+}

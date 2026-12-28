@@ -506,7 +506,10 @@ ${COMPARE_PART}
   // The settings of the run are in a closed expander of the Overview. An address that names it (#run-setup) opens the tab, as for
   // any element, and this opens the expander.
   function openSetupFromAddress() {
-    if (setupFold && location.hash === '#run-setup') setupFold.open = true;
+    if (!setupFold || location.hash !== '#run-setup') return;
+    setupFold.open = true;
+    var around = setupFold.parentElement ? setupFold.parentElement.closest('details') : null;
+    if (around) around.open = true;
   }
 
   function bindAddress() {

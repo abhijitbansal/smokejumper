@@ -152,8 +152,8 @@ describe('the order inside one class', () => {
 
   it('changes no count and no level', () => {
     const html = fixList(ctxOf(report([a11y('name', 'link-name'), scripted('boom', 'Uncaught exception: x'), finding({ id: 'soft', gating: false })])));
-    expect(dataValues(html, 'level')).toEqual(['must', 'must']);
-    expect(textOf(html)).toContain('Fix these first 2');
+    expect(dataValues(html, 'level')).toEqual(['must', 'must', 'should']);
+    expect(textOf(html)).toContain('Fix these first 3');
   });
 
   const kinds = [a11y('a', 'link-name'), scripted('b', 'Uncaught exception: x'), sideways('c', 3), sideways('d', 90), at('e', { source: 'broken-links' }), failedRequest('f', '/api/cart'), scripted('g', 'console.error: /api/cart gone')];

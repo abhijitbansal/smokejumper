@@ -113,7 +113,7 @@ describe('review --ingest', () => {
     }
     const summaryOf = (dir: string) => readFile(join(dir, 'summary.md'), 'utf8');
 
-    it('a full ingest splices the line after the summary sentence and changes no other byte', async () => {
+    it('a full ingest splices the line after the summary sentence, adds the finding to the list of fixes and changes no other byte', async () => {
       const { cwd, dir, summary } = await packedWithSummary();
       expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))])).code).toBe(0);
       const after = await summaryOf(dir);
@@ -122,7 +122,8 @@ describe('review --ingest', () => {
       const head = summary.split('\n\n').slice(0, 2).join('\n\n');
       expect(head).toMatch(/^<!-- smokejumper:report -->\n## smokejumper: FAIL\n\n\*\*1 problem must be fixed \(5 findings\)\.\*\* .*7 findings \(5 new, 1 baseline, 1 suppressed\)/);
       expect(after.startsWith(`${head}\n\n${REVIEW_START}\n`)).toBe(true);
-      expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '')).toBe(summary);
+      expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '').replace(/\n2\. \*\*[^\n]*AI suggestion[^\n]*/, '')).toBe(summary);
+      expect(after).toMatch(/\n2\. \*\*[^\n]*AI suggestion/);
     });
 
     it('a second ingest replaces the line, so the file holds one block', async () => {

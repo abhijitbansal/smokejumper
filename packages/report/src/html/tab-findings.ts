@@ -16,7 +16,7 @@ import { dataBlock } from './embed';
 import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
 import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedMembers, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
 import { levelChip, panel } from './parts';
-import { ruleOf as copyRuleOf } from './overview-fix';
+import { ruleOf as copyRuleOf } from './fix-cards';
 
 /** One member of a row of several, as the script chooses and writes it. */
 export interface FindingRowMember {

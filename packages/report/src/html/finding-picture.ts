@@ -50,6 +50,12 @@ function figure(route: string, shown: Shown, sized: boolean): string {
 const folded = (route: string, shown: Shown, label: string, sized: boolean): string =>
   `<details class="shot"><summary>${e(label)}</summary>${figure(route, shown, sized)}</details>`;
 
+/** The one picture of a finding for a list: its own, with the marks. A screenshot of its page alone shows nothing about it, so it stays on Findings. */
+export function leadPicture(f: Finding): string {
+  const [first] = markedOf(f);
+  return first === undefined ? '' : `<div class="pic">${figure(f.route, first, false)}</div>`;
+}
+
 /**
  * The pictures of one finding: the narrowest width first, the others one click away. `shots` are the screenshots of the page at
  * each size of the finding, narrowest first, shown when the finding has no picture of its own: the size filter puts the picture of

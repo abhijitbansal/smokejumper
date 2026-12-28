@@ -6,7 +6,7 @@ import { MAX_SUMMARY_BULLETS, MAX_SUMMARY_TEXT, type Report, type ReviewFinding,
 import { levelOf } from './classify';
 import { cutText } from './escape';
 import { COPY } from './html/copy';
-import { titleFor } from './html/overview-fix';
+import { titleFor } from './html/fix-cards';
 import { groupFindings, type FindingGroup } from './groups';
 import { visible } from './html/shown';
 import { escapeMarkdown, oneLine } from './markdown-text';

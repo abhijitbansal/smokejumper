@@ -393,7 +393,7 @@ export const compare = {
     setup: {
       since: '0.4.0',
       title: 'How this run was set up',
-      lead: 'On the Overview of report.html, under the fix list, a block shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting, the changed ones first with their default, then the flags of the command and the names of the environment variables that changed the run. It also has the commit, the branch and up to 30 uncommitted files with their status.',
+      lead: 'On the Overview of report.html, under Run details, a block shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting, the changed ones first with their default, then the flags of the command and the names of the environment variables that changed the run. It also has the commit, the branch and up to 30 uncommitted files with their status.',
       stored: 'It is written when the run happens, so a report drawn again later shows the setup of that day.',
       secrets: 'The values of headers, credentials and keys are never stored. File names are in report.json, --json and the shareable page, and not in summary.md or the pull request comment.',
     },
