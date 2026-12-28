@@ -190,6 +190,7 @@ Built-in ignores:
 - `ResizeObserver loop` messages.
 - Messages from browser extensions (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`).
 - The opaque cross-origin `Script error.`.
+- What the browser prints when it refuses a permission to an embedded third party: `requestStorageAccess: Permission denied.` (also `requestStorageAccessFor`, and `Must be handling a user gesture to use.`), and a `Permissions policy violation:` message at an address of another site. The browser's own message has no argument, so the same words that your app writes with `console.error` are reported, and so is a policy violation at an address of your own site.
 
 Suppress with message patterns in `checks.console.ignore`. A pattern covers only the texts it matches: digits are folded out of a finding's identity, so two texts that differ only in digits are one finding, and it stays open, and shows the other text, while one of them is not matched.
 
