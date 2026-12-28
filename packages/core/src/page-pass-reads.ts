@@ -9,7 +9,7 @@ import { destructiveRoute, maskPath } from './destructive-paths';
 import { addressPaths, isHashPage, routeOfUrl } from './hash-page';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
-import { findScroller, FULL_PAGE_MAX_HEIGHT, hiddenIn, scrollThrough, sliceHeightOf, takeScrollerSlices, takeSlices, type Slices } from './page-slices';
+import { drawSkipped, findScroller, FULL_PAGE_MAX_HEIGHT, hiddenIn, scrollThrough, sliceHeightOf, takeScrollerSlices, takeSlices, undraw, type Slices } from './page-slices';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
@@ -203,6 +203,8 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   if (st.stalled) return { screenshotFull, screenshotParts: taken.parts, frozenLog };
   const scrolledAway = movedTo(before, st.page.url());
   if (scrolledAway !== undefined) return dropMoved(st, scrolledAway, [], frozenLog);
+  const drawn = await drawSkipped(st);
+  if (st.stalled) return { screenshotFull, screenshotParts: taken.parts, frozenLog };
   try {
     const shown = await takeWholePage(st, fullRel);
     screenshotFull = fullRel;
@@ -213,6 +215,8 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the size of the page');
     else if (!st.stalled) st.warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+  } finally {
+    await undraw(st, drawn);
   }
   // again after the last picture: a timer, or a scroll of the slices, may have moved the page on while they were taken
   const away = movedTo(before, st.page.url());

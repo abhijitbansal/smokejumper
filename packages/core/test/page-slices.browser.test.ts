@@ -512,6 +512,38 @@ describe('the full-page picture and its slices', () => {
       expect(topLeft(join(runDir, 'screenshots/test@1440-part7.png'))).toEqual(RED);
     });
 
+    // the browser leaves such a block undrawn while it is out of view, and a picture of the whole page has it out of view
+    it.each([
+      ['by its class', '', '.skip{content-visibility:auto;contain-intrinsic-size:auto 200px}'],
+      ['by its own style', 'style="content-visibility:auto !important;contain-intrinsic-size:auto 200px"', ''],
+    ])('is in the full picture and its slice when the page draws it only in view, %s', async (_name, own, style) => {
+      const { result, runDir } = await pass(page(`${block(5600)}<section class="skip" ${own}>${box('')}</section>${block(3000)}`, style));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(RED);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual(RED);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('leaves a page that draws in view only as it was, once the pictures are taken', async () => {
+      let after: unknown;
+      const read: PagePassInput['onContext'] = async (context) => {
+        await blockNonLoopback(context);
+        const close = context.close.bind(context);
+        context.close = async (options) => {
+          after = await context.pages()[0]?.evaluate(() => ['a', 'b'].map((id) => document.getElementById(id)?.getAttribute('style')));
+          return close(options);
+        };
+      };
+      const sections = `<section id="a" class="skip">${box('')}</section><section id="b" style="content-visibility: auto !important; color: red;">${box('')}</section>${block(3000)}`;
+      const { result } = await pass(page(sections, '.skip{content-visibility:auto}'), { onContext: read });
+      expect(result.warnings).toEqual([]);
+      expect(after).toEqual([null, 'content-visibility: auto !important; color: red;']);
+    });
+
+    it('stays out of the pictures when the page hides it with the same property', async () => {
+      const { result, runDir } = await pass(page(`${block(5600)}<section style="content-visibility:hidden;height:200px">${box('')}</section>${block(3000)}`));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(WHITE);
+    });
+
     it('stays blank in the pictures when the page never shows it', async () => {
       const { result, runDir } = await pass(page(`${block(5600)}${box('never')}${block(200)}`, '.never{opacity:0}'));
       expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(WHITE);

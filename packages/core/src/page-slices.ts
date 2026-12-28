@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { ElementHandle, Frame } from 'playwright';
+import type { ElementHandle, Frame, JSHandle } from 'playwright';
 import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
 
@@ -180,6 +180,55 @@ async function backToTop(st: PagePassState, box: Scroller): Promise<void> {
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the scroll before the full-page picture');
     else if (!st.stalled) st.warnings.push(`could not scroll back to the top: ${firstLineOf(e)}`);
+  }
+}
+
+/** The elements `drawSkipped` changed, with the value and the priority of their own style before it. */
+type Drawn = JSHandle<Array<[HTMLElement, string, string]>>;
+
+/**
+ * Has the browser draw what `content-visibility: auto` leaves out while it is out of view: in a picture of the whole page
+ * nearly everything is, and the reader saw empty boxes. What the page hides with `hidden` stays hidden. Gives back what
+ * `undraw` needs, and nothing when the page could not be asked: its pictures are then taken as it is.
+ */
+export async function drawSkipped(st: PagePassState): Promise<Drawn | undefined> {
+  try {
+    return await bounded(
+      st.page.evaluateHandle(() => {
+        const changed: Array<[HTMLElement, string, string]> = [];
+        for (const node of document.querySelectorAll<HTMLElement>('body, body *')) {
+          if (node.style === undefined || getComputedStyle(node).contentVisibility !== 'auto') continue;
+          changed.push([node, node.style.getPropertyValue('content-visibility'), node.style.getPropertyPriority('content-visibility')]);
+          node.style.setProperty('content-visibility', 'visible', 'important');
+        }
+        return changed;
+      }),
+      st.readMs,
+    );
+  } catch (e) {
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
+    else if (!st.stalled) st.warnings.push(`what the page draws only in view may be blank in its full-page picture: ${firstLineOf(e)}`);
+    return undefined;
+  }
+}
+
+/** Gives the elements their own style back, so that what is read later finds the page as it was. */
+export async function undraw(st: PagePassState, drawn: Drawn | undefined): Promise<void> {
+  if (drawn === undefined || st.stalled) return;
+  try {
+    await bounded(
+      drawn.evaluate((changed) => {
+        for (const [node, value, priority] of changed) {
+          if (value === '') node.style.removeProperty('content-visibility');
+          else node.style.setProperty('content-visibility', value, priority);
+          if (node.getAttribute('style') === '') node.removeAttribute('style');
+        }
+      }),
+      st.readMs,
+    );
+  } catch (e) {
+    // a page that moved on has none of these elements any more; the caller says where it went
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
   }
 }
 
