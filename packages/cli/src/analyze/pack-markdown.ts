@@ -163,6 +163,8 @@ function introLines(pack: AnalysisPack, detail: Detail): string[] {
     '',
     ...ANOMALY_KINDS.filter((kind): kind is keyof typeof LOOK_FOR => kind !== 'other').map((kind) => `- \`${kind}\`: ${LOOK_FOR[kind]}`),
     '',
+    'The flags compare a page with the median of the run, so what every page does is not flagged: read the request logs of one page for what each visit loads anyway, such as tag scripts of other sites, or one document or file loaded twice.',
+    '',
     '## Answer',
     '',
     `Write one JSON file to \`${plainLine(pack.answerPath)}\`. Its shape is the JSON Schema in \`${plainLine(schema)}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`anomalies\` (at most 100; \`[]\` is valid). Unknown keys are rejected. One anomaly:`,
@@ -328,12 +330,12 @@ function saidBy(group: readonly PackFlag[], stats: AnalysisStats, detail: Detail
   return { shown: widest, words: words.join('; ') };
 }
 
-/** The groups that say one thing of one call or kind on several routes: one cause, so one line that names the routes. */
+/** The groups that say one thing of one call or kind on several routes: one cause, so one line that names the routes. What the other sites are asked stays one line a flag. */
 function causeGroups(groups: readonly PackFlag[][], stats: AnalysisStats, detail: Detail): PackFlag[][][] {
   const causes = new Map<string, PackFlag[][]>();
   for (const [i, group] of groups.entries()) {
     const [first] = group as [PackFlag];
-    const key = first.thirdParty === true || first.endpoint === undefined ? String(i) : [first.kind, first.endpoint, widthsOf(group), saidBy(group, stats, detail).words, ttfbWords(first)].join('\n');
+    const key = first.thirdParty === true ? String(i) : [first.kind, first.endpoint ?? '', widthsOf(group), saidBy(group, stats, detail).words, ttfbWords(first)].join('\n');
     causes.set(key, [...(causes.get(key) ?? []), group]);
   }
   return [...causes.values()];

@@ -78,8 +78,9 @@ describe('the analysis pack of a large run (12 routes at 4 widths)', () => {
     expect(run.stats.flags.filter((flag) => flag.kind === 'endpoint-new' || flag.kind === 'endpoint-gone')).toEqual([]);
   });
 
-  it('names every flag id', () => {
-    const named = new Set(run.md.match(/\bF\d+\b/g));
+  it('names every flag id, alone or in a run such as "F9 to F12"', () => {
+    const inRuns = [...run.md.matchAll(/\bF(\d+) to F(\d+)\b/g)].flatMap(([, from, to]) => Array.from({ length: Number(to) - Number(from) + 1 }, (_, i) => `F${Number(from) + i}`));
+    const named = new Set([...(run.md.match(/\bF\d+\b/g) ?? []), ...inRuns]);
     expect(run.stats.flags.map((flag) => flag.id).filter((id) => !named.has(id))).toEqual([]);
   });
 
