@@ -96,7 +96,7 @@ export const gate = {
   id: 'gate',
   kicker: 'The deterministic core',
   title: { a: 'No model in the ', em: 'verdict', b: '.' } satisfies Head,
-  body: 'smokejumper uses a model only for cache misses and advisory judgments, and never to decide pass or fail. These are the code checks it runs on every page.',
+  body: 'smokejumper uses a model only for cache misses and advisory judgments, and never to decide pass or fail. These nine code checks look at every page; four more, below, only advise.',
   columns: { check: 'Check', finds: 'What it finds', gates: 'Fails the build' },
   checks: [
     { id: 'overflow', finds: 'Content cut off or scrolling sideways at one of the widths', gates: 'yes', kind: 'gate' },
@@ -126,11 +126,19 @@ export const gate = {
       body: 'It maps a git diff to the pages it touches and runs only those.',
       command: 'npx smokejumper run --changed --base origin/main',
     },
+    {
+      title: 'On every pull request',
+      body: 'New in 0.7: one command writes the GitHub workflow. The result comes as one comment, and AI is off unless you turn it on.',
+      command: 'npx smokejumper init --ci',
+    },
   ],
   facts: [
     { title: 'Made for agents', body: 'A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read report.json, fix and rerun. Nothing prompts.' },
     { title: 'Evidence, redacted', body: 'report.html links each finding to its screenshot, trace and requests. Known secret shapes are masked.' },
     { title: 'Works behind a login', body: 'auth from-chrome copies the sign-in of your running Chrome; auth login opens a window instead.' },
+    { title: 'Four more that advise', body: 'New in 0.7: content (text such as undefined), page-basics (a missing title or description), outside-links (dead links to other sites) and keyboard. Any check can be switched off.' },
+    { title: 'Redirects you expect', body: 'New in 0.7: redirectsTo in a spec says where a page should send a visitor. A page that lands elsewhere fails.' },
+    { title: 'Light and dark', body: 'New in 0.7: colorSchemes: [light, dark] in the config checks dark mode too, at the smallest and the largest screen.' },
   ],
 } as const;
 
@@ -155,7 +163,7 @@ export const review = {
     },
     {
       title: 'Screenshots, judged',
-      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named.',
+      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named. Your own wishes, in plain words (review.instructions), are judged too.',
       aside: 'The report says whether the review ran and what it covered.',
     },
   ],
@@ -188,7 +196,7 @@ export const report = {
   categoriesLabel: 'Sorted into',
   categories: ['Accessibility', 'Layout', 'Errors', 'Network', 'Links', 'Performance', 'Security', 'Could not be checked'],
   cards: [
-    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
+    { capture: 'report-overview', title: 'Overview', body: 'The verdict and how much was checked, then site-wide causes, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
     { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
@@ -649,8 +657,8 @@ export const captures: Record<CaptureId, Capture> = {
   'report-overview': {
     id: 'report-overview',
     ratio: 1.6,
-    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes, each with the element and the amount: a table 541 px past the edge at 375 px on /compare, and a product card with 53 px cut off on /products.',
-    shows: 'The Overview tab of a failing run of the fixture shop: the verdict, the line that names the file to send, the four-level legend, the first fixes.',
+    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the button that opens the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored), how much was checked (46 of 46 pages, no specs), the folded group of 8 site-wide and platform problems, and the first fixes: a missing picture seen on 5 routes, and a table 541 px past the edge at 375 px on /compare.',
+    shows: 'The Overview tab of a failing run of the fixture shop: the verdict and how much was checked, the file to send, the four-level legend, the site-wide group, the first fixes.',
     src: './captures/report-overview.png',
   },
   'report-routes': {
