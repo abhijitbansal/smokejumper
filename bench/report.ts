@@ -22,8 +22,18 @@ export interface Report {
   pages: Array<{ route?: string; incomplete?: unknown; status?: number; metrics?: { loadMs?: number } }>;
   summary?: { exitCode?: number };
   stats?: { exitCode?: number };
-  review?: { findings?: AgentRow[] };
+  review?: { findings?: AgentRow[]; ideas?: unknown };
   analysis?: { anomalies?: AgentRow[] };
+}
+
+/**
+ * The usability ideas of the AI review: no findings, judged apart (D554). The one place that knows their shape, which may
+ * still change; a report that holds them in another shape stops the lay-out.
+ */
+export function ideasOf(report: Report): AgentRow[] {
+  const ideas = report.review?.ideas ?? [];
+  if (!Array.isArray(ideas) || ideas.some((idea) => typeof idea?.title !== 'string')) throw new Error('the usability ideas of a report are a list, each with a title');
+  return (ideas as AgentRow[]).map(({ title, page, evidence, suggestion }) => ({ title, page, evidence, suggestion }));
 }
 
 /** Group key to its findings, in file order. One group is one problem. */

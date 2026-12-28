@@ -1,6 +1,6 @@
 # The benchmark
 
-Every release of smokejumper is scored the same way: by `RUBRIC.md` (what counts) and `PROTOCOL.md` (how). Read both first. This page gives the steps. Nobody writes a new rubric for a release.
+Every release of smokejumper is scored the same way: by `RUBRIC.md` (what counts) and `PROTOCOL.md` (how). Rubric 1 is the headline; rubric 2 differs in part 6 only and stands beside it for both builds (D554). Read both files first. This page gives the steps. Nobody writes a new rubric for a release.
 
 The scripts are here, and everything about the sites is in a private folder outside the repository: their names, their faults, the blind lists, the labels and the keys. Nothing of it goes into this repository, into a commit message or into a pull request (D450). The scripts refuse a private folder that lies inside any git repository.
 
@@ -31,6 +31,7 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 - `hide`: further words that would tell a reviewer the build, such as the name of a script that the notes of the build before mention, or the path of the skill copies. The folders named here are hidden without it.
 - `lists`: the frozen blind lists, `<site>-A.md` and `<site>-B.md`, with their seal `<lists>.sha256` beside the folder.
 - `ledger`: the labels of all earlier sittings. `ledger` writes the next one and its seal `<file>.sha256`.
+- `smallCheck`: `true` for a small check (below). Left out for a scoring.
 
 ## Steps
 
@@ -42,14 +43,47 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 4. **Site agents, stage 1.** One per site and one per repeat, with the start prompt below. Read their drafts when their last message is there: they may only read. Then `node bench/bench.ts accept P <site> after` (`after2` for a repeat). After a crash call it again.
 5. **Site agents, stage 2.** The message below, to the same agent. An agent with nothing to note leaves no `friction.md`: put an empty one there.
 6. **Freeze.** `node bench/bench.ts freeze P before`, which checks the older build against its earlier seal (`frozen`; it says so when none is named), and `node bench/bench.ts freeze P after`. From here on neither the runs nor `scoring.json` may change, and `tool` runs nothing more in them.
-7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. The summary of a report and the files packed in a copy for sharing are taken out. A setup note that quotes a message about `summary[...]` tells that one build writes a summary: reword such a note in `friction.md` before the freeze. Look at one report and at ten setup notes yourself all the same.
+7. **Lay out.** `node bench/bench.ts layout P`. It writes `review/` for the reviewers, with `steps.json` (the ten steps of rubric 2), and `lead/` for you, seals both, and stops when anything a reviewer reads still names a build. The summary of a report and the files packed in a copy for sharing are taken out. A setup note that quotes a message about `summary[...]` tells that one build writes a summary: reword such a note in `friction.md` before the freeze. Look at one report and at ten setup notes yourself all the same.
 8. **What the sites have fixed.** One reader (Opus, medium) with `briefs/gone-reader.md`, `P/review` as R and the runs of the new build. The file is `P/lead/gone/gone.json`, `[]` when nothing is gone. Seal it before the labels: `node bench/bench.ts seal P gone`.
-9. **Reviewers.** Two at the same time, with the reviewer prompt below. `node bench/bench.ts check P A` says what is missing in a file; send that back to the reviewer and change nothing yourself.
+9. **Reviewers.** Two at the same time, with the reviewer prompt below. `node bench/bench.ts check P A` says what is missing in a file, a step of an obstacle or the label of an idea included; send that back to the reviewer and change nothing yourself.
 10. **Seal, then show the summary.** `node bench/bench.ts seal P A` and `node bench/bench.ts seal P B`. `layout` says whether a build writes a summary on top of its report. It is taken out of `review/`, so the reviewers must not have seen it until now. Then `node bench/bench.ts show P`, the message below to the same two reviewers, `check` as before, and `node bench/bench.ts seal P shown-A` and `node bench/bench.ts seal P shown-B`.
-11. **Score.** `node bench/bench.ts score P`. It refuses while the second answers are missing, and prints them beside the score. The figures are also in `P/lead/figures.json`.
+11. **Score.** `node bench/bench.ts score P`. It refuses while the second answers are missing, and prints them beside the score, with rubric 2 and the usability ideas. The figures are also in `P/lead/figures.json`. When a step of rubric 2 has no command in a log, it names the agent and the step, gives that build no figure of rubric 2 and ends with 1; rubric 1 is printed all the same.
 12. **Settle.** Fill in the settlement. Then `node bench/bench.ts ledger P <new file>` for the next scoring, and keep the runs, with pictures and report pages, because the next scoring judges this build again.
 
 The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`. When a link answered 429 in the crawl, `pack` stops: write `"crawlOnly": true` beside the site. It gets no further request, its agent does stage 1 without PACK and drafts nothing, and its crawl is judged alone.
+
+## Part 6 of rubric 2
+
+Ten steps, one point each, times the share of the site agents of a build, repeats included, that did the step without trouble (`PROTOCOL.md`, D554). Both reviewers speak against a step alike, so there is one figure a build and not one a reviewer. Without trouble means both:
+
+- the first command of the step in `commands.log` of the agent's folder ended with 0 (a crawl and a run also with 1);
+- no reviewer names, in a note of that agent, an obstacle of weight 3 at that step (`step` in `setup.json`).
+
+| Step (`id`) | Its command in the log |
+|---|---|
+| crawl (`crawl`) | `crawl` |
+| spec pack (`spec-pack`) | `plan --pack` |
+| review pack (`review-pack`) | `review` of the crawl, without `--ingest` |
+| review attached (`review-attached`) | `review --ingest` of the crawl |
+| analysis pack (`analysis-pack`) | `analyze`, without `--ingest` |
+| analysis attached (`analysis-attached`) | `analyze --ingest` |
+| drafts taken in (`drafts`) | `plan --ingest` |
+| journeys run (`journeys`) | `run` |
+| review pack of the journeys (`journeys-review-pack`) | `review` of the journeys, without `--ingest` |
+| review of the journeys attached (`journeys-review-attached`) | `review --ingest` of the journeys |
+
+- Not counted: a call with `--check` or `--help`, `review --not-run`, `analyze --print`, and every other command (`spec`, `report`, `runs`, `compare`, `history`).
+- The run of a review is the one it names: by its folder, its name (`full`, `specrun`) or its id, in the run or in an answer file. A review that names none means the newest run at that time: the journeys once `run` has ended well, else the crawl.
+- A repeat starts from a copy of the crawl and the spec pack of its site, so those two steps are read from the log of the site.
+- A sitting that was laid out without `review/steps.json` asked its reviewers for no step: it has no figure of rubric 2.
+
+## Usability ideas
+
+A review may hold `ideas`, each with a title, a page, evidence and a suggestion. They are no findings: they find nothing for part 2 and are no AI item of part 3. `layout` puts them into `pool.json` under `idea` with the ids I001 and on, the reviewers label them real, trivial or false, and `score` prints the share that is real for each build that has some. `ideasOf` in `report.ts` is the one place that reads them from a report. The unseen sites do not judge them.
+
+## Small check
+
+Before the full scoring (`PROTOCOL.md`, D554): the nine crawls of the new build without agents, then three sites and two reviewers, with the build before from its frozen answers. It has a private folder of its own, with a `scoring.json` of three sites and `"smallCheck": true`; the steps and commands are the same. Its reviewers do not sit in the full scoring. `score` says that it proves no gain, and `ledger` is refused.
 
 ## Prompts
 
@@ -88,6 +122,7 @@ For the unseen sites there is only `BRIEF.md`.
 | `layout.ts`, `pool.ts`, `hide.ts` | what the reviewers get |
 | `shown.ts` | part 4 again, with the summary of the report shown |
 | `labels.ts`, `material.ts` | checks of the files of a reviewer, and reading a sealed sitting |
+| `steps.ts` | part 6 of rubric 2: which line of a log is which step |
 | `report.ts`, `score.ts`, `figures.ts`, `numbers.ts`, `print.ts` | the figures |
 | `unseen.ts` | the unseen sites |
 

@@ -2,6 +2,7 @@ import { REVIEWERS, type Role } from './config.ts';
 import { verdictOf, type BuildFigures, type Figures } from './figures.ts';
 import { fixed } from './numbers.ts';
 import type { Share, Tally } from './score.ts';
+import { STEPS, type StepsScore } from './steps.ts';
 
 /** The figures as Markdown, ready for `SETTLEMENT.md`. */
 
@@ -14,13 +15,49 @@ const share = ([hits, of]: Share): string => `${hits}/${of}`;
 const tally = (t: Tally): string => `${t.real} real, ${t.trivial} trivial, ${t.false} false`;
 const list = (values: readonly number[]): string => values.map((v) => fixed(v, 1)).join(', ');
 
-export function printed(figures: Figures, goneCount: number): string {
+const SMALL_CHECK = '**A small check, not a score: it proves no gain.** It may stop or narrow a change, and its labels never enter the ledger (D554).';
+
+/** Part 6 of rubric 2 and its totals, then the ten steps: how many site agents did each without trouble. */
+function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildFigures) => string) => string[]): string[] {
+  const figure = (take: (rubric2: NonNullable<BuildFigures['rubric2']>) => string): string[] => cells((b) => (b.rubric2 === undefined ? 'no figure' : take(b.rubric2)));
+  const share = (role: Role, i: number): string => `${steps[role].steps[i]!.passed}/${steps[role].steps[i]!.of}`;
+  return [
+    '## Rubric 2, beside the score',
+    '',
+    'Rubric 1 above is the headline. Rubric 2 has its parts 1 to 5 and another part 6: ten setup steps, one point each, times the share of the site agents that did the step without trouble.',
+    '',
+    '| | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    row('part 6 of rubric 2 (10)', figure((r) => fixed(r.points, 1))),
+    row('total of rubric 2, every row counts', figure((r) => r.every)),
+    row('total of rubric 2, a repeat counts as trivial', figure((r) => r.once)),
+    '',
+    '| Step, agents without trouble | before | after |',
+    '|---|---|---|',
+    ...STEPS.map(({ name }, i) => row(name, [share('before', i), share('after', i)])),
+    '',
+  ];
+}
+
+/** A line for each build that gave usability ideas, and none for one that gave none. */
+function ideaLines(figures: Figures): string[] {
+  return (['before', 'after'] as const).flatMap((role) => {
+    const shares = REVIEWERS.flatMap((who) => {
+      const ideas = figures.reviewers[who][role].ideas;
+      return ideas === undefined ? [] : [`${who} ${ideas[0]} of ${ideas[1]} (${fixed((100 * ideas[0]) / ideas[1], 0)} percent)`];
+    });
+    return shares.length === 0 ? [] : [`Usability ideas of the build ${role} that are real, beside the score: ${shares.join(', ')}.`, ''];
+  });
+}
+
+export function printed(figures: Figures, goneCount: number, smallCheck = false): string {
   const cells = (take: (build: BuildFigures) => string): string[] => COLUMNS.map(({ who, role }) => take(figures.reviewers[who][role]));
   const setupCells = (take: (who: (typeof COLUMNS)[number]) => string): string[] => COLUMNS.map(take);
   const setupOf = (who: 'A' | 'B', role: Role) => figures.reviewers[who].setup[role]!;
   const bold = (values: string[]): string[] => values.map((value) => `**${value}**`);
   const shown = cells((b) => (b.shown === undefined ? 'none' : `${fixed(b.shown.partFour, 1)} (total ${b.shown.total})`));
   return [
+    ...(smallCheck ? [SMALL_CHECK, ''] : []),
     '| Part (points) | before, A | after, A | before, B | after, B |',
     '|---|---|---|---|---|',
     ...PARTS.map((name, i) => row(name, cells((b) => fixed(b.every.parts[i]!, 1)))),
@@ -31,8 +68,11 @@ export function printed(figures: Figures, goneCount: number): string {
     '',
     `${goneCount} listed problems are fixed by their site and left out above. With them, every row: ${cells((b) => b.every.withGone.total).join(', ')}; a repeat as trivial: ${cells((b) => b.once.withGone.total).join(', ')}.`,
     '',
+    ...ideaLines(figures),
+    ...(figures.steps === undefined ? [] : rubricTwo(figures.steps, cells)),
     '## Better or not',
     '',
+    ...(smallCheck ? ['A small check proves no gain: these lines decide nothing.', ''] : []),
     'Exact sign-flip test over the sites, mean of both reviewers, two-sided, limit 0.05. The first line decides, the others explain.',
     '',
     ...figures.gains.map((gain) => `- ${gain.name}: ${verdictOf(gain)}. Per site: ${list(gain.both.differences)}. A ${fixed(gain.A.mean, 2)} (p ${fixed(gain.A.p, 3)}), B ${fixed(gain.B.mean, 2)} (p ${fixed(gain.B.p, 3)}).`),

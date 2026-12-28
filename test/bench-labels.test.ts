@@ -54,6 +54,38 @@ describe('problemsOf a reviewer’s file', () => {
   });
 });
 
+describe('problemsOf the usability ideas', () => {
+  const material: SiteMaterial = { ...MATERIAL, ideas: ['I001', 'I002'] };
+  const labelled = (...ideas: NonNullable<SiteLabels['ideas']>): SiteLabels => ({ ...LABELS, ideas });
+  const two = [{ id: 'I001', label: 'real' as const }, { id: 'I002', label: 'false' as const }];
+
+  it('finds none when each idea is real, trivial or false', () => expect(problemsOf(labelled(two[0]!, { id: 'I002', label: 'trivial' }), material)).toEqual([]));
+
+  it.each<[string, SiteLabels, string[]]>([
+    ['a file without them', LABELS, ['ideas: I001 has no label', 'ideas: I002 has no label']],
+    ['an idea that was never shown', labelled(...two, { id: 'I009', label: 'real' }), ['ideas: I009 is not in the material']],
+    ['unverified, which an idea cannot be', labelled(two[0]!, { id: 'I002', label: 'unverified' as never }), ['ideas: I002 has the label "unverified"; accepted: real, trivial, false']],
+  ])('names %s', (_, labels, messages) => expect(problemsOf(labels, material)).toEqual(messages));
+
+  it('refuses a listed problem matched with an idea, which finds nothing for part 2', () => {
+    const labels = labelled(...two);
+    const blind = [{ ...labels.blind[0]!, ids: ['I001'] }, ...labels.blind.slice(1)];
+    expect(problemsOf({ ...labels, blind }, material)).toEqual(['blind A: A1 names I001, which is not in the material']);
+  });
+});
+
+describe('problemsOfSetup with the steps of rubric 2', () => {
+  const setup = (step?: string) => ({ notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, ...(step === undefined ? {} : { step }) }] });
+  const STEP_IDS = ['crawl', 'drafts'];
+
+  it.each(['crawl', 'drafts', 'none'])('takes the step %s', (step) => expect(problemsOfSetup(setup(step), ['S001'], STEP_IDS)).toEqual([]));
+  it.each<[string, string | undefined, string]>([
+    ['an obstacle without one', undefined, 'setup: the obstacle 1 has no step; accepted: crawl, drafts, none'],
+    ['a step that does not exist', 'login', 'setup: the obstacle 1 has the step "login"; accepted: crawl, drafts, none'],
+  ])('names %s', (_, step, message) => expect(problemsOfSetup(setup(step), ['S001'], STEP_IDS)).toEqual([message]));
+  it('asks for no step in a sitting that was laid out without them', () => expect(problemsOfSetup(setup(), ['S001'])).toEqual([]));
+});
+
 describe('problemsOfSetup', () => {
   const setup = { notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }, { id: 'S002', kind: 'none' as const, obstacle: [] }], obstacles: [{ n: 1, name: 'one', weight: 2 }] };
   it('finds none in a complete file', () => expect(problemsOfSetup(setup, ['S001', 'S002'])).toEqual([]));
