@@ -486,7 +486,6 @@ export const limits = {
     'It checks what code can describe. Wrong wording or a confusing layout needs the AI review or a person.',
     'It is not a load test, and its security audits are not a penetration test.',
     'The signed-in safety list reads the path, not the button: a logout at `/session?end=1` is not caught.',
-    'A GitHub Action is planned and not released. A CI job can run the CLI itself.',
   ],
   refsLabel: 'Reference docs on GitHub',
   refs: [

@@ -157,7 +157,7 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 
 **New in 0.7.0.**
 
-- Four new checks, all advice: `content`, `page-basics`, `outside-links` and `keyboard`. A run of a public app asks each address its pages link on another site once, with no cookies; for an app on your own machine or network, and in a signed-in run, it does not.
+- Four new checks, all advice: `content`, `page-basics`, `outside-links` and `keyboard`. A run of a public app asks the addresses its pages link on other sites (100 at most), with no cookies; for an app on your own machine or network, and in a signed-in run, it does not.
 - Every check has a switch, `checks.<check>.enabled`, and the report says which were off.
 - `colorSchemes: [light, dark]` checks each page in dark mode too, at its narrowest and widest screen.
 - A link that answers 429, and a page that turns automated visits away with 405, read "not checked" and fail nothing.

@@ -117,11 +117,11 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **New: checks on your pull requests.** `smokejumper init --ci` writes the GitHub workflow for the new [Action](docs/action.md). A `ci` block in the config says what runs; AI is off by default.
 - **New: four more checks, all advice:** text such as `undefined` (`content`), missing titles (`page-basics`), dead links to other sites (`outside-links`), and what the `keyboard` cannot use.
 - **New: tell the AI review what matters to you,** in plain words (`review.instructions`). The report says if each wish holds. The review also gives ideas to make a page easier.
-- **New: dark mode and expected redirects.** `colorSchemes: [light, dark]` checks each page in both. `redirectsTo` in a spec says where a page should send the visitor.
+- **New: dark mode and expected redirects.** `colorSchemes: [light, dark]` checks dark mode too, on two screens. `redirectsTo` in a spec says where a page should send a visitor.
 - **New: switch off any check** with `checks.<check>.enabled: false`. The report says which were off.
-- **Fixed: false failures** from a link that answers "too many requests", a page that turns automated visits away with 405, and, in most cases, a page that asks for its data on a timer.
+- **Fixed: false failures** from a link that answers "too many requests", and, in most cases, from a page that turns automated visits away with 405 or asks for its data on a timer.
 - **Fixed: the AI summary** can no longer name a page that is not there. A failing problem it leaves out is listed beside it.
-- **Changed: a run asks more.** On a public app each linked address of another site is asked once, with no cookies, and the Tab key is pressed through each page, which takes a little longer.
+- **Changed: a run asks more.** On a public app the linked addresses of other sites (100 at most) are asked, with no cookies, and the Tab key is pressed through each page, which takes a little longer.
 - **Changed: a review answer** that leaves a finding out must say that it is wrong or a repeat. The old form is refused.
 
 ### 0.6.0
@@ -191,7 +191,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ## Docs
 - [docs/guide.md](docs/guide.md): the whole tool on one page; [docs/quickstart.md](docs/quickstart.md): the walkthrough; [docs/specs.md](docs/specs.md): the spec format and approval.
-- [docs/cli.md](docs/cli.md): every command, flag and environment variable; [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action.
+- [docs/cli.md](docs/cli.md): every command, flag and environment variable; [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the GitHub Action.
 - [docs/config.md](docs/config.md): every config key, sign-in states (`auth`); [docs/checks.md](docs/checks.md): each check, its gating, false-positive rules and limits.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge and budget; [docs/review.md](docs/review.md): AI review.
 - [docs/README.md](docs/README.md): index of every doc; [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval; [SECURITY.md](SECURITY.md): reporting a vulnerability.
