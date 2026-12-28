@@ -227,16 +227,17 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const status: Finding['status'] = allSuppressed ? 'suppressed' : isBaselined ? 'baseline' : 'new';
   const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
   const gating = status === 'new' && group.some(isEligible);
-  // the raw whose message, selector and evidence stand for the group: the first that could gate,
-  // else the first unsuppressed one, else the first (the group is already in a fixed order)
-  const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
-  // the best severity over the raws that count: those that could gate (so a draft spec's critical raw does not raise
-  // an approved high one), else the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
+  // the raws that count: those that could gate (so a draft spec's critical raw does not raise an approved high one), else
+  // the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
   const counted = [group.filter(isEligible), group.filter((r) => r.suppressedBy === undefined), group].find((raws) => raws.length > 0) as Raw[];
   const severity = counted.reduce<Severity>(
     (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
-    first.severity,
+    (counted[0] as Raw).severity,
   );
+  // the raw whose message, selector and evidence stand for the group: the first of those that count (the group is already
+  // in a fixed order, the narrowest screen first); of the links of one fingerprint the worst, so that a 429 never stands
+  // in front of a 404 (D622)
+  const first = ((counted[0] as Raw).checkId === 'broken-links' ? counted.find((r) => r.severity === severity) : counted[0]) as Raw;
   const rule = ruleOf(first);
   // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
   const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.target, r.details)).find((shape) => shape !== null) : undefined;
