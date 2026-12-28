@@ -225,13 +225,14 @@ const PREFERENCE_WORDS = new Set(['theme', 'consent', 'gdpr', 'ccpa', 'lang', 'l
 const isPreference = (name: string): boolean => /consent/i.test(name) || name.split(WORD_BREAK).some((word) => PREFERENCE_WORDS.has(word.toLowerCase()));
 
 /**
- * Whether a cookie the site sets makes its headers worth having: a sign-in cookie, one that no script can read, a CSRF
- * cookie (the site takes writes) or one named for a session. A preference, a consent and a visitor cookie do not.
+ * Whether a cookie the site sets makes its headers worth having: a sign-in cookie, a CSRF cookie (the site takes
+ * writes) or one named for a session. A preference, a consent and a visitor cookie do not, and neither does `HttpOnly` by
+ * itself: a CDN and a counter set it too.
  */
 export function protectsHeaders(cookie: CookieFacts): boolean {
   const { name } = cookie;
   if (cookie.deletes || INFRASTRUCTURE_COOKIE.test(name) || VISITOR_COOKIE.test(name) || isPreference(name)) return false;
-  return cookie.httpOnly || CSRF_NAME.test(name) || name.split(WORD_BREAK).includes('sess') || isSignInCookie(cookie);
+  return CSRF_NAME.test(name) || name.split(WORD_BREAK).includes('sess') || isSignInCookie(cookie);
 }
 
 const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;
