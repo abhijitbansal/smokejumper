@@ -51,7 +51,7 @@ async function refused(options: RunOptions, settings: Record<string, unknown> = 
 }
 
 const ran = (args: ExecuteArgs): string[] => args.targets.map((t) => t.spec.id);
-const enabled = (args: ExecuteArgs): string[] => ALL_CHECKS.filter((id) => args.config.checks[id as keyof typeof args.config.checks].enabled);
+const enabled = (args: ExecuteArgs): string[] => ALL_CHECKS.filter((id) => args.config.checks[id as keyof typeof args.config.checks].enabled !== false);
 const CI_BASE = { GITHUB_BASE_REF: 'main' };
 
 describe('run without --ci', () => {
