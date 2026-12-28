@@ -9,6 +9,7 @@ Copy this page into the private folder of the scoring and fill it in there. What
 - Rubric 1 is the headline; rubric 2 stands beside it (D554). `bench/` at commit <40 characters>. Playwright <version>, Lighthouse <version>.
 - Models, exact ids: site agents <id>, picture readers <id>, reviewers <id>, reader of fixed problems <id>. Agent runs: <n> of at most 135.
 - Sites with a result: <n> of 9. Refused: <site or none>. Set aside by the load rule: <crawls or none>.
+- Small check before this scoring: <what it found, as what it is, or none>. It proved no gain.
 
 ## Score
 

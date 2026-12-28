@@ -31,6 +31,7 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 - `hide`: further words that would tell a reviewer the build, such as the name of a script that the notes of the build before mention, or the path of the skill copies. The folders named here are hidden without it.
 - `lists`: the frozen blind lists, `<site>-A.md` and `<site>-B.md`, with their seal `<lists>.sha256` beside the folder.
 - `ledger`: the labels of all earlier sittings. `ledger` writes the next one and its seal `<file>.sha256`.
+- `smallCheck`: `true` for a small check (below). Left out for a scoring.
 
 ## Steps
 
@@ -79,6 +80,10 @@ Ten steps, one point each, times the share of the site agents of a build, repeat
 ## Usability ideas
 
 A review may hold `ideas`, each with a title, a page, evidence and a suggestion. They are no findings: they find nothing for part 2 and are no AI item of part 3. `layout` puts them into `pool.json` under `idea` with the ids I001 and on, the reviewers label them real, trivial or false, and `score` prints the share that is real for each build that has some. `ideasOf` in `report.ts` is the one place that reads them from a report. The unseen sites do not judge them.
+
+## Small check
+
+Before the full scoring (`PROTOCOL.md`, D554): the nine crawls of the new build without agents, then three sites and two reviewers, with the build before from its frozen answers. It has a private folder of its own, with a `scoring.json` of three sites and `"smallCheck": true`; the steps and commands are the same. Its reviewers do not sit in the full scoring. `score` says that it proves no gain, and `ledger` is refused.
 
 ## Prompts
 

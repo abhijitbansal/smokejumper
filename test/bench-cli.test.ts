@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -275,6 +275,17 @@ describe('bench', () => {
     expect(out).toContain('Usability ideas of the build after that are real, beside the score: A 1 of 2 (50 percent), B 2 of 2 (100 percent).');
     expect(out).not.toContain('ideas of the build before');
     expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+  });
+
+  it('says of a small check that it proves no gain, and takes no label from it', async () => {
+    const folder = stepped({ scoring: { smallCheck: true } });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out.split('\n')[0]).toContain('A small check, not a score: it proves no gain');
+    const next = join(folder, 'next-ledger.json');
+    expect(await bench('ledger', folder, next)).toMatchObject({ code: 1, err: expect.stringContaining('a small check hands no label on') });
+    expect(existsSync(next)).toBe(false);
   });
 
   it('runs a build on a site and gives back its exit code', async () => {
