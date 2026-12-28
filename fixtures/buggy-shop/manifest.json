@@ -657,5 +657,77 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "missing-link-preview" }
+  },
+  {
+    "id": "bug-keyboard-unreachable",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Save the list" }
+  },
+  {
+    "id": "bug-keyboard-invisible-focus",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "invisible-focus", "messageIncludes": "Add a note" }
+  },
+  {
+    "id": "bug-keyboard-trap",
+    "route": "/keyboard/trap",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap", "messageIncludes": "Smaller text" }
+  },
+  {
+    "id": "trap-keyboard-in-order",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Share the list" }
+  },
+  {
+    "id": "trap-keyboard-card",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "About the tent" }
+  },
+  {
+    "id": "trap-keyboard-disabled",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Undo" }
+  },
+  {
+    "id": "trap-keyboard-visible-focus",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "invisible-focus", "messageIncludes": "Print the list" }
+  },
+  {
+    "id": "trap-keyboard-date-field",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap" }
+  },
+  {
+    "id": "trap-keyboard-dialog",
+    "route": "/keyboard/dialog",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap" }
   }
 ]

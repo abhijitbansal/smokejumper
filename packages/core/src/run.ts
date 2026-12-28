@@ -5,6 +5,7 @@ import { applyRunRules, lookedOf } from './coverage';
 import { maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
 import { judgeInputsFromPages } from './judge-pages';
+import { lookedAfter, runAfterChecks, type AfterRuns } from './run-after';
 import { classifyLanding } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { mergePassWarnings } from './pass-warnings';
@@ -161,7 +162,7 @@ async function runSpecs(s: RunSession): Promise<void> {
 }
 
 /** What the run did, from what it collected: sorted, with the warnings merged in their fixed order (D203). */
-function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOff: boolean): RunOutcome {
+function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOff: boolean, after: AfterRuns): RunOutcome {
   const { plan, deps, pages, flowResults, judgments, judgeInputs, warnings } = s;
   warnings.push(...mergePassWarnings(s.passWarnings));
   for (const w of [...s.refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
@@ -182,13 +183,14 @@ function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOf
   const looked = lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) });
   // a run that broke off has pages it never recorded, so none of its rules can be cleared
   const judged = applyRunRules(deps.checks, brokeOff ? [] : s.pageFacts, s.findings, looked);
-  warnings.push(...judged.warnings);
+  warnings.push(...judged.warnings, ...after.warnings);
+  const lookedAt = lookedAfter(judged.looked, after);
   // the route, not the address: the report names no address for it that its pages do not hold already
   const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
   return {
     pages,
     ...(startRoute === undefined ? {} : { startRoute }),
-    findings: judged.findings,
+    findings: [...judged.findings, ...after.findings],
     flows: flowResults,
     judgments,
     judgeInputs,
@@ -201,7 +203,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOf
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),
     ...(s.site ? { site: s.site } : {}),
-    looked: plan.checksOff?.length ? { ...judged.looked, off: [...plan.checksOff] } : judged.looked,
+    looked: plan.checksOff?.length ? { ...lookedAt, off: [...plan.checksOff] } : lookedAt,
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted: s.budgetExhausted,
@@ -226,7 +228,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
-  const outcome = buildOutcome(s, started, startedAt, crash !== undefined);
+  // what a check does with the run as a whole and no page (D600)
+  const excludes = [...plan.excludes, ...(plan.crawl?.excludes ?? [])];
+  const run = { pages: s.pageFacts, excludes, ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}), deadline: plan.deadline };
+  const after = await runAfterChecks(deps.checks, crash ? null : run);
+  const outcome = buildOutcome(s, started, startedAt, crash !== undefined, after);
   if (crash) throw new RunInterruptedError(crash.reason, outcome);
   return outcome;
 }

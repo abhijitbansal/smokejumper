@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>An open dialog holds the Tab key</title></head>
+<body>
+<main>
+  <h1>An open dialog</h1>
+  <a href="/behind">Behind the dialog</a>
+  <div class="hot" style="cursor:pointer" onclick="void 0">Behind the dialog too</div>
+  <div role="dialog" aria-modal="true" aria-labelledby="h" style="position:fixed;inset:20% 20% auto;background:#fff;border:1px solid #000;padding:16px">
+    <h2 id="h">Sign up</h2>
+    <button type="button" id="yes">Yes</button>
+    <button type="button" id="no">No</button>
+  </div>
+</main>
+<script>
+  const yes = document.getElementById('yes');
+  const no = document.getElementById('no');
+  yes.focus();
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    (document.activeElement === yes ? no : yes).focus();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Focus sends the page elsewhere</title></head>
+<body>
+<main>
+  <h1>Focus sends the page elsewhere</h1>
+  <button type="button">Stays</button>
+  <button type="button" id="goes">Goes</button>
+  <button type="button" style="outline:none">After it, with no focus style</button>
+</main>
+<script>
+  document.getElementById('goes').addEventListener('focus', () => history.pushState({}, '', '/elsewhere'));
+</script>
+</body>
+</html>

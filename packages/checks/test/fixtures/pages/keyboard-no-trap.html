@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nothing holds the Tab key that may not</title></head>
+<body>
+<main>
+  <h1>No trap</h1>
+  <a href="/before">Before</a>
+  <label>A date <input type="date"></label>
+  <label>A time <input type="time"></label>
+  <label>A file <input type="file"></label>
+  <iframe title="A frame with its own controls" srcdoc="<button>1</button><button>2</button><button>3</button><button>4</button><button>5</button><button>6</button><button>7</button><button>8</button><button>9</button><button>10</button><button>11</button><button>12</button>"></iframe>
+  <video controls width="200" height="120" aria-label="A player"></video>
+  <div role="tablist">
+    <button type="button" role="tab" aria-selected="true">One tab in the order</button>
+    <button type="button" role="tab" aria-selected="false" tabindex="-1">Another, by arrow keys</button>
+  </div>
+  <a href="/after">After</a>
+</main>
+</body>
+</html>

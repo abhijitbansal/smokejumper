@@ -12,6 +12,7 @@ import { sendAccessTo } from './http-access';
 import { pageUrl } from './hash-page';
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
+import { probeSessions } from './page-pass-probe';
 import { readPlaces, savePlaces } from './page-places';
 import { readSite, siteOf } from './site-mark';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
@@ -512,6 +513,10 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { logSaved, traceSaved } = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
   const findings = await addPictures(st, unpictured);
   const site = await siteOf(st, siteRead);
+  // last of all: a check that presses keys must not move what another read or pictured (D602)
+  const probed = attachEvidence(st, await probeSessions(st), { ...rels, screenshot: read.screenshot }, false);
+  if (!logSaved) for (const finding of probed) delete finding.evidence.requestLog;
+  findings.push(...(await addPictures(st, probed)));
 
   const result: PageResult = {
     route: input.route,

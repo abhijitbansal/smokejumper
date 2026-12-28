@@ -927,6 +927,14 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'A page lacks something every page should have',
     todo: 'Add what the finding names to the head of the page. A tip does not fail the run.',
   },
+  'outside-links': {
+    title: 'A link to another site is dead',
+    todo: 'Open the address in a browser, then correct the link or remove it. A tip does not fail the run.',
+  },
+  keyboard: {
+    title: 'Something does not work with the keyboard',
+    todo: 'Use the page with the Tab key alone and fix what the finding names. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
@@ -956,6 +964,10 @@ const RULES = new Map<string, RuleCopy>([
   ['page-basics/missing-lang', { title: 'The page does not say its language', todo: 'Set the lang attribute on <html>, such as <html lang="en">. A tip does not fail the run.' }],
   ['page-basics/missing-icon', { title: 'The site has no icon', todo: 'Add <link rel="icon">, or serve /favicon.ico. A tip does not fail the run.' }],
   ['page-basics/missing-link-preview', { title: 'A shared link shows no preview', todo: 'Add the og:title and og:image tags named in the finding. A tip does not fail the run.' }],
+  ['outside-links/dead-link', { title: 'A link to another site is dead', todo: 'Open the address in a browser, then correct the link or remove it. A tip does not fail the run.' }],
+  ['keyboard/unreachable', { title: 'The keyboard cannot reach this control', todo: 'Make it a button or a link, or give it tabindex="0" and let Enter do what a click does. A tip does not fail the run.' }],
+  ['keyboard/invisible-focus', { title: 'Keyboard focus cannot be seen here', todo: 'Give it a focus style that shows, such as an outline under :focus-visible. A tip does not fail the run.' }],
+  ['keyboard/focus-trap', { title: 'The Tab key gets stuck', todo: 'Let Tab and Shift+Tab leave this part of the page; only an open dialog may hold them. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],

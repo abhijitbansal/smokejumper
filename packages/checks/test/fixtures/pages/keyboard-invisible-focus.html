@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Focus that cannot be seen</title>
+<style>
+  button, a { margin: 8px; }
+  #no-outline:focus { outline: none; }
+  #reset { outline: none; }
+  #same-colour:focus { outline: none; color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Focus that cannot be seen</h1>
+  <button type="button" id="no-outline">Outline taken away</button>
+  <a href="/a" id="reset">A link with no focus style</a>
+  <button type="button" id="seen">This one shows it</button>
+  <button type="button" id="same-colour">The same colour as before</button>
+</main>
+</body>
+</html>

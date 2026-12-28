@@ -40,6 +40,10 @@ export interface ChecksConfig {
   content?: { ignore: Suppression[] };
   /** Each entry is a rule of `PAGE_BASICS_RULES`. */
   'page-basics'?: { ignore: Suppression[] };
+  /** Each entry is a glob of `host/path`, without the scheme. */
+  'outside-links'?: { ignore: Suppression[] };
+  /** Each entry is a CSS selector of the control or of the element that holds focus. */
+  keyboard?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -106,6 +110,8 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   layout: 'ignore',
   content: 'ignore',
   'page-basics': 'ignore',
+  'outside-links': 'ignore',
+  keyboard: 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -168,6 +174,8 @@ export const ChecksSchema = z.object({
   layout: suppressionList('ignore').optional(),
   content: suppressionList('ignore').optional(),
   'page-basics': suppressionList('ignore').optional(),
+  'outside-links': suppressionList('ignore').optional(),
+  keyboard: suppressionList('ignore').optional(),
 });
 
 export const BudgetsSchema = z.object({

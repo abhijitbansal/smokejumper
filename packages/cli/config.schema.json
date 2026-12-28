@@ -164,6 +164,8 @@
                   "layout",
                   "content",
                   "page-basics",
+                  "outside-links",
+                  "keyboard",
                   "flow"
                 ]
               },
@@ -751,6 +753,29 @@
             }
           },
           "additionalProperties": false
+        },
+        "outside-links": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Check links to other sites. Unset: off for a local or private-network app; true turns it on."
+            }
+          },
+          "additionalProperties": false
+        },
+        "keyboard": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the keyboard check: controls Tab cannot reach, focus that cannot be seen, focus traps."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -966,7 +991,9 @@
                       "security",
                       "layout",
                       "content",
-                      "page-basics"
+                      "page-basics",
+                      "outside-links",
+                      "keyboard"
                     ]
                   },
                   {

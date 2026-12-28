@@ -3,7 +3,7 @@ import { DEFAULT_SECURITY_RULES, resolveConfig } from '../src/index';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
 /** Every check a config can name, in the order of the errors and of the config reference. */
-const IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content', 'page-basics'] as const;
+const IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content', 'page-basics', 'outside-links', 'keyboard'] as const;
 const ACCEPTED = 'secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure';
 
 describe('resolveConfig checks.security', () => {
@@ -71,13 +71,14 @@ describe('resolveConfig checks.a11y', () => {
 });
 
 describe('resolveConfig checks.<id>.enabled', () => {
+  // `outside-links` has no default: the run decides from the app's address unless the config says (D601)
   it('has every check on by default', () => {
-    expect(Object.entries(resolve({}).checks).map(([id, value]) => [id, value.enabled])).toEqual(IDS.map((id) => [id, true]));
+    expect(Object.entries(resolve({}).checks).map(([id, value]) => [id, value.enabled])).toEqual(IDS.map((id) => [id, id === 'outside-links' ? undefined : true]));
   });
 
   it.each(IDS)('switches %s off and leaves every other check on', (id) => {
     const checks = resolve({ checks: { [id]: { enabled: false } } }).checks;
-    expect(Object.entries(checks).filter(([, value]) => !value.enabled).map(([key]) => key)).toEqual([id]);
+    expect(Object.entries(checks).filter(([, value]) => value.enabled === false).map(([key]) => key)).toEqual([id]);
   });
 
   it('rejects a key a check has not, listing the accepted one', () => {

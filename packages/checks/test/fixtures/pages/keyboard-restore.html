@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Where the page was before the Tab key</title></head>
+<body>
+<main>
+  <h1>Restore</h1>
+  <button type="button" id="start">Start here</button>
+  <div id="box" style="height:80px;overflow:auto" tabindex="0"><div style="height:600px"><a href="/1" style="display:block;margin-top:500px">Far down in the box</a></div></div>
+  <div style="height:3000px"></div>
+  <a href="/2">Far down the page</a>
+</main>
+<script>
+  window.keys = [];
+  window.clicks = 0;
+  document.addEventListener('keydown', (event) => window.keys.push(event.key), true);
+  document.addEventListener('click', () => (window.clicks += 1), true);
+  document.getElementById('start').focus();
+  window.scrollTo(0, 40);
+  document.getElementById('box').scrollTop = 30;
+</script>
+</body>
+</html>

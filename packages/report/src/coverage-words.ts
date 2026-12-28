@@ -371,6 +371,7 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   'spec-auth': 'its spec signs in another way now',
   auth: 'the run signed in another way',
   'http-access': 'the run used a different HTTP access',
+  unchecked: 'its address was not checked',
   'not-compared': 'a list was cut, or a setting that decides it differs or was not recorded',
 };
 

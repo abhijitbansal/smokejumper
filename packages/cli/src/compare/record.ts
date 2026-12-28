@@ -48,6 +48,8 @@ export interface FindingRec {
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
   paths: readonly string[];
+  /** the address a dead link of `outside-links` leads to: a run that did not check it did not look (D600) */
+  address?: string;
   /** the other routes a finding of the whole run is about (`details.routes`): it is looked at only when all of them are (D582) */
   sharedRoutes?: readonly string[];
   /** the finding lists as many addresses as the report keeps: it may have been seen at more */
@@ -160,7 +162,8 @@ export interface RunRec {
   recorded: boolean;
   /** `run.mode` is crawl: a crawl runs no flow of a spec */
   crawl: boolean;
-  looked: { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> };
+  /** `unchecked`: the addresses of other sites the run did not check, and `uncheckedCut`: there were more of them (D600) */
+  looked: { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string>; unchecked?: ReadonlySet<string>; uncheckedCut?: boolean };
   pages: readonly PageRec[];
   flows: readonly FlowRec[];
   findings: readonly FindingRec[];
@@ -371,7 +374,8 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
   const oldGroupKey = text(f.details?.oldGroupKey);
-  const routes = f.source === 'page-basics' && Array.isArray(f.details?.routes) ? f.details.routes : [];
+  const routes = (f.source === 'page-basics' || f.source === 'outside-links') && Array.isArray(f.details?.routes) ? f.details.routes : [];
+  const address = f.source === 'outside-links' ? text(f.details?.url) : null;
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
@@ -384,6 +388,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     flowId: flowId === null ? null : safe(flowId),
     specFile: specFile === null ? null : safe(specFile),
     measured: measuredOf(f, runOrigin),
+    ...(address === null ? {} : { address: safe(address) }),
     paths,
     ...(routes.length === 0 ? {} : { sharedRoutes: routes.flatMap((route) => (typeof route === 'string' ? [safe(route)] : [])) }),
     pathsCut: urls.length >= FINDING_URLS_MAX,
@@ -470,7 +475,7 @@ function askedOf(report: Report): RunAsked | null {
 }
 
 /** The checks that came after `run.looked`: a report without it did not run them. */
-const SINCE_LOOKED: ReadonlySet<string> = new Set(['content', 'page-basics']);
+const SINCE_LOOKED: ReadonlySet<string> = new Set(['content', 'page-basics', 'outside-links', 'keyboard']);
 
 /** What a report that has no `run.looked` is assumed to have looked at: every default check of its time, and the rules `--dev-server` leaves out. */
 function assumedLooked(report: Report): { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> } {
@@ -493,6 +498,15 @@ function settingItemsOf(report: Report): ReadonlyMap<string, SettingList> {
   return out;
 }
 
+function lookedRec(looked: NonNullable<Report['run']['looked']>): RunRec['looked'] {
+  return {
+    checks: new Set(looked.checks),
+    rulesOff: new Set(looked.rulesOff),
+    ...(looked.unchecked === undefined ? {} : { unchecked: new Set(looked.unchecked.map((address) => safe(address))) }),
+    ...(looked.uncheckedMore === undefined ? {} : { uncheckedCut: true }),
+  };
+}
+
 /** The place of a run: `<name>/<id>` for a run filed under a group, else `<id>`. */
 export const refOf = (report: Pick<Report, 'run'>): string => (report.run.runName ? `${report.run.runName}/${report.run.id}` : report.run.id);
 
@@ -500,7 +514,7 @@ export const refOf = (report: Pick<Report, 'run'>): string => (report.run.runNam
 export function recordOf(report: Report): RunRec {
   const { run } = report;
   const recorded = run.looked !== undefined;
-  const looked = run.looked === undefined ? assumedLooked(report) : { checks: new Set(run.looked.checks), rulesOff: new Set(run.looked.rulesOff) };
+  const looked = run.looked === undefined ? assumedLooked(report) : lookedRec(run.looked);
   const runOrigin = originOf(run.baseURL);
   const failed = failedFlows(report);
   const findings = report.findings.map((f) => findingRec(f, runOrigin, failed));

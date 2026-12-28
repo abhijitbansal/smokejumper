@@ -119,6 +119,8 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   checkSwitch('layout', 'Run the layout check: covered, spilling and empty content.'),
   checkSwitch('content', 'Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop.'),
   checkSwitch('page-basics', 'Run the page-basics check: title, description, language, icon and link preview.'),
+  row('checks.outside-links.enabled', 'value', 'same', 'Check links to other sites. Unset: off for a local or private-network app; true turns it on.', { noDefault: true, example: true }),
+  checkSwitch('keyboard', 'Run the keyboard check: controls Tab cannot reach, focus that cannot be seen, focus traps.'),
   perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
   perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
   perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),

@@ -86,6 +86,7 @@ describe('runConfigOf: the settings of a project run', () => {
       app: { version: '1.0.0' },
       model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2 } } },
       crawl: { auth: 'admin' },
+      checks: { ...configOf().checks, 'outside-links': { enabled: true } },
     });
 
     expect(run({ config }).settings.map((s) => s.key)).toEqual(CONFIG_REFERENCE.map((row) => row.path));

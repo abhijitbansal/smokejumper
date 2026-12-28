@@ -174,6 +174,17 @@ export function securityPatternProblem(pattern: string): string | null {
   return rulePatternProblem(pattern, 'security', SECURITY_RULES);
 }
 
+/** A glob of `host/path` that matches every address there is. */
+const EVERY_ADDRESS = new Set(['**/*', '*/**', '**/**']);
+
+/** A `checks.outside-links.ignore` pattern is a glob of the address without its scheme: `example.org/**`. */
+export function outsideLinksPatternProblem(pattern: string): string | null {
+  const glob = pattern.trim();
+  if (isBlanketGlob(glob) || EVERY_ADDRESS.has(glob)) return `"${pattern}": ${BLANKET_REASON}`;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(glob);
+  return scheme ? `"${pattern}": write the address without "${scheme[0]}": ${glob.slice(scheme[0].length)}` : null;
+}
+
 /** A `checks.page-basics.ignore` pattern is a rule id alone: a spec is one route already. */
 export function pageBasicsPatternProblem(pattern: string): string | null {
   const rule = pattern.trim();
