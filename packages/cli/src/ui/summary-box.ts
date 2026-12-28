@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, ciNote, countPhrase,countRun, gateCounts, gatePhrase, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts } from '@smokejumper/report';
 import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
@@ -151,6 +151,19 @@ function addHead(report: SummaryReport, add: Add, inner: number): void {
     [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
   );
   for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
+  const ci = ciNote(report);
+  if (ci !== null) for (const row of wordRows(plainLine(ci), inner)) add([row, 'warn']);
+}
+
+/** A sentence in as many rows as it needs, broken between words: no part of what CI left out may be cut off. */
+function wordRows(text: string, inner: number): string[] {
+  const rows: string[] = [];
+  for (const word of text.split(' ')) {
+    const joined = rows.length === 0 ? word : `${rows[rows.length - 1]} ${word}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${word}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
 }
 
 /** The fixes that must be made first, as many as the box shows. */
