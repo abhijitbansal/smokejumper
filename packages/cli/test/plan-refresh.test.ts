@@ -290,7 +290,7 @@ describe('plan --ingest of a refresh pack', () => {
     const r = await ingest(f, answerOf([{ specId: 'pricing', summary: 'Fine.' }, { specId: 'ghost', summary: 'No such spec.' }]));
 
     expect(r.code).toBe(2);
-    expect(r.stderr).toBe(`error: ${f.answerPath} is not a valid plan answer:\n  specUpdates[1].specId: "ghost" is not a spec this pack offers\n`);
+    expect(r.stderr).toBe(`error: ${f.answerPath} is not a valid plan answer:\n  specUpdates[1].specId: "ghost" is not a spec this pack offers (it offers: about, contact, pricing)\n`);
     expect(await sameText(files)).toEqual(before);
   });
 
