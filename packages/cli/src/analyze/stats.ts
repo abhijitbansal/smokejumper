@@ -224,6 +224,9 @@ function perfAudits(page: PageResult, findings: readonly Finding[]): Record<stri
   return Object.fromEntries([...counts].sort(([a], [b]) => cmp(a, b)));
 }
 
+/** The statuses that send a call on. A 304 answers it, so it is no redirect. */
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
 function pageOriginOf(url: string): { origin: string; path: string | null } {
   try {
     const u = new URL(url);
@@ -260,7 +263,9 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
   const failedAll = withOutcome(calls, 'failed');
   const cancelledAll = withOutcome(calls, 'cancelled');
 
-  const duplicates = [...groupCount(calls.map((c) => ({ method: c.entry.method, path: c.path }))).values()]
+  // a redirect and the answer it leads to are one call of the page: a redirect of an address to itself read as a second one
+  const asked = calls.filter((c) => !REDIRECTS.has(c.entry.status ?? 0));
+  const duplicates = [...groupCount(asked.map((c) => ({ method: c.entry.method, path: c.path }))).values()]
     .filter((g) => g.count >= 2)
     .sort(byCountThenPath)
     .slice(0, ANALYZE.topCalls);
@@ -289,7 +294,7 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
     slowest: topBy(calls, 'ms'),
     largest: topBy(calls, 'transferBytes'),
     duplicates,
-    nearDuplicates: nearDuplicates(calls),
+    nearDuplicates: nearDuplicates(asked),
     endpoints: endpoints(calls),
     vitals,
     perfAudits: perfAudits(page, findings),

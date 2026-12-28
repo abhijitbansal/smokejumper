@@ -40,12 +40,12 @@ For every page, answer all ${two ? 'ten' : 'nine'} questions once${two ? ', look
 1. Covered: does a notice, floating button, menu or other box hide text, a picture or a control? Does something run across or into its neighbour? Is something drawn behind text that makes it harder to read? Check each fixed box on every page${two ? ' and width' : ''}, and list all pages it affects.
 2. Edges: does text, a picture or a control touch or cross the edge of its card or of the screen? Is a side margin missing that other parts have?
 3. Alignment: do things that belong together start at the same line, and stand at the same height across a row? Is anything indented for no reason?
-4. Size and space: is one item of a set a different size from the others? Is there a large empty area? Are gaps between equal items uneven, is a list too long or dense to scan, or does a header use much of the first ${two ? 'phone ' : ''}screen?
+4. Size and space: is one item of a set a different size from the others? Is there a large empty area? Are gaps between equal items uneven, or a list too long or dense to scan? How many rows does the header take${two ? ' on the phone' : ''}, does each fit, and how much of the first screen is left for the page?
 5. Pictures: is one missing, blank, cut off, stretched or not matching its name?
-6. State: does a control that works look disabled, or plain text look clickable, or a link or list look like plain text or an input? For each switch, menu or icon that can be on or off, can you tell its state? Is the current page or tab unmarked?
+6. State: look at every control: does a control that works look disabled or greyed out? Does plain text look clickable, or a link or list look like plain text or an input? For each switch, menu or icon that can be on or off, can you tell its state? Is the current page or tab unmarked?
 7. Reading: is any text hard to read because of colour, size or what is behind it? Is a state, an error, a link in running text or a line of a chart told apart by colour alone? Does a picture hold words that stand nowhere else?
-8. Repeats and gaps: is the same thing shown twice, or are there two controls for one job? Is something a visitor needs here absent (a page title, a label, a choice, a way back)?
-9. Words: is there filler text, a typo, a wrong name, a label that says too little, or the same thing written two ways?${tenth}${compare}
+8. Repeats and gaps: is the same thing shown twice, or are there two controls for one job? Do several buttons or links carry the same general label ("Read more", "View")? Is something a visitor needs here absent (a page title, a label, a choice, a way back)?
+9. Words: does a word, a number or a heading contradict the menu, a heading or the text beside it? Is an entry of a list or table odd beside the others (a date, price, count or name)? Is there filler text, a typo, a wrong name, a label that says too little, or the same thing written two ways?${tenth}${compare}
 
 ## What is already reported
 
@@ -78,15 +78,15 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 - Every finding has a \`loss\`: what a visitor cannot do, misreads, misses or mistrusts because of it, in one short clause.
 - A \`title\` names the element and what is wrong with it, and never the page or its route: the same fault on another page gets the same words.
 - Two findings of one page must not share a \`title\`: name the element in the \`title\` to tell them apart.
-- Report what is plainly out of place even when the loss is small, with severity \`low\`: a block about 10 px or more off the line its neighbours share, ${leftOver}a field with no visible label. Use \`medium\` or \`high\` only when the loss stops or misleads a visitor.
-- Leave out taste, and what is normal on the web: code that scrolls sideways, ${contents}a tab row that scrolls, a card or link known by its place, differences under about 8 px.
+- A small fault you can point at is reported, with severity \`low\`: a block off the line its neighbours share, ${leftOver}a field with no visible label. Use \`medium\` or \`high\` only when the loss stops or misleads a visitor.
+- An opinion with nothing to point at is no finding, and neither is what is normal on the web: code that scrolls sideways, ${contents}a tab row that scrolls, a card or link known by its place.
 - Leave out a fault inside a third party's content, such as an advert or an embedded player. A third party's box that covers the site's own content is a fault of the page.
-- Before you call an area empty or blank, look for its text in the page text file of that page: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.
+- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with \`confidence: "low"\` and "blank in the picture" in the \`title\`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with \`confidence: "low"\`.
 - No finding without something you can point at in a picture.
 
 ## Before you write the file
 
-- Read your list once: join findings with one cause, and drop one only when it is taste, a fault inside a third party's content or not visible in the picture.
+- Read your list once: join findings with one cause. Take one out only when the picture does not show it, or it is inside a third party's content: a small one stays.
 - Join small faults of one kind into one finding that lists every place: join them, do not leave one out.
 - A claim that a link leads wrong or that something is missing names the picture that shows it.
 `;

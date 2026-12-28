@@ -40,10 +40,12 @@ const valid = { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
  * A validator for the few JSON Schema keywords the answer schema uses, written here so that the check does not
  * depend on how the schema was produced. A new keyword in the schema must fail loudly, not pass silently.
  */
-const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'items', 'minimum', 'maximum']);
+const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'oneOf','minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'items', 'minimum', 'maximum']);
 function jsonSchemaAccepts(schema: any, value: unknown): boolean {
   for (const key of Object.keys(schema)) if (!HANDLED.has(key)) throw new Error(`the test validator does not know the keyword "${key}"`);
   if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
+  if (schema.const !== undefined && value !== schema.const) return false;
+  if (schema.oneOf !== undefined) return schema.oneOf.filter((branch: unknown) => jsonSchemaAccepts(branch, value)).length === 1;
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') return false;
@@ -84,6 +86,7 @@ const withReviewed = (reviewed: unknown) => ({ ...valid, reviewed });
 /** One entry of `answers`: which visual question was answered for which page (D443). */
 const answered = { route: '/pricing', viewport: 375, question: 1, found: false };
 const withAnswers = (over: Record<string, unknown>) => ({ ...valid, answers: [{ ...answered, ...over }] });
+const withLeftOut = (entry: Record<string, unknown>) => ({ ...valid, leaveOut: [{ finding: 'answer.json#1', ...entry }] });
 const without = (key: string) => {
   const { [key]: _gone, ...rest } = finding as Record<string, unknown>;
   return { ...valid, findings: [rest] };
@@ -208,6 +211,17 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['an answer entry with an empty route', withAnswers({ route: '' }), false],
   ['answers given as an object', { ...valid, answers: answered }, false],
   ['an answer for a page, with no viewport (once per page)', { ...valid, answers: [{ route: '/pricing', question: 1, found: true }] }, true],
+  // D555: a finding is left out as wrong or as a repeat, and for no other reason
+  ['`leaveOut`: wrong, with what was checked', withLeftOut({ kind: 'wrong', checked: 'the menu opens on hover' }), true],
+  ['`leaveOut`: a repeat of a finding of a file', withLeftOut({ kind: 'repeat', of: 'visual-answer-1.json#0' }), true],
+  ['`leaveOut`: a repeat of a code finding', withLeftOut({ kind: 'repeat', of: '3f9a1c0b2d4e' }), true],
+  ['`leaveOut`: the form of 0.6.0, a reason alone', withLeftOut({ why: 'taste' }), false],
+  ['`leaveOut`: another kind', withLeftOut({ kind: 'taste', checked: 'x' }), false],
+  ['`leaveOut`: wrong with nothing checked', withLeftOut({ kind: 'wrong' }), false],
+  ['`leaveOut`: wrong with an empty text', withLeftOut({ kind: 'wrong', checked: '' }), false],
+  ['`leaveOut`: a repeat of nothing named', withLeftOut({ kind: 'repeat' }), false],
+  ['`leaveOut`: a repeat of what is no finding', withLeftOut({ kind: 'repeat', of: 'the other one' }), false],
+  ['`leaveOut`: both forms at once', withLeftOut({ kind: 'wrong', checked: 'x', of: 'answer.json#0' }), false],
 ];
 
 describe('reviewAnswerSchema', () => {
@@ -233,8 +247,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, one of `leaveOut` and a bullet of the summary
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(9);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, both kinds of `leaveOut` and a bullet of the summary
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(10);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });

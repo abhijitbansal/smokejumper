@@ -159,11 +159,19 @@ describe('pack.md names the slices of a page', () => {
 describe('pack.md ends the job with a last step of sorting', () => {
   it.each([
     'Join small faults of one kind into one finding that lists every place: join them, do not leave one out.',
-    'Drop what is only taste, and what is inside a third party\'s content, such as an advert or an embedded player.',
+    'A small fault with evidence stays, as `low`: only an opinion with nothing to show is no finding.',
+    'What is inside a third party\'s content, such as an advert or an embedded player, is not the site\'s fault.',
     'A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.',
-    'One that may still be loading (a frame, a video, a box that loads later) is not reported.',
   ])('%s', async (line) => {
     expect((await packed(routes(['/a']))).md).toContain(line);
+  });
+
+  // D555: no wording invites a reader to drop what is small
+  it('invites no one to drop a small finding', async () => {
+    const { md } = await packed(routes(['/a']));
+    expect(md).not.toMatch(/taste|drop what|is not empty/i);
+    // the control: the rules are there to be read
+    expect(md).toContain('## Before you write the answer');
   });
 });
 

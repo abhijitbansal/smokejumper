@@ -33,6 +33,8 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     ]);
     const lines = renderPackMarkdown(pack).split('\n').filter((line) => line.includes('-flows.png'));
     expect(lines).toEqual([`- Picture of the page after the journeys of this route, as the last one left it (1440 px, first viewport only): ${RUN_DIR}/${SHOT}`]);
+    // where it shows another page, the reader can still file what is there
+    expect(renderPackMarkdown(pack)).toContain('-flows.png\n  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.\n');
   });
 
   it('says to leave the viewport out when its width is none of the page widths of the run', () => {

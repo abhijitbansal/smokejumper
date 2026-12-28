@@ -66,7 +66,19 @@ describe('a name in a summary follows its finding', () => {
   });
 
   it('through `leaveOut` of one before it', () => {
-    expect(placesOf([part('answer.json', { findings: [MENU, TOTAL], leaveOut: [{ finding: 'answer.json#0', why: 'w' }], summary: naming('answer.json#1') })])).toEqual([0]);
+    expect(placesOf([part('answer.json', { findings: [MENU, TOTAL], leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'w' }], summary: naming('answer.json#1') })])).toEqual([0]);
+  });
+
+  it('through a `repeat` of `leaveOut`, to the finding it repeats', () => {
+    const leaveOut = [{ finding: 'answer.json#1', kind: 'repeat', of: 'answer.json#0' }];
+    expect(placesOf([part('answer.json', { findings: [MENU, TOTAL], leaveOut, summary: naming('answer.json#1') })])).toEqual([0]);
+  });
+
+  it('refuses the name of a repeat of a code finding, and gives the id of that one', () => {
+    const leaveOut = [{ finding: 'answer.json#0', kind: 'repeat', of: ID.price }];
+    expect(placesOf([part('answer.json', { findings: [MENU, TOTAL], leaveOut, summary: naming('answer.json#0') })])).toEqual([
+      `answer.json: summary[1].findings[0]: "answer.json#0" repeats a code check; name ${ID.price}`,
+    ]);
   });
 
   it('through the join of one fault on several pages', () => {
@@ -96,8 +108,21 @@ describe('a summary that names what is not there is refused', () => {
     expect(second('This one.', ref)).toEqual([`answer.json: summary[1].findings[0]: "${ref}" ${why}`]);
   });
 
+  it('a page that is not in the run and in none of the findings it names, and says which bullet', () => {
+    expect(second('The checkout at /checkout shows a wrong price.', ID.price)).toEqual([
+      'answer.json: summary[1].text: "/checkout" is no page of this run and stands in no finding this bullet names; write the page as that finding does, or leave it out',
+    ]);
+    // the control: a page of the run
+    expect(second('The page /cart shows a wrong price.', ID.price)).toEqual([]);
+  });
+
+  it('a count of problems under another word for them', () => {
+    expect(second('Four bugs block the sale.', ID.price)).toEqual(['answer.json: summary[1].text: "Four bugs": this bullet names 1 problem']);
+    expect(second('2 defects here.', ID.price)).toEqual(['answer.json: summary[1].text: "2 defects": this bullet names 1 problem']);
+  });
+
   it('a finding that was left out', () => {
-    expect(errorsOf([FIRST, bullet('The menu.', 'answer.json#0'), REST[1]!], { leaveOut: [{ finding: 'answer.json#0', why: 'opens on hover' }] })).toEqual(['answer.json: summary[1].findings[0]: "answer.json#0" was left out: opens on hover']);
+    expect(errorsOf([FIRST, bullet('The menu.', 'answer.json#0'), REST[1]!], { leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'opens on hover' }] })).toEqual(['answer.json: summary[1].findings[0]: "answer.json#0" was left out as wrong: opens on hover']);
   });
 
   it('a finding that a code check already has, with the name of that one', () => {

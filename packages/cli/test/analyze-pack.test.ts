@@ -315,6 +315,18 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(lines[1]).toMatch(/^- F4 \[repeated-data\] `\/d`/);
   });
 
+  it('says once what the page loads of several routes show alike, also where no call is named (D592)', () => {
+    const on = (id: string, route: string, message: string): Flag => flag(id, route, { kind: 'redirect', page: `${route.slice(1)}@1440`, message });
+    const flags = [on('F1', '/a', 'redirects first'), on('F2', '/b', 'redirects first'), on('F3', '/c', 'redirects first'), on('F4', '/d', 'redirects twice')];
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a' }), page({ route: '/b' }), page({ route: '/c' }), page({ route: '/d' })], flags)));
+    expect(lines[0]).toBe('- F1 to F3 [redirect] on 3 routes (`/a`, `/b`, `/c`) at 1440 px: `redirects first`');
+    expect(lines).toHaveLength(2);
+  });
+
+  it('says that what every page does is not flagged (D592)', () => {
+    expect(markdown(statsOf([page()]))).toContain('\nThe flags compare a page with the median of the run, so what every page does is not flagged: read the request logs of one page for what each visit loads anyway, such as tag scripts of other sites, or one document or file loaded twice.\n');
+  });
+
   it('keeps flags of two endpoints apart', () => {
     const flags = [flag('F1', '/a', { kind: 'endpoint-new', endpoint: 'GET /x', message: 'x is new' }), flag('F2', '/a', { kind: 'endpoint-new', endpoint: 'GET /y', message: 'y is new' })];
     const lines = markdown(statsOf([page({ route: '/a' })], flags)).split('\n');

@@ -3,7 +3,7 @@
  * each visible text stands (`snapshots/<key>.places.json`). A box is given only when one text of the page fits, it stood still
  * while the page was pictured, and a picture shows it whole. In every other case there is no box, and `whyNot` says why.
  */
-import { pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText, type Report, type ReviewFinding, type StoredReviewPlace } from '@smokejumper/core';
+import { measuredPasses, pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText, type Report, type ReviewFinding, type StoredReviewPlace } from '@smokejumper/core';
 import { namedPictures, pagePicturesByName } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { readRunFile } from './run-files';
@@ -74,7 +74,7 @@ function placeIn(picture: PlacedPicture, box: PlaceBox): StoredReviewPlace {
 
 /** The page passes a finding is about: those of a picture it names, else those of its route, address and width, the narrowest first. */
 function passesOf(f: ReviewFinding, report: Report, named: ReadonlySet<string>): Report['pages'] {
-  const own = report.pages.filter((p) => p.kind === 'page' && p.route === f.route && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
+  const own = measuredPasses(report.pages).filter((p) => p.kind === 'page' && p.route === f.route && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
   const pictured = own.filter((p) => [p.screenshot, p.screenshotFull, ...(p.screenshotParts ?? [])].some((path) => path !== undefined && named.has(path)));
   return [...(pictured.length > 0 ? pictured : own)].sort((a, b) => a.viewport - b.viewport);
 }
@@ -120,12 +120,24 @@ export async function withPlaces<F extends ReviewFinding>(findings: readonly F[]
   }));
 }
 
-/** What `--check` says of each `at` that gives no box, so that the writer can name another text or leave it out. */
-export async function unplacedLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, placeOf: (f: ReviewFinding) => Promise<Placed | undefined>): Promise<string[]> {
-  const all = files.flatMap(({ file, findings }) => findings.map((finding, index) => ({ ref: `${file}#${index}`, finding })));
-  const lines = await Promise.all(all.map(async ({ ref, finding }) => {
+/** What the writer can do about a reason for no box. Empty where no answer changes it. */
+function cureOf(whyNot: string): string {
+  if (/ in \d+ places$/.test(whyNot)) return 'write `at` as a longer text that stands once';
+  if (whyNot === 'the page has no such text' || whyNot.startsWith('no text of the page is this one alone')) return 'copy `at` from the page text file';
+  if (whyNot.startsWith('it moved')) return 'write `at` as a text beside it that stands still';
+  if (whyNot.startsWith('the route has several addresses')) return 'add the `url` of the page';
+  return '';
+}
+
+/** What `--check` says of each `at` that gives no box, and what would give one. A finding that is left out gets no line. */
+export async function unplacedLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, placeOf: (f: ReviewFinding) => Promise<Placed | undefined>, gone: ReadonlyArray<{ file: string; index: number }> = []): Promise<string[]> {
+  const out = new Set(gone.map(({ file, index }) => `${file}#${index}`));
+  const all = files.flatMap(({ file, findings }) => findings.map((finding, index) => ({ ref: `${file}#${index}`, finding }))).filter(({ ref }) => !out.has(ref));
+  const lines = (await Promise.all(all.map(async ({ ref, finding }) => {
     const placed = await placeOf(finding);
-    return placed !== undefined && 'whyNot' in placed ? [plainLine(`no box for ${ref} at ${JSON.stringify(finding.at)}: ${placed.whyNot}`)] : [];
-  }));
-  return lines.flat();
+    if (placed === undefined || !('whyNot' in placed)) return [];
+    const cure = cureOf(placed.whyNot);
+    return [plainLine(`no box for ${ref} at ${JSON.stringify(finding.at)}: ${placed.whyNot}${cure === '' ? '' : `. For a box, ${cure}`}`)];
+  }))).flat();
+  return lines.length === 0 ? [] : [...lines, 'a box is optional: a finding without one is attached all the same'];
 }

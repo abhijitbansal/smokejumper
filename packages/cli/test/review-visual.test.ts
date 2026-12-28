@@ -128,15 +128,40 @@ describe('the visual pass of review', () => {
 
   it.each([
     'Is something drawn behind text that makes it harder to read? Check each fixed box on every page and width, and list all pages it affects.',
-    'Is there a large empty area? Are gaps between equal items uneven, is a list too long or dense to scan, or does a header use much of the first phone screen?',
+    'Is there a large empty area? Are gaps between equal items uneven, or a list too long or dense to scan?',
     'For each switch, menu or icon that can be on or off, can you tell its state?',
     'are there two controls for one job?',
     '10. Phone against laptop: what is lost, squeezed or left over on the phone?',
     '- Every finding has a `loss`: what a visitor cannot do, misreads, misses or mistrusts because of it, in one short clause.',
     'Use `medium` or `high` only when the loss stops or misleads a visitor.',
-    '- Read your list once: join findings with one cause, and drop one only when it is taste, a fault inside a third party\'s content or not visible in the picture.',
   ])('the text of the pass holds the measured wording: %s', (line) => {
     expect(TEXT).toContain(line);
+  });
+
+  // D555: what readers passed over is asked for by name
+  it.each([
+    ['header rows on a phone', 'How many rows does the header take on the phone, does each fit, and how much of the first screen is left for the page?'],
+    ['controls that look disabled', 'does a control that works look disabled or greyed out?'],
+    ['repeated general labels', 'Do several buttons or links carry the same general label ("Read more", "View")?'],
+    ['words against the menu or heading', 'does a word, a number or a heading contradict the menu, a heading or the text beside it?'],
+    ['odd data in lists', 'Is an entry of a list or table odd beside the others (a date, price, count or name)?'],
+  ])('asks directly for %s', (_what, question) => {
+    expect(TEXT).toContain(question);
+  });
+
+  // D555: no wording invites a reader to drop what is small and can be shown
+  it('keeps a small fault with evidence, as low, and leaves out only an opinion with nothing to show', () => {
+    expect(TEXT).toContain('- A small fault you can point at is reported, with severity `low`: ');
+    expect(TEXT).toContain('- An opinion with nothing to point at is no finding, and neither is what is normal on the web: ');
+    expect(TEXT).toContain('- Read your list once: join findings with one cause. Take one out only when the picture does not show it, or it is inside a third party\'s content: a small one stays.');
+    expect(TEXT).not.toMatch(/taste|under about \d+ px|drop/i);
+  });
+
+  it('has a large blank area reported with low confidence when its words are in the page text', () => {
+    expect(TEXT).toContain(
+      '- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.',
+    );
+    expect(TEXT).not.toContain('is not empty');
   });
 
   it('asks all ten questions of two widths, and names them', () => {

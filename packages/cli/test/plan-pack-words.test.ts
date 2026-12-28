@@ -31,6 +31,23 @@ describe('the rules of a plan pack', () => {
     expect(lines).toContain('- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.');
   });
 
+  it('say that the page text is one state of the page, and what a flow may expect of another (D592)', async () => {
+    const { lines } = await packOf([planned('/a')]);
+    expect(lines).toContain('- A page text file is its page as it first loaded: what a step opens or changes is not in it. Do not guess such a text: let `expect` say what the step is sure to bring about, such as `URL contains /<path>`, or leave `expect` out.');
+  });
+
+  it('say what a second ingest does to a draft of this run (D592)', async () => {
+    const { md } = await packOf([planned('/a')]);
+    expect(md).toContain('it writes each draft as a spec with `status: draft` and prints one line per route. A spec of yours is never written over. Run again after you changed the answer, it rewrites the drafts that it wrote itself and that are as it left them.');
+    expect(md).not.toContain('never over a file that exists');
+  });
+
+  it('say what a weak flow and a rule that cannot be judged are (D592)', async () => {
+    const { lines } = await packOf([planned('/a')]);
+    expect(lines).toContain('- A flow of one step with no `expect` shows only that the step can be taken: go on to the step that shows the result, or say the result in `expect`.');
+    expect(lines).toContain('- An invariant is judged on pictures that end 12,000 px down a page, sooner on a page that scrolls inside a box: on a long page, do not write one about what is further down, or about every item.');
+  });
+
   it('say when a Select must name its list', async () => {
     const { md } = await packOf([planned('/a')]);
     expect(md).toContain('`Select <option>` takes a radio button, an option that is on screen, or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with `from`.');
