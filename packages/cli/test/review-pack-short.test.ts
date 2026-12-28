@@ -66,6 +66,19 @@ describe('the "already reported" list of a pack (D441)', () => {
     ]);
   });
 
+  const measuredAt = (selectors: readonly string[]) => selectors.map((at, i) => contrast(i, { message: `Too little contrast at ${at} (${i + 2}.2:1, needs 4.5:1)` }));
+
+  it('names a further element with its whole selector, not with the part it does not share', () => {
+    const [line] = reported(renderPackMarkdown(packOf(measuredAt(['header > a.link', 'nav > a.link', 'footer > a.link', 'footer > p > a.link']))));
+    expect(line).toContain('; also `footer > a.link`, `footer > p > a.link`');
+  });
+
+  it('counts the elements that would read the same once their selectors are shortened', () => {
+    const plan = (n: number) => `section.pricing-area-of-the-page > div.plan-card-number-${n}-of-the-list > p.price-line > span.amount`;
+    const [line] = reported(renderPackMarkdown(packOf(measuredAt([1, 2, 3, 4].map(plan)))));
+    expect(line).toMatch(/plan-card-number-1.*plan-card-number-2.*; and 2 more$/);
+  });
+
   it('keeps one line each for two rules of a check and for the same rule of two checks', () => {
     const findings = [contrast(1), contrast(2, { details: { ruleId: 'image-alt' }, message: 'no alt' }), contrast(3, { source: 'perf', message: 'a perf one' })];
     expect(reported(renderPackMarkdown(packOf(findings)))).toEqual([

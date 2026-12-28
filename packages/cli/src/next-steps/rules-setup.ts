@@ -98,13 +98,16 @@ export const PLAN_RULES: readonly Rule<'plan'>[] = [
   {
     id: 'plan-review-drafts',
     when: writesSpecs,
-    reason: (o) => `${plural(o.drafted, 'spec was', 'specs were')} written; check the text, then set status to approved`,
+    reason: (o) => {
+      const written = `${plural(o.drafted, 'spec was', 'specs were')} written; check the text,`;
+      return o.proposals > 0 ? `1. ${written} and accept the proposals you want` : `${written} then set status to approved`;
+    },
   },
   {
     id: 'plan-run',
     when: writesSpecs,
     // a run before the proposals are accepted would check the pages without the flows that were just written
-    reason: (o) => (o.proposals > 0 ? 'accept the proposals first, then check the specs against the app' : 'check them against the app'),
+    reason: (o) => (o.proposals > 0 ? '2. check the specs against the app, then set status to approved' : 'check them against the app'),
     command: () => words('run'),
   },
   {
