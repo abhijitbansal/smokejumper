@@ -338,8 +338,9 @@ class SecuritySession implements CheckSession {
 
   /**
    * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no password,
-   * personal or payment field and no form that sends, no session or sign-in cookie of its origin, and no address of a sign-in, whose page may hold links to
-   * identity providers only. What could not be read says nothing, and neither does an error page: see `runRules`.
+   * personal or payment field and no form that sends, no session or sign-in cookie of its origin, and no address of a
+   * sign-in, whose page may hold links to identity providers
+   * only. What could not be read says nothing, and neither does an error page: see `runRules`.
    */
   runFacts(): string[] {
     if (this.documentStatus >= 400 && !ANSWERS_ITS_ROUTE.has(this.documentStatus)) return [];
