@@ -14,6 +14,7 @@ import {
 import {
   apiContextOptions,
   buildReport,
+  ciNote,
   createAuthStates,
   countPhrase,
   countRun,
@@ -41,6 +42,7 @@ import {
   type Judge,
   type Logger,
   type Report,
+  type RunCi,
   type RunOutcome,
   type RunPlan,
   type SpecTarget,
@@ -257,6 +259,8 @@ export interface ExecuteArgs {
   screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
+  /** set by `run --ci` (D610); the report's `run.ci` */
+  ci?: RunCi;
   /** the run log of the command (D344); `io` is then the session's io */
   session?: Session;
   /** the flags the user typed, not Commander's defaults; `opts` also holds what a command adds (`baseline` sets `model: false`) */
@@ -685,6 +689,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
+      ...(args.ci ? { ci: args.ci } : {}),
       ...(crash ? { crash: crash.message } : {}),
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
@@ -869,7 +874,8 @@ function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report:
   const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
-  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
+  const ci = ciNote(report);
+  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);

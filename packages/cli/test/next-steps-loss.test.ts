@@ -25,6 +25,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--force': 'consent',
   '--dry-run': 'consent',
   '--check': 'consent',
+  '--ai': 'consent',
   '--prune': 'consent',
   '--global': 'consent',
   '--no-spec-refresh': 'consent',
@@ -71,6 +72,9 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--endpoint': 'scope',
   '--default-port': 'scope',
   '--ingest': 'scope',
+  '--ci': 'scope',
+  '--scope': 'scope',
+  '--checks': 'scope',
   // other: how a result is printed or named; --cwd and --config are program options that a hint repeats from the context and not from this table (next-steps-carry.test.ts, H3)
   '--json': 'other',
   '--quiet': 'other',
@@ -105,10 +109,16 @@ const OWN_ADDRESS = 'the hinted command names its own address in its words, and 
 const NOT_THE_OWN_ADDRESS = '--project changes nothing for the address of the config, and a hint for another address is not offered (H11), so nothing is dropped';
 const SETS_UP_THE_SAVE = 'it says where to read the sign-in from or which origins to keep, which only the save used; run reads the saved file';
 
-const ROBOTS_ONLY_FEWER = 'without it the hinted command reads robots.txt as usual, so it loads fewer pages and never more';
+const NO_CI = 'it only says how run picks its specs, checks and model for a pull request; plan drafts specs and has none of the three';
+const ROBOTS_ONLY_FEWER ='without it the hinted command reads robots.txt as usual, so it loads fewer pages and never more';
 const LOSSES: Readonly<Record<string, string>> = {
   '--ignore-robots baseline': ROBOTS_ONLY_FEWER,
   '--ignore-robots plan': ROBOTS_ONLY_FEWER,
+  '--ai baseline': 'baseline turns the model off itself (recordBaseline), so the hinted command calls none either',
+  '--ai plan': 'only `--ai off` limits a model, and then the hint has no command (lacksNoModel); `on` is consent that plan needs no flag for',
+  '--checks plan': NO_CHECKS,
+  '--ci plan': NO_CI,
+  '--scope plan': NO_FILTER,
   '--no-judge baseline': 'baseline turns the model off before it runs, so there is no judge for the hinted command to turn off',
   '--no-judge plan': 'plan has no advisory judge: only a run judges its pages, and plan drafts the specs',
   '--no-model baseline': 'baseline turns the model off itself (recordBaseline), so the hinted command calls none either',

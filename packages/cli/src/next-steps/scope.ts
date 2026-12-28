@@ -13,6 +13,9 @@ export const NARROWS_THE_RUN: Readonly<Record<string, string>> = {
   '--base': 'the ref of --changed, which narrows the run',
   '--head': 'the ref of --changed, which narrows the run',
   '--allow-empty': 'it belongs to --changed, --spec and --tag, which narrow the run',
+  '--ci': 'it runs what the ci block says: by default only the specs the change affects',
+  '--scope': 'with --ci, changed runs only the specs the change affects',
+  '--checks': 'with --ci, the checks it leaves out do not run, and `baseline` would record what they find',
   '--max-pages': 'the crawl stops after that many pages',
   '--viewports': 'the crawl looks at those screen sizes only',
   '--auth': 'the crawl is signed in, so it sees pages that the others do not, and `baseline` cannot repeat the sign-in',
@@ -26,6 +29,7 @@ export const KEEPS_THE_SCOPE: Readonly<Record<string, string>> = {
   '--json': 'how the result is printed',
   '--no-model': 'whether the model may be called, not which pages are looked at',
   '--no-judge': 'whether the advisory judge runs, not which pages are looked at',
+  '--ai': 'with --ci, whether the model may be called, not which pages are looked at',
   '--run-id': 'the group the run is filed under',
   '--project': 'whose specs, sign-in and baseline a crawl of another address uses, not which pages it visits',
 };

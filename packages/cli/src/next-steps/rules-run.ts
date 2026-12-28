@@ -44,13 +44,14 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
     // the person already narrowed the run the way the command would: the reason stays, a command that repeats it does not (H14)
     command: (o, c) => {
       if (o.command === 'crawl') return gave(c, '--max-pages') ? undefined : words('crawl', crawlUrl(o), '--max-pages', ph('n'));
-      if (c.hasGit && !gave(c, '--changed')) return words('run', '--changed', '--base', ph('ref'));
+      // `--ci` picks its specs by the change itself, and `--scope all` beside `--changed` is refused
+      if (c.hasGit && !gave(c, '--changed') && !gave(c, '--ci')) return words('run', '--changed', '--base', ph('ref'));
       return gave(c, '--spec') ? undefined : words('run', '--spec', ph('glob'));
     },
   },
   {
     id: 'run-incomplete-spend',
-    when: (o, c) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && o.flowsSkipped === 0 && !gave(c, '--no-model'),
+    when: (o, c) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && o.flowsSkipped === 0 && !gave(c, '--no-model') && !gave(c, '--ai'),
     reason: () => 'a budget ran out (budget.maxUsdPerRun or budget.maxMinutes); run with no model calls',
     command: () => words('run', '--no-model'),
   },
@@ -92,7 +93,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   },
   {
     id: 'run-pass-changed',
-    when: (o, c) => o.command === 'run' && o.verdict === 'PASS' && !o.anonymous && c.hasConfig && c.hasGit && (o.specs ?? 0) > 0 && !gave(c, '--changed'),
+    when: (o, c) => o.command === 'run' && o.verdict === 'PASS' && !o.anonymous && c.hasConfig && c.hasGit && (o.specs ?? 0) > 0 && !gave(c, '--changed') && !gave(c, '--ci'),
     reason: () => 'on a pull request, run only the specs its diff touches',
     command: () => words('run', '--changed', '--base', ph('ref')),
   },

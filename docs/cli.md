@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --tag <tag>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, --exclude <glob>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --tag <tag>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, --exclude <glob>, --ci, --scope <changed|all>, --checks <list>, --ai <off|on>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -386,31 +386,40 @@ Usage: smokejumper run [options]
 run code checks, flows and the advisory judge for the specs in the config
 
 Options:
-  --spec <glob>     only specs whose id or file matches this glob
-  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
-                    with any of them runs; with --spec, a spec must match both)
-  --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate,
-                    the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS, a slow page
-                    or request only warns
-  --lighthouse      run Lighthouse on each route after the checks; needs the
-                    lighthouse package; never gates
-  --json            print report.json on stdout
-  --no-model        never call the model: flows replay from the cache and rules
-                    only, and the judge is skipped
-  --no-judge        skip the advisory judge
-  --changed         run only the specs the git diff affects (needs --base)
-  --base <ref>      with --changed: the git ref the change is compared with
-  --head <ref>      with --changed: the git ref with the change (default: HEAD
-                    plus the working tree)
-  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
-                    2, when they leave out every affected spec
-  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
-                    (also SMOKEJUMPER_RUN_ID)
-  --exclude <glob>  leave out the pages this path glob matches, such as
-                    /admin/** (repeat it for more; adds to the config)
-  -h, --help        display help for command
+  --spec <glob>          only specs whose id or file matches this glob
+  --tag <tag>            only specs that carry this tag (repeat it for more: a
+                         spec with any of them runs; with --spec, a spec must
+                         match both)
+  --base-url <url>       override baseURL from the config
+  --dev-server           the target is a dev server: duplicate requests do not
+                         gate, the perf audits that measure the build are
+                         skipped, and the security check does not ask for a CSP
+                         or HSTS, a slow page or request only warns
+  --lighthouse           run Lighthouse on each route after the checks; needs
+                         the lighthouse package; never gates
+  --json                 print report.json on stdout
+  --no-model             never call the model: flows replay from the cache and
+                         rules only, and the judge is skipped
+  --no-judge             skip the advisory judge
+  --changed              run only the specs the git diff affects (needs --base)
+  --base <ref>           with --changed: the git ref the change is compared with
+  --head <ref>           with --changed: the git ref with the change (default:
+                         HEAD plus the working tree)
+  --allow-empty          with --changed and --spec, --tag or an exclude: exit 0,
+                         not 2, when they leave out every affected spec
+  --run-id <name>        file this run under <runsDir>/<name>/, a named group of
+                         runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>       leave out the pages this path glob matches, such as
+                         /admin/** (repeat it for more; adds to the config)
+  --ci                   run as the ci block of the config says: the specs the
+                         pull request affects, its checks, and a model only when
+                         it asks for one
+  --scope <changed|all>  with --ci: the specs the diff affects, or every spec
+                         (wins over ci.scope)
+  --checks <list>        with --ci: all, or check ids joined by commas (wins
+                         over ci.checks)
+  --ai <off|on>          with --ci: whether a model is called (wins over ci.ai)
+  -h, --help             display help for command
 ```
 
 Runs the checks for the specs: each spec's `url` (or its `route`) at each of its viewports, against the config's `baseURL`.
@@ -431,6 +440,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart); framework nextjs-app` (the framework is the impact adapter that decided), then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
 - `--changed` in a project with no spec yet (a fresh `init`): when the diff adds no new route either, stderr says `warning: no specs found in <specsDir> (the folder does not exist | the folder has no spec file): nothing was tested. ...` and a last line `smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in <specsDir>` (also with `--quiet`), no browser starts, no run directory or report is written and the exit code is 0, so the first pull request does not fail (D159, D180). A misnamed `specsDir` gives the same output, which is why the warning names the folder it looked in. A diff that adds a route without a spec takes the usual path: no spec runs, the route gets a draft, and the exit code is 0. Without `--changed`, no spec still exits 2. With `--json`, a run that has no report to print (no spec in the specs folder, or `--allow-empty`) writes nothing to stdout and exits 0; check the exit code and read stderr.
 - `--changed` with `--spec` or `--tag`: the selection is cut to the specs the diff affects. When the diff affects specs but `--spec` or `--tag` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` (`--tag <tag>` for a tag, both when both are given) and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` and `--tag` change nothing: the usual `no specs affected` exit 0.
+- `--ci` runs as the [`ci`](config.md#ci) block of the config says, and is what CI calls. `ci.scope` `changed` (the default) is `--changed` against `--base <ref>`, else against `origin/$GITHUB_BASE_REF`; with neither, every spec runs and `warning: ci: no base to compare with (give --base <ref>, or set GITHUB_BASE_REF), so every spec runs` says so. With `all`, a given `--base` or `--head` is not used, and stderr says `ci: scope is all, so --base and --head are not used`. `ci.checks` switches off every check it does not list, as `checks.<id>.enabled: false` does. `ci.ai` `off` (the default) calls no model, as `--no-model`; `on` calls it, and with no key set the run says so and does not fail for the flows that need one (`run.ci.ai` is `no-key`). `--scope`, `--checks`, `--ai`, `--changed`, `--no-model` and `--no-judge` win over the block; `--scope`, `--checks` and `--ai` without `--ci` exit 2, and so do `--scope all` with `--changed` and `--ai on` with `--no-model`. The terminal, `summary.md` and the report page say in one line what a CI run left out: `CI did not run everything: only the specs the change affects ran; checks switched off: a11y, perf; AI off, so no model was called.`
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: <KEY> is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent`; a spec with `invariants` then gets a `judgeInputs` entry (a screenshot and a page text file) that `review --judge-only` turns into a pack for your coding agent's model (D236, [review.md](review.md#judging-invariants-with-your-agent-no-api-key)). `--no-judge` and `model.judge: off` save nothing.
 - Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page or its page stopped answering (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
@@ -1348,7 +1358,7 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 | 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `analyze`, `compare`, `history`, `spec`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. For `auth from-chrome` and `auth login`: nothing was saved (the sign-in is missing, was not allowed or did not carry over). |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
-| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); a `crawl` could not read the links of its start page; every link of a signed-in `crawl`, two or more, was sent to another origin; a flow of an approved spec had no model or cached action to run; or `run --changed` had no spec to run and could open no page of any new route. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |
+| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); a `crawl` could not read the links of its start page; every link of a signed-in `crawl`, two or more, was sent to another origin; a flow of an approved spec had no model or cached action to run; or `run --changed` had no spec to run and could open no page of any new route. One exception: a `run --ci` that asked for AI and had no key does not exit 3 for the flows that need a model ([run](#run)). `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
 
@@ -1356,6 +1366,7 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
+| `GITHUB_BASE_REF` | `run --ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
 | `CI` | `report`, `auth login`, and the eight commands that write a [run log](#the-run-log) | Set to anything but empty, `0` or `false`: `report` prints the report path instead of opening it, `auth login` exits 2 (there is no one to sign in), and the eight commands print the plain lines on stderr, even on a terminal and with `FORCE_COLOR` set (D340). |
 | `SMOKEJUMPER_PLAIN` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login` | Set to anything but empty, `0` or `false`: print the plain lines on stderr, as with `CI`, and nothing else changes (`report` still opens a browser, `auth login` still opens a window). For an agent whose shell is a pseudo-terminal and that sets no `CI`. |
 | `NO_COLOR` | the same eight commands | Not empty: no colour in the rich layout. `FORCE_COLOR` wins over it. No effect in the plain layout, which has no colour. |

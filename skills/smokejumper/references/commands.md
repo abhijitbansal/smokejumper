@@ -241,31 +241,40 @@ Usage: smokejumper run [options]
 run code checks, flows and the advisory judge for the specs in the config
 
 Options:
-  --spec <glob>     only specs whose id or file matches this glob
-  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
-                    with any of them runs; with --spec, a spec must match both)
-  --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate,
-                    the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS, a slow page
-                    or request only warns
-  --lighthouse      run Lighthouse on each route after the checks; needs the
-                    lighthouse package; never gates
-  --json            print report.json on stdout
-  --no-model        never call the model: flows replay from the cache and rules
-                    only, and the judge is skipped
-  --no-judge        skip the advisory judge
-  --changed         run only the specs the git diff affects (needs --base)
-  --base <ref>      with --changed: the git ref the change is compared with
-  --head <ref>      with --changed: the git ref with the change (default: HEAD
-                    plus the working tree)
-  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
-                    2, when they leave out every affected spec
-  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
-                    (also SMOKEJUMPER_RUN_ID)
-  --exclude <glob>  leave out the pages this path glob matches, such as
-                    /admin/** (repeat it for more; adds to the config)
-  -h, --help        display help for command
+  --spec <glob>          only specs whose id or file matches this glob
+  --tag <tag>            only specs that carry this tag (repeat it for more: a
+                         spec with any of them runs; with --spec, a spec must
+                         match both)
+  --base-url <url>       override baseURL from the config
+  --dev-server           the target is a dev server: duplicate requests do not
+                         gate, the perf audits that measure the build are
+                         skipped, and the security check does not ask for a CSP
+                         or HSTS, a slow page or request only warns
+  --lighthouse           run Lighthouse on each route after the checks; needs
+                         the lighthouse package; never gates
+  --json                 print report.json on stdout
+  --no-model             never call the model: flows replay from the cache and
+                         rules only, and the judge is skipped
+  --no-judge             skip the advisory judge
+  --changed              run only the specs the git diff affects (needs --base)
+  --base <ref>           with --changed: the git ref the change is compared with
+  --head <ref>           with --changed: the git ref with the change (default:
+                         HEAD plus the working tree)
+  --allow-empty          with --changed and --spec, --tag or an exclude: exit 0,
+                         not 2, when they leave out every affected spec
+  --run-id <name>        file this run under <runsDir>/<name>/, a named group of
+                         runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>       leave out the pages this path glob matches, such as
+                         /admin/** (repeat it for more; adds to the config)
+  --ci                   run as the ci block of the config says: the specs the
+                         pull request affects, its checks, and a model only when
+                         it asks for one
+  --scope <changed|all>  with --ci: the specs the diff affects, or every spec
+                         (wins over ci.scope)
+  --checks <list>        with --ci: all, or check ids joined by commas (wins
+                         over ci.checks)
+  --ai <off|on>          with --ci: whether a model is called (wins over ci.ai)
+  -h, --help             display help for command
 ```
 
 ## baseline

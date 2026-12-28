@@ -52,11 +52,13 @@ export function crawledAddress(words: readonly Word[], outcome: Outcome, ctx: Hi
   return ctx.options?.get(pathOfWords(words, ctx))?.has('--base-url') === true ? [lit('--base-url'), ext(origin, 'url')] : null;
 }
 
-/** A command that can call a model, offered after the person typed `--no-model`, with no `--no-model` to say it again with. */
+/** A command that can call a model, offered after the person typed `--no-model` or `--ai off`, with no `--no-model` to say it again with. */
 export function lacksNoModel(words: readonly Word[], ctx: HintContext): boolean {
-  if (!ctx.given.some((g) => g.flag === '--no-model') || words.some((w) => litOf(w) === '--no-model')) return false;
+  const refusals = ctx.given.filter((g) => g.flag === '--no-model' || (g.flag === '--ai' && g.value === 'off'));
+  if (refusals.length === 0 || words.some((w) => litOf(w) === '--no-model')) return false;
   const path = pathOfWords(words, ctx);
-  return CALLS_A_MODEL.has(path) && ctx.options?.get(path)?.has('--no-model') !== true;
+  // a hinted command that has the flag that was typed carries it over; one that has not would lose it
+  return CALLS_A_MODEL.has(path) && refusals.some((g) => ctx.options?.get(path)?.has(g.flag) !== true);
 }
 
 /** A command that would do more than the person agreed to, because an option they typed is one that it lacks (`LOSING_IT_WIDENS`). */
