@@ -230,6 +230,12 @@ Run each job on its own, by another agent or in a fresh context, so the page tex
 
 `loss` is one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. The attach refuses a finding of a picture answer without it. `answers` is a reading aid only, and never proof of what was looked at: "none" has been answered where a problem was visible.
 
+### A page that did not change
+
+A model that reads the same picture twice does not say the same twice, so a page that nobody touched could gain or lose findings from one run to the next. A picture job that shows exactly what a job of an earlier run showed is therefore not read again (D650): `review` writes its answer file from the earlier answer, and `pack.md` lists the job as answered already, with the model and the run. Read only the jobs that `pack.md` names to be done, and attach all the files as before. The report says which jobs were not read again. `review --fresh` has every job read, and `--model <name>` uses the answers of one model only.
+
+The answers are in `.smokejumper/runs/.review-answers/`, which is ignored by git like the runs, for 90 days at most. A run that was signed in neither fills nor uses them. A change of one byte in a picture is a change, so a page with a clock is read each time. Only the picture jobs are kept: `answer.json` is written anew for every run.
+
 ### The summary on top of the report
 
 The last step of the review: the agent writes 3 to 5 bullets that say what was found and what to do first. They stand under the verdict on the Overview tab, at the top of `summary.md` and of the pull request comment, and in the terminal after the review is attached, marked "AI summary (advisory)". Your agent writes them; Smokejumper calls no model and needs no key for it.
@@ -246,5 +252,5 @@ The shareable copy of the report (`smokejumper-<run id>.html`) leaves out the sl
 
 - The code-check half calls no model unless you use flow steps or the judge; its cost and budget are in [ai.md](ai.md).
 - The review half is billed to the agent you use, not to Smokejumper: `review` makes no model call, so `budget.maxUsdPerRun` does not apply to it. The cost is the tokens of the pages and screenshots that the reviewing models read, which grows with the number of routes, URLs (`--variants`) and widths in the pack.
-- The levers are `--max-pages` (the pack says how many routes it left out), `--variants` (each extra URL of a route adds its screenshots and page text), `--widths` (one width instead of two halves the screenshots), `--no-visual` (no second pass over the screens and page slices) and the model: the skill uses a small, fast model for the page-by-page pass and keeps the main model for the merge. For reference, the built-in price of Haiku 5.5 is $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, and of Sonnet 5.5 $2 and $10 ([ai.md](ai.md)); a coding agent on a subscription bills its own way.
+- The levers are `--max-pages` (the pack says how many routes it left out), `--variants` (each extra URL of a route adds its screenshots and page text), `--widths` (one width instead of two halves the screenshots), `--no-visual` (no second pass over the screens and page slices; one that shows what an earlier run showed costs nothing) and the model: the skill uses a small, fast model for the page-by-page pass and keeps the main model for the merge. For reference, the built-in price of Haiku 5.5 is $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, and of Sonnet 5.5 $2 and $10 ([ai.md](ai.md)); a coding agent on a subscription bills its own way.
 - A CI job without an agent gets the pack and no review: Smokejumper has no model call for review ([D233](DECISIONS.md), [D234](DECISIONS.md)).

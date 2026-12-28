@@ -6,7 +6,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewStoredAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
 import type { StoredReviewIdea, StoredReviewInstruction } from './review-own-schema';
 
 export type CheckId =
@@ -910,6 +910,8 @@ export interface Report {
     pageAnswers?: StoredReviewPageAnswer[];
     /** What an earlier run's review reported on the pages of this one and was not checked again; in no total. */
     known?: StoredReviewKnown[];
+    /** the picture jobs whose answer was read in an earlier run and used again; absent when each was read for this one */
+    storedAnswers?: StoredReviewStoredAnswer[];
     /** what was found and what to do first, in 1 to 5 bullets of the reviewer; each names findings that the ingest checked (D541) */
     summary?: StoredReviewSummary[];
     /** the user's instructions of the pack, in the user's words, and what became of each (D595); absent when there was none */

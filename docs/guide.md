@@ -248,6 +248,7 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `same` keeps what each finding adds, in a short form when the whole does not fit, and says which it shortened.
 - `leaveOut` can say that a finding repeats one of an earlier run.
 - A picture job gives full paths, and the whole page first where one picture of it can be read.
+- A picture job that shows what one of an earlier run showed is not read again: its earlier answer is used, and the report says so. `--fresh` has it read anew.
 - A usability idea is dropped as a repeat only when it asks for what a finding asks for.
 - `plan --pack` shows each page at the widest and the narrowest width of your config, the widths a run uses.
 - `analyze` flags only what costs time or data, never a page that is lighter than the others, and leaves the set-up of a connection out of a call's time.

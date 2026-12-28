@@ -46,6 +46,7 @@ export {
   type StoredReviewJudgment,
   type ReviewSummaryBullet,
   type StoredReviewKnown,
+  type StoredReviewStoredAnswer,
   type StoredReviewSummary,
   type StoredReviewFinding,
   type StoredReviewPlace,

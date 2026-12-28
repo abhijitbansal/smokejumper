@@ -15,6 +15,8 @@ import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSA
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 import { IDEAS_SECTION } from './review-ideas';
+import { answeredLines } from './review-reuse-text';
+import type { ReuseRecord } from './review-reuse';
 import { instructionSection } from './review-instructions';
 
 export interface ReviewRoute {
@@ -88,9 +90,10 @@ export interface ReviewPack {
   access?: true;
   /**
    * The picture jobs of the visual pass: the file of each, the answer file it asks for (both relative to the run directory) and
-   * its routes. Additive in `pack.json`, absent without a visual pass.
+   * its routes, with the key an answer to it is kept under and, when an earlier reading answers it, whose that was
+   * (`ReuseRecord`). Additive in `pack.json`, absent without a visual pass.
    */
-  visualJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  visualJobs?: Array<{ job: string; answer: string; routes: string[] } & ReuseRecord>;
   /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
   instructions?: Instruction[];
   /** absolute: where the agent writes its answer */
@@ -611,13 +614,17 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
 }
 
 /** The picture jobs of a pack with a visual pass (D443): what they are, where they are, and that each is kept apart. */
-function visualLines(pack: ReviewPack, jobs: NonNullable<ReviewPack['visualJobs']>): string[] {
+function visualLines(pack: ReviewPack, all: NonNullable<ReviewPack['visualJobs']>): string[] {
+  const jobs = all.filter((job) => job.stored === undefined);
+  const answered = answeredLines(all);
+  const head = '## Separate jobs: the visual pass';
+  if (jobs.length === 0) return [head, '', ...answered];
   const first = `\`${join(pack.runDir, jobs[0]?.job ?? '')}\``;
   const one = jobs.length === 1;
   const where = one
     ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
-    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
-  return ['## Separate jobs: the visual pass', '', `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
+    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} ${answered.length === 0 ? `to \`${basename(jobs.at(-1)?.job ?? '')}\`` : `and ${jobs.slice(1).map((job) => `\`${basename(job.job)}\``).join(', ')}`} beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
+  return [head, '', ...answered, `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
 function attachLines(pack: ReviewPack): string[] {
