@@ -177,6 +177,17 @@ describe('the visual pass of review', () => {
     expect(text).toContain('"loss"');
   });
 
+  // D654: what the tuning sites showed and no reader named
+  it.each([
+    ['3', 'the header, each bar at the top and the content that start at different lines', 'Do the header, each bar at the top and the content start at the same line?'],
+    ['4', 'bars above the main heading that repeat it', 'Which bars stand above the main heading, and does one of them only say what the page says anyway?'],
+    ['6', 'a button that is an icon and nothing else', 'Does a button that is only an icon leave open what it does?'],
+    ['8', 'entries with one title and different targets', 'Do two cards or entries that lead to different places have the same title?'],
+  ])('asks in question %s for %s', (question, _what, words) => {
+    const line = TEXT.split('\n').find((l) => l.startsWith(`${question}. `));
+    expect(line).toContain(words);
+  });
+
   it('speaks of one width and leaves question 10 out when there is one', async () => {
     const { read } = await packed(report([pg('/pricing', 1440, parts('pricing', 1440, 1))]));
     const md = await read('visual-1.md');

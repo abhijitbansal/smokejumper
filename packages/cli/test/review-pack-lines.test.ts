@@ -166,6 +166,15 @@ describe('pack.md ends the job with a last step of sorting', () => {
     expect((await packed(routes(['/a']))).md).toContain(line);
   });
 
+  // D654: a stray comma is no wrong word, and the owner fixes such slips in one go
+  it('sorts a slip in punctuation as small, and a wrong word not', async () => {
+    const { md } = await packed(routes(['/a']));
+    const [not, small] = ['   - Not small,', '   - Small,'].map((start) => md.split('\n').find((line) => line.startsWith(start))!);
+    expect(small).toContain('a comma, full stop, hyphen or space too many or too few');
+    expect(not).toContain('a word is wrong (a typing slip, grammar, a missing word, a wrong term or name)');
+    expect(not).not.toContain('comma');
+  });
+
   // D555: no wording invites a reader to drop what is small
   it('invites no one to drop a small finding', async () => {
     const { md } = await packed(routes(['/a']));
