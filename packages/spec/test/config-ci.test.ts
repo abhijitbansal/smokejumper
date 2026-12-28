@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfigFile, resolveConfig } from '../src/index';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
-const IDS = 'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout, content, page-basics';
+const IDS = 'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout, content, page-basics, outside-links, keyboard';
 const CHECKS_MESSAGE = `invalid config key "ci.checks": must be all, or a list of one or more check ids: ${IDS}`;
 
 describe('resolveConfig ci', () => {
