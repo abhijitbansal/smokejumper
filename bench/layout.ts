@@ -5,14 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { REVIEWERS, folderOf, readJson, runsOf, variantsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Key, Known } from './figures.ts';
 import { hiderOf, textsOf, type Hider, type RunFacts } from './hide.ts';
-import { FIRST_NEW_DEFECT } from './labels.ts';
+import { BLOCKED, FIRST_NEW_DEFECT } from './labels.ts';
 import { itemsOf, SEALED_SCORING } from './material.ts';
 import { aiPool, codePool, ideaPool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
 import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
 import { hasSummary, withoutPacked, withoutSummary } from './shown.ts';
-import { BLOCKED } from './labels.ts';
 import { STEPS } from './steps.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */

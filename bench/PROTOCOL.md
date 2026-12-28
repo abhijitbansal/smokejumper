@@ -57,7 +57,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 - **Part 1.** Every must-fix problem, and up to 10 pieces of advice per site: the first of each check, then the first of each further rule. The mean of both crawls. A counted problem without a label stops the score.
 - **Part 2.** An item is found when any row of the build names it: code checks, AI review, analysis, crawl or journeys. A finding that a build no longer reports earns nothing.
 - **Part 3.** Nothing to judge gives 0 points for that share.
-- **Part 4.** A summary that a release shows on top of the report is **hidden** for the score, because the build before has none. The reviewers then answer the five questions again with it shown; that figure stands beside the score and never in it. The first answers are sealed before anyone sees the summary. The files packed in a copy for sharing are taken out of every page, for `report.json` holds the summary too: a link to one of them leads nowhere, which says nothing about a build.
+- **Part 4.** A summary that a release shows on top of the report is **hidden** for the score, because the first build scored beside one had none; it stays so when both have one (D640). The reviewers then answer the five questions again with it shown; that figure stands beside the score and never in it. The first answers are sealed before anyone sees the summary. The files packed in a copy for sharing are taken out of every page, for `report.json` holds the summary too: a link to one of them leads nowhere, which says nothing about a build.
 - **Part 5.** A page the tool marks as not checked, and a page that answered 403 or 429, count as incomplete.
 - **Part 6.** Each distinct obstacle once, at the weight 1 (a message of the tool solved it), 2 (it needed the docs) or 3 (no setting solves it). The sum times 5/9, taken from 10, not below 0. Because about eleven agents write down every obstacle, this part has been 0 for every build. So two figures stand beside it: the sum without the floor, and how many obstacles that the build before met were not met again by any run of the new one.
 - **Part 6 of rubric 2 (from 0.7 on, D554).** Printed beside, with its own total; the headline is rubric 1. Ten steps, one point each, times the share of site agents (repeats included) that did the step without trouble: crawl, spec pack, review pack, review attached, analysis pack, analysis attached, drafts taken in, journeys run, review pack of the journeys, review of the journeys attached. Without trouble means that the first command of the step in `commands.log` ended without an error (exit 0, for a crawl and a run also 1; `--check` is not counted) and that no reviewer names an obstacle of weight 3 at that step.
@@ -73,7 +73,12 @@ Fixed on 2026-12-24, before any figure of the build it will judge first.
 - The question is answered once, over parts 1 to 5 of each site, the mean of both reviewers: every row counted, with the listed problems left out that their site has fixed: an exact two-sided sign-flip test over the nine sites. A gain is claimed for a mean above 0 with p below 0.05, and a loss for a mean below 0. Otherwise the text says that no difference was shown.
 - The same test on parts 2, 3 and 4 explains where a difference comes from. Four tests find something by chance more often than one, so none of these three is announced as a gain of the release alone.
 - Part 6 is no part of the test, because it has no figure per site.
+- For 0.8.0 the target is a condition, and up to three scorings are allowed (D640): above 80.0 for each reviewer, each scoring published, a gain only with p below 0.0167.
 - Target: 80 of 100. One scoring at the end of a release, then the numbers go out as they come, both ways of counting.
+
+## The loop between two releases
+
+D639. It finds what costs points and shows whether a change helped. It proves nothing: no figure of it is published as a score, its labels never enter the ledger, and it refuses a stored AI answer. The steps are in `README.md`.
 
 ## Small check before the full scoring
 
