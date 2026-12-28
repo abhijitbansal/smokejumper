@@ -103,6 +103,8 @@ A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, st
 
 **When a name stands several times, say which you mean.** End a `Click` step with `(nth 2)` to click the second element of that name in page order, 1 being the first: `Click "Start" (nth 2)`. The number is a whole number from 1; anything else fails the spec. Without it a step takes none of several elements of one name (several plain links to one address count as one), and the run says what to write.
 
+**Each flow starts clean.** The flows of a spec run one after another. Before every flow after the first, the browser is put back to what a new one holds: cookies, local storage, session storage and IndexedDB are cleared, and a spec with `auth` gets its saved sign-in back. A flow cannot rely on what an earlier one left, so keep the steps that belong together, such as adding to a cart and paying for it, in one flow. What your server keeps for a signed-in account stays.
+
 **What a flow should leave behind is its `expect`, not an invariant.** Write "after adding to the cart the badge shows 1" as the `expect` of the flow that adds to the cart, for example `shows "Cart 1"`. A failed `expect` of an approved spec gates, and in a rule form (`shows "text"`, `URL contains /path`) it needs no model. An invariant is for what the page holds as it is: the judge of a coding agent sees it as a visitor first gets it, so it answers `unsure` about a flow's result ([review.md](review.md#judging-invariants-with-your-agent-no-api-key)).
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
