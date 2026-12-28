@@ -49,7 +49,9 @@ describe('security findings in the report', () => {
 
   // summary.md and the PR comment (both renderMarkdown) and junit.xml treat it like any other advisory finding
   it('renderMarkdown renders a security finding as it renders a perf advisory finding', () => {
-    const render = (source: 'security' | 'perf'): string => renderMarkdown(report([sec('/a', { source }), sec('/b', { source })]));
+    // a rule the server does not cause: `missing-headers` of the security check also stands in the Site-wide section (D561)
+    const details = { ruleId: 'mixed-content', subject: 'x', devServer: false };
+    const render = (source: 'security' | 'perf'): string => renderMarkdown(report([sec('/a', { source, details }), sec('/b', { source, details })]));
     expect(render('security').replaceAll('security', 'perf')).toBe(render('perf'));
     expect(render('security')).not.toBe(render('perf')); // positive control: the check name is shown
   });

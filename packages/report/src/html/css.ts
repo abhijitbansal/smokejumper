@@ -443,6 +443,7 @@ h2{margin-top:12px}
 #overview [data-part="verdict"] svg{grid-area:ic;width:44px;height:44px;margin-top:2px}
 #overview [data-part="verdict"] strong{grid-area:word;font-size:13px;letter-spacing:.2em;text-transform:uppercase}
 #overview [data-part="verdict"] span{grid-area:sent;max-width:30ch;font-size:30px;font-weight:700;line-height:1.15;color:var(--ink)}
+#overview [data-part="verdict"] small{grid-column:1/-1;font-size:14px;color:var(--muted)}
 #overview [data-verdict="fail"]{color:var(--sj-fail)}
 #overview [data-verdict="pass"]{color:var(--sj-pass)}
 #overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
@@ -472,6 +473,11 @@ h2{margin-top:12px}
 #overview .fixes p{margin:2px 0}
 #overview .fixes .todo{color:var(--muted)}
 #overview .fixes .also li{padding:0;border-top:0}
+#overview [data-part="site-wide"]>details{margin:4px 0 0}
+#overview [data-part="site-wide"] summary{min-height:24px;cursor:pointer}
+#overview [data-part="site-wide"] .also.reach{margin-top:2px}
+#overview [data-part="site-wide"] .things a{display:inline-block;min-height:24px}
+#overview [data-part="site-wide"] .also .fixes li{padding:14px 0;border-top:1px solid var(--hair)}
 #overview .more{margin:10px 0 0}
 #overview table.kinds,#overview table.routes-count{min-width:0}
 #overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
@@ -502,10 +508,14 @@ h1{font-size:34px}
 .tabs{margin-top:8px}
 .tools{padding:6px 0}
 [data-part="legend"] ul{padding-top:6px}
-#overview [data-part="verdict"]{margin-top:12px}
+/* the gate line stands beside the verdict word, and the two signals share a line where they fit: the first fix keeps its place */
+#overview [data-part="verdict"]{margin-top:8px;grid-template-columns:auto auto 1fr;grid-template-areas:"ic word gate" "ic sent sent"}
 #overview [data-part="verdict"] span{max-width:60ch}
-#overview .signals li{padding:5px 0}
-#overview [data-part="fix-list"] h2{margin-top:16px}
+#overview [data-part="verdict"] small{grid-area:gate;align-self:end}
+#overview .signals{display:flex;flex-wrap:wrap;column-gap:32px;margin-top:6px}
+#overview .signals li{flex:1 1 auto;padding:5px 0}
+#overview [data-part="site-wide"]>details{margin-top:0}
+#overview [data-part="fix-list"] h2{margin-top:8px}
 }
 @media (max-width:720px){
 body{line-height:1.3}
@@ -540,6 +550,16 @@ h1{font-size:22px}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
+/* the header of the page says the screen sizes and the checks already, and the gate line the pages and journeys: the room goes to the first fix */
+#overview [data-field="count"]{display:none}
+#overview [data-field="count"]+[data-part="dirty"]{margin-left:0}
+#overview [data-part="verdict"] small{font-size:13px;line-height:1.2}
+#overview .signals{margin-top:2px}
+#overview .signals li{padding:4px 0}
+#overview [data-part="site-wide"]>details{margin-top:0}
+/* as the fix list: a row that fails the run has to fit the first screen of a phone */
+#overview [data-part="site-wide"] h2{margin-top:2px}
+#overview [data-part="site-wide"] [data-part="hint"]{display:none}
 #overview [data-field="judgments"] [data-part="rule-names"],#overview [data-field="judgments"]+[data-part="more-rules"]{display:none}
 #overview [data-part="judged-names"]{display:block;margin-top:12px}
 #overview [data-part="judged-names"]+[data-part="more-rules"]{display:block}

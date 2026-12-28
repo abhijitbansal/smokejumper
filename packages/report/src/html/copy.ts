@@ -192,6 +192,23 @@ export const COPY = {
     rulesNotListed: (n: number | null) => `the report does not list ${n === null ? 'them' : `${n} of them`}`,
   },
 
+  /** The problems of most pages and of the server (D560). */
+  site: {
+    title: 'Site-wide and platform',
+    count: (problems: number) => plural(problems, 'problem'),
+    reach: (problems: number, pages: number) => `${plural(problems, 'problem')} on ${plural(pages, 'page')}`,
+    owner: (owner: string) => `Likely owner: ${owner}`,
+    owners: {
+      hosting: 'hosting or server settings',
+      'shared-layout': 'a shared layout or component',
+      'third-party': "another party's server",
+      unknown: 'not shown by the findings',
+    },
+    /** Before the first pages in `summary.md`; on the page they are under the line of how far the row reaches. */
+    pages: 'Pages',
+    morePages: (n: number) => `and ${n} more`,
+    fold: (n: number) => `${n} more that fail nothing`,
+  },
   overview: {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
@@ -244,7 +261,15 @@ export const COPY = {
       'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',
     secretLink: 'See where',
     secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
-    limitsTitle: 'What limited this run',
+    limitsTitle: 'Not covered by this run',
+    /** Beside a fix list: how many problems of its level stand in the group above and are not told again. */
+    underSite: (n: number) => `${n} more ${n === 1 ? 'is' : 'are'} under Site-wide and platform above.`,
+    /** On a failing run, what was found and fails nothing, apart from the fixes. */
+    advice: (should: number, look: number) =>
+      `Advice, which fails nothing: ${[should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : ''].filter((part) => part !== '').join(', ')}.`,
+    adviceLink: 'Read the advice',
+    /** Before the words of `gatePhrase`. */
+    gate: (words: string) => `Gate: ${words}.`,
     pageLimit: (checked: number, more: number, max: number) =>
       `Page limit reached: checked ${plural(checked, 'page')} and found at least ${more} more. Raise it with --max-pages <n> (up to ${max}).`,
     safety: (paths: readonly string[]) => `Not requested, because a signed-in run never touches destructive addresses: ${paths.join(', ')}.`,
@@ -288,6 +313,7 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
+    headers: 'Headers the page sent',
     /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
     /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
@@ -779,6 +805,7 @@ export const COPY = {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
+    site: 'Problems that one change can mend on many pages, or that the server causes. Each is also on Findings.',
     kind: 'The problems counted by kind, so you see where trouble clusters. A problem on three routes counts once here, as in the header. Each row opens Findings.',
     route: 'The routes with the most problems. A problem on three routes counts once on each of the three. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',

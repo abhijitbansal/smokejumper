@@ -79,7 +79,7 @@ export {
   type RequestTiming,
 } from './request-log';
 export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf';
-export type { SecurityContext, SecurityFindingDetails } from './security';
+export type { HeaderEvidence, SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, userSlug, type CreatedRun } from './run-dir';
@@ -123,6 +123,7 @@ export {
   type StoppedNavigationWatch,
 } from './destructive-paths';
 export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, type JourneyCounts, type RunCounts } from './run-counts';
+export { gateCounts, gatePhrase, pagesPhrase, strengthPhrase, type GateCounts } from './gate';
 export { pageLimitSentence } from './page-limit';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

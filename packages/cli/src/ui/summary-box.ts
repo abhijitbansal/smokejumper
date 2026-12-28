@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts } from '@smokejumper/report';
 import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
@@ -127,11 +127,22 @@ function countRows(report: SummaryReport, inner: number): string[] {
   return [phrase.slice(0, at), `${HINT_INDENT}${phrase.slice(at + 2)}`];
 }
 
+/** How strong the gate was (D563), in as many rows as it needs, broken after its commas: no part of it may be cut off. */
+function gateRows(report: SummaryReport, inner: number): string[] {
+  const rows: string[] = [];
+  for (const part of `Gate: ${gatePhrase(gateCounts(report))}`.split(/(?<=,) /)) {
+    const joined = rows.length === 0 ? part : `${rows[rows.length - 1]} ${part}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${part}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
+}
+
 /** The verdict, the counts and what the run did not finish. */
 function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
-  for (const row of countRows(report, inner)) add([row]);
+  for (const row of [...gateRows(report, inner), ...countRows(report, inner)]) add([row]);
   // cards, as the header of the report page and `history` count them: one word, one number
   const { must, should } = cardCounts(report);
   add(

@@ -273,9 +273,28 @@ export const ReportSchema = z.object({
     costUsd: z.number(),
     budgetExhausted: z.boolean(),
     draftFailures: z.object({ specs: z.number(), findings: z.number(), journeys: z.number() }).optional(),
+    routesChecked: z.number().int().min(0).optional(),
+    routesTried: z.number().int().min(0).optional(),
   }),
   pages: z.array(pageResult),
   findings: z.array(finding),
+  siteWide: z
+    .array(
+      z.object({
+        groupKeys: z.array(reportName),
+        title: z.string(),
+        source,
+        severity,
+        gating: z.boolean(),
+        pages: z.number().int().min(1),
+        findings: z.number().int().min(1),
+        routes: z.array(reportName),
+        moreRoutes: z.number().int().min(0),
+        kind: z.enum(['every-page', 'server']),
+        owner: z.enum(['hosting', 'shared-layout', 'third-party', 'unknown']),
+      }),
+    )
+    .optional(),
   flows: z.array(flowResult),
   judgments: z.array(judgment),
   judgeInputs: z.array(judgeInput).optional(),

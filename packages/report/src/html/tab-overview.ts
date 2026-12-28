@@ -13,12 +13,14 @@ import { COPY } from './copy';
 import { aiLeads, aiSuggestions } from './overview-ai';
 import { judgedNames } from './overview-explain';
 import { healthBlock } from './overview-health';
-import { fixList, kindTable } from './overview-fix';
+import { adviceLine, fixList, kindTable } from './overview-fix';
 import { aiSummary } from './overview-summary';
 import { limitsBlock } from './overview-limits';
 import { aiStatus, secretCallout } from './overview-run';
+import { siteBlock } from './overview-site';
 import { panel, verdictOf } from './parts';
 import { runSetup } from './run-setup';
+import { siteProblems } from '../site-wide';
 
 export { aiStatus, aiSuggestions, fixList, healthBlock, kindTable, limitsBlock, runSetup, secretCallout };
 export { OVERVIEW_ROUTES } from './overview-fix';
@@ -40,7 +42,10 @@ export function renderOverview(ctx: PageCtx): string {
   // the strongest AI suggestions stand before the Should fix list when nothing must be fixed, else under the list
   const ai = aiSuggestions(ctx);
   const leads = aiLeads(ctx);
-  const fixes = [...(leads ? [ai] : []), fixList(ctx), judgedNames(report), ...(leads ? [] : [ai])];
+  // the causes of many pages lead the fixes, which then leave those problems out (D562)
+  const site = siteProblems(report, ctx.groups);
+  const above = new Set(site.map((problem) => problem.group));
+  const fixes = [siteBlock(site), ...(leads ? [ai] : []), fixList(ctx, above), adviceLine(ctx), judgedNames(report), ...(leads ? [] : [ai])];
   const parts = [healthBlock(ctx), ...(green ? [callout] : []), aiSummary(ctx), ...fixes, runSetup(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx)];
   if (report.warnings.length > 0) parts.push(panel('Warnings', `<ul>${report.warnings.map((w) => `<li>${e(w)}</li>`).join('')}</ul>`, { hint: COPY.hint.warnings }));
   if (report.newRoutes.length > 0) parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`, { hint: COPY.hint.newRoutes }));

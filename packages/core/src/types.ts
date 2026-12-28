@@ -780,9 +780,14 @@ export interface Report {
      * journeys. Absent when there is none, and in a report written before it existed.
      */
     draftFailures?: { specs: number; findings: number; journeys: number };
+    /** the routes of the run but those it could not check, and all of them (D563); absent in a report written before */
+    routesChecked?: number;
+    routesTried?: number;
   };
   pages: PageResult[];
   findings: Finding[];
+  /** the problems that reach most pages or come from the server, as a second view of `findings` (D560); written only when non-empty */
+  siteWide?: SiteWideEntry[];
   flows: FlowResult[];
   judgments: Judgment[];
   /** the judge's input for specs no model judged, for an agent to judge (D236); written only when non-empty */
@@ -851,6 +856,26 @@ export interface Report {
     /** why no earlier run was compared */
     compareNote?: string;
   };
+}
+
+/**
+ * One problem (the findings of one report card that are new) that is on most pages or that the server causes. `owner` is who can
+ * mend it as far as the findings show it, else `unknown`.
+ */
+export interface SiteWideEntry {
+  groupKeys: string[];
+  title: string;
+  source: FindingSource;
+  severity: Severity;
+  gating: boolean;
+  /** how many routes hold one of the new findings */
+  pages: number;
+  findings: number;
+  /** the first of those routes; `moreRoutes` counts the others */
+  routes: string[];
+  moreRoutes: number;
+  kind: 'every-page' | 'server';
+  owner: 'hosting' | 'shared-layout' | 'third-party' | 'unknown';
 }
 
 /** One flagged item of the anomaly scan (D406): a place to look, never a finding. */
