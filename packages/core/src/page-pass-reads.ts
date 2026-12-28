@@ -208,7 +208,7 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   try {
     const shown = await takeWholePage(st, fullRel);
     screenshotFull = fullRel;
-    if (!short && atAnEnd(input)) taken = box ? await takeScrollerSlices(st, box) : await takeSlices(st, shown, shown.pageHeight);
+    if (!short && atAnEnd(input)) taken = box ? await takeScrollerSlices(st, box) : await takeSlices(st, shown, shown.pageHeight, join(input.runDir, fullRel));
     const high = sliceHeightOf(st);
     const slices = taken.parts.map((path, i) => ({ path, x: 0, y: i * high, width: shown.width, height: Math.min(high, shown.height - i * high) }));
     if (!box) pictured = [...slices, { path: fullRel, x: 0, y: 0, width: shown.width, height: shown.height }];

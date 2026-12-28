@@ -1,7 +1,9 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ElementHandle, Frame, JSHandle } from 'playwright';
 import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
+import { openPicture } from './png-cut';
 
 /**
  * The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all, with
@@ -298,13 +300,20 @@ async function slices(st: PagePassState, take: (n: number, path: string) => Prom
 /**
  * The slices of the page from the top, as high as the width of the pass asks, and relative to the run folder. No slice is
  * empty: a short page gives fewer. A slice that fails ends the list with a warning; the ones before it stay. `doc` is what
- * is pictured of a page `pageHeight` px high.
+ * is pictured of a page `pageHeight` px high. They are cut out of the full picture at `full`; one that cannot be cut, which
+ * no browser of today writes, has the page pictured again for each.
  */
-export async function takeSlices(st: PagePassState, doc: { width: number; height: number }, pageHeight: number): Promise<Slices> {
+export async function takeSlices(st: PagePassState, doc: { width: number; height: number }, pageHeight: number, full: string): Promise<Slices> {
   const sliceHeight = sliceHeightOf(st);
+  const picture = await readFile(full).then(openPicture).catch(() => undefined);
+  const whole = picture?.width === doc.width && picture.height === doc.height ? picture : undefined;
   const parts = await slices(st, async (n, path) => {
     const y = (n - 1) * sliceHeight;
     if (y >= doc.height) return false;
+    if (whole !== undefined) {
+      await writeFile(path, await whole.cut(y, Math.min(sliceHeight, doc.height - y)));
+      return true;
+    }
     await st.page.screenshot({
       path,
       fullPage: true,

@@ -308,7 +308,7 @@ describe('the full-page picture and its slices', () => {
         };
       });
     };
-    const { result } = await pass(page(block(5000)), { onContext: failSecond });
+    const { result } = await pass(boxedPage(), { onContext: failSecond });
     expect(result.page.screenshotParts).toEqual(['screenshots/test@1440-part1.png']);
     expect(result.page.screenshotFull).toBe('screenshots/test@1440-full.png');
     expect(result.warnings).toEqual(['full-page slice failed: no memory left']);
@@ -462,12 +462,26 @@ describe('the full-page picture and its slices', () => {
       };
     });
   };
+  /** Runs `then` once the screenshot whose path ends in `taken` is there. */
+  const after = (taken: string, then: (p: Page) => Promise<unknown>): PagePassInput['onContext'] => async (context) => {
+    await blockNonLoopback(context);
+    context.on('page', (p) => {
+      const original = p.screenshot.bind(p);
+      (p as { screenshot: typeof p.screenshot }).screenshot = async (options) => {
+        const shot = await original(options);
+        if (options?.path?.toString().endsWith(taken)) await then(p);
+        return shot;
+      };
+    });
+  };
+  /** A page whose content scrolls in a box: its slices are pictures of their own, not cut out of the full one. */
+  const boxedPage = (): Record<string, RouteHandler> => page(`<main>${block(6000)}</main>`, 'html,body{height:100%;margin:0;overflow:hidden}main{height:100%;overflow:auto}');
   const pictures = (runDir: string): string[] => ['-full', '-part1', '-part2', '-part3', '-part4', '-part5'].filter((n) => existsSync(join(runDir, `screenshots/test@1440${n}.png`)));
 
   it.each([
     ['another path, while it is scrolled', page(`${block(6000)}<script>addEventListener('scroll', () => history.pushState({}, '', '/moved'))</script>`), undefined, 'to /moved'],
-    ['another path, between two slices', page(block(6000)), moveBefore('-part2.png', (p) => p.evaluate(() => history.pushState({}, '', '/moved'))), 'to /moved'],
-    ['another origin, after the whole page was taken', page(block(6000)), moveBefore('-part1.png', (p) => p.goto(p.url().replace('127.0.0.1', 'localhost'))), 'to another origin'],
+    ['another path, between two slices', boxedPage(), moveBefore('-part2.png', (p) => p.evaluate(() => history.pushState({}, '', '/moved'))), 'to /moved'],
+    ['another origin, after the whole page was taken', page(block(6000)), after('-full.png', (p) => p.goto(p.url().replace('127.0.0.1', 'localhost'))), 'to another origin'],
   ])('keeps no picture and no page text of a page that moved to %s', async (_name, routes, onContext, where) => {
     const { result, runDir } = await pass(routes, onContext ? { onContext } : {});
     expect(result.page.screenshotFull).toBeUndefined();
@@ -537,6 +551,15 @@ describe('the full-page picture and its slices', () => {
       const { result } = await pass(page(sections, '.skip{content-visibility:auto}'), { onContext: read });
       expect(result.warnings).toEqual([]);
       expect(after).toEqual([null, 'content-visibility: auto !important; color: red;']);
+    });
+
+    // each capture of the whole page tells the page that its window changed, and some pages then load their pictures anew
+    it('is in every slice that the full picture shows it in, though the page drops it once that is taken', async () => {
+      const drop = after('-full.png', (p) => p.evaluate(() => document.querySelector('.late')?.setAttribute('style', 'height:200px')));
+      const { result, runDir } = await pass(page(`${box('late')}${block(3000)}`), { onContext: drop });
+      expect(topLeft(join(runDir, result.page.screenshotFull as string))).toEqual(RED);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).toEqual(RED);
+      expect(result.warnings).toEqual([]);
     });
 
     it('stays out of the pictures when the page hides it with the same property', async () => {
