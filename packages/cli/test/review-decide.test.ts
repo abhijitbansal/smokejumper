@@ -241,6 +241,16 @@ describe('review --ingest --check', () => {
     expect(stdout.includes('may be one problem: answer.json#0, answer.json#1')).toBe(isPair);
   });
 
+  it('says whose words a join keeps when the words of all do not fit (D592)', async () => {
+    const r = await run();
+    const file = await r.write('answer.json', {
+      findings: [on('/pricing', 'One', 'a'.repeat(700)), on('/about', 'Two', 'b'.repeat(700))],
+      same: [['answer.json#0', 'answer.json#1']],
+    });
+    const { stderr } = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
+    expect(stderr).toContain('; its detail has no room for the words of the others: it keeps those of answer.json#0, with every page, and the answer files keep all\n');
+  });
+
   it('says for each repeat what it repeats', async () => {
     const r = await run([gatingFinding()]);
     const file = await r.write('answer.json', {

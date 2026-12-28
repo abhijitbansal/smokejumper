@@ -25,7 +25,7 @@ export function decisionLines({ decided }: Merged): string[] {
   const joins = (decided?.joins ?? []).map(({ into, members, by, isShortened }) => {
     const pages = into.alsoOn === undefined ? '' : `: also on ${pagesSaid(into.alsoOn)}`;
     const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
-    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? '; the words of the others did not fit and are left out' : ''}`;
+    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? `; its detail has no room for the words of the others: it keeps those of ${refOf(members[0] as Placed)}, with every page, and the answer files keep all` : ''}`;
   });
   const left = (decided?.leftOut ?? []).map((out) => {
     const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${out.of.includes('#') ? out.of : `the code finding ${out.of}`}`;
