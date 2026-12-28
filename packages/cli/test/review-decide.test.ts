@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Finding } from '@smokejumper/core';
 import { mergeAnswers } from '../src/commands/review-merge';
 import { gatingFinding, pg, project, report, review } from './review-shared';
 
@@ -71,9 +72,10 @@ describe('the widths of findings that `same` joins', () => {
 const wrong = (ref: string, checked = 'w') => ({ finding: ref, kind: 'wrong', checked });
 const repeat = (ref: string, of: string) => ({ finding: ref, kind: 'repeat', of });
 /** A finding of the code checks of the run, on a route no finding of these tests has. */
-const CODE = gatingFinding();
-const withCode = (...parts: ReturnType<typeof part>[]) =>
-  mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [CODE], known: [] });
+const CODE = { ...gatingFinding(), route: '/c' };
+const withCode = (...parts: ReturnType<typeof part>[]) => withFindings([CODE], ...parts);
+const withFindings = (codeFindings: Finding[], ...parts: ReturnType<typeof part>[]) =>
+  mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings, known: [] });
 
 describe('`leaveOut` of a finding that is wrong', () => {
   it('leaves the finding out and says which, and what was checked', () => {
@@ -109,6 +111,21 @@ describe('`leaveOut` of a finding that repeats another', () => {
   it('may repeat a finding of the code checks', () => {
     const result = withCode(part('answer.json', { leaveOut: [repeat('one.json#1', CODE.id)] }), part('one.json', { findings: [PRICE, OTHER] }));
     expect(titles(result)).toEqual(['The price is cut']);
+  });
+
+  it('may repeat a finding of the code checks of another page when that check found the same on its own page too', () => {
+    const elsewhere = { ...CODE, id: 'e'.repeat(12), route: '/a' };
+    const result = withFindings([elsewhere, CODE], part('answer.json', { leaveOut: [repeat('one.json#1', elsewhere.id)] }), part('one.json', { findings: [PRICE, OTHER] }));
+    expect(titles(result)).toEqual(['The price is cut']);
+  });
+
+  // else the problem would be told nowhere: a code finding takes over no page from what repeats it
+  it.each<[string, Finding, string]>([
+    ['is of another page', { ...CODE, route: '/a' }, 'is a finding of /a, and the code checks found nothing like it on /c; keep the finding'],
+    ['is suppressed', { ...CODE, status: 'suppressed' }, 'is a suppressed finding, so the problem would be told nowhere; keep the finding'],
+  ])('may not repeat a finding of the code checks that %s', (_name, code, why) => {
+    const entries = { leaveOut: [repeat('one.json#1', code.id)] };
+    expect(titles(withFindings([code], part('answer.json', entries), part('one.json', { findings: [PRICE, OTHER] })))).toEqual([`answer.json: leaveOut[0].of: "${code.id}" ${why}`]);
   });
 
   it('may repeat one that is itself a repeat, when the last one stays', () => {

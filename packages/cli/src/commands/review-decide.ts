@@ -36,6 +36,8 @@ export interface DecidedFile {
   leads: ReadonlySet<number>;
 }
 
+type CodeFinding = Report['findings'][number];
+
 interface AnswerFile {
   file: string;
   answer: ReviewAnswer;
@@ -164,10 +166,10 @@ function readDecisions({ file: by, answer }: AnswerFile, files: readonly AnswerF
 }
 
 /**
- * The finding of the files a repeat stands for in the end, `null` for one of the code checks, else what is wrong: it must
+ * The finding of the files a repeat stands for in the end, the one of the code checks, else what is wrong: it must
  * exist and stay. One that is itself a repeat is followed, and one of a `same` group means the finding that leads it.
  */
-function followed(of: string, named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlySet<string>): Target | null | string {
+function followed(of: string, named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlyMap<string, CodeFinding>): Target | CodeFinding | string {
   const stays = 'is left out too; name a finding that stays';
   const seen = new Set<string>();
   let ref = of;
@@ -184,18 +186,34 @@ function followed(of: string, named: Named, find: ReturnType<typeof lookUp>['fin
       return named.gone.has(keyOf(target)) ? stays : target;
     }
   }
-  return codeIds.has(ref) ? null : 'is no finding of the code checks in this run';
+  return codeIds.get(ref) ?? 'is no finding of the code checks in this run';
 }
 
+/**
+ * Why a finding may not be called a repeat of `code`, or null. A code finding takes over neither a page nor a level, so it
+ * must itself be told on every page of the one that is left out: there, or as the same finding of that page.
+ */
+function notToldBy(code: CodeFinding, repeat: ReviewFinding, all: Iterable<CodeFinding>): string | null {
+  if (code.status === 'suppressed') return 'is a suppressed finding, so the problem would be told nowhere; keep the finding';
+  const told = new Set<string>();
+  for (const f of all) if (f.status !== 'suppressed' && f.source === code.source && sameThing(f) === sameThing(code)) told.add(f.route);
+  const missing = [repeat.route, ...(repeat.alsoOn ?? [])].filter((route) => !told.has(route));
+  return missing.length === 0 ? null : `is a finding of ${code.route}, and the code checks found nothing like it on ${pagesSaid(missing)}; keep the finding`;
+}
+
+/** What a code finding is about: its rule where it has one, else its words. */
+const sameThing = (f: CodeFinding): string => String(f.details?.['ruleId'] ?? f.message);
+
 /** Gives each repeated finding what its repeats add, and lists the repeats that name no finding that stays. */
-function applyRepeats(files: readonly AnswerFile[], widths: readonly number[], named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlySet<string>): string[] {
+function applyRepeats(files: readonly AnswerFile[], widths: readonly number[], named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlyMap<string, CodeFinding>): string[] {
   const errors: string[] = [];
   const findingAt = ({ at, index }: Target): ReviewFinding => files[at]?.answer.findings[index] as ReviewFinding;
   const added = new Map<string, { target: Target; repeats: ReviewFinding[] }>();
   for (const { target, of, by, path } of named.repeats.values()) {
     const to = followed(of, named, find, codeIds);
-    if (typeof to === 'string') errors.push(`${by}: ${path}: ${JSON.stringify(of)} ${to}`);
-    else if (to !== null) {
+    const wrong = typeof to === 'string' ? to : 'index' in to ? null : notToldBy(to, findingAt(target), codeIds.values());
+    if (wrong !== null) errors.push(`${by}: ${path}: ${JSON.stringify(of)} ${wrong}`);
+    else if (typeof to !== 'string' && 'index' in to) {
       const kept = added.get(keyOf(to)) ?? { target: to, repeats: [] };
       kept.repeats.push(findingAt(target));
       added.set(keyOf(to), kept);
@@ -219,7 +237,7 @@ export function applyDecisions(files: readonly AnswerFile[], widths: readonly nu
     errors.push(...refused.map((key) => `${file.file}: ${key}: only the file of the whole review may decide about findings; put it into answer.json`));
     if (refused.length === 0) readDecisions(file, files, widths, targetOf, named);
   }
-  errors.push(...applyRepeats(files, widths, named, find, new Set(codeFindings.map((f) => f.id))));
+  errors.push(...applyRepeats(files, widths, named, find, new Map(codeFindings.map((f) => [f.id, f]))));
   if (errors.length > 0) return { ok: false, errors };
   const left = files.map(({ file, answer }, at): DecidedFile => {
     const places = answer.findings.flatMap((_, index) => (named.gone.has(keyOf({ at, index })) ? [] : [index]));
