@@ -472,7 +472,7 @@ function addSiteBlocks({ blocks, maxRows }: Sections, report: Report): void {
     const named = things.length === 0 ? '' : ` (${things.map(cell).join(', ')})`;
     const more = routes.length > SITE_ROUTES_NAMED ? ` ${COPY.site.morePages(routes.length - SITE_ROUTES_NAMED)}` : '';
     const pages = routes.slice(0, SITE_ROUTES_NAMED).map((route) => codeSpan(clip(route))).join(', ');
-    return `- **${cell(entry.title)}**: ${COPY.site.reach(problems.length, routes.length)}${named}. ${COPY.site.owner(COPY.site.owners[entry.owner])}. ${COPY.site.pages}: ${pages}${more}`;
+    return `- **${cell(entry.title)}**${darkWords((problems[0] as SiteProblem).led.first)}: ${COPY.site.reach(problems.length, routes.length)}${named}. ${COPY.site.owner(COPY.site.owners[entry.owner])}. ${COPY.site.pages}: ${pages}${more}`;
   });
   if (rows.length > maxRows) lines.push(`- …and ${rows.length - maxRows} more in report.json.`);
   blocks.push([`### ${COPY.site.title}`], lines);

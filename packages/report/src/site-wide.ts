@@ -2,7 +2,7 @@
  * The problems that are one cause for many pages (D560): a card whose new findings are on most pages, or that the server causes
  * wherever it is seen. It is a second view: no finding leaves `findings`, and no count of problems changes.
  */
-import { ranChecks, type Finding, type Report, type Severity, type SiteWideEntry } from '@smokejumper/core';
+import { darkWords, ranChecks, type Finding, type Report, type Severity, type SiteWideEntry } from '@smokejumper/core';
 import type { FindingGroup } from './groups';
 import { titleFor } from './html/overview-fix';
 
@@ -107,11 +107,14 @@ export interface SiteRow {
   routes: string[];
 }
 
-/** The rows in the order of their first problem. Problems that fail the run never share a row with those that do not. */
+/**
+ * The rows in the order of their first problem. Problems that fail the run never share a row with those that do not, nor a
+ * problem of dark mode alone with one that light shows (D572).
+ */
 export function siteRows(problems: readonly SiteProblem[]): SiteRow[] {
   const rows = new Map<string, SiteProblem[]>();
   for (const problem of problems) {
-    const key = JSON.stringify([problem.entry.gating, problem.entry.title, problem.entry.owner]);
+    const key = JSON.stringify([problem.entry.gating, problem.entry.title, problem.entry.owner, darkWords(problem.led.first)]);
     rows.set(key, [...(rows.get(key) ?? []), problem]);
   }
   return [...rows.values()].map((of) => ({ problems: of, routes: [...new Set(of.flatMap((problem) => problem.led.routes))] }));

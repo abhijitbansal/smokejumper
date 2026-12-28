@@ -1,6 +1,6 @@
 import { ReportSchema, type Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
-import { renderJson } from '../src/index';
+import { renderHtml, renderJson, renderMarkdown } from '../src/index';
 import { header, on, page, routeAt, routesUpTo, siteReport } from './site-wide-fixture';
 
 const written = (r: Report): Report => JSON.parse(renderJson(r)) as Report;
@@ -102,6 +102,23 @@ describe('siteWide in report.json', () => {
     const report = siteReport(routesUpTo(5), findings);
     expect(keysOf(report)).toEqual([['k9'], ['hdr-referrer-policy']]);
     expect(siteWideOf(report).map((entry) => entry.gating)).toEqual([true, false]);
+  });
+
+  it('tells a problem of light and one of dark alone in two rows, and says which is of dark (D572)', () => {
+    const contrast = (route: string, key: string, selector: string, over = {}) => on(route, key, { selector, message: 'contrast', details: { ruleId: 'color-contrast' }, ...over });
+    const findings = routesUpTo(5).flatMap((route) => [
+      contrast(route, 'light', '.x-aaaaaa'),
+      contrast(route, 'dark', '.x-bbbbbb', { colorSchemes: ['dark'] }),
+    ]);
+    const report = siteReport(routesUpTo(5), findings);
+    const section = renderMarkdown(report).split('### Site-wide and platform')[1]?.split('\n###')[0] ?? '';
+    const rows = section.split('\n').filter((line) => line.startsWith('- **'));
+    expect(rows.map((row) => [row.includes('(dark only)'), row.includes('.x-aaaaaa'), row.includes('.x-bbbbbb')]).sort()).toEqual([
+      [false, true, false],
+      [true, false, true],
+    ]);
+    const headings = renderHtml(report).match(/<li data-site="every-page".*?<\/h3>/g) ?? [];
+    expect(headings.map((h) => h.includes('(dark only)')).sort()).toEqual([false, true]);
   });
 
   it('writes a report that the schema accepts, and changes no finding or count', () => {
