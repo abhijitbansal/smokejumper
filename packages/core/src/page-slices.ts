@@ -3,7 +3,11 @@ import type { ElementHandle, Frame } from 'playwright';
 import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
 
-/** The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all. */
+/**
+ * The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all, with
+ * what it waits for. 3 s: the steps take 1.5 s at most, so a fade that the last one starts (usually under 1 s) still ends
+ * inside it, and a page costs no more than that however many animations it starts.
+ */
 const SCROLL_MAX_STEPS = 15;
 const SCROLL_STEP_MS = 100;
 const SCROLL_TIMEOUT_MS = 3000;
@@ -79,8 +83,8 @@ const reachOf = (st: PagePassState, box: Scroller): Promise<number[]> =>
 
 /**
  * Scrolls down screen by screen so that lazy pictures and content that appears on scroll are there for the pictures, waits
- * for the pictures it passed and, with `forFrames`, for the frames of the scrolled part (`watchFrames`), and goes back to
- * the top, also when a step fails. The caps are Node's: a page that grows as it
+ * for the pictures it passed and, with `forFrames`, for the frames of the scrolled part (`watchFrames`), goes back to
+ * the top, also when a step fails, and waits for the animations that the scroll started. The caps are Node's: a page that grows as it
  * is scrolled has no end. Each read is bounded by what is left of the 3 s and by the read limit (the frames have a limit of their own); a page that gives no answer
  * within the read limit is closed, as by any other read.
  */
@@ -93,9 +97,18 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null, for
     cut = left < st.readMs;
     return bounded(work, cut ? left : st.readMs);
   };
+  const tried = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (e) {
+      if (e instanceof ReadTimeout) {
+        if (!cut) await stall(st, 'the scroll before the full-page picture');
+      } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
+    }
+  };
   const frames = watchFrames(st.page);
   let reached = 0;
-  try {
+  await tried(async () => {
     for (let step = 1; step <= SCROLL_MAX_STEPS && Date.now() < until; step++) {
       await read(scrollToStep(st, box, step));
       await wait(SCROLL_STEP_MS);
@@ -104,17 +117,42 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null, for
       if (!(reached < Number(at[1]))) break;
     }
     while (Date.now() < until && (await pendingPictures(st, box, reached, read)) > 0) await wait(SCROLL_STEP_MS);
-  } catch (e) {
-    if (e instanceof ReadTimeout) {
-      if (!cut) await stall(st, 'the scroll before the full-page picture');
-    } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
-  }
+  });
   // also after a scroll that used up its time: the frames it asked for have a time of their own
   try {
     if (forFrames && !st.stalled) await frames.drawn((frame) => inScrolledPart(box, frame, reached));
   } finally {
     frames.stop();
     await backToTop(st, box);
+  }
+  // after the way back, which can start some of its own: those the scroll started have run on in the meantime
+  if (!st.stalled) await tried(() => animationsEnded(st, until, read));
+}
+
+/**
+ * Waits until no CSS animation or transition is running that can still end before `until`: an endless, a paused, a
+ * scroll-driven or a longer one is pictured as it is. One step first, because the last scroll may only now start one.
+ */
+async function animationsEnded(st: PagePassState, until: number, read: <T>(work: Promise<T>) => Promise<T>): Promise<void> {
+  while (Date.now() < until) {
+    await wait(SCROLL_STEP_MS);
+    const left = until - Date.now();
+    if (left <= 0) return;
+    const running = await read(
+      st.page.evaluate(
+        (ms) => [
+          document.getAnimations().filter((animation) => {
+            if (animation.playState !== 'running' || animation.timeline !== document.timeline) return false;
+            const at = Number(animation.currentTime ?? 0);
+            const end = Number(animation.effect?.getComputedTiming().endTime);
+            const rate = animation.playbackRate;
+            return (rate > 0 ? (end - at) / rate : at / -rate) <= ms;
+          }).length,
+        ],
+        left,
+      ),
+    );
+    if (!(Number(running[0]) > 0)) return;
   }
 }
 

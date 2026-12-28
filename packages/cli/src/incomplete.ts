@@ -1,4 +1,4 @@
-import { isCheckId, LOST_SIGN_IN, REFUSAL_PREFIX, REFUSED, UNREAD_LINKS, type Report } from '@smokejumper/core';
+import { isCheckId, LOST_SIGN_IN, REFUSAL_PREFIX, REFUSED, UNREAD_LINKS, shownStatus, type Report } from '@smokejumper/core';
 import { plainLine } from './text';
 
 const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
@@ -26,10 +26,10 @@ export function incompleteReasons(report: Report): string[] {
   return reasons;
 }
 
-/** The first step that no rule could take, and why: "needs a model" alone does not say that rewording the step may do. */
-function skipReason(report: Report): string {
+/** The first step of such a flow that no rule could take, and why: "needs a model" alone does not say that rewording the step may do. */
+function skipReason(report: Report, shown: 'skipped-no-model' | 'skipped-ambiguous'): string {
   for (const flow of report.flows) {
-    if (flow.status !== 'skipped-no-model') continue;
+    if (shownStatus(flow) !== shown) continue;
     const step = flow.steps.find((s) => s.reason !== undefined);
     if (step !== undefined) return ` (${plainLine(flow.specId)}/${plainLine(flow.flowId)} step ${step.index + 1} "${plainLine(step.text)}": ${plainLine(step.reason as string)})`;
   }
@@ -46,8 +46,13 @@ export function incompleteLines(report: Report): string[] {
   const needModel = flows.needModel ?? 0;
   const flaky = flows.flaky ?? 0;
   const lines: string[] = [];
-  if (exitCode === 3 && needModel > 0) {
-    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action${skipReason(report)}`);
+  const ambiguous = flows.ambiguous ?? 0;
+  const model = needModel - ambiguous;
+  if (exitCode === 3 && model > 0) {
+    lines.push(`INCOMPLETE: ${model} ${model === 1 ? 'flow needs' : 'flows need'} a model or a cached action${skipReason(report, 'skipped-no-model')}`);
+  }
+  if (exitCode === 3 && ambiguous > 0) {
+    lines.push(`INCOMPLETE: ${ambiguous} ${ambiguous === 1 ? 'flow is' : 'flows are'} stopped by a name that several elements have${skipReason(report, 'skipped-ambiguous')}`);
   }
   // exit 3 means nothing gates (exit 1 wins), so the reasons are exactly why the run is incomplete
   if (exitCode === 3) {

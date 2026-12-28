@@ -53,6 +53,7 @@ describe('the size a page is opened at (D411)', () => {
     const flowSizes: string[] = [];
     const flows: FlowExecutor = {
       async run(page, input) {
+        await page.goto(`${server.url}/shop`); // as a real flow does: a later one is handed a blank tab (D6xx)
         flowSizes.push(await sizeOf(page));
         return flowResult(input.flow.id, 'passed');
       },

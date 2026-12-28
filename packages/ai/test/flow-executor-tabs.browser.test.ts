@@ -36,6 +36,10 @@ beforeAll(async () => {
       '/partner-window': respond.html(page(`<h1>Shop</h1><button onclick="window.open('${other.url}/x')">Partner</button>`)),
       '/partner-redirect': respond.html(page('<h1>Shop</h1><a href="/go" target="_blank">Partner</a>')),
       '/go': respond.redirect(`${other.url}/x`),
+      '/partner-gone': respond.html(page('<h1>Shop</h1><a href="/go-gone" target="_blank">Partner</a>')),
+      '/go-gone': respond.redirect(`${other.url}/nothing`),
+      '/partner-form': respond.html(page(`<h1>Shop</h1><form method="post" action="${other.url}/x" target="_blank"><button>Partner</button></form>`)),
+      '/partner-stays': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank">Partner</a><button onclick="this.after('Sent')">Ask</button>`)),
       // the tab is opened while the page loads, by no step
       '/startup': respond.html(page('<h1>Shop</h1><button>Stay</button><script>window.open(\'/help\');</script>')),
       // the second step fails (a disabled button), so the flow is retried: the tab of the first attempt must be gone
@@ -104,7 +108,7 @@ async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUIC
   const result = await ex.run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: site.url, setPhase: () => undefined, runDir: '/unused' });
   const left = context.pages().length;
   await context.close();
-  return { result, openPages: left };
+  return { result, openPages: left, warnings: ex.warnings() };
 }
 
 describe('a flow click that opens a new tab', () => {
@@ -119,24 +123,51 @@ describe('a flow click that opens a new tab', () => {
     expect(openPages).toBe(1); // the tab is closed when the flow ends
   });
 
+  const HOST = (): string => new URL(other.url).host;
+  const APP = (): string => new URL(site.url).host;
+  const NOTE = (): string => `an earlier step opened ${HOST()} in a new tab, which was closed: a journey acts only on ${APP()}`;
+
   it.each([
     ['a link', '/partner'],
     ['window.open', '/partner-window'],
-  ])('fails the step, with no retry and no model call, when %s opens a tab on another origin, which gets no request', async (_what, url) => {
-    const fake = fakeModel([{ when: 'Partner', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Ask' } }] } }]);
-    const { result, openPages } = await run(tabSpec(url, ['Click Partner', 'Click Ask']), client(fake));
+    ['a redirect', '/partner-redirect'],
+  ])('counts the step as done when %s opens a tab on another origin, closes the tab and fails the step that needs that site', async (_what, url) => {
+    const { result, openPages } = await run(tabSpec(url, ['Click Partner', 'Click Ask']));
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
-    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
-    expect(fake.requests).toHaveLength(0);
-    expect(other.requests).toEqual([]);
+    expect(result.steps).toMatchObject([{ status: 'passed' }, { status: 'failed', error: expect.stringContaining(NOTE()) }]);
     expect(site.requests.map((r) => r.url)).toContain(url); // positive control: the flow ran
     expect(openPages).toBe(1);
   });
 
-  it('fails the step when the new tab is redirected to another origin, and acts on nothing there', async () => {
-    const { result } = await run(tabSpec('/partner-redirect', ['Click Partner', 'Click Ask']));
+  it.each([
+    ['a link', '/partner'],
+    ['window.open', '/partner-window'],
+  ])('asks the other origin for nothing when %s opens a tab on it, and no model about the step', async (_what, url) => {
+    const fake = fakeModel([]);
+    const { result } = await run(tabSpec(url, ['Click Partner']), client(fake));
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, modelCalls: 0 });
+    expect(fake.requests).toHaveLength(0);
+    expect(other.requests).toEqual([]);
+  });
+
+  it('goes on in the first page, and says in a warning that the other page was not checked', async () => {
+    const { result, warnings } = await run(tabSpec('/partner-stays', ['Click Partner', 'Click Ask'], 'shows "Sent"'));
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed' }, { status: 'passed' }], expect: { status: 'passed' } });
+    expect(warnings).toEqual([`shop flow f: a new tab on ${HOST()} was opened and closed; the journey did not check that page`]);
+  });
+
+  it('fails the step when a form opens the other origin in a new tab: what it sends was stopped', async () => {
+    const { result } = await run(tabSpec('/partner-form', ['Click Partner']));
     expect(result).toMatchObject({ status: 'failed', attempts: 1 });
-    expect(result.steps).toEqual([expect.objectContaining({ status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(result.steps).toMatchObject([{ status: 'failed', error: `the link opened a new tab on ${HOST()}, and the form it sends there was stopped` }]);
+    expect(other.requests).toEqual([]);
+  });
+
+  it('fails the step when the page that a redirect opens there is an error', async () => {
+    const { result } = await run(tabSpec('/partner-gone', ['Click Partner']));
+    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: `the link opened a new tab on ${HOST()}, which answered 404` }]);
   });
 
   it('says that a new tab was opened and not followed when an expectation fails', async () => {
@@ -156,11 +187,11 @@ describe('a flow click that opens a new tab', () => {
   it.each([
     ['is redirected there', '/redirect-then-app'],
     ['is opened blank and sent there', '/blank-then-app'],
-  ])('fails the step when an earlier of two new tabs %s, although the newest stays on the app', async (_what, url) => {
+  ])('goes on in the tab of the app when an earlier of two new tabs %s', async (_what, url) => {
     // the pause after the step is long, so both tabs are open when the flow looks for them
-    const { result, openPages } = await run(tabSpec(url, ['Click Partner', 'Click Ask']), null, 1500);
-    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
-    expect(result.steps).toEqual([expect.objectContaining({ status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    const { result, openPages } = await run(tabSpec(url, ['Click Partner', 'Click Ask'], 'shows "Sent" and goes to /help'), null, 1500);
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 'passed', attempts: 1 });
     expect(openPages).toBe(1);
   });
 
@@ -202,11 +233,10 @@ describe('a tab that opens a moment after the click', () => {
     expect(result.expect).toMatchObject({ status: 'failed', error: 'no visible element matches {"text":"Shop"}' });
   });
 
-  it('fails the step on another origin as an early one would, with no request there and no model call', async () => {
-    const fake = fakeModel([]);
-    const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']), client(fake));
+  it('closes a tab on another origin as an early one, with no request there', async () => {
+    const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']));
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
-    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(result.steps).toMatchObject([{ status: 'passed' }, { status: 'failed', error: expect.stringContaining('an earlier step opened') }]);
     expect(other.requests).toEqual([]);
   });
 
@@ -222,18 +252,20 @@ describe('a tab that opens a moment after the click', () => {
     expect(other.requests).toEqual([]);
   });
 
-  it('fails the only step of a flow with no expectation when a link opens the other origin a moment after the click', async () => {
-    const { result } = await late(tabSpec('/partner-late', ['Click Partner']));
-    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+  it('passes the only step of a flow with no expectation when a link opens the other origin a moment after the click', async () => {
+    const { result, warnings } = await late(tabSpec('/partner-late', ['Click Partner']));
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed' }] });
+    expect(warnings).toHaveLength(1);
+    expect(other.requests).toEqual([]);
   });
 
-  it('fails the last step of a flow with no expectation for one on another origin that came after it was last looked for', async () => {
+  it('passes the last step of a flow with no expectation for a tab on another origin that came after it was last looked for', async () => {
     // the flow settles 2.5 s after the click, goes to the tab of the click, and settles 2.5 s again: the other tab comes between
-    const { result } = await run(tabSpec('/partner-after-own', ['Click Help']), null, 2500);
-    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
-    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    const { result, openPages } = await run(tabSpec('/partner-after-own', ['Click Help']), null, 2500);
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed' }] });
     expect(site.requests.map((r) => r.url)).toContain('/help'); // the tab of the click did open
     expect(other.requests).toEqual([]);
+    expect(openPages).toBe(1);
   });
 
   // the expectation is looked for longer than the tab takes, so the tab is there while it still waits
@@ -261,9 +293,9 @@ describe('a tab that opens a moment after the click', () => {
     expect(other.requests).toEqual([]);
   });
 
-  it('fails the expectation on another origin, with no request there', async () => {
+  it('fails an expectation that needs the other origin and says why, with no request there', async () => {
     const { result } = await late(tabSpec('/partner-window-late', ['Click Partner'], 'goes to /x'));
-    expect(result).toMatchObject({ status: 'failed', expect: { status: 'failed', error: expect.stringContaining(`the link opened a new tab on ${new URL(other.url).host}`) } });
+    expect(result).toMatchObject({ status: 'failed', expect: { status: 'failed', error: expect.stringContaining(`opened ${new URL(other.url).host} in a new tab, which was closed`) } });
     expect(other.requests).toEqual([]);
     expect(site.requests.map((r) => r.url)).toContain('/partner-window-late'); // positive control: the flow ran
   });

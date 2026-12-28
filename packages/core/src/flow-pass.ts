@@ -9,6 +9,7 @@ import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landingFinding, type LandingProblem } from './landing';
 import { loadDocument } from './load-document';
+import { restoreStartState } from './flow-state';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
@@ -379,17 +380,16 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   else if (input.captureJudgeInputs) await saveInput(st, reason);
 }
 
-/** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
-async function runFlows(st: FlowPassState): Promise<void> {
+/** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D6xx). */
+async function runEachFlow(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
-  for (const { plugin, session } of measured(st)) {
-    try {
-      await session.collect(st.page);
-    } catch (e) {
-      noteThrown(st, plugin.id, 'collect', e);
+  const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  for (const [index, flow] of spec.frontmatter.flows.entries()) {
+    if (index > 0) {
+      await restoreStartState(st.page, input.storageState, readMs).catch((e: unknown) => {
+        st.warnings.push(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser: ${(e as Error).message.split('\n')[0]}`);
+      });
     }
-  }
-  for (const flow of spec.frontmatter.flows) {
     st.flows.push(
       await input.flows.run(st.page, {
         spec,
@@ -404,6 +404,19 @@ async function runFlows(st: FlowPassState): Promise<void> {
       }),
     );
   }
+}
+
+/** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
+async function runFlows(st: FlowPassState): Promise<void> {
+  const { input, spec } = st;
+  for (const { plugin, session } of measured(st)) {
+    try {
+      await session.collect(st.page);
+    } catch (e) {
+      noteThrown(st, plugin.id, 'collect', e);
+    }
+  }
+  await runEachFlow(st);
   if (input.judge && spec.frontmatter.invariants.length > 0) {
     await runJudge(st, input.judge);
   } else if (input.captureJudgeInputs && spec.frontmatter.invariants.length > 0) {

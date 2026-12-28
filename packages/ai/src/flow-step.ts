@@ -125,14 +125,22 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
 }
 
 /** A step that needs a model and has none: what the rules could not do with it (D437). */
-async function skippedWithReason(ctx: FlowRunCtx, o: Outcomes, text: string): Promise<StepResult> {
+async function skippedWithReason(ctx: FlowRunCtx, trace: StepTrace, o: Outcomes, text: string): Promise<StepResult> {
   const alternatives = parseStepRule(text);
-  const reason = alternatives ? await whyUnresolved(ctx, alternatives) : 'this sentence is not one of the step forms';
-  return { ...o.done('skipped-no-model'), ...(reason !== undefined ? { reason } : {}) };
+  const why = alternatives ? await whyUnresolved(ctx, alternatives) : { reason: 'this sentence is not one of the step forms' };
+  if (why === undefined) return o.done('skipped-no-model');
+  const note = ctx.elsewhere?.();
+  // what is not on the app after a tab on another origin was closed may be on that site: a failure, and the same every time
+  if (note !== undefined && 'absent' in why) {
+    trace.offOrigin = true;
+    return o.done('failed', undefined, `${why.reason}; ${note}`);
+  }
+  const cause = 'cause' in why ? { cause: why.cause } : {};
+  return { ...o.done('skipped-no-model'), reason: note === undefined ? why.reason : `${why.reason}; ${note}`, ...cause };
 }
 
 /** The model's actions for a step nothing else could resolve. */
-async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: string): Promise<StepResult> {
+async function askModel(ctx: FlowRunCtx, trace: StepTrace, st: StepState, o: Outcomes, text: string): Promise<StepResult> {
   const { client, model } = ctx.env;
   // a stopped navigation leaves the page half-navigating: with no model it is a failure, not a step left to a model that is not there (F6),
   // and with one it is not snapshotted and no paid call is made for a flow that cannot go on
@@ -141,7 +149,7 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   if (!client) {
     if (st.healedFrom) return o.done('failed', undefined, `the cached actions no longer work (${st.lastError}) and no model is configured to heal the step`);
     // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
-    return st.lastError ? o.done('failed', 'rules', st.lastError) : skippedWithReason(ctx, o, text);
+    return st.lastError ? o.done('failed', 'rules', st.lastError) : skippedWithReason(ctx, trace, o, text);
   }
   // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
   const strayed = ctx.guard.foreignOrigin(ctx.page);
@@ -174,8 +182,16 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   }
 }
 
-/** One step: its cached actions, then its rule, then the model; the first that works ends it. */
+/** A step that failed after a tab on another origin was closed says so: it may be a step for that site. */
 export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: number, text: string): Promise<StepResult> {
+  const step = await resolveOnPage(ctx, trace, index, text);
+  const note = ctx.elsewhere?.();
+  if (step.status !== 'failed' || note === undefined || step.error?.includes(note) === true) return step;
+  return { ...step, error: `${step.error ?? 'failed'}; ${note}` };
+}
+
+/** One step: its cached actions, then its rule, then the model; the first that works ends it. */
+async function resolveOnPage(ctx: FlowRunCtx, trace: StepTrace, index: number, text: string): Promise<StepResult> {
   const key = cacheKey(ctx.spec.frontmatter.route, ctx.flow.id, index, text);
   const cached = ctx.cache.get(key);
   const st: StepState = { healedFrom: undefined, lastError: '' };
@@ -196,5 +212,5 @@ export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: numb
   if (viaCache !== null) return viaCache;
   const viaRules = await tryRules(ctx, st, o, text);
   if (viaRules !== null) return viaRules;
-  return askModel(ctx, st, o, text);
+  return askModel(ctx, trace, st, o, text);
 }

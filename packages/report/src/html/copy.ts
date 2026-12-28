@@ -166,6 +166,7 @@ export const COPY = {
     incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
     incompleteSignIn: 'Every link was sent to another site, so no linked page was checked. The sign-in may be lost: sign in again and run again.',
     incompleteNeedModel: (flows: number) =>`${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
+    incompleteAmbiguous: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'is' : 'are'} stopped by a name that several elements have, so the run is incomplete.`,
     // no "run again": a refusal is not worked around
     incompleteRefused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. What it refused was not checked.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,

@@ -173,8 +173,8 @@ function addFlowCases(book: CaseBook, report: Report): void {
       if (!draftFailures.has(tc)) draftFailures.set(tc, `draft: failed, does not fail the run${why === '' ? '' : `: ${why}`}`);
       continue;
     }
-    const skip = SKIP_FLOW[f.status];
     const why = f.steps.find((s) => s.reason !== undefined);
+    const skip = why?.cause === 'ambiguous' ? 'skipped-ambiguous: a step names more than one element' : SKIP_FLOW[f.status];
     if (skip === undefined) tc.ran = true;
     else tc.skip ??= why === undefined ? skip : `${skip}: step ${why.index + 1} "${why.text}": ${why.reason}`;
     // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).

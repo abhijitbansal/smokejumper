@@ -60,7 +60,7 @@ function fullRun(word: string): { build: (mask?: (report: Report) => Report) => 
   const findings = CHECKS.map((checkId, i) => raw({ checkId, target: `t${i}`, severity: i === 0 ? 'critical' : 'high', ...(i === 1 ? { suppressedBy: { pattern: 'p' } } : {}) }));
   const out = outcome(findings, {
     pages: [pageOf({ specId: 'a' }), pageOf({ kind: 'flows', skipped: 'time' })],
-    flows: FLOW_STATUSES.map((status) => flowOf({ status, steps: [{ index: 0, text: 's', status: status === 'error' ? 'failed' : status, resolvedBy: 'cache' }], expect: { text: 'e', status: status === 'skipped-budget' || status === 'skipped-no-model' ? status : 'passed' } })),
+    flows: FLOW_STATUSES.map((status) => flowOf({ status, steps: [{ index: 0, text: 's', status: status === 'error' ? 'failed' : status, resolvedBy: 'cache', ...(status === 'skipped-no-model' ? { cause: 'ambiguous' as const } : {}) }], expect: { text: 'e', status: status === 'skipped-budget' || status === 'skipped-no-model' ? status : 'passed' } })),
     judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'skipped-budget', reason: 'r', evidence: {} }],
     judgeInputs: INPUT_REASONS.map((reason) => ({ specId: 'a', route: '/a', url: 'http://localhost:3100/a', viewport: 375, screenshot: 'screenshots/a.png', snapshot: 'snapshots/a.yml', reason })),
   });

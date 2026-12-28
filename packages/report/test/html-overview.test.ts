@@ -278,6 +278,20 @@ describe('the verdict', () => {
       expect(incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 2 } })).toContain('2 flows need a model or a cached action');
     });
 
+    it('a flow stopped by an ambiguous name is not said to need a model', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1, ambiguous: 1 } });
+      expect(text).toContain(COPY.verdict.incompleteAmbiguous(1));
+      expect(text).not.toContain('a model');
+      expect(text).not.toContain(STOPPED);
+    });
+
+    it('one that needs a model beside one with an ambiguous name: each is counted once', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 3, ambiguous: 2 } });
+      expect(text).toContain(COPY.verdict.incompleteNeedModel(1));
+      expect(text).toContain(COPY.verdict.incompleteBecause('1 flow needs a model or a cached action and 2 flows are stopped by a name that several elements have'));
+    });
+
+
     it('a check that threw on a page pass: says so, and not that the run stopped', () => {
       const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] }), pass('/b', 375, vitals(100))];
       const text = incompleteOf({}, { pages });

@@ -311,6 +311,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   const DIFFERENT = '; they lead to different places';
   const NOT_PLAIN = '; they are not all plain links, so one is not taken for the others';
   const ACTING = '; their address signs out, deletes or is named by crawl.excludeQuery, so none is taken on its own';
+  /** How an ambiguous click ends: with the line to write (D6xx). */
+  const say = (step: string): string => `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${step} (nth 2)`;
 
   it.each<[string, string, string]>([
     ['their queries differ', '/query', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${DIFFERENT}`],
@@ -326,7 +328,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['their query is one that acts', '/acting-query', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`],
   ])('takes none of several links, and says why, when %s', async (_what, url, reason) => {
     const { result } = await runLinks(url, 'Click "Docs"');
-    expect(result.steps).toEqual([{ index: 0, text: 'Click "Docs"', status: 'skipped-no-model', reason }]);
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Docs"', status: 'skipped-no-model', cause: 'ambiguous', reason: `${reason}${say('Click "Docs"')}` }]);
   });
 
   const twoLinks = (name: string): string => `"${name}" matches 2 visible elements (link "${name}", link "${name}")`;
@@ -348,7 +350,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ...HANDLED.map((attribute, i): [string, string] => [`has ${attribute}`, `/handled-${i}`]),
   ])('takes none of two links of one address that %s', async (_what, url) => {
     const { result } = await runLinks(url, 'Click "Open"');
-    expect(result.steps).toEqual([{ index: 0, text: 'Click "Open"', status: 'skipped-no-model', reason: `${twoLinks('Open')}${NOT_PLAIN}` }]);
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Open"', status: 'skipped-no-model', cause: 'ambiguous', reason: `${twoLinks('Open')}${NOT_PLAIN}${say('Click "Open"')}` }]);
   });
 
   it.each([
@@ -367,7 +369,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['Löschen', '/deed-erase'],
   ])('takes none of two plain links when the step is named "%s"', async (name, url) => {
     const { result } = await runLinks(url, `Click "${name}"`);
-    expect(result.steps).toEqual([{ index: 0, text: `Click "${name}"`, status: 'skipped-no-model', reason: `${twoLinks(name)}; the step signs out or deletes, so none of the links is taken on its own` }]);
+    expect(result.steps).toEqual([{ index: 0, text: `Click "${name}"`, status: 'skipped-no-model', cause: 'ambiguous', reason: `${twoLinks(name)}; the step signs out or deletes, so none of the links is taken on its own${say(`Click "${name}"`)}` }]);
   });
 
   it('presses no Delete of a list whose rows are handled by script, and sends nothing', async () => {
@@ -411,7 +413,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   it('reads the list of crawl.excludeQuery that the run gives', async () => {
     const listed = await runLinks('/own-query', 'Click "Docs"', undefined, { excludeQuery: ['buy'] });
-    expect(listed.result.steps[0]?.reason).toBe(`"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`);
+    expect(listed.result.steps[0]?.reason).toBe(`"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}${say('Click "Docs"')}`);
     const unlisted = await runLinks('/own-query', 'Click "Docs"', 'goes to /reference', { excludeQuery: [] });
     expect(unlisted.result).toMatchObject({ status: 'passed' });
   });
@@ -460,7 +462,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   it('presses no switch whose name only holds the name when two texts say exactly it', async () => {
     const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"');
-    expect(result.steps).toEqual([{ index: 0, text: 'Click "Archive"', status: 'skipped-no-model', reason: '"Archive" matches 3 visible elements, 1 of them a control (switch "Archive and delete all")' }]);
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Archive"', status: 'skipped-no-model', cause: 'ambiguous', reason: `"Archive" matches 3 visible elements, 1 of them a control (switch "Archive and delete all")${say('Click "Archive"')}` }]);
   });
 
   it('presses no cached switch, taken by a part of its name, once a text says exactly the name', async () => {
@@ -511,7 +513,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   it('presses none of two checkboxes whose names hold the name when no text says exactly it', async () => {
     const { result } = await runLinks('/part-only-two', 'Click "Terms"');
-    expect(result.steps).toEqual([expect.objectContaining({ status: 'skipped-no-model', reason: '"Terms" matches 2 visible elements (field "I agree to the Terms", field "I accept the Terms")' })]);
+    expect(result.steps).toEqual([expect.objectContaining({ status: 'skipped-no-model', reason: `"Terms" matches 2 visible elements (field "I agree to the Terms", field "I accept the Terms")${say('Click "Terms"')}` })]);
   });
 
   it.each([
@@ -741,7 +743,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   it('says how many of several matches are controls, and names those', async () => {
     const { result } = await runLinks('/options', 'Click "Blue"');
-    expect(result.steps[0]?.reason).toBe('"Blue" matches 3 visible elements, 1 of them a control (option "Blue")');
+    expect(result.steps[0]?.reason).toBe(`"Blue" matches 3 visible elements, 1 of them a control (option "Blue")${say('Click "Blue"')}`);
   });
 
   it('fills the field whose whole label is the name', async () => {
@@ -750,16 +752,16 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   });
 
   it.each([
-    ['two whole names are the same', '/two', 'Click "api"', '"api" matches 2 visible elements (link "api", link "api"); they lead to different places'],
-    ['two names only hold the word', '/partial', 'Click "api"', '"api" matches 2 visible elements (link "Building APIs…", link "API keys"); they lead to different places'],
-    ['two buttons hold the word that a heading says exactly', '/save-two', 'Click "Save"', '"Save" matches 2 visible elements (button "Save changes", button "Save draft")'],
+    ['two whole names are the same', '/two', 'Click "api"', `"api" matches 2 visible elements (link "api", link "api"); they lead to different places${say('Click "api"')}`],
+    ['two names only hold the word', '/partial', 'Click "api"', `"api" matches 2 visible elements (link "Building APIs…", link "API keys"); they lead to different places${say('Click "api"')}`],
+    ['two buttons hold the word that a heading says exactly', '/save-two', 'Click "Save"', `"Save" matches 2 visible elements (button "Save changes", button "Save draft")${say('Click "Save"')}`],
     ['no element has the name', '/partial', 'Click "zebra"', 'no visible element is named "zebra"'],
     ['the sentence is no step form', '/partial', 'Frobnicate the widget', 'this sentence is not one of the step forms'],
     ['two fields hold the name, leaving out what is typed in them', '/fields', 'Fill Notes with x', '"Notes" matches 2 visible elements (field "Notes A", field "Notes B")'],
   ])('skips the step and says why when %s', async (_what, url, step, reason) => {
     const { result } = await runLinks(url, step);
     expect(result.status).toBe('skipped-no-model');
-    expect(result.steps).toEqual([{ index: 0, text: step, status: 'skipped-no-model', reason }]);
+    expect(result.steps).toEqual([{ index: 0, text: step, status: 'skipped-no-model', reason, ...(reason.includes(' matches ') ? { cause: 'ambiguous' } : {}) }]);
   });
 
   it.each([
@@ -768,7 +770,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['reading a name takes too long', '/busy'],
   ])('skips the step with the count alone when %s', async (_what, url) => {
     const { result } = await runLinks(url, 'Click "Copy"');
-    expect(result).toMatchObject({ status: 'skipped-no-model', steps: [{ status: 'skipped-no-model', reason: '"Copy" matches 2 visible elements' }] });
+    expect(result).toMatchObject({ status: 'skipped-no-model', steps: [{ status: 'skipped-no-model', reason: `"Copy" matches 2 visible elements${say('Click "Copy"')}` }] });
     expect(result.error).toBeUndefined();
   });
 
@@ -777,7 +779,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['a known role is the kind', '/menu', '"Copy" matches 2 visible elements (menuitem "Copy a", menuitem "Copy b")'],
   ])('names the kind of a match from a fixed list: %s', async (_what, url, reason) => {
     const { result } = await runLinks(url, 'Click "Copy"');
-    expect(result.steps[0]?.reason).toBe(reason);
+    expect(result.steps[0]?.reason).toBe(`${reason}${say('Click "Copy"')}`);
   });
 
   it('does not say that no element has the name when one has it by the time the reason is written', async () => {
@@ -787,7 +789,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     await first.goto(`${links.url}/one`);
     const reason = await whyUnresolved({ page: first } as ActionScope, parseStepRule('Click "Save"')!);
     await context.close();
-    expect(reason).toBe('"Save" did not name one visible element while the step looked for it, and names one now');
+    expect(reason).toEqual({ reason: '"Save" did not name one visible element while the step looked for it, and names one now' });
   });
 
   it('masks a token in the name of an element that a reason names', async () => {

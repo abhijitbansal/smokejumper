@@ -25,12 +25,13 @@ type PlaywrightRole = Parameters<Page['getByRole']>[0];
 /** Fails to compile if a role above is not one Playwright's getByRole accepts. */
 type _RolesFitPlaywright = Assert<[LocatorRole] extends [PlaywrightRole] ? true : false>;
 
+/** `nth` (from 1): which of the visible matches of a name is meant, in page order. */
 export type Locator =
-  | { role: LocatorRole; name: string; exact?: boolean }
-  | { label: string; exact?: boolean }
-  | { placeholder: string; exact?: boolean }
+  | { role: LocatorRole; name: string; exact?: boolean; nth?: number }
+  | { label: string; exact?: boolean; nth?: number }
+  | { placeholder: string; exact?: boolean; nth?: number }
   | { testId: string }
-  | { text: string; exact?: boolean }
+  | { text: string; exact?: boolean; nth?: number }
   | { css: string };
 
 export const ACTION_KINDS = ['click', 'fill', 'select', 'check', 'uncheck', 'press', 'goto', 'wait'] as const;
@@ -53,6 +54,7 @@ export type Assertion =
 
 const LOCATOR_KEYS = ['role', 'label', 'placeholder', 'testId', 'text', 'css'] as const;
 const nonEmpty = (max: number) => z.string().min(1).max(max);
+const nth = z.int().min(1).optional();
 
 type RawIssue = { code?: string; input?: unknown; errors?: ReadonlyArray<ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>> };
 
@@ -78,11 +80,11 @@ const kindError = (kinds: readonly string[]) => (issue: RawIssue) =>
 // The branch order must match LOCATOR_KEYS (locatorError reads the branch errors by index).
 export const LocatorSchema = z.union(
   [
-    z.strictObject({ role: z.enum(LOCATOR_ROLES), name: nonEmpty(200), exact: z.boolean().optional() }),
-    z.strictObject({ label: nonEmpty(200), exact: z.boolean().optional() }),
-    z.strictObject({ placeholder: nonEmpty(200), exact: z.boolean().optional() }),
+    z.strictObject({ role: z.enum(LOCATOR_ROLES), name: nonEmpty(200), exact: z.boolean().optional(), nth }),
+    z.strictObject({ label: nonEmpty(200), exact: z.boolean().optional(), nth }),
+    z.strictObject({ placeholder: nonEmpty(200), exact: z.boolean().optional(), nth }),
     z.strictObject({ testId: nonEmpty(200) }),
-    z.strictObject({ text: nonEmpty(200), exact: z.boolean().optional() }),
+    z.strictObject({ text: nonEmpty(200), exact: z.boolean().optional(), nth }),
     z.strictObject({ css: nonEmpty(500) }),
   ],
   { error: locatorError },
@@ -239,10 +241,14 @@ export const PlannerOutputSchema = z
   }) satisfies z.ZodType<{ purpose: string; flows: Flow[]; invariants: string[] }>;
 export type PlannerOutput = z.infer<typeof PlannerOutputSchema>;
 
-export const ResolverStepOutputSchema = z.object({ actions: z.array(ActionSchema).min(1).max(8) });
+/** A model never says which of several elements is meant (D437): `nth` comes from the step alone (D6xx). */
+const withoutNth = (item: object): boolean => !('target' in item && typeof item.target === 'object' && item.target !== null && 'nth' in item.target);
+const NO_NTH = 'a target has no nth';
+
+export const ResolverStepOutputSchema = z.object({ actions: z.array(ActionSchema.refine(withoutNth, NO_NTH)).min(1).max(8) });
 export type ResolverStepOutput = z.infer<typeof ResolverStepOutputSchema>;
 
-export const ResolverExpectOutputSchema = z.object({ assertions: z.array(AssertionSchema).min(1).max(4) });
+export const ResolverExpectOutputSchema = z.object({ assertions: z.array(AssertionSchema.refine(withoutNth, NO_NTH)).min(1).max(4) });
 export type ResolverExpectOutput = z.infer<typeof ResolverExpectOutputSchema>;
 
 export const JudgeVerdictSchema = z.object({

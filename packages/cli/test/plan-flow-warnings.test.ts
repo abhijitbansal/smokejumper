@@ -75,6 +75,11 @@ describe('plan --ingest about a Click of a flow', () => {
     expect(r.warnings).toEqual([`${WHERE} "Click Choose Pro": 2 controls of the page are named "Choose Pro", so a run takes neither`]);
   });
 
+  it('says nothing when the step says which of them it means, and warns when there are not that many', async () => {
+    expect((await ingest([flow(['Click Choose Pro (nth 2)'])])).warnings).toEqual([]);
+    expect((await ingest([flow(['Click Choose Pro (nth 3)'])])).warnings).toEqual([`${WHERE} "Click Choose Pro (nth 3)": 2 controls of the page are named "Choose Pro", so there is no (nth 3)`]);
+  });
+
   it.each([
     ['one control has it', 'Click Add to the list'],
     ['one control has exactly it and another holds it', 'Click Add'],

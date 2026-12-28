@@ -290,6 +290,8 @@ export interface Finding {
 export interface StepResult {
   /** Why a step was not run (D437): what the rules could not do with its sentence. */
   reason?: string;
+  /** Set on a step that was not run because several elements have its name (D6xx): a model is not the only way out. */
+  cause?: 'ambiguous';
   index: number;
   text: string;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
@@ -860,9 +862,10 @@ export interface Report {
     /**
      * `flaky`: flows that passed or healed only on a retry. `needModel`: flows of an approved spec that
      * were skipped for want of a model (they make the exit code 3; a draft spec's never do).
-     * Both are absent in reports written before they existed.
+     * Both are absent in reports written before they existed. `ambiguous`: those of `needModel` that were stopped by a
+     * name several elements have (D6xx); absent when there is none.
      */
-    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number };
+    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number; ambiguous?: number };
     judgments: { pass: number; fail: number; unsure: number; skipped: number };
     modelCalls: number;
     costUsd: number;

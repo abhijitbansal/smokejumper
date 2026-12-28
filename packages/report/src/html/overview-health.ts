@@ -91,7 +91,9 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
           ? COPY.verdict.incompleteLinks
           : why.lostSignIn
             ? COPY.verdict.incompleteSignIn
-            : COPY.verdict.incompleteNeedModel(why.needModel);
+            : why.needModel > 0 || why.ambiguous === 0
+              ? COPY.verdict.incompleteNeedModel(why.needModel)
+              : COPY.verdict.incompleteAmbiguous(why.ambiguous);
   const listed = causes.length === 0 ? incompleteCauses(report) : causes;
   return { sentence, cause: stoppedEarly || listed.length > 1 ? COPY.verdict.incompleteBecause(joinCauses(listed)) : '' };
 }
