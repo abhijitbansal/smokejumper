@@ -378,6 +378,17 @@ runs:
         # .smokejumper is a dot directory; upload-artifact skips hidden paths by default.
         include-hidden-files: true
 
+    # The page of the job shows the result too: a pull request from a fork gets no comment.
+    - id: summary
+      name: Show the result on the page of the job
+      if: always() && steps.run.outputs.report != ''
+      shell: bash
+      env:
+        SJ_REPORT: ${{ steps.run.outputs.report }}
+      run: |
+        summary="$(dirname "$SJ_REPORT")/summary.md"
+        if [ -f "$summary" ]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
+
     # A fork's pull request gets a read-only token: the comment then fails without failing the job.
     - id: comment
       name: Upsert the pull request comment

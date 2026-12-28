@@ -66,7 +66,7 @@ describe('action.yml shape', () => {
     expect(undeclaredInputs(bad)).toEqual(['artifact-name', 'verbose']);
   });
 
-  it('runs steps in order: validate, restore the cache, start the app, restore and install Chromium, wait, run, stop the app, save, upload, comment, exit', () => {
+  it('runs steps in order: validate, restore the cache, start the app, restore and install Chromium, wait, run, stop the app, save, upload, summary, comment, exit', () => {
     const { action } = loadAction();
     expect(action.runs.steps.map((s) => s.id)).toEqual([
       'validate',
@@ -80,6 +80,7 @@ describe('action.yml shape', () => {
       'stop',
       'cache-save',
       'upload',
+      'summary',
       'comment',
       'exit',
     ]);

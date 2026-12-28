@@ -649,6 +649,24 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(3);
     });
 
+    it('puts summary.md of the run on the page of the job, on every event, so a pull request from a fork has a readable result', async () => {
+      const { action } = loadAction();
+      const summary = step(action, 'summary');
+      expect(summary.if).toBe("always() && steps.run.outputs.report != ''");
+      const page = join(dir, 'job-summary');
+      const ran = async (report: string) => {
+        writeFileSync(page, 'before\n');
+        const env = { ...baseEnv({ GITHUB_STEP_SUMMARY: page }), ...evaluateEnv(summary.env, { steps: { run: { report } } }) };
+        const r = await runScript(summary.run ?? '', { cwd: work, env, scriptDir: dir });
+        return [r.code, readFileSync(page, 'utf8')];
+      };
+
+      writeFileSync(join(work, 'summary.md'), '## smokejumper: PASS\n');
+      expect(await ran(join(work, 'report.json'))).toEqual([0, 'before\n## smokejumper: PASS\n']);
+      // a report that --json printed has no folder of a run beside it
+      expect(await ran(join(runnerTemp, 'smokejumper-report.json'))).toEqual([0, 'before\n']);
+    });
+
     it('comments on pull requests only, with the token from github-token, without failing the job, and not at all with an empty token', async () => {
       const { action } = loadAction();
       const comment = step(action, 'comment');
