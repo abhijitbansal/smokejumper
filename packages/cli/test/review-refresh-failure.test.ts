@@ -77,7 +77,7 @@ describe('review --ingest when the page cannot be rendered after the spec refres
     expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).not.toHaveProperty('review');
     expect(failed.stderr()).toContain('1 spec file changed in your repository: smokejumper/specs/specs.yaml\n');
     expect(failed.stderr()).toContain(
-      'error: the review was not stored, but 1 spec file already changed in your repository: smokejumper/specs/specs.yaml; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n',
+      'error: the review was not stored, but 1 spec file already changed in your repository: smokejumper/specs/specs.yaml; run the same command again to store it (its specs then say "already up to date")\n',
     );
     expect(failed.stderr()).toContain('error: unexpected failure: the page could not be rendered\n');
 
@@ -99,7 +99,7 @@ describe('review --ingest when the page cannot be rendered after the spec refres
     expect(await readFile(specFile, 'utf8')).toContain('purpose: New home');
     expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).not.toHaveProperty('review');
     expect(refused.stderr()).toContain(
-      'error: the review was not stored, but 1 spec file already changed in your repository: smokejumper/specs/specs.yaml; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n',
+      'error: the review was not stored, but 1 spec file already changed in your repository: smokejumper/specs/specs.yaml; run the same command again to store it (its specs then say "already up to date")\n',
     );
     expect(refused.stderr()).toContain('error: the run folder refused the write\n');
 

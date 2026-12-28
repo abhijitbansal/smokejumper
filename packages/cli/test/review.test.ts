@@ -26,7 +26,7 @@ describe('review writes the pack', () => {
     expect(md).toContain(join(dir, 'screenshots', 'pricing@1440.png'));
     expect(md).toContain(join(dir, 'snapshots', 'pricing@1440.yml'));
     for (const heading of ['### wording', '### visual', '### layout', '### ux', '### content', '### consistency', '### accessibility']) expect(md).toContain(heading);
-    expect(md).toContain(`smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`);
+    expect(md).toContain(`npx smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`);
     expect(md).toContain('[high] overflow: `Text is clipped horizontally`');
     expect(md).toContain(join(dir, 'review', 'findings.schema.json'));
   });
@@ -45,7 +45,7 @@ describe('review writes the pack', () => {
       omittedRoutes: 0,
       leftOutRoutes: [],
       answerPath: join(dir, 'review', 'answer.json'),
-      ingestCommand: `smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`,
+      ingestCommand: `npx smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`,
     });
     expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing', '/about']);
     expect(pack.routes[0]).toEqual({

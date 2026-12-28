@@ -76,16 +76,16 @@ export const REVIEW_RULES: readonly Rule<'review'>[] = [
     reason: () => AI_REVIEW_IS_YOURS,
   },
   {
-    id: 'review-report',
-    when: (o, c) => (o.mode === 'ingest' || o.mode === 'not-run') && c.terminal,
-    reason: () => 'the review is in the report',
-    command: (o) => runWords(o.runRef, 'report'),
-  },
-  {
     id: 'review-proposals',
     when: (o) => o.mode === 'ingest' && o.specUpdates > 0,
     reason: () => 'the review may propose spec edits',
     command: (o) => runWords(o.runRef, 'spec', 'proposals'),
+  },
+  {
+    id: 'review-report',
+    when: (o, c) => (o.mode === 'ingest' || o.mode === 'not-run') && c.terminal,
+    reason: () => 'the review is in the report',
+    command: (o) => runWords(o.runRef, 'report'),
   },
 ];
 
@@ -119,12 +119,6 @@ export const COMPARE_RULES: readonly Rule<'compare'>[] = [
 ];
 
 export const HISTORY_RULES: readonly Rule<'history'>[] = [
-  {
-    id: 'history-route',
-    when: (o) => (o.runs ?? 0) > 1 && !o.route,
-    reason: () => 'LCP, CLS and transfer of one route, run by run',
-    command: () => words('history', '--route', ph('route')),
-  },
   {
     id: 'history-compare',
     when: (o) => (o.runs ?? 0) > 1,

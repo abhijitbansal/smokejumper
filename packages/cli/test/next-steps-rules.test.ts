@@ -5,7 +5,8 @@ import { buildProgram } from '../src/program';
 import { fakeIo } from './fake-io';
 import { ALL_VARIANTS, CONTEXTS, ctxOf, outcomeOf, variantsOf } from './next-steps-scenarios';
 
-const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => nextSteps(outcome, ctx).map(hintText);
+/** every row that fits, most useful first: `nextSteps` prints the first one only */
+const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => firedRules(outcome, ctx).map(({ hint }) => hintText(hint));
 
 /** the run the facts are of: a hint for the report names it (H1), so `report` never opens another run */
 const RUN = '20261206-090000-abcd';
@@ -122,21 +123,18 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 });
 
 describe('nextSteps: the other commands', () => {
-  it('init after creating a config names crawl, plan and the skills with the address of the config', () => {
+  it('init after creating a config names crawl with the address of the config', () => {
     expect(lines(outcomeOf('init', { configCreated: true, startURL: 'http://localhost:3000' }, { hasConfig: null }))).toEqual([
       'start your app, then crawl it: npx smokejumper crawl http://localhost:3000',
-      'or draft a spec for a page: npx smokejumper plan http://localhost:3000',
-      'install the agent skills: npx smokejumper skills install',
     ]);
   });
 
   it('init prints no user info and no query of the address of an existing config (S11)', () => {
-    const hinted = (startURL: string): string[] => lines(outcomeOf('init', { configExisted: true, startURL })).filter((l) => l.includes(' crawl ') || l.includes(' plan '));
+    const hinted = (startURL: string): string[] => lines(outcomeOf('init', { configExisted: true, startURL })).filter((l) => l.includes(' crawl '));
 
-    expect(hinted('https://ci:hunter2longpw@preview.test/?token=abc')).toEqual(['start your app, then crawl it: npx smokejumper crawl <url>', 'or draft a spec for a page: npx smokejumper plan <url>']);
+    expect(hinted('https://ci:hunter2longpw@preview.test/?token=abc')).toEqual(['start your app, then crawl it: npx smokejumper crawl <url>']);
     expect(hinted('https://ci:hunter2longpw@preview.test/app')).toEqual([
       'start your app, then crawl it: npx smokejumper crawl https://preview.test/app',
-      'or draft a spec for a page: npx smokejumper plan https://preview.test/app',
     ]);
   });
 
@@ -173,7 +171,7 @@ describe('nextSteps: when there are none', () => {
   const failing = outcomeOf('run', { ...FAIL, earlierRun: true, changedSince: 3 }, { code: 1 });
 
   it('prints hints for a failing run (positive control for the cases below)', () => {
-    expect(nextSteps(failing, ctxOf())).toHaveLength(2);
+    expect(nextSteps(failing, ctxOf())).toHaveLength(1);
   });
 
   it.each([
@@ -218,17 +216,15 @@ describe('the table of next steps', () => {
     expect(['not-a-command'].filter((name) => (RULES as Record<string, unknown>)[name] === undefined && (SILENT as Record<string, unknown>)[name] === undefined)).toEqual(['not-a-command']);
   });
 
-  it('cuts to three hints, keeping the first three of the table, when four rows fire', () => {
+  it('prints one hint, the first of the table, when four rows fire', () => {
     const busy = outcomeOf('run', { via: 'run', verdict: 'INCOMPLETE', skippedPasses: 2, budgetExhausted: true, earlierRun: true, changedSince: 3, drafts: 1, specs: 3, url: 'http://localhost:3000' }, { code: 3 });
 
     const fired = firedRules(busy, ctxOf()).map((f) => f.id);
 
-    // positive control: four rows fire, so the cut is what makes it three
+    // positive control: four rows fire, so the cut is what makes it one
     expect(fired).toEqual(['run-incomplete-time', 'run-incomplete-report', 'run-compare-changed', 'run-drafts-review']);
     expect(nextSteps(busy, ctxOf()).map((h) => h.reason.split(';')[0])).toEqual([
       '2 page passes were skipped, because budget.maxMinutes ran out',
-      'the report says what the run could not check',
-      '3 findings are new, fixed or failing only now',
     ]);
   });
 
@@ -237,10 +233,10 @@ describe('the table of next steps', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('fires every row for some result in some place, so no row is dead', () => {
+  it('prints every row for some result in some place, so no row stands behind another one for ever', () => {
     const fired = new Set<string>();
     for (const { outcome } of ALL_VARIANTS) {
-      for (const { ctx } of CONTEXTS) for (const { id } of firedRules(outcome, ctx)) fired.add(id);
+      for (const { ctx } of CONTEXTS) for (const { id } of firedRules(outcome, ctx).slice(0, 1)) fired.add(id);
     }
     const all = [...new Set(Object.values(RULES).flat())].map((rule) => rule.id);
     expect(all.filter((id) => !fired.has(id))).toEqual([]);

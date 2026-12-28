@@ -326,7 +326,7 @@ describe('buildReviewPack answer location', () => {
     const pack = buildReviewPack(reportOf([pg('/a', 375)]), RUN_DIR, { maxPages: 25 });
     expect(pack.runDir).toBe(RUN_DIR);
     expect(pack.answerPath).toBe(`${RUN_DIR}/review/answer.json`);
-    expect(pack.ingestCommand).toBe(`smokejumper review '${RUN_DIR}' --ingest '${RUN_DIR}/review/answer.json'`);
+    expect(pack.ingestCommand).toBe(`npx smokejumper review '${RUN_DIR}' --ingest '${RUN_DIR}/review/answer.json'`);
   });
 
   // single quotes: a shell expands nothing inside them, so `$`, a backtick and a backslash of a run path stay as they are
@@ -336,7 +336,7 @@ describe('buildReviewPack answer location', () => {
     ['a double quote and a space', '/runs/my "run"', `'/runs/my "run"'`],
   ])('quotes the run directory so a shell reads it literally: %s', (_name, dir, quoted) => {
     const pack = buildReviewPack(reportOf([pg('/a', 375)]), dir, { maxPages: 25 });
-    expect(pack.ingestCommand).toBe(`smokejumper review ${quoted} --ingest ${quoted.slice(0, -1)}/review/answer.json'`);
+    expect(pack.ingestCommand).toBe(`npx smokejumper review ${quoted} --ingest ${quoted.slice(0, -1)}/review/answer.json'`);
   });
 
   it('makes a relative run directory absolute', () => {

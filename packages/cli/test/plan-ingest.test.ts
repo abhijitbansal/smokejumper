@@ -131,7 +131,7 @@ describe('plan --ingest', () => {
 
       expect(r.code).toBe(0);
       expect(r.stderr).toBe(
-        `spec contact: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: smokejumper spec proposals ${shellQuote(runDirOf(p))}\n`,
+        `spec contact: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: npx smokejumper spec proposals ${shellQuote(runDirOf(p))}\n`,
       );
       const loaded = await loadSpecs(p.specsDir, p.cwd);
       expect(loaded.specs.map((s) => [s.id, s.frontmatter.status, s.frontmatter.flows, s.frontmatter.invariants])).toEqual([['contact', 'draft', [], ['The form has a submit button']]]);
@@ -326,7 +326,7 @@ describe('plan --ingest', () => {
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(
         [
-          `skipped: a spec now covers /pricing (not replaced: its status is not draft). Kept: ${join('smokejumper', 'specs', 'pricing.md')}. To update it: smokejumper plan --refresh '/pricing'`,
+          `skipped: a spec now covers /pricing (not replaced: its status is not draft). Kept: ${join('smokejumper', 'specs', 'pricing.md')}. To update it: npx smokejumper plan --refresh '/pricing'`,
           `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`,
           'not drafted: /contact',
           '',
@@ -346,7 +346,7 @@ describe('plan --ingest', () => {
 
       const r = await ingest(p, answerOf([draft('/pricing')]), args(p.cwd));
 
-      expect(r.stdout.split('\n')[0]).toMatch(/To update it: smokejumper plan --refresh '\/pricing'/);
+      expect(r.stdout.split('\n')[0]).toMatch(/To update it: npx smokejumper plan --refresh '\/pricing'/);
       expect(r.stdout.split('\n')[0]?.endsWith(`plan --refresh '/pricing'${printed(p.cwd)}`)).toBe(true);
     });
 
@@ -360,7 +360,7 @@ describe('plan --ingest', () => {
       const corrected = answerOf([draft('/about', { purpose: 'The corrected purpose.' })]);
       const purposes = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.purpose]);
       const yamlOf = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
-      const notReplaced = (why: string, kept = `about in ${YAML}`) => `skipped: a spec now covers /about (not replaced: ${why}). Kept: ${kept}. To update it: smokejumper plan --refresh '/about'`;
+      const notReplaced = (why: string, kept = `about in ${YAML}`) => `skipped: a spec now covers /about (not replaced: ${why}). Kept: ${kept}. To update it: npx smokejumper plan --refresh '/about'`;
 
       it('rewrites the entry of specs.yaml it wrote and leaves the rest of the file as it was, as often as asked', async () => {
         const p = await first();

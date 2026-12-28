@@ -63,7 +63,7 @@ describe('review --ingest when a field becomes the user\'s after the plan', () =
     const code = await runCli(['review', dir, '--ingest', answer], io.io);
 
     expect(code).toBe(0);
-    expect(io.stderr()).toMatch(/^spec home: proposal \(purpose, summary\): purpose is marked as yours \(# from: you, or no mark\); show it with: smokejumper spec proposals /);
+    expect(io.stderr()).toMatch(/^spec home: proposal \(purpose, summary\): purpose is marked as yours \(# from: you, or no mark\); show it with: npx smokejumper spec proposals /);
     // the file keeps the bytes the user left, so the summary that the tool could have written is proposed with the purpose
     expect(await readFile(specFile, 'utf8')).toBe(edited);
     const proposals = JSON.parse(await readFile(join(dir, 'spec-proposals.json'), 'utf8')) as { proposals: Array<{ specId: string; why: string; yours: string[]; changes: Array<{ field: string }> }> };

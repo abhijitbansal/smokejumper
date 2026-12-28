@@ -19,7 +19,7 @@ import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '.
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, judgedPictures, readPackedJudge, type PackedJudge } from './review-judge';
-import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
+import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths, shellQuote } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { withShareCopies } from './share-copy';
@@ -100,7 +100,7 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
     return usageError(io, `cannot read ${plainLine(join(dir, 'review', 'pack.json'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (packed === undefined && hasJudgments(answer)) {
-    return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
+    return usageError(io, `${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge; write one with: ${await startedAs(io)} review ${shellQuote(dir)}`);
   }
   return { value: packed };
 }
@@ -368,7 +368,7 @@ async function writeReport(
 function reportUnstored(io: Io, changed: readonly string[]): void {
   if (changed.length === 0) return;
   const count = `${changed.length} spec ${changed.length === 1 ? 'file' : 'files'}`;
-  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n`);
+  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same command again to store it (its specs then say "already up to date")\n`);
 }
 
 /**

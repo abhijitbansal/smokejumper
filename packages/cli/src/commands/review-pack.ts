@@ -3,6 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
+import { NPX_PREFIX } from '../next-steps/launcher';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
 import { DARK_NOTE, renderCodeFinding, type CodeFindingLine } from './review-findings';
@@ -120,7 +121,7 @@ export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): b
 
 export interface PackOptions {
   maxPages: number;
-  /** the first words of a command, as the tool was started (`startedAs`); `smokejumper` without it */
+  /** the first words of a command, as the tool was started (`startedAs`); `npx smokejumper` without it */
   startedAs?: string;
   widths?: number[];
   /** the specs of the project; null (the default) when the config could not be loaded */
@@ -462,7 +463,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
     ...(signedIn ? { access: true as const } : {}),
     answerPath,
-    ingestCommand: `${opts.startedAs ?? 'smokejumper'} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${opts.startedAs ?? NPX_PREFIX} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
 
@@ -634,7 +635,6 @@ function attachLines(pack: ReviewPack): string[] {
     `${pack.ingestCommand}${second}`,
     '```',
     '',
-    ...(pack.ingestCommand.startsWith('smokejumper ') ? ['Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.', ''] : []),
   ];
 }
 

@@ -237,7 +237,7 @@ describe('plan --ingest of a refresh pack', () => {
     const r = await ingest(f, answerOf([{ specId: 'pricing', summary: 'A summary of the old spec' }]));
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe('spec pricing: not refreshed: the spec changed since the pack was built; run smokejumper plan --refresh again\n');
+    expect(r.stderr).toBe('spec pricing: not refreshed: the spec changed since the pack was built; run npx smokejumper plan --refresh again\n');
     expect(await read(f.yamlPath)).toBe(edited);
   });
 

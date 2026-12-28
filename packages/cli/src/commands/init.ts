@@ -5,6 +5,7 @@ import { redactText } from '@smokejumper/core';
 import { CONFIG_NAMES, findConfig, isConfigEntry, LEFTOVER_CONFIG_NAMES, withLegend } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
 import {
@@ -242,7 +243,7 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
 /** With `--ci`, the workflow; without it, one line that names the flag, unless the repository has the workflow. */
 async function finishCi(place: CiPlace, request: Parameters<typeof writeCiWorkflow>[1], asked: boolean, io: Io, say: (line: string) => void): Promise<void> {
   if (asked) await writeCiWorkflow(place, request, io, say);
-  else if ((await workflowThere(place)) === null) say('no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions');
+  else if ((await workflowThere(place)) === null) say(`no CI workflow written: ${await startedAs(io)} init --ci writes one for GitHub Actions`);
 }
 
 /**

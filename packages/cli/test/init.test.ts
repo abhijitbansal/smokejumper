@@ -253,9 +253,9 @@ describe('smokejumper init', () => {
     expect(r.stdout).not.toContain('next:');
   });
 
-  // Design 2 changes what init says after an existing config: it once printed no step, and now it names the crawl, the plan and
-  // the skills like after a new config, on stderr, with the baseURL of the config it found.
-  it('after an existing config prints the next steps on stderr with that config\'s baseURL, and nothing on stdout', async () => {
+  // Design 2 changes what init says after an existing config: it once printed no step, and now it names the crawl
+  // like after a new config, on stderr, with the baseURL of the config it found.
+  it('after an existing config prints the next step on stderr with that config\'s baseURL, and nothing on stdout', async () => {
     const dir = await project({ 'smokejumper.config.yml': 'baseURL: http://localhost:4321\nframework: vite\n' });
     const r = await initCli(dir);
     expect(r.code).toBe(0);
@@ -263,8 +263,6 @@ describe('smokejumper init', () => {
     expect(r.stderr).toBe(
       [
         'next: start your app, then crawl it: npx smokejumper crawl http://localhost:4321',
-        'next: or draft a spec for a page: npx smokejumper plan http://localhost:4321',
-        'next: install the agent skills: npx smokejumper skills install',
         '',
       ].join('\n'),
     );
@@ -394,14 +392,12 @@ describe('smokejumper init', () => {
     expect(r.stdout + r.stderr).not.toContain('smokejumper plan');
   });
 
-  it('prints the crawl and the plan next steps with the config baseURL on stderr, not stdout, when it created the config (control: the three tests above print none)', async () => {
+  it('prints the crawl as the next step with the config baseURL on stderr, not stdout, when it created the config (control: the three tests above print none)', async () => {
     const dir = await project();
     const r = await initCli(dir);
     expect(r.stdout).not.toContain('next:');
     expect(r.stderr.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       'next: start your app, then crawl it: npx smokejumper crawl http://localhost:3000',
-      'next: or draft a spec for a page: npx smokejumper plan http://localhost:3000',
-      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 
@@ -423,8 +419,6 @@ describe('smokejumper init', () => {
     expect(await read(dir, 'smokejumper.config.yaml')).toContain(`\nbaseURL: \${PREVIEW_URL:-${url}}\n`);
     expect(r.stderr.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       `next: start your app, then crawl it: npx smokejumper crawl ${url}`,
-      `next: or draft a spec for a page: npx smokejumper plan ${url}`,
-      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 

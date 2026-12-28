@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import type { Io } from '../io';
 import { delimiter, dirname, join, sep } from 'node:path';
 
-/** What a hint says when it cannot tell how the tool was started: it works from a project install, from the npx cache and from a global install. */
+/** What a printed command starts with when the tool cannot tell how the tool was started: it works from a project install, from the npx cache and from a global install. */
 export const NPX_PREFIX = 'npx smokejumper';
 const BARE_PREFIX = 'smokejumper';
 /** For a tool installed in the project: `npx` then runs that one and never downloads another. */
@@ -45,7 +45,7 @@ function isInProject(running: string, cwd: string): boolean {
 }
 
 /**
- * How the person ran the tool, as the prefix of a hint's commands. `entryFile` is the file this process runs (the io's `entryFile`).
+ * How an installed tool was run, for `startedAs`, which is what prints a command. `entryFile` is the file this process runs (the io's `entryFile`).
  * It is `smokejumper` only when no package manager started the tool and the first `smokejumper` on the path is that same file
  * (a global install, or a `node_modules/.bin` on the path). Else, a file installed in the project of `cwd` is run with
  * `npx --no-install`. Everything else, and every case where the answer is unknown (no entry file, Windows), is
@@ -62,13 +62,13 @@ export async function launcherPrefix(input: { env: Readonly<Record<string, strin
 }
 
 /**
- * The first words of a command that a pack prints for its reader (D533): as `launcherPrefix`, and `node <file>` for a file that
- * nobody installed, which `npx smokejumper` would download in another version. With no entry file nothing is known, and the
- * bare name stands.
+ * The first words of every command the CLI prints: a `next:` hint, a pack, a line that names what to run (D533). So what is printed
+ * can be run as it stands. As `launcherPrefix`, and `node <file>` for a file that nobody installed, which `npx smokejumper` would
+ * download in another version. With no entry file nothing is known, and it is `npx smokejumper`.
  */
 export async function startedAs(io: Pick<Io, 'env' | 'cwd'> & Partial<Pick<Io, 'entryFile' | 'platform'>>): Promise<string> {
   const { entryFile, platform } = io;
-  if (entryFile === undefined) return BARE_PREFIX;
+  if (entryFile === undefined) return NPX_PREFIX;
   const prefix = await launcherPrefix({ env: io.env, cwd: io.cwd, entryFile, ...(platform === undefined ? {} : { platform }) });
   const byManager = (io.env['npm_config_user_agent'] ?? '') !== '';
   return prefix === NPX_PREFIX && !byManager && platform !== 'win32' ? `node '${entryFile.replace(/'/g, `'\\''`)}'` : prefix;

@@ -82,16 +82,15 @@ describe('a hint repeats the flags of the run that the hinted command also has (
   });
 
   it('run after plan --no-model is run --no-model: the consent goes both ways between the two commands that have it (H4)', () => {
-    const [hint] = lines(outcomeOf('plan', { mode: 'draft', drafted: 2 }), [{ flag: '--no-model', value: true }]).slice(1);
+    const [hint] = lines(outcomeOf('plan', { mode: 'draft', drafted: 2 }), [{ flag: '--no-model', value: true }]);
 
-    expect(hint).toBe('check them against the app: npx smokejumper run --no-model');
+    expect(hint).toBe('2 specs were written; check the text and run them, then set status to approved: npx smokejumper run --no-model');
   });
 
   // the last line of an ingest or a draft that wrote proposals: a run before they are accepted checks no flow of them
   it('run after plan with proposals says to accept them first', () => {
     expect(lines(outcomeOf('plan', { mode: 'ingest', drafted: 2, proposals: 2 }), [])).toEqual([
-      '1. 2 specs were written; check the text, and accept the proposals you want',
-      '2. check the specs against the app, then set status to approved: npx smokejumper run',
+      '2 specs were written; check the text, accept the proposals you want, run the specs, then set status to approved: npx smokejumper run',
     ]);
   });
 

@@ -5,6 +5,7 @@ import { hasHttpAccess, redactText } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { z } from 'zod';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { loadProjectConfig } from '../project-config';
 import { firstLine, plainLine } from '../text';
 import { anySpecSignsIn, shellQuote } from './review-pack';
@@ -156,7 +157,7 @@ export interface RefreshInput {
 }
 
 /** The sentence that tells the user how to get a fresh pack when a spec changed since the pack was built. */
-const rerunOf = (source: RefreshInput['source'], dir: string): string => (source === 'review' ? `run smokejumper review ${shellQuote(dir)} again` : 'run smokejumper plan --refresh again');
+const rerunOf = (started: string, source: RefreshInput['source'], dir: string): string => (source === 'review' ? `run ${started} review ${shellQuote(dir)} again` : `run ${started} plan --refresh again`);
 
 /** `proposals`: the text of `spec-proposals.json` (`null` when the pack offered no spec); `changed`: the spec files this ingest rewrote, as the project names them. */
 export interface RefreshOutcome {
@@ -324,7 +325,8 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
   };
   if (updates.length === 0) return { proposals: await proposalsOnly(stamp, []), changed: [] };
 
-  const ctx: Context = { rerun: rerunOf(source, dir), show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
+  const started = await startedAs(io);
+  const ctx: Context = { rerun: rerunOf(started, source, dir), show: `show it with: ${started} spec proposals ${shellQuote(dir)}` };
   const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
   const project = input.specs === undefined ? await currentProject(packed, io, options) : { specs: [...input.specs], access: false };
   if ('problem' in project) {

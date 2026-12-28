@@ -122,7 +122,7 @@ describe('startedAs, the first words of a command that a pack prints', () => {
     expect(await startedAs({ env, cwd: dir, entryFile: entry, platform })).toBe(expected);
   });
 
-  it('is the bare name when nobody can say how it was started', async () => {
-    expect(await startedAs({ env: {}, cwd: '/' })).toBe('smokejumper');
+  it('is npx when nobody can say how it was started', async () => {
+    expect(await startedAs({ env: {}, cwd: '/' })).toBe('npx smokejumper');
   });
 });

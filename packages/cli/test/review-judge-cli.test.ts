@@ -345,7 +345,7 @@ describe('review with invariants to judge (D236)', () => {
       const answer = await writeAnswer(dir, answerWith(verdicts(2)));
       const r = await review(cwd, [dir, '--ingest', answer]);
       expect(r.code).toBe(2);
-      expect(r.stderr).toBe(`error: run "smokejumper review" for this run first: ${join(dir, 'review')} has no pack.json with the invariants to judge\n`);
+      expect(r.stderr).toBe(`error: ${join(dir, 'review')} has no pack.json with the invariants to judge; write one with: npx smokejumper review '${dir}'\n`);
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
     });
 
@@ -355,7 +355,7 @@ describe('review with invariants to judge (D236)', () => {
       await writeFile(join(dir, 'review', 'pack.json'), '{ nope');
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
       expect(r.code).toBe(2);
-      expect(r.stderr).toContain('run "smokejumper review" for this run first');
+      expect(r.stderr).toContain('write one with: npx smokejumper review');
     });
 
     it('reports a judgments value that is not an array as the schema error, not as a missing pack.json', async () => {
@@ -363,7 +363,7 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [], judgments: 'x' })]);
       expect(r.code).toBe(2);
       expect(r.stderr).toMatch(/^error: .*answer\.json is not a valid review answer:\n {2}judgments: /);
-      expect(r.stderr).not.toContain('run "smokejumper review" for this run first');
+      expect(r.stderr).not.toContain('write one with: npx smokejumper review');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
     });
 
@@ -374,7 +374,7 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
       expect(r.code).toBe(2);
       expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: it is not a regular file\n$/);
-      expect(r.stderr).not.toContain('run "smokejumper review" for this run first');
+      expect(r.stderr).not.toContain('write one with: npx smokejumper review');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
     });
 

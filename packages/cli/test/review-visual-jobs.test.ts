@@ -150,9 +150,9 @@ describe('the picture jobs of review', () => {
     expect(md).toContain(`3 jobs of pictures, at most 2 routes each: \`${at('visual-1.md')}\` to \`visual-3.md\` beside it.`);
     expect(md).toContain('Without helpers, finish and save one job before you open the next.');
     expect(md).toContain('Write `answer.json` first');
-    const command = md.split('\n').find((l) => l.startsWith('smokejumper review '));
+    const command = md.split('\n').find((l) => l.startsWith('npx smokejumper review '));
     expect(command).toBe(
-      `smokejumper review '${dir}' --ingest '${at('answer.json')}' --ingest '${at('visual-answer-1.json')}' --ingest '${at('visual-answer-2.json')}' --ingest '${at('visual-answer-3.json')}'`,
+      `npx smokejumper review '${dir}' --ingest '${at('answer.json')}' --ingest '${at('visual-answer-1.json')}' --ingest '${at('visual-answer-2.json')}' --ingest '${at('visual-answer-3.json')}'`,
     );
     expect(md).toContain('leave out the `--ingest` of a job you did not do');
     expect(md).toContain('Run the line below with ` --check` at its end.');
