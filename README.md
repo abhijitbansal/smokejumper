@@ -1,6 +1,5 @@
 # smokejumper
-**The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes.
-It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
+**The QA pass your coding agent skips.** It opens every page of your app at phone, tablet and laptop sizes and fails the build on what is broken. Code decides: no model and no API key in the verdict.
 
 [![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 [![ci](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml)
@@ -25,6 +24,10 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load over 10 s twice, or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 | `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
+| `content` | `undefined`, `NaN`, unfilled `{{marks}}`, lorem ipsum, translation keys, loaders that never stop | never (advisory) |
+| `page-basics` | Missing or repeated titles; no description, language, icon or link preview | never (advisory) |
+| `outside-links` | Dead links to other sites: 404, 410, or a domain that no longer exists | never (advisory) |
+| `keyboard` | Controls the Tab key cannot reach, focus nobody can see, places where Tab gets stuck | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
 ## Install
@@ -49,8 +52,7 @@ npx smokejumper run --changed --base origin/main            # 6. test only the s
 ```yaml
 baseURL: ${PREVIEW_URL:-http://localhost:3000}
 viewports: [phone, tablet, macbook-16]
-exclude:
-  - /blog/**
+exclude: ['/blog/**']
 ignore:
   - check: console
     match: ResizeObserver
@@ -108,6 +110,19 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 ## What changed
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.7.0
+
+- **New: the report starts with causes.** Problems on most pages, or caused by your server, stand together with who can likely fix them. Beside the verdict you see how much was really checked.
+- **New: checks on your pull requests.** `smokejumper init --ci` writes the GitHub workflow for the new [Action](docs/action.md). A `ci` block in the config says what runs; AI is off by default.
+- **New: four more checks, all advice:** text such as `undefined` (`content`), missing titles (`page-basics`), dead links to other sites (`outside-links`), and what the `keyboard` cannot use.
+- **New: tell the AI review what matters to you,** in plain words (`review.instructions`). The report says if each wish holds. The review also gives ideas to make a page easier.
+- **New: dark mode and expected redirects.** `colorSchemes: [light, dark]` checks each page in both. `redirectsTo` in a spec says where a page should send the visitor.
+- **New: switch off any check** with `checks.<check>.enabled: false`. The report says which were off.
+- **Fixed: false failures** from a link that answers "too many requests", a page that turns automated visits away with 405, and, in most cases, a page that asks for its data on a timer.
+- **Fixed: the AI summary** can no longer name a page that is not there. A failing problem it leaves out is listed beside it.
+- **Changed: a run asks more.** On a public app each linked address of another site is asked once, with no cookies, and the Tab key is pressed through each page, which takes a little longer.
+- **Changed: a review answer** that leaves a finding out must say that it is wrong or a repeat. The old form is refused.
 
 ### 0.6.0
 

@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0** or **New in 0.6.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0** or **New in 0.7.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -133,6 +133,10 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load over 10 s twice, or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 | `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
+| `content` | `undefined`, `NaN`, unfilled `{{marks}}`, lorem ipsum, translation keys, loaders that never stop | never (advisory) |
+| `page-basics` | Missing or repeated titles; no description, language, icon or link preview | never (advisory) |
+| `outside-links` | Dead links to other sites: 404, 410, or a domain that no longer exists | never (advisory) |
+| `keyboard` | Controls the Tab key cannot reach, focus nobody can see, places where Tab gets stuck | never (advisory) |
 
 `vitals` also records the Web Vitals of each page and gates on nothing. Every check ships with a page that triggers it and one that must not, and a tool-wide evaluation runs against two fixture apps with planted bugs and traps: it needs every planted bug found, no false positive and no model call.
 
@@ -150,6 +154,13 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 - Three things no longer fail a run: a browser message about a report-only security policy, a script or stylesheet of another site that fails once and then loads, and a row of cards that moves sideways while the page scrolls.
 - `layout` also points out a page whose data calls came back empty and that says nothing about it.
 - A page that cannot be closed, or that answers a navigation with nothing, no longer holds the run.
+
+**New in 0.7.0.**
+
+- Four new checks, all advice: `content`, `page-basics`, `outside-links` and `keyboard`. A run of a public app asks each address its pages link on another site once, with no cookies; for an app on your own machine or network, and in a signed-in run, it does not.
+- Every check has a switch, `checks.<check>.enabled`, and the report says which were off.
+- `colorSchemes: [light, dark]` checks each page in dark mode too, at its narrowest and widest screen.
+- A link that answers 429, and a page that turns automated visits away with 405, read "not checked" and fail nothing.
 
 Reference: [checks.md](checks.md).
 
@@ -189,6 +200,12 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 - A button at the top opens the one file to send, and says how large it is and what it holds.
 - `capture.hide` in the config leaves boxes, such as a cookie notice, out of the full-page pictures. The checks still see them.
 
+**New in 0.7.0.**
+
+- The Overview starts with causes: "Site-wide and platform" holds the problems of most pages or of the server, with the likely owner and the pages. "Fix these first" no longer repeats them.
+- Beside the verdict stands how strong the gate was: pages checked of pages tried, approved specs, journeys, the judge and draft failures.
+- A missing header finding shows the headers the page did send, never the value of a cookie or a sign-in.
+
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
 ## 9. AI review and analysis: `review` and `analyze`
@@ -217,6 +234,13 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - The answer may hold a `summary` of up to 5 bullets for the top of the report.
 - The pack holds as many routes as `--max-pages` says, and slices of a wide page go to 12,000 px (7,000 before).
 
+**New in 0.7.0.**
+
+- `review.instructions` in the config, or `review` in a spec, is your own wish in plain words. The report shows it beside each finding that rests on it, and says of every wish: broken, holds, could not be judged, or not checked.
+- The review may give usability ideas, at most three for a page and ten for a run. They are no problems and are never counted.
+- Small findings stay in. `leaveOut` of an answer needs a `kind`: the finding is wrong, or it repeats another.
+- A summary that names a page that is not there is refused, and a failing problem it does not mention is listed beside it.
+
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 
 ## 10. The terminal and the run log
@@ -234,6 +258,8 @@ Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs
 `smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). For GitHub, `npx smokejumper init --ci` writes a workflow that runs `npx smokejumper run --ci` on each pull request ([docs/action.md](action.md)).
 
 **New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
+
+**New in 0.7.0.** The [GitHub Action](action.md) is released, and `init --ci` writes the workflow for it. A `ci` block in the config says what CI runs: which checks, only what changed or everything, AI off (the default) or on. The report names what a CI run left out, and a pull request from a fork does not fail for having no model key.
 
 Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-codes).
 
