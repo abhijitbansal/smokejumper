@@ -181,8 +181,10 @@ const JUDGING: Record<string, Command> = {
       const data = readSitting(scoring);
       const figures = figuresOf(data);
       writeFileSync(join(scoring.folder, 'lead', 'figures.json'), `${JSON.stringify(figures, null, 1)}\n`);
-      say(printed(figures, data.gone.length));
-      return 0;
+      say(printed(figures, data.gone.length, scoring.smallCheck));
+      const missing = ROLES.filter((role) => (figures.steps?.[role].missing.length ?? 0) > 0);
+      for (const role of missing) process.stderr.write(`rubric 2 has no figure for the build ${role}: commands.log holds no command for ${figures.steps![role].missing.join(', ')}\n`);
+      return missing.length === 0 ? 0 : 1;
     },
   },
 };
@@ -193,6 +195,7 @@ const LATER: Record<string, Command> = {
     help: 'write the labels that the next scoring starts from',
     run: (scoring, [file]) => {
       if (file === undefined) throw new Usage('ledger needs the file to write');
+      if (scoring.smallCheck) throw new Error('a small check hands no label on: its labels never enter the ledger (D554)');
       const target = refuseGit(resolve(file));
       writeFileSync(target, `${JSON.stringify(nextLedger(readSitting(scoring)), null, 1)}\n`, { flag: 'wx' });
       sealFile(target);

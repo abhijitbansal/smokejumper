@@ -25,19 +25,19 @@ const NONE = { passed: 0, failed: 0, skipped: 0 };
 
 describe('countPhrase', () => {
   it.each<[RunCounts, string]>([
-    [{ routes: 35, urls: 35, widths: [375, 768, 1440], pageChecks: 105, journeys: { passed: 6, failed: 2, skipped: 0 }, notChecked: 2 }, '35 routes at 3 screen sizes = 105 checks, plus 8 user journeys (6 passed, 2 failed)'],
-    [{ routes: 1, urls: 1, widths: [1440], pageChecks: 1, journeys: NONE, notChecked: 0 }, '1 route at 1 screen size = 1 check'],
-    [{ routes: 4, urls: 212, widths: [375, 1440], pageChecks: 424, journeys: { passed: 1, failed: 0, skipped: 0 }, notChecked: 0 }, '4 routes (212 URLs) at 2 screen sizes = 424 checks, plus 1 user journey (1 passed)'],
-    [{ routes: 35, urls: 35, widths: [375, 768, 1024, 1440], pageChecks: 98, journeys: NONE, notChecked: 0 }, '35 routes at 4 screen sizes, 98 checks'],
-    [{ routes: 0, urls: 0, widths: [], pageChecks: 0, journeys: NONE, notChecked: 0 }, '0 routes checked'],
+    [{ routes: 35, urls: 35, widths: [375, 768, 1440], pageChecks: 105, journeys: { passed: 6, failed: 2, skipped: 0 }, notChecked: 2, redirected: 0 }, '35 routes at 3 screen sizes = 105 checks, plus 8 user journeys (6 passed, 2 failed)'],
+    [{ routes: 1, urls: 1, widths: [1440], pageChecks: 1, journeys: NONE, notChecked: 0, redirected: 0 }, '1 route at 1 screen size = 1 check'],
+    [{ routes: 4, urls: 212, widths: [375, 1440], pageChecks: 424, journeys: { passed: 1, failed: 0, skipped: 0 }, notChecked: 0, redirected: 0 }, '4 routes (212 URLs) at 2 screen sizes = 424 checks, plus 1 user journey (1 passed)'],
+    [{ routes: 35, urls: 35, widths: [375, 768, 1024, 1440], pageChecks: 98, journeys: NONE, notChecked: 0, redirected: 0 }, '35 routes at 4 screen sizes, 98 checks'],
+    [{ routes: 0, urls: 0, widths: [], pageChecks: 0, journeys: NONE, notChecked: 0, redirected: 0 }, '0 routes checked'],
   ])('countPhrase(%j) is %s', (counts, phrase) => expect(countPhrase(counts)).toBe(phrase));
 
   it('says one URL per route is not a separate count, and one check is singular', () => {
-    expect(countPhrase({ routes: 2, urls: 2, widths: [375], pageChecks: 1, journeys: NONE, notChecked: 1 })).toBe('2 routes at 1 screen size, 1 check');
+    expect(countPhrase({ routes: 2, urls: 2, widths: [375], pageChecks: 1, journeys: NONE, notChecked: 1, redirected: 0 })).toBe('2 routes at 1 screen size, 1 check');
   });
 
   it('keeps the flow count when no page check ran', () => {
-    expect(countPhrase({ routes: 1, urls: 1, widths: [375], pageChecks: 0, journeys: { passed: 0, failed: 1, skipped: 1 }, notChecked: 1 })).toBe(
+    expect(countPhrase({ routes: 1, urls: 1, widths: [375], pageChecks: 0, journeys: { passed: 0, failed: 1, skipped: 1 }, notChecked: 1, redirected: 0 })).toBe(
       '0 page checks, plus 2 user journeys (1 failed, 1 skipped)',
     );
   });
@@ -62,7 +62,7 @@ describe('countRun', () => {
       findings: [finding({ source: 'page', route: '/p/[id]' }), finding({ source: 'page', route: '/a', status: 'suppressed' })],
       flows: [journey('buy', 'passed')],
     });
-    expect(countRun(report)).toEqual({ routes: 2, urls: 3, widths: [375, 1440], pageChecks: 4, journeys: { passed: 1, failed: 0, skipped: 0 }, notChecked: 1 });
+    expect(countRun(report)).toEqual({ routes: 2, urls: 3, widths: [375, 1440], pageChecks: 4, journeys: { passed: 1, failed: 0, skipped: 0 }, notChecked: 1, redirected: 0 });
   });
 
   it('counts each flow of a route once, not the one pass that ran them', () => {
@@ -85,7 +85,7 @@ describe('countRun', () => {
       findings: [],
     });
     // /a ran at one width, /b never ran: 1 check, /b is not checked, and the phrase cannot claim 2 routes x 2 widths = 4
-    expect(countRun(report)).toEqual({ routes: 2, urls: 2, widths: [375, 1440], pageChecks: 1, journeys: NONE, notChecked: 1 });
+    expect(countRun(report)).toEqual({ routes: 2, urls: 2, widths: [375, 1440], pageChecks: 1, journeys: NONE, notChecked: 1, redirected: 0 });
     expect(countPhrase(countRun(report))).toBe('2 routes at 2 screen sizes, 1 check');
   });
 
@@ -108,7 +108,7 @@ describe('countRun', () => {
   });
 
   it('is all zeros for a run with no pages', () => {
-    expect(countRun(reportWith({ pages: [], findings: [] }))).toEqual({ routes: 0, urls: 0, widths: [], pageChecks: 0, journeys: NONE, notChecked: 0 });
+    expect(countRun(reportWith({ pages: [], findings: [] }))).toEqual({ routes: 0, urls: 0, widths: [], pageChecks: 0, journeys: NONE, notChecked: 0, redirected: 0 });
   });
 });
 

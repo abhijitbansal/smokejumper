@@ -2,7 +2,7 @@
  * The header-backed rules of the `security` check, over plain facts (D284, D285). No function here keeps a cookie value
  * or returns a header value: an issue names the header or the cookie, never what it holds.
  */
-import { capText, type SecretKind, type Severity } from '@smokejumper/core';
+import { capText, type HeaderEvidence, type SecretKind, type Severity } from '@smokejumper/core';
 import type { SecurityRuleId } from '@smokejumper/spec';
 
 /** The most characters of a path, a host and a name that an issue shows: the page chooses all three. */
@@ -19,7 +19,7 @@ export interface SecurityIssue {
   subject: string;
   message: string;
   /** Extra `details` keys: `kind`, `missing`. */
-  extra?: { kind?: SecretKind; missing?: string[] };
+  extra?: { kind?: SecretKind; missing?: string[]; headers?: HeaderEvidence[] };
 }
 
 /** What `response.headersArray()` gives: names as sent, a repeated header as separate entries or joined. */
@@ -39,6 +39,31 @@ export interface DocumentFacts {
   readonly names: ReadonlySet<string>;
   readonly csp: string | null;
   readonly contentTypeOptions: string | null;
+  /** The headers as a `missing-headers` finding keeps them (D564). */
+  readonly headers: readonly HeaderEvidence[];
+}
+
+/** The headers whose value says how a page may be shown and cached and holds nothing of a visitor. Any other is kept by name alone. */
+const SHOWN_VALUES: ReadonlySet<string> = new Set([
+  'cache-control', 'content-encoding', 'content-security-policy', 'content-security-policy-report-only', 'content-type', 'cross-origin-embedder-policy',
+  'cross-origin-opener-policy', 'cross-origin-resource-policy', 'permissions-policy', 'referrer-policy', 'strict-transport-security', 'vary',
+  'x-content-type-options', 'x-frame-options', 'x-xss-protection',
+]);
+export const MAX_EVIDENCE_HEADERS = 30;
+export const MAX_HEADER_NAME_CHARS = 100;
+export const MAX_HEADER_VALUE_CHARS = 200;
+/** A policy's nonce is new on each response, and a script that knows it may run. */
+const NONCE = /'nonce-[^']*'/gi;
+
+/** One entry for each name, sorted, so that the same response reads the same on every run. */
+function headerEvidence(headers: readonly HeaderEntry[]): HeaderEvidence[] {
+  const names = [...new Set(headers.map((h) => h.name.toLowerCase()))].sort().slice(0, MAX_EVIDENCE_HEADERS);
+  return names.map((name) => {
+    const kept = { name: capText(name, MAX_HEADER_NAME_CHARS) };
+    if (!SHOWN_VALUES.has(name)) return kept;
+    const value = headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value).join(', ');
+    return { ...kept, value: capText(value.replace(NONCE, "'nonce-…'"), MAX_HEADER_VALUE_CHARS) };
+  });
 }
 
 export function documentFacts(headers: readonly HeaderEntry[]): DocumentFacts {
@@ -46,6 +71,7 @@ export function documentFacts(headers: readonly HeaderEntry[]): DocumentFacts {
     names: new Set(headers.map((h) => h.name.toLowerCase())),
     csp: headerValue(headers, 'content-security-policy'),
     contentTypeOptions: headerValue(headers, 'x-content-type-options'),
+    headers: headerEvidence(headers),
   };
 }
 

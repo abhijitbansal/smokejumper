@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { figuresOf, verdictOf, type Gain, type ScoringData } from '../bench/figures';
 import type { SiteLabels } from '../bench/labels';
+import { STEPS } from '../bench/steps';
 
 /** Two invented sites; `after` finds one more listed problem on alpha and is clearer on both. */
 const labels = (site: 'alpha' | 'beta'): SiteLabels => ({
@@ -109,6 +110,63 @@ describe('figuresOf', () => {
     const spread = figuresOf(d).reviewers.A.spread;
     expect(spread.map((s) => [s.site, s.variant])).toEqual([['beta', 'before'], ['beta', 'before2'], ['beta', 'after'], ['beta', 'after2']]);
     expect(spread[1]).toMatchObject({ partTwo: 10 * 0.5, partThree: 10 });
+  });
+});
+
+describe('figuresOf the usability ideas', () => {
+  const withIdeas = (): ScoringData => {
+    const d = data();
+    d.key.findings.alpha!.I001 = ['after'];
+    d.key.findings.alpha!.I002 = ['after'];
+    d.key.findings.beta!.I001 = ['after'];
+    d.key.findings.beta!.I002 = ['after2'];
+    for (const who of ['A', 'B'] as const) {
+      d.reviewers[who].sites.alpha!.ideas = [{ id: 'I001', label: 'real' }, { id: 'I002', label: who === 'A' ? 'false' : 'real' }];
+      d.reviewers[who].sites.beta!.ideas = [{ id: 'I001', label: 'trivial' }, { id: 'I002', label: 'real' }];
+    }
+    return d;
+  };
+
+  it('gives the share that is real for each build that has ideas, per reviewer, over all sites', () => {
+    const { A, B } = figuresOf(withIdeas()).reviewers;
+    // I002 of beta is of a repeat, which counts here no more than in parts 2 and 3
+    expect([A.after.ideas, B.after.ideas]).toEqual([[1, 3], [2, 3]]);
+    expect(A.before).not.toHaveProperty('ideas');
+  });
+
+  it('leaves every part of the score as it was', () => {
+    const [plain, ideas] = [figuresOf(data()), figuresOf(withIdeas())];
+    for (const role of ['before', 'after'] as const) expect(ideas.reviewers.A[role].every).toEqual(plain.reviewers.A[role].every);
+  });
+});
+
+describe('figuresOf rubric 2', () => {
+  const STEPS_DONE = Object.fromEntries(STEPS.map((step) => [step.id, true]));
+  const agents = (steps: Record<string, boolean | undefined>) => (['before', 'after'] as const).flatMap((variant) => ['alpha', 'beta'].map((site) => ({ site, variant, steps: variant === 'after' && site === 'beta' ? steps : STEPS_DONE })));
+
+  it('puts its part 6 in the place of the one of rubric 1, and leaves rubric 1 as it is', () => {
+    const plain = figuresOf(data());
+    const figures = figuresOf({ ...data(), agents: agents({ ...STEPS_DONE, drafts: false }) });
+    expect(figures.steps!.after.points).toBe(9.5);
+    const { before, after } = figures.reviewers.A;
+    // parts 1 to 5 of the build after are 82.5, of the build before 9 + 15 + 15 + 10 + 10
+    expect(after.rubric2).toEqual({ points: 9.5, every: '92.0', once: expect.any(String) });
+    expect(before.rubric2).toMatchObject({ points: 10, every: '69.0' });
+    expect(after.every).toEqual(plain.reviewers.A.after.every);
+  });
+
+  it('gives no figure of a build whose log lacks a step, and still every other one', () => {
+    const { drafts: _, ...rest } = STEPS_DONE;
+    const figures = figuresOf({ ...data(), agents: agents(rest) });
+    expect(figures.steps!.after.missing).toEqual(['beta after: drafts taken in']);
+    expect(figures.reviewers.A.after).not.toHaveProperty('rubric2');
+    expect(figures.reviewers.A.before.rubric2!.points).toBe(10);
+  });
+
+  it('is not there for a sitting that asked for no steps', () => {
+    const figures = figuresOf(data());
+    expect(figures).not.toHaveProperty('steps');
+    expect(figures.reviewers.A.after).not.toHaveProperty('rubric2');
   });
 });
 

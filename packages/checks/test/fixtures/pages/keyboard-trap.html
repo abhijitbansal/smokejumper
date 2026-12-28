@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A trap for the Tab key</title></head>
+<body>
+<main>
+  <h1>A trap for the Tab key</h1>
+  <a href="/before">Before</a>
+  <div id="widget">
+    <button type="button" id="first">First of the widget</button>
+    <button type="button" id="last">Last of the widget</button>
+  </div>
+  <a href="/after">After the widget</a>
+  <button type="button">Never reached</button>
+</main>
+<script>
+  // Tab and Shift+Tab go round inside the widget, as a dialog would, but this is no dialog
+  const first = document.getElementById('first');
+  const last = document.getElementById('last');
+  document.getElementById('widget').addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    (document.activeElement === first ? last : first).focus();
+  });
+</script>
+</body>
+</html>

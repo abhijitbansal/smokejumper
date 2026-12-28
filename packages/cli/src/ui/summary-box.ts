@@ -1,6 +1,6 @@
-import { appSourceLabel, countPhrase, countRun, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, ciNote, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts } from '@smokejumper/report';
-import { anomalyLine, skippedStepLines } from '../commands/summary';
+import { anomalyLine, redirectLines, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -127,11 +127,22 @@ function countRows(report: SummaryReport, inner: number): string[] {
   return [phrase.slice(0, at), `${HINT_INDENT}${phrase.slice(at + 2)}`];
 }
 
+/** How strong the gate was (D563), in as many rows as it needs, broken after its commas: no part of it may be cut off. */
+function gateRows(report: SummaryReport, inner: number): string[] {
+  const rows: string[] = [];
+  for (const part of `Gate: ${gatePhrase(gateCounts(report))}`.split(/(?<=,) /)) {
+    const joined = rows.length === 0 ? part : `${rows[rows.length - 1]} ${part}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${part}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
+}
+
 /** The verdict, the counts and what the run did not finish. */
 function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
-  for (const row of countRows(report, inner)) add([row]);
+  for (const row of [...gateRows(report, inner), ...countRows(report, inner)]) add([row]);
   // cards, as the header of the report page and `history` count them: one word, one number
   const { must, should } = cardCounts(report);
   add(
@@ -140,6 +151,19 @@ function addHead(report: SummaryReport, add: Add, inner: number): void {
     [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
   );
   for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
+  const ci = ciNote(report);
+  if (ci !== null) for (const row of wordRows(plainLine(ci), inner)) add([row, 'warn']);
+}
+
+/** A sentence in as many rows as it needs, broken between words: no part of what CI left out may be cut off. */
+function wordRows(text: string, inner: number): string[] {
+  const rows: string[] = [];
+  for (const word of text.split(' ')) {
+    const joined = rows.length === 0 ? word : `${rows[rows.length - 1]} ${word}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${word}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
 }
 
 /** The fixes that must be made first, as many as the box shows. */
@@ -148,7 +172,7 @@ function addFixes(report: SummaryReport, add: Add, style: Style): void {
   if (fixes.length > 0) {
     add(['Fix first', 'bold']);
     fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
-      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
+      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}: ${plainLine(f.message)}`]);
     });
     // the list is of findings, not of the cards counted above it, so it says which of the two it counts
     const rest = fixes.length - SUMMARY_FIXES;
@@ -161,7 +185,7 @@ function addSlowest(report: SummaryReport, add: Add): void {
   const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
   if (slowest.length > 0) {
     add(['Slowest pages', 'bold']);
-    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
+    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}${p.colorScheme === undefined ? '' : ' dark'}  ${(p.durationMs / 1000).toFixed(1)}s`]);
   }
 }
 
@@ -181,6 +205,7 @@ function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
   for (const line of skippedStepLines(report)) add([line]);
+  for (const line of redirectLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {

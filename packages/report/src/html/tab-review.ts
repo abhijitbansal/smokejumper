@@ -11,6 +11,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { lossLine } from './overview-ai';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
+import { ideasPanel, instructionLine, instructionsPanel, judgedText } from './review-own';
 import { pagePicturesByName, reviewPictures } from './review-picture';
 
 type Review = NonNullable<Report['review']>;
@@ -87,7 +88,7 @@ function stackTable(kind: 'stack-findings' | 'stack-verdicts', label: string, in
 function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments']>[number][]): string {
   if (judgments.length === 0) return '';
   const rows = judgments
-    .map((j) => `<tr data-ai-item="verdict"><td class="nowrap"><code>${e(j.route)}</code></td><td class="review-text">${e(j.invariant)}</td><td class="nowrap">${e(j.verdict)}</td><td class="review-text">${e(j.reason)}</td><td class="review-text">${j.evidence === undefined ? '' : e(j.evidence)}</td></tr>`)
+    .map((j) => `<tr data-ai-item="verdict"><td class="nowrap"><code>${e(j.route)}</code></td><td class="review-text">${e(judgedText(j))}</td><td class="nowrap">${e(j.verdict)}</td><td class="review-text">${e(j.reason)}</td><td class="review-text">${j.evidence === undefined ? '' : e(j.evidence)}</td></tr>`)
     .join('');
   const inner = `<caption>${e(judgments.length)} ${judgments.length === 1 ? 'verdict' : 'verdicts'} on invariants, judged by the reviewer</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`;
   return stackTable('stack-verdicts', 'AI review judgments table', inner);
@@ -102,13 +103,13 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
  * only at a space (`.review-text`), or inside a word only when one word is longer than the cell (a long URL). The kind cell
  * says the importance and the confidence in words, on the review's own scale: a level chip is for the code checks.
  */
-function findingsTable(findings: Review['findings'], caption: string, label: string, item: string, pictures: (f: StoredReviewFinding) => string): string {
+function findingsTable(review: Review, findings: Review['findings'], caption: string, label: string, item: string, pictures: (f: StoredReviewFinding) => string): string {
   const rows = findings
     .map((f) => {
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
       // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
       const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
-      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>${pictureRow(pictures(f))}`;
+      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${instructionLine(review, f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>${pictureRow(pictures(f))}`;
     })
     .join('');
   const inner = `<caption>${e(caption)}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`;
@@ -136,7 +137,7 @@ function smallThings(review: Review, pictures: (f: StoredReviewFinding) => strin
   const small = review.findings.filter(isSmall);
   if (small.length === 0) return '';
   const heading = e(COPY.review.smallThings(small.length));
-  const table = (item: string): string => findingsTable(small, `${countWords(small.length)} of low importance`, 'AI review small things table', item, item === '' ? () => '' : pictures);
+  const table = (item: string): string => findingsTable(review, small, `${countWords(small.length)} of low importance`, 'AI review small things table', item, item === '' ? () => '' : pictures);
   return `<details class="small-things" data-part="small-things"><summary>${heading}</summary>${table(AI_ROW)}</details>
 <div class="small-print" data-part="small-things-print"><h3>${heading}</h3>${table('')}</div>`;
 }
@@ -156,7 +157,7 @@ function itemsPanel(review: Review, pictures: (f: StoredReviewFinding) => string
   const strong = review.findings.filter((f) => !isSmall(f));
   const table = strong.length === 0
     ? `<p>${e(COPY.review.onlySmall)}</p>`
-    : findingsTable(strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW, pictures);
+    : findingsTable(review, strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW, pictures);
   return panel('AI review (advisory)', `${intro}${table}${judgments}`, { hint: COPY.hint.reviewItems });
 }
 
@@ -185,7 +186,7 @@ function knownSection(review: Review): string {
 /** The CLI judge's verdicts, one row each. */
 function judgmentsSection(judgments: Report['judgments']): string {
   const rows = judgments
-    .map((j) => `<tr><td><code>${e(j.route)}</code></td><td>${e(j.invariant)}</td><td>${e(j.verdict)}</td><td>${e(j.reason)}</td><td>${evidenceLinks(j.evidence)}</td></tr>`)
+    .map((j) => `<tr><td><code>${e(j.route)}</code></td><td>${e(judgedText(j))}</td><td>${e(j.verdict)}</td><td>${e(j.reason)}</td><td>${evidenceLinks(j.evidence)}</td></tr>`)
     .join('');
   return panel(
     'Judgments',
@@ -210,7 +211,7 @@ export function renderReview(ctx: PageCtx): string {
   const parts: string[] = [statePanel(report)];
   if (report.review && (state === 'ran' || state === 'ran-empty')) parts.push(coveragePanel(report.review));
   if (report.judgments.length > 0) parts.push(judgmentsSection(report.judgments));
-  if (report.review) parts.push(itemsPanel(report.review, pictures), knownSection(report.review));
+  if (report.review) parts.push(instructionsPanel(report.review), itemsPanel(report.review, pictures), knownSection(report.review), ideasPanel(report.review));
   if (report.drafts && report.drafts.length > 0) parts.push(draftsSection(report.drafts));
   if (report.review) parts.push(smallThings(report.review, pictures));
   return parts.filter((part) => part !== '').join('\n');

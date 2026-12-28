@@ -47,7 +47,7 @@ function closedSlots(schema: z.ZodType, value: unknown, path = ''): Array<[strin
   });
 }
 
-const CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'flow', 'page'] as const;
+const CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'page-basics', 'outside-links', 'keyboard', 'flow', 'page'] as const;
 const FLOW_STATUSES = ['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error'] as const;
 const RULES = ['global', 'unmapped', 'deleted', 'git-error', 'tsconfig-unreadable', 'basepath-unknown'] as const;
 const INPUT_REASONS = ['no model', 'budget', 'call failed', 'no verdict'] as const;
@@ -86,6 +86,7 @@ const added = (word: string) => ({
     ingestedAt: '2026-12-03T00:00:00.000Z',
     kind: pick(word, ['pages', 'judge-only'] as const),
     findings: (['consistency', 'accessibility'] as const).map((category) => ({ route: '/a', category, severity: 'low', confidence: 'low', title: 't', detail: 'd', evidence: 'e' })),
+    instructions: [{ id: 'c1', text: 't', result: 'unanswered' }],
   },
   reviewStatus: { state: 'not-run', reason: pick(word, ['unattended', 'declined'] as const), recordedAt: '2026-12-03T00:00:00.000Z' },
   analysis: {
@@ -94,6 +95,10 @@ const added = (word: string) => ({
     compare: null,
     anomalies: (['regression', 'n-plus-one', 'waterfall', 'over-fetch', 'purpose-mismatch', 'cache-miss'] as const).map((kind) => ({ route: '/a', kind, severity: 'low', confidence: 'low', title: 't', evidence: 'e', suggestion: 's', cites: [] })),
   },
+  siteWide: (['hosting', 'shared-layout', 'third-party', 'unknown'] as const).map((owner, i) => ({
+    groupKeys: ['k'], title: 't', source: 'security', severity: 'low', gating: false, pages: 1, findings: 1, routes: ['/a'], moreRoutes: 0,
+    kind: i % 2 === 0 ? ('every-page' as const) : ('server' as const), owner,
+  })),
 });
 
 const WORDS = [...new Set(closedWords(ReportSchema))].sort();

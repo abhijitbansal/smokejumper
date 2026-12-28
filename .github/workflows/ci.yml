@@ -144,9 +144,60 @@ jobs:
       - run: npx playwright install chromium
       - run: pnpm eval
 
+  # The Action, run for real: the package packed from this commit, installed into the small app of action/test-app, once
+  # on the clean app and once with a planted fault (D614). The second run must fail, so it alone goes on, and the next step
+  # fails the job unless it ended with exit code 1.
+  action:
+    name: action (${{ matrix.case }})
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.run), 'action')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # for the pull request comment of the clean run; a fork's token stays read-only whatever this says
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: clean app, start: npm start, outcome: success, exit: '0', comment: true }
+          - { case: planted fault, start: npm start -- --planted-fault, outcome: failure, exit: '1', comment: false }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm pack --pack-destination "$RUNNER_TEMP/pack"
+        working-directory: packages/cli
+      - run: npm install --no-save --no-package-lock --ignore-scripts "$RUNNER_TEMP"/pack/smokejumper-*.tgz
+        working-directory: action/test-app
+      - id: sj
+        uses: ./action
+        continue-on-error: ${{ matrix.outcome == 'failure' }}
+        with:
+          working-directory: action/test-app
+          base-url: http://127.0.0.1:3000
+          start-command: ${{ matrix.start }}
+          github-token: ${{ matrix.comment && github.token || '' }}
+      - env:
+          OUTCOME: ${{ steps.sj.outcome }}
+          WANT_OUTCOME: ${{ matrix.outcome }}
+          EXIT_CODE: ${{ steps.sj.outputs.exit-code }}
+          WANT_EXIT: ${{ matrix.exit }}
+          RUN_ID: ${{ steps.sj.outputs.run-id }}
+          ARTIFACT_NAME: ${{ steps.sj.outputs.artifact-name }}
+          REPORT: ${{ steps.sj.outputs.report }}
+        run: node scripts/ci-action-check.ts
+
   # The one required check of `main`. It waits for every other job and passes only when each one the plan named has passed.
   verify:
-    needs: [plan, unit, oldest, types, browser, eval]
+    needs: [plan, unit, oldest, types, browser, eval, action]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -20,8 +20,10 @@ import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { errorText, specWarningText, warnLine } from '../error-text';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
+import { redirectsAuthProblem } from './redirects-auth';
 import { runNameFrom } from './run-name';
-import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
+import { darkAsked, executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
+import { ciRunOf } from './ci-run';
 import { collectTag, selectByTags } from './spec-tags';
 
 export interface RunOptions extends GlobalOptions {
@@ -46,6 +48,11 @@ export interface RunOptions extends GlobalOptions {
   runId?: string;
   /** path globs of pages to leave out, added to the config's `exclude` (repeatable, D412) */
   exclude?: string[];
+  /** run as the `ci` block of the config says (D610); `checks`, `scope` and `ai` win over it and need it */
+  ci?: boolean;
+  checks?: string;
+  scope?: string;
+  ai?: string;
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -123,6 +130,11 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
     if (auth !== undefined && !authNames.includes(auth)) {
       // the file name, the auth name and the names of the config are outside text: one plain line (F13)
       io.err(`error: ${errorText(sayingWhy(`${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.map(shownName).join(', ') || '(none configured)'}`))}\n`);
+      return 2;
+    }
+    const redirects = redirectsAuthProblem(s, authNames);
+    if (redirects !== null) {
+      io.err(`error: ${errorText(redirects)}\n`);
       return 2;
     }
   }
@@ -257,13 +269,13 @@ async function narrowToChange(
  * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
  * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
  */
-export async function prepareRun(options: RunOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
-  const named = runNameFrom(options, io.env);
+export async function prepareRun(typed: RunOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
+  const named = runNameFrom(typed, io.env);
   if ('error' in named) {
     io.err(`error: ${named.error}\n`);
     return 2;
   }
-  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, { ...options, needed: true });
+  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, { ...typed, needed: true });
   if (!loadedConfig) {
     io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
     return 2;
@@ -272,14 +284,16 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
   // Also `logs.keep`: with 0 no exit from here on (a bad flag, an invalid spec) writes a log
   useConfig(session, loadedConfig, io.env);
   const found = applyEnvHeaders(loadedConfig, io.env);
-  const badExclude = excludeProblem(options.exclude);
+  const badExclude = excludeProblem(typed.exclude);
   if (badExclude !== null) {
     io.err(`error: ${badExclude}\n`);
     return 2;
   }
-  const baseURL = baseUrlFor(options, found.baseURL, io);
+  const baseURL = baseUrlFor(typed, found.baseURL, io);
   if (typeof baseURL === 'number') return baseURL;
-  const config: ResolvedConfig = { ...found, baseURL };
+  const made = ciRunOf(typed, { ...found, baseURL }, io);
+  if (typeof made === 'number') return made;
+  const { options, config } = made;
 
   const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
   if (reportSpecProblems(options, loaded, io)) return 2;
@@ -297,6 +311,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     spec,
     url: spec.frontmatter.url ?? spec.frontmatter.route,
     viewports: spec.frontmatter.viewports ?? config.screens.map((s) => s.width),
+    ...darkAsked(spec.frontmatter.colorSchemes ?? config.colorSchemes),
     flowViewport: null,
   }));
   return {
@@ -311,6 +326,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     targets,
     ...(left ? { exclusion: left.exclusion } : {}),
     ...(changed ? { changed } : {}),
+    ...(made.ci ? { ci: made.ci } : {}),
     ...(options.spec !== undefined || options.tag !== undefined || changed ? { narrowed: true } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),
@@ -348,6 +364,10 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--allow-empty', 'with --changed and --spec, --tag or an exclude: exit 0, not 2, when they leave out every affected spec')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .option(...EXCLUDE_OPTION, collectExclude)
+    .option('--ci', 'run as the ci block of the config says: the specs the pull request affects, its checks, and a model only when it asks for one')
+    .option('--scope <changed|all>', 'with --ci: the specs the diff affects, or every spec (wins over ci.scope)')
+    .option('--checks <list>', 'with --ci: all, or check ids joined by commas (wins over ci.checks)')
+    .option('--ai <off|on>', 'with --ci: whether a model is called (wins over ci.ai)')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io, givenFlags(cmd)));
     });

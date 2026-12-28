@@ -7,7 +7,7 @@
 import type { Head } from './content';
 
 /** The release this page describes. check-commands fails when it is not the pin of try-content.ts. */
-export const HOW_PIN = '0.6.0';
+export const HOW_PIN = '0.7.0';
 
 export const howMeta = {
   title: `How smokejumper ${HOW_PIN} works`,
@@ -486,7 +486,6 @@ export const limits = {
     'It checks what code can describe. Wrong wording or a confusing layout needs the AI review or a person.',
     'It is not a load test, and its security audits are not a penetration test.',
     'The signed-in safety list reads the path, not the button: a logout at `/session?end=1` is not caught.',
-    'A GitHub Action is planned and not released. A CI job can run the CLI itself.',
   ],
   refsLabel: 'Reference docs on GitHub',
   refs: [

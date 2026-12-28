@@ -16,7 +16,7 @@ export interface FieldMark {
   detail?: string;
 }
 export type FileKind = 'yaml' | 'md';
-/** The keys a mark may stand on: every key but `reviewed` (it is the stamp itself), `checks`, `budgets`, `auth`, `viewports` (no tool fills them). */
+/** The keys a mark may stand on: every key but `reviewed` (it is the stamp itself), `review`, `checks`, `budgets`, `auth`, `viewports` (no tool fills them). */
 export const MARKED_KEYS = ['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'sources', 'flows', 'invariants', 'status'] as const;
 export type MarkedKey = (typeof MARKED_KEYS)[number];
 export type SpecMarks = Partial<Record<MarkedKey, FieldMark>>;
@@ -307,10 +307,13 @@ const LEGEND_KEY_LINES: Record<(typeof SPEC_KEY_ORDER)[number] | 'notes', string
   criticality: '# criticality: high, normal or low. Filled by plan or the AI review. A refresh may change it.',
   tags: '# tags: labels that group routes. Filled by plan or the AI review. A refresh may change them.',
   auth: "# auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.",
+  redirectsTo: '# redirectsTo: where this page should send the visitor. Yours; no refresh changes it.',
   viewports: '# viewports: widths to test, when not the config default. Yours; no refresh changes it.',
+  colorSchemes: '# colorSchemes: light, dark or both, when not the config default. Yours; no refresh changes it.',
   sources: '# sources: code globs for the impact map. Filled by plan. A refresh never changes it.',
   flows: '# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.',
   invariants: '# invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.',
+  review: '# review: your own wishes for the AI review and the judge. Yours; no refresh changes it.',
   checks: '# checks: suppressions of findings for this page. Yours; no refresh changes it.',
   budgets: '# budgets: performance limits for this page. Yours; no refresh changes it.',
   status: '# status: draft or approved; only approved specs gate. Filled by plan. A refresh never changes it.',

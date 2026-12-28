@@ -114,6 +114,11 @@ describe('findDuplicateRequests', () => {
     ['120 ms', [0, 297, 598, 928, 1296, 1496, 1798]],
     ['200 ms, once', [0, 293, 743, 892, 1193, 1493, 1794]],
     ['250 ms', [0, 298, 847, 896, 1201, 1746, 1796]],
+    // the same page, its work started 60, 160, 20 and 100 ms after the poll: the late calls move the median gap off the interval
+    ['200 ms, 60 ms after the poll', [0, 332, 702, 1072, 1200, 1500, 1812]],
+    ['200 ms, 160 ms after the poll', [0, 432, 601, 900, 1200, 1542, 1912]],
+    ['250 ms, 20 ms after the poll', [0, 340, 710, 1080, 1200, 1499, 1820]],
+    ['250 ms, 100 ms after the poll', [0, 422, 792, 899, 1199, 1531, 1901]],
   ])('ignores a poll that a busy page sends late, when the next one is back on the schedule: busy for %s', (_busy, times) => {
     expect(findDuplicateRequests(times.map((t) => entry(t)), opts)).toEqual([]);
   });
@@ -125,6 +130,8 @@ describe('findDuplicateRequests', () => {
     ['two polls of one address, 200 ms apart', [0, 200, 600, 800, 1200, 1400, 1800]],
     ['too few calls to show a schedule', [0, 300, 700, 900]],
     ['most calls off the schedule', [0, 300, 750, 1080, 1400, 1650, 1800]],
+    ['two polls of one address, 200 ms apart, half of the calls on one schedule', [0, 200, 600, 800, 1200, 1400, 1800, 2000]],
+    ['a second call right after a late poll', [0, 300, 700, 710, 900, 1200, 1500, 1800]],
   ])('still flags %s', (_what, times) => {
     expect(findDuplicateRequests(times.map((t) => entry(t)), opts)).toHaveLength(1);
   });

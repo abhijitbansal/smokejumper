@@ -1,10 +1,10 @@
 import { lstat, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { reviewAnswerJsonSchema } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
+import { schemaWithoutInstructions } from './review-shared';
 import { withoutAttachedLine } from './attached-line';
 import { catchAllReport } from './report-fixture';
 import { RUN_ID, pg, report, TWO_ROUTES, project, review } from './review-shared';
@@ -63,7 +63,7 @@ describe('review writes the pack', () => {
     const { properties, ...rest } = JSON.parse(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')) as { properties: Record<string, unknown> };
     const { specUpdates, ...otherProperties } = properties;
     expect(specUpdates).toMatchObject({ type: 'array', maxItems: 200 });
-    expect({ ...rest, properties: otherProperties }).toEqual(reviewAnswerJsonSchema());
+    expect({ ...rest, properties: otherProperties }).toEqual(schemaWithoutInstructions());
   });
 
   it('is idempotent: a second run writes the same bytes', async () => {

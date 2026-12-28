@@ -80,6 +80,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
     expect(renderSummaryBox({ report: failingReport(), reportPath: REPORT_PATH, next: hintsOf(failingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
       '╭──────────────────────────────────────────────────────────────────────────────╮',
       '│ FAIL  exit 1                                                                 │',
+      '│ Gate: 1 of 3 pages checked, 1 user journey, judge on (advisory)              │',
       '│ 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed)           │',
       // the six findings are of one defect (one group key): one card, as the page shows it
       '│ Must fix 1   Should fix 0   0 suppressed, 0 baseline                         │',
@@ -116,6 +117,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
     expect(renderSummaryBox({ report: passingReport(), reportPath: REPORT_PATH, next: hintsOf(passingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
       '╭──────────────────────────────────────────────────────────────────────────────╮',
       '│ PASS  exit 0                                                                 │',
+      '│ Gate: 1 of 3 pages checked, 1 user journey, judge on (advisory)              │',
       '│ 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed)           │',
       '│ Must fix 0   Should fix 0   0 suppressed, 0 baseline                         │',
       '│ Slowest pages                                                                │',

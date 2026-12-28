@@ -267,6 +267,7 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #routes [data-width-mark]::before{content:"\\2713" / "";position:absolute;left:0;top:0;box-sizing:border-box;width:18px;height:18px;border:1px solid var(--muted);font-size:12px;font-weight:700;line-height:16px;text-align:center;background:var(--ground)}
 #routes [data-mark="problem"]::before{content:"!" / "";border-color:var(--ink);background:var(--ink);color:var(--ground)}
 #routes [data-mark="unchecked"]::before{content:"?" / "";border:2px dashed var(--ink);line-height:14px}
+#routes [data-mark="redirected"]::before{content:"\\2192" / ""}
 #routes [data-mark="skipped"]{color:var(--muted)}
 #routes [data-mark="skipped"]::before{content:"\\2013" / "";border:2px dotted var(--muted);line-height:14px}
 #routes .items{color:var(--muted)}
@@ -310,6 +311,12 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .cov li{color:inherit}
 #review .small-things{margin-top:20px}
 #review .small-things>summary{cursor:pointer;font-weight:700}
+/* the user's instructions and the usability ideas (D595, D596): one block each, the AI's mark first */
+#review .own{list-style:none;margin:8px 0 0;padding:0}
+#review .own li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#review .own p{margin:4px 0 0}
+#review .own li>p:first-child{margin:0}
+#review .own li>p:first-child>b{color:var(--sj-ai)}
 .small-print{display:none}
 /* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
    clipped, not removed, for a screen reader. */
@@ -443,6 +450,7 @@ h2{margin-top:12px}
 #overview [data-part="verdict"] svg{grid-area:ic;width:44px;height:44px;margin-top:2px}
 #overview [data-part="verdict"] strong{grid-area:word;font-size:13px;letter-spacing:.2em;text-transform:uppercase}
 #overview [data-part="verdict"] span{grid-area:sent;max-width:30ch;font-size:30px;font-weight:700;line-height:1.15;color:var(--ink)}
+#overview [data-part="verdict"] small{grid-column:1/-1;font-size:14px;color:var(--muted)}
 #overview [data-verdict="fail"]{color:var(--sj-fail)}
 #overview [data-verdict="pass"]{color:var(--sj-pass)}
 #overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
@@ -456,6 +464,8 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
 #overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-part="ai-summary"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
+/* the words of the user among the model's are not marked as AI (D595) */
+#overview [data-part="ai-findings"] [data-field="instruction"] b{color:inherit}
 /* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
 #overview [data-part="judged-names"],#overview [data-part="judged-names"]+[data-part="more-rules"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
@@ -472,6 +482,11 @@ h2{margin-top:12px}
 #overview .fixes p{margin:2px 0}
 #overview .fixes .todo{color:var(--muted)}
 #overview .fixes .also li{padding:0;border-top:0}
+#overview [data-part="site-wide"]>details{margin:4px 0 0}
+#overview [data-part="site-wide"] summary{min-height:24px;cursor:pointer}
+#overview [data-part="site-wide"] .also.reach{margin-top:2px}
+#overview [data-part="site-wide"] .things a{display:inline-block;min-height:24px}
+#overview [data-part="site-wide"] .also .fixes li{padding:14px 0;border-top:1px solid var(--hair)}
 #overview .more{margin:10px 0 0}
 #overview table.kinds,#overview table.routes-count{min-width:0}
 #overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
@@ -502,10 +517,14 @@ h1{font-size:34px}
 .tabs{margin-top:8px}
 .tools{padding:6px 0}
 [data-part="legend"] ul{padding-top:6px}
-#overview [data-part="verdict"]{margin-top:12px}
+/* the gate line stands beside the verdict word, and the two signals share a line where they fit: the first fix keeps its place */
+#overview [data-part="verdict"]{margin-top:8px;grid-template-columns:auto auto 1fr;grid-template-areas:"ic word gate" "ic sent sent"}
 #overview [data-part="verdict"] span{max-width:60ch}
-#overview .signals li{padding:5px 0}
-#overview [data-part="fix-list"] h2{margin-top:16px}
+#overview [data-part="verdict"] small{grid-area:gate;align-self:end}
+#overview .signals{display:flex;flex-wrap:wrap;column-gap:32px;margin-top:6px}
+#overview .signals li{flex:1 1 auto;padding:5px 0}
+#overview [data-part="site-wide"]>details{margin-top:0}
+#overview [data-part="fix-list"] h2{margin-top:8px}
 }
 @media (max-width:720px){
 body{line-height:1.3}
@@ -540,6 +559,16 @@ h1{font-size:22px}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
+/* the header of the page says the screen sizes and the checks already, and the gate line the pages and journeys: the room goes to the first fix */
+#overview [data-field="count"]{display:none}
+#overview [data-field="count"]+[data-part="dirty"]{margin-left:0}
+#overview [data-part="verdict"] small{font-size:13px;line-height:1.2}
+#overview .signals{margin-top:2px}
+#overview .signals li{padding:4px 0}
+#overview [data-part="site-wide"]>details{margin-top:0}
+/* as the fix list: a row that fails the run has to fit the first screen of a phone */
+#overview [data-part="site-wide"] h2{margin-top:2px}
+#overview [data-part="site-wide"] [data-part="hint"]{display:none}
 #overview [data-field="judgments"] [data-part="rule-names"],#overview [data-field="judgments"]+[data-part="more-rules"]{display:none}
 #overview [data-part="judged-names"]{display:block;margin-top:12px}
 #overview [data-part="judged-names"]+[data-part="more-rules"]{display:block}

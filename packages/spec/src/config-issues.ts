@@ -70,8 +70,8 @@ export function schemaError(error: z.ZodError, data: Record<string, unknown>, wh
   const value = valueAt(data, issue.path);
   if (value === undefined) return new ConfigError(`${where}: missing required config key "${shownPath(issue.path)}"`);
   const { path, problem } = said(issue, value, fromEnv);
-  // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
-  const isSecret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins' || fromEnv.has(settingId(issue.path));
+  // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed. An instruction of review may be long, and its message says what is wrong with it
+  const isSecret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins' || issue.path[0] === 'review' || fromEnv.has(settingId(issue.path));
   const got = typeof value === 'string' && !isSecret && issue.message !== PATH_HOLDS_CONTROL ? ` (got "${value}")` : '';
   // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
   // never a value (the messages do not hold one)

@@ -284,6 +284,14 @@ describe('buildPageStats', () => {
     expect(s.endpoints).toEqual([]);
   });
 
+  it('does not count the redirect of a call as a second call (D592)', () => {
+    const sent = (status: number) => e({ url: 'http://app.test/guide', status });
+    expect(buildPageStats(PAGE, [sent(307), sent(200)], []).duplicates).toEqual([]);
+    // two calls that are both sent on are still two, and a 304 answers a call of its own
+    expect(buildPageStats(PAGE, [sent(302), sent(200), sent(302), sent(200)], []).duplicates).toEqual([{ method: 'GET', path: '/guide', count: 2 }]);
+    expect(buildPageStats(PAGE, [sent(200), sent(304)], []).duplicates).toEqual([{ method: 'GET', path: '/guide', count: 2 }]);
+  });
+
   it('two calls that differ only in a redacted value are one duplicate, not a near-duplicate', () => {
     const log = [e({ url: 'http://app.test/api/me?token=REDACTED' }), e({ url: 'http://app.test/api/me?token=REDACTED' })];
     const s = buildPageStats(PAGE, log, []);

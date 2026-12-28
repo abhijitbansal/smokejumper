@@ -1,4 +1,5 @@
-import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
 import { levelOf } from './classify';
@@ -7,11 +8,14 @@ import { changeGroups, coverageHeadline, softenedWords } from './coverage-words'
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
+import { redirectsOf, redirectWords } from './redirects';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { draftJourneys } from './html/overview-explain';
 import { failSentence } from './html/overview-health';
 import { shownReport } from './html/shown';
+import { thingOf } from './html/thing';
+import { siteProblems, siteRows, type SiteProblem } from './site-wide';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewBlock, REVIEW_END, REVIEW_START } from './review-line';
@@ -26,6 +30,8 @@ export interface MarkdownOptions {
    * from the environment), and the line says "your specs folder".
    */
   specsDir?: string | null;
+  /** The last commit of the pull request, when the run was made on the merge of it that GitHub checks out. Named in place of that merge. */
+  pullCommit?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
@@ -127,12 +133,12 @@ const SHORT_COMMIT_CHARS = 7;
  * image or a mention, or start a new line (the schema holds the commit and the version to their patterns when a report is
  * read; the span is the second defence for a report object that did not come through it).
  */
-function provenanceLine(run: Report['run']): string | null {
+function provenanceLine(run: Report['run'], pullCommit?: string): string | null {
   const sentences: string[] = [];
   const git = run.git;
   if (git !== undefined && git !== null) {
-    const commit = codeSpan(oneLine(String(git.commit).slice(0, SHORT_COMMIT_CHARS)));
-    const place = git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
+    const commit = codeSpan(oneLine(String(pullCommit ?? git.commit).slice(0, SHORT_COMMIT_CHARS)));
+    const place = pullCommit !== undefined ? 'merged with the base branch' : git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
     // git-lfs files that read modified and were left out of the count (D346 (6)): a count only, read as a positive whole number
     const left = Number.isInteger(git.notCompared) && (git.notCompared as number) >= 1 ? (git.notCompared as number) : 0;
     const notCompared = left === 0 ? '' : `${left} git-lfs ${left === 1 ? 'file was' : 'files were'} not compared`;
@@ -142,7 +148,7 @@ function provenanceLine(run: Report['run']): string | null {
     } else if (git.dirty === null) {
       sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked${notCompared === '' ? '' : `: ${notCompared}`}).`);
     } else {
-      sentences.push(`Commit ${commit} ${place}.`);
+      sentences.push(`Commit ${commit}${pullCommit === undefined ? '' : ','} ${place}.`);
     }
   }
   if (run.app !== undefined) {
@@ -423,13 +429,14 @@ function addCoverageBlocks(sections: Sections, comparison: MarkdownOptions['comp
 }
 
 /** The marker, the headline, the summary sentence, then the review line, what was checked less, the provenance line and the run link. */
-function addHeadBlocks(sections: Sections, report: Report, runHref: string | null, comparison: MarkdownOptions['comparison']): void {
+function addHeadBlocks(sections: Sections, report: Report, runHref: string | null, { comparison, pullCommit }: MarkdownOptions): void {
   const { blocks, whole } = sections;
   const s = report.summary;
   const verdict = verdictOf(s);
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
-  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  const gate = gateCounts(report);
+  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
   const review = renderReviewBlock(report);
@@ -441,9 +448,34 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   }
   // after the review block: `spliceReview` puts that block right after the summary sentence, and a render must agree with it
   addCoverageBlocks(sections, comparison, verdict);
-  const provenance = provenanceLine(report.run);
+  const provenance = provenanceLine(report.run, pullCommit);
   if (provenance !== null) blocks.push([provenance]);
-  if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
+  // how strong the gate was (D563); the pages are in the sentence, ahead of the screen-size visits
+  blocks.push([COPY.overview.gate(strengthPhrase(gate))]);
+  // the check ids of the note come from the report, a file anybody can edit
+  const ci = ciNote(report);
+  if (ci !== null) blocks.push([escapeMarkdown(oneLine(ci))]);
+  if (runHref !== null) blocks.push([`Full report and screenshots: [workflow run](<${runHref}>)`]);
+}
+
+/** The routes a line of the Site-wide section names; `report.json` and the page name more. */
+const SITE_ROUTES_NAMED = 5;
+
+/** One line for each row of the page's Site-wide group (D562); the table of findings below still lists every one. */
+function addSiteBlocks({ blocks, maxRows }: Sections, report: Report): void {
+  const shown = shownReport(report);
+  const rows = siteRows(siteProblems(shown, groupFindings(shown.findings)));
+  if (rows.length === 0) return;
+  const lines = rows.slice(0, maxRows).map(({ problems, routes }) => {
+    const { entry } = problems[0] as SiteProblem;
+    const things = problems.map((problem) => thingOf(problem.led.first)?.shown).filter((thing) => thing !== undefined);
+    const named = things.length === 0 ? '' : ` (${things.map(cell).join(', ')})`;
+    const more = routes.length > SITE_ROUTES_NAMED ? ` ${COPY.site.morePages(routes.length - SITE_ROUTES_NAMED)}` : '';
+    const pages = routes.slice(0, SITE_ROUTES_NAMED).map((route) => codeSpan(clip(route))).join(', ');
+    return `- **${cell(entry.title)}**${darkWords((problems[0] as SiteProblem).led.first)}: ${COPY.site.reach(problems.length, routes.length)}${named}. ${COPY.site.owner(COPY.site.owners[entry.owner])}. ${COPY.site.pages}: ${pages}${more}`;
+  });
+  if (rows.length > maxRows) lines.push(`- …and ${rows.length - maxRows} more in report.json.`);
+  blocks.push([`### ${COPY.site.title}`], lines);
 }
 
 /** The new findings, one row per defect, then how many baseline and suppressed ones are not listed. */
@@ -460,7 +492,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), messageCell(g.first.message), rowTarget(g)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), `${sizes(g.viewports)}${darkWords(g.first)}`, messageCell(g.first.message), rowTarget(g)]),
         maxRows,
       ),
     );
@@ -481,8 +513,17 @@ function addIncompleteBlocks(sections: Sections, report: Report): void {
   if (incompletePages.length === 0) return;
   const { blocks, maxRows } = sections;
   blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, p.incomplete.join(', ')]), maxRows));
+  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.colorScheme === undefined ? p.viewport : `${p.viewport} dark`, p.incomplete.join(', ')]), maxRows));
   addMore(sections, incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
+}
+
+/** Every redirect of the run with its destination (D571): none of them passes unsaid. */
+function addRedirectBlocks(sections: Sections, report: Report): void {
+  const found = redirectsOf(report);
+  if (found.length === 0) return;
+  const { blocks, maxRows } = sections;
+  blocks.push(['### Redirects'], found.slice(0, maxRows).map((r) => `- ${cell(r.route)} ${redirectWords({ to: cell(r.to), expected: r.expected })}`));
+  addMore(sections, found.length, 'more redirect');
 }
 
 function addFlowBlocks(sections: Sections, report: Report): void {
@@ -504,7 +545,7 @@ function addJudgmentBlocks(sections: Sections, report: Report): void {
   const { blocks, maxRows } = sections;
   const sorted = [...report.judgments].sort((a, b) => VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict]);
   blocks.push(['### Advisory judgments'], ["The model's verdicts on spec invariants are advisory and never gate."]);
-  blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.invariant, j.reason]), maxRows));
+  blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.instruction === undefined ? j.invariant : `Your instruction: ${j.invariant}`, j.reason]), maxRows));
   addMore(sections, sorted.length, 'more judgment');
 }
 
@@ -598,9 +639,11 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
   const sections: Sections = { blocks: [], whole: new Set<string[]>(), maxRows };
 
-  addHeadBlocks(sections, report, runHref, opts.comparison);
+  addHeadBlocks(sections, report, runHref, opts);
+  addSiteBlocks(sections, report);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);
+  addRedirectBlocks(sections, report);
   addFlowBlocks(sections, report);
   addJudgmentBlocks(sections, report);
   addImpactBlocks(sections, report);
@@ -608,6 +651,6 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addWarningBlocks(sections, report);
   addAnalysisBlock(sections, report);
 
-  sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);
+  sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)} · [Guide](${GUIDE_URL}) · [GitHub](${SOURCE_URL})</sub>`]);
   return cap(sections.blocks, sections.whole);
 }

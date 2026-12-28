@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { reviewAnswerJsonSchema, routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { withoutAttachedLine } from './attached-line';
@@ -58,4 +58,12 @@ export async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
   return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()) };
+}
+
+/** The answer schema as a pack with no instruction of the user writes it (D595): without the two keys that ask about one. */
+export function schemaWithoutInstructions(): object {
+  const schema = reviewAnswerJsonSchema() as { properties: { instructions?: unknown; findings: { items: { properties: { instruction?: unknown } } } } };
+  delete schema.properties.instructions;
+  delete schema.properties.findings.items.properties.instruction;
+  return schema;
 }

@@ -16,7 +16,14 @@ export interface CodeFindingLine {
   count?: number;
   /** a second message of the group, when one differs from `message` */
   also?: string;
+  /** what differs from `message` in further messages: a reader must be able to tell whether an element is reported (D592) */
+  others?: string[];
+  /** how many further elements are not named: over the limit, or alike once shortened */
+  unnamed?: number;
 }
+
+/** Said of the pictures of a route that the run checked in dark alone (D572): a reviewer would take them for the light page. */
+export const DARK_NOTE = '- These pictures are in dark mode: the run did not check this page in light.';
 
 type Finding = Report['findings'][number];
 
@@ -60,10 +67,32 @@ function ruleOf(finding: Finding): string {
   return '';
 }
 
+/** The further messages of a group that are named, and the length of each name. */
+const MAX_NAMES = 8;
+const MAX_NAME_CHARACTERS = 80;
+
+/** What a contrast message measured, at its end. It differs from element to element, and says nothing of which one is meant. */
+const MEASURED = / \([\d.]+:1, needs [\d.]+:1\)$/;
+
+/** What `message` has that `first` has not: the words both share at the start are taken off, and at the end unless `toEnd`. */
+function differing(message: string, first: string, toEnd: boolean): string {
+  if (message === first) return '';
+  let start = 0;
+  while (start < message.length && message[start] === first[start]) start += 1;
+  start = message.lastIndexOf(' ', start - 1) + 1;
+  let end = 0;
+  while (!toEnd && end < message.length - start && message.at(-1 - end) === first.at(-1 - end)) end += 1;
+  const space = end === 0 ? -1 : message.indexOf(' ', message.length - end);
+  const name = message.slice(start, space < 0 ? message.length : space);
+  const characters = [...name];
+  return characters.length <= MAX_NAME_CHARACTERS ? name : `${characters.slice(0, MAX_NAME_CHARACTERS).join('')}…`;
+}
+
 function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
   // told apart by the full messages: two can be alike only once their selectors are shortened, and are then shown as they are
-  const [first, second] = [...new Set(group.map((f) => f.message))] as [string, string?];
-  const alike = second !== undefined && capMessage(shortened(first)) === capMessage(shortened(second));
+  const [first, second, ...further] = [...new Set(group.map((f) => f.message))] as [string, string?, ...string[]];
+  const full = (message: string): string => message.replace(MEASURED, '');
+  const alike = second !== undefined && capMessage(shortened(full(first))) === capMessage(shortened(full(second)));
   const shown = (message: string): string => capMessage(alike ? message : shortened(message));
   const worst = group.reduce((a, b) => ((RANK[b.severity] ?? RANK.info!) < (RANK[a.severity] ?? RANK.info!) ? b : a));
   const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: shown(first) };
@@ -72,6 +101,14 @@ function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
   line.count = group.length;
   // cut at the longest length, two long messages can still read the same: it is then said once
   if (second !== undefined && shown(second) !== line.message) line.also = shown(second);
+  // an element is told apart by its full message, less what was measured on it; `unnamed` counts those no name is left for
+  const said = new Set([full(first), full(line.also === undefined ? first : (second ?? first))]);
+  const left = [...new Set([...(second === undefined ? [] : [second]), ...further].map(full))].filter((message) => !said.has(message));
+  const isMeasured = MEASURED.test(first);
+  const taken = new Set([line.message, line.also ?? ''].map((message) => differing(full(message), full(shortened(first)), isMeasured)));
+  const names = [...new Set(left.map((message) => differing(shortened(full(message)), full(shortened(first)), isMeasured)))].filter((name) => name !== '' && !taken.has(name)).slice(0, MAX_NAMES);
+  if (names.length > 0) line.others = names;
+  if (left.length > names.length) line.unnamed = left.length - names.length;
   return line;
 }
 
@@ -107,5 +144,7 @@ export function renderCodeFinding(line: CodeFindingLine): string {
   const head = `  - [${plainLine(line.severity)}] ${plainLine(line.source)}${rule}:`;
   if (line.count === undefined) return `${head} ${siteValue(line.message)}`;
   const also = line.also === undefined ? '' : ` and ${siteValue(line.also)}`;
-  return `${head} ${line.count} findings, for example ${siteValue(line.message)}${also}`;
+  const more = line.unnamed === undefined ? '' : `${line.unnamed} more`;
+  const others = line.others === undefined ? (more === '' ? '' : `; and ${more}`) : `; also ${line.others.map(siteValue).join(', ')}${more === '' ? '' : ` and ${more}`}`;
+  return `${head} ${line.count} findings, for example ${siteValue(line.message)}${also}${others}`;
 }

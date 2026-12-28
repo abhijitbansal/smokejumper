@@ -1,4 +1,5 @@
-import { hasListedQuery, resolveSpecUrl, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { hasListedQuery, resolveSpecUrl, redirectTargetFor, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { passKey, screenPasses } from './color-scheme';
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
@@ -16,6 +17,7 @@ import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
+import { settleLinks, settleUnreached, type PassLinks } from './run-unreached';
 import { emit } from './run-progress';
 import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
@@ -267,6 +269,8 @@ function startAnswer(res: LinkStatus, html: boolean): string {
  * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
  */
 function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  // a site that asked for fewer requests gets none that can be left out (D570)
+  if (res.status === 429) c.s.rateLimited = true;
   if (refusesSignIn(c, a, res)) return false;
   const html = isHtml(res);
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
@@ -302,7 +306,10 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   });
   // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
   // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
+  // So is a page whose spec expects a redirect (D571): its page pass is what holds the landing against the spec.
+  const expects = redirectTargetFor(a.spec?.frontmatter.redirectsTo, a.spec?.frontmatter.auth ?? c.crawl.auth) !== undefined;
   const keepRequested =
+    expects ||
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
@@ -482,14 +489,13 @@ function roundJobs(c: Crawler, frontier: string[], round: number, widest: number
     const own = routeOfUrl(new URL(url));
     const spec = specForRoute(s.plan.specs, own);
     const route = spec ? spec.frontmatter.route : own;
-    return crawl.viewports.map((width): Job => ({
+    return screenPasses(crawl.viewports, crawl.colorSchemes).map((pass): Job => ({
       route,
       url,
-      width,
+      ...pass,
       ...(spec ? { spec } : {}),
-      discover: width === widest,
-      widest: width === widest,
-      key: keyFor(s, route, url, width),
+      discover: pass.width === widest && !pass.beside,
+      key: passKey(keyFor(s, route, url, pass.width), pass),
     }));
   });
   // the first page job scheduled: the start URL at its first width
@@ -519,10 +525,17 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
   const discovered = new Map<string, boolean>();
   const jobs = roundJobs(c, frontier, round, widest);
   s.scheduled += jobs.length;
-  await pool(jobs, s.plan.concurrency, async (job) => {
-    const found = await runJob(s, job);
+  const note = (found: PassLinks): void => {
     for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
-  });
+  };
+  try {
+    await pool(jobs, s.plan.concurrency, async (job) => note(await runJob(s, job)));
+    for (const found of await settleUnreached(s, true)) note(found);
+    await settleLinks(s);
+  } finally {
+    // a crawl that broke off records what the first try said
+    await settleUnreached(s, false);
+  }
   if (round === 1) markDroppedStartLinks(s);
   const next: string[] = [];
   const found = [...discovered.keys()].sort();

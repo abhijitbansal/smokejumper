@@ -11,10 +11,10 @@ import {
   createOpenAICompatibleProvider,
   type ModelClient,
 } from '@smokejumper/ai';
-import { defaultChecks } from '@smokejumper/checks';
 import {
   apiContextOptions,
   buildReport,
+  ciNote,
   createAuthStates,
   countPhrase,
   countRun,
@@ -42,6 +42,7 @@ import {
   type Judge,
   type Logger,
   type Report,
+  type RunCi,
   type RunOutcome,
   type RunPlan,
   type SpecTarget,
@@ -61,11 +62,12 @@ import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
 import { excludedSentence, leftOutRoute, queryExcludedSentence, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
+import { checksOfRun } from './checks-on';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type ColorScheme, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -257,6 +259,8 @@ export interface ExecuteArgs {
   screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
+  /** set by `run --ci` (D610); the report's `run.ci` */
+  ci?: RunCi;
   /** the run log of the command (D344); `io` is then the session's io */
   session?: Session;
   /** the flags the user typed, not Commander's defaults; `opts` also holds what a command adds (`baseline` sets `model: false`) */
@@ -314,7 +318,7 @@ function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
   const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log, scrub: savedTextScrubberOf(config, io.env) });
   const wantsJudge = opts.judge !== false && config.model.judge !== 'off';
-  const judge = client && wantsJudge ? createJudge({ client, model: config.model.name }) : null;
+  const judge = client && wantsJudge ? createJudge({ client, model: config.model.name, instructions: config.review.instructions }) : null;
   return { client, flows, judge, captureJudgeInputs: wantsJudge, warnings };
 }
 
@@ -405,6 +409,9 @@ export function logResult(session: Session, report: Report, runDir: string): voi
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The `colorSchemes` of a target or a crawl, only when dark is asked: a run of light alone is planned as it always was. */
+export const darkAsked = (schemes: ColorScheme[]): { colorSchemes?: ColorScheme[] } => (schemes.includes('dark') ? { colorSchemes: schemes } : {});
 
 /** What the banner says of the run's size: the specs of a `run`, the page limit and screen sizes of a `crawl`. */
 export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly unknown[]; crawl?: { maxPages: number; viewports: readonly number[] } }): string {
@@ -563,8 +570,9 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
     } else {
       // one deadline for the page passes and for Lighthouse after them
       const deadline = Date.now() + config.budget.maxMinutes * 60_000;
-      outcome = await executeRun(runPlanOf(args, folder.runDir, deadline), {
-        checks: config.checks.security.enabled ? defaultChecks : defaultChecks.filter((c) => c.id !== 'security'),
+      const selected = checksOfRun(config, setup.cli.devServer === true);
+      outcome = await executeRun({ ...runPlanOf(args, folder.runDir, deadline), checksOff: selected.off }, {
+        checks: selected.checks,
         browser,
         ...(auth ? { auth } : {}),
         log: setup.log,
@@ -572,6 +580,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
         scrubSaved: savedTextScrubberOf(config, io.env),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       });
+      if (selected.warning !== null) outcome.warnings.push(selected.warning);
       // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
       if (setup.lighthouse && launched) {
         outcome = await addLighthouse({ args, run: setup.lighthouse, blockedByHttp: setup.blockedByHttp, cdpPort: launched.cdpPort, runDir: folder.runDir, deadline, log: setup.log, outcome });
@@ -683,6 +692,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
+      ...(args.ci ? { ci: args.ci } : {}),
       ...(crash ? { crash: crash.message } : {}),
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
@@ -867,7 +877,8 @@ function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report:
   const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
-  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
+  const ci = ciNote(report);
+  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);
@@ -895,13 +906,15 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
   const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut, metByRedirect);
   const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
-  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut, report);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;
   setOutcome(args.io, 'baseline', { entries: n });
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
-  if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
+  const elsewhere = kept.filter((e) => !visited.has(e.route)).length;
+  if (elsewhere > 0) args.io.err(`baseline: kept ${entries(elsewhere)} of routes this run did not visit\n`);
+  if (kept.length > elsewhere) args.io.err(`baseline: kept ${entries(kept.length - elsewhere)} of a check or a color scheme that this run did not look at\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
   // baseline prints no summary, so the compare and anomalies lines are plain lines here, as in the summary of a run
   const compare = args.opts.quiet ? undefined : compareText(extras.compare);

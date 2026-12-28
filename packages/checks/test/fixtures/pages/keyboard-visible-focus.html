@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Focus that shows, in every way there is</title>
+<style>
+  body { font: 16px sans-serif; }
+  .row > * { margin: 8px; }
+  .quiet:focus { outline: none; }
+  #shadow:focus { box-shadow: 0 0 0 3px #06c; }
+  #background:focus { background: #ffd700; }
+  #border { border: 2px solid #999; }
+  #border:focus { border-color: #06c; }
+  #colour:focus { color: #c00; }
+  #underline { text-decoration: none; }
+  #underline:focus { text-decoration: underline; }
+  #after { position: relative; }
+  #after:focus::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 3px; background: #06c; }
+  .field:focus-within { outline: 2px solid #06c; }
+  .hidden-box { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .hidden-box:focus + label { outline: 3px solid #06c; }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 8px; top: 8px; outline: none; }
+  #slow { transition: outline-color 3s; outline: 3px solid transparent; }
+  #slow:focus { outline-color: #06c; }
+  #grow { transition: none; }
+  #grow:focus { transform: scale(1.2); }
+  #fade:focus { opacity: 0.4; }
+  .near:focus + .mark { visibility: visible; }
+  .mark { visibility: hidden; }
+</style>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<main id="main">
+  <h1>Focus that shows</h1>
+  <div class="row">
+    <button type="button">The browser's own outline</button>
+    <button type="button" class="quiet" id="shadow">A shadow</button>
+    <button type="button" class="quiet" id="background">A background</button>
+    <button type="button" class="quiet" id="border">A border</button>
+    <button type="button" class="quiet" id="colour">A colour</button>
+    <a href="/u" class="quiet" id="underline">An underline</a>
+    <button type="button" class="quiet" id="after">A line drawn after it</button>
+  </div>
+  <div class="row">
+    <div class="field"><button type="button" class="quiet">A frame around its field</button></div>
+    <div><input type="checkbox" class="hidden-box" id="box"><label for="box">A box drawn by its label</label></div>
+    <button type="button" class="quiet" id="slow">A slow outline</button>
+    <button type="button" class="quiet" id="grow">It grows</button>
+    <button type="button" class="quiet" id="fade">It fades</button>
+    <span><button type="button" class="quiet near">A mark beside it</button> <span class="mark">&#9679;</span></span>
+    <input type="text" class="quiet" aria-label="A text field, which shows a caret">
+    <textarea class="quiet" aria-label="A text area"></textarea>
+  </div>
+</main>
+</body>
+</html>

@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { REVIEWERS, readJson, runsOf, type Reviewer, type Role, type Scoring } from './config.ts';
+import { basename, join } from 'node:path';
+import { REVIEWERS, folderOf, readJson, runsOf, variantsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Gone, Key, Known, ScoringData } from './figures.ts';
 import { problemsOf, problemsOfSetup, type SetupLabels, type SiteLabels, type SiteMaterial } from './labels.ts';
 import { crawlOf, type Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { brokenSeals, seal } from './seal.ts';
 import { isShown, sealShown, shownAnswers, shownBroken, shownProblems } from './shown.ts';
+import { commandsIn, firstSteps, type Agent } from './steps.ts';
 
 /**
  * The files of one sitting, in the private folder:
@@ -40,6 +41,7 @@ interface Pool {
   ai: Array<{ id: string }>;
   anomaly: Array<{ id: string }>;
   code: Array<{ id: string }>;
+  idea?: Array<{ id: string }>;
 }
 const ids = (rows: ReadonlyArray<{ id: string }>): string[] => rows.map((row) => row.id);
 
@@ -53,6 +55,7 @@ export function materialOf(scoring: Scoring, site: string, who: Reviewer): SiteM
     rows: ids(readJson<Array<{ id: string }>>(join(folder, 'rows.json'))),
     pool: [...ids(pool.ai), ...ids(pool.anomaly)],
     code: ids(pool.code),
+    ...(pool.idea === undefined ? {} : { ideas: ids(pool.idea) }),
     blind: { A: list('A'), B: list('B') },
     letters: compared ? ['X', 'Y'] : [],
     ...(existsSync(defects) ? defectsIn(defects) : {}),
@@ -70,6 +73,12 @@ function goneProblems(scoring: Scoring): string[] {
 export const labelsFile = (scoring: Scoring, who: Reviewer, name: string): string => join(scoring.folder, 'labels', who, `${name}.json`);
 const setupIds = (scoring: Scoring): string[] => ids(readJson<Array<{ id: string }>>(join(scoring.folder, 'review', 'setup.json')));
 
+/** The steps that a sitting asks for; a sitting laid out before rubric 2 asks for none. */
+function stepIds(scoring: Scoring): string[] | undefined {
+  const file = join(scoring.folder, 'review', 'steps.json');
+  return existsSync(file) ? ids(readJson<Array<{ id: string }>>(file)) : undefined;
+}
+
 /** What is missing or wrong in the files of one reviewer, one line each. */
 export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
   const perSite = scoring.sites.flatMap(({ id }) => {
@@ -80,7 +89,7 @@ export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
   // the unseen sites are judged for truth only
   if (scoring.builds.before === undefined) return perSite;
   const file = labelsFile(scoring, who, 'setup');
-  return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring)) : ['setup: there is no file setup.json'])];
+  return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring), stepIds(scoring)) : ['setup: there is no file setup.json'])];
 }
 
 /** What `check` says: the labels, and the second answers once the reports with their summary are laid out. */
@@ -118,6 +127,25 @@ export function refuseBroken(scoring: Scoring): void {
   if (incomplete.length > 0) throw new Error(`the labels are not complete:\n  ${incomplete.join('\n  ')}`);
 }
 
+function stepsOfAgent(scoring: Scoring, site: string, variant: Variant): Agent['steps'] {
+  const log = join(folderOf(scoring, site, variant), 'commands.log');
+  const ids = (kind: RunKind): Set<string> => new Set(runsOf(scoring, site, variant, kind).map((run) => basename(run)));
+  return firstSteps(existsSync(log) ? commandsIn(readFileSync(log, 'utf8')) : [], { full: ids('full'), specrun: ids('specrun') });
+}
+
+/** What every site agent did of the ten steps. A repeat starts from a copy of the crawl and the spec pack of its site. */
+export function agentsOf(scoring: Scoring): Agent[] {
+  return scoring.sites.flatMap(({ id }) =>
+    variantsOf(scoring, id).map((variant): Agent => {
+      const own = stepsOfAgent(scoring, id, variant);
+      if (!variant.endsWith('2')) return { site: id, variant, steps: own };
+      const site = stepsOfAgent(scoring, id, variant.replace('2', '') as Role);
+      const copied = Object.fromEntries((['crawl', 'spec-pack'] as const).flatMap((step) => (site[step] === undefined ? [] : [[step, site[step]]])));
+      return { site: id, variant, steps: { ...own, ...copied } };
+    }),
+  );
+}
+
 /** Reads a sealed sitting. Refuses when a seal is missing or broken, or a site has not two crawls of each build. */
 export function readSitting(scoring: Scoring): ScoringData {
   refuseBroken(scoring);
@@ -143,5 +171,6 @@ export function readSitting(scoring: Scoring): ScoringData {
     ledger: lead<Record<Reviewer, Known[]>>('sealed', 'ledger.json'),
     gone: lead<Gone[]>('gone', 'gone.json'),
     crawls: { before: crawls('before'), after: crawls('after') },
+    ...(stepIds(scoring) === undefined ? {} : { agents: agentsOf(scoring) }),
   };
 }

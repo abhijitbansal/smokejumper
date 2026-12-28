@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerSchema, savedPageText, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { renderJobMarkdown } from '../src/commands/review-visual';
 import { gatingFinding, pg, project, report, review, TINY_PNG } from './review-shared';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
@@ -130,11 +131,9 @@ describe('the picture jobs of review', () => {
     expect(md).toContain('Do not open the site, reports or any other file, and do not search for one, except `answer.json` as said below and the page text of a page, which you open only to check an area you would call empty.');
   });
 
-  it('reports no area that may still be loading, and sorts before the file is written', async () => {
+  it('sorts before the file is written', async () => {
     const { read } = await packed();
     const md = await read('visual-1.md');
-    expect(md).toContain('One that may still be loading (a frame, a video, a box that loads later) is not reported.');
-    expect(md).toContain('join findings with one cause, and drop one only when it is taste, a fault inside a third party\'s content or not visible in the picture.');
     expect(md).toContain('Join small faults of one kind into one finding that lists every place: join them, do not leave one out.');
     expect(md).toContain('A claim that a link leads wrong or that something is missing names the picture that shows it.');
   });
@@ -159,6 +158,63 @@ describe('the picture jobs of review', () => {
     expect(md).toContain('leave out the `--ingest` of a job you did not do');
     expect(md).toContain('Run the line below with ` --check` at its end.');
     expect(md).toContain('add your decisions to `answer.json`; change no other answer file');
+  });
+
+  const told = (title: string, source: Finding['source'] = 'layout'): NonNullable<Report['siteWide']>[number] => ({
+    groupKeys: [title], title, source, severity: 'low', gating: false, pages: 5, findings: 5, routes: ['/about'], moreRoutes: 0, kind: 'every-page', owner: 'shared-layout',
+  });
+  const SITE_LINE = 'Reported once for the whole site (leave these out on every page):';
+
+  // a job sees two pages, so a fault of every page was written up once per job
+  it('names in every job what the report already tells once for the whole site', async () => {
+    const siteWide = [told('The footer covers the last line'), told('Headers that protect the page are missing', 'security'), told('Scripts are sent uncompressed', 'perf')];
+    const { read } = await packed({ ...fiveRoutes(), siteWide });
+    for (const n of [1, 2, 3]) {
+      const md = await read(`visual-${n}.md`);
+      // what no picture shows is not listed: a reader of pictures cannot report it
+      expect(md, `job ${n}`).toContain(`${SITE_LINE}\n- \`The footer covers the last line\`\n\n`);
+      expect(md, `job ${n}`).not.toMatch(/uncompressed|Headers that protect/);
+    }
+  });
+
+  it('names forty of them and counts the rest', async () => {
+    const { read } = await packed({ ...fiveRoutes(), siteWide: Array.from({ length: 42 }, (_, i) => told(`Fault ${i + 1}`)) });
+    const md = await read('visual-1.md');
+    expect(md).toContain('- `Fault 40`\n- and 2 more\n');
+    expect(md).not.toContain('Fault 41');
+  });
+
+  it('says nothing of the whole site when the report tells nothing for it', async () => {
+    const { read } = await packed({ ...fiveRoutes(), siteWide: [told('Scripts are sent uncompressed', 'perf')] });
+    expect(await read('visual-1.md')).not.toContain('for the whole site');
+  });
+
+  // `pack.md` says a fault of the frame that one route lists counts for all: a job reads no other route's list
+  it('names what an earlier review reported on pages of other jobs, once each, and not what its own pages list', () => {
+    const known = (title: string) => ({ category: 'layout' as const, severity: 'low' as const, title, run: '20261201-090000-aaaa' });
+    const width = { width: 375, screen: 'screenshots/about@375.png', parts: [], isBoxed: false, below: 'x' };
+    const own = { findings: [known('The total is wrong')] };
+    const routes = [
+      { route: '/about', known: own },
+      { route: '/help', known: { findings: [known('The menu covers the title'), known('The total is wrong')] } },
+      { route: '/terms', known: { findings: [known('The menu covers the title')] } },
+    ];
+    const job = { job: 1, of: 2, pages: [{ route: '/about', widths: [width], codeFindings: [], known: own }] };
+    const md = renderJobMarkdown(job, [], { siteWide: [], routes });
+    expect(md).toContain(
+      'An earlier review also reported these on other pages. Leave one out when your page has it in its header, footer, menu, a notice or another part that the pages share:\n- `The menu covers the title`\n\n',
+    );
+    expect(md.split('The total is wrong')).toHaveLength(2);
+    // the control: with no other page there is nothing to name
+    expect(renderJobMarkdown(job, [], { siteWide: [], routes: routes.slice(0, 1) })).not.toContain('on other pages');
+  });
+
+  // the two examples are what an agent copies: they must be what the ingest takes
+  it('pack.md shows both ways to leave a finding out, and the answer schema takes them', async () => {
+    const { read } = await packed();
+    const examples = [...(await read('pack.md')).matchAll(/`(\{ "finding": [^`]*\})`/g)].map((m) => JSON.parse(m[1] as string) as { kind: string });
+    expect(examples.map((e) => e.kind)).toEqual(['wrong', 'repeat']);
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], leaveOut: examples }).success).toBe(true);
   });
 
   it('pack.md of one job names the one file', async () => {
@@ -380,11 +436,13 @@ describe('a picture job names every picture of a long page', () => {
     expect(job).not.toContain('long@375.yml');
   });
 
-  it('asks to look in the page text before an area is called empty, and names that file', async () => {
+  it('asks to look in the page text for a blank area, and names that file', async () => {
     const { job, pack } = await long(1, { snapshot: 'snapshots/long@375.yml' });
     expect(job).toContain('  - page text, only to check an area you would call empty: snapshots/long@375.yml\n');
-    expect(job).toContain('- Before you call an area empty or blank, look for its text in the page text file of that page: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.\n');
-    expect(pack).toContain('- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.\n');
+    expect(job).toContain('- A large blank area is a finding: look for its words in the page text file of that page first.');
+    expect(pack).toContain(
+      '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.\n',
+    );
   });
 });
 

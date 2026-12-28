@@ -95,6 +95,47 @@ describe('on the Overview', () => {
   });
 });
 
+describe('a problem that fails the run and that no bullet names', () => {
+  const failing = (n: number) => finding({ id: `ccccccccccc${n}`, groupKey: `failing ${n}`, gating: true, message: `Fault ${n}` });
+  const run = (summary: Bullet[], findings = [MUST, ADVICE, failing(1)]): Report => withSummary(summary, findings);
+  const SAID = 'Also fails the run, not in this summary:';
+  const unsaidIn = (r: Report): string => /<p[^>]*data-summary="unsaid"[^>]*>(.*?)<\/p>/s.exec(overviewOf(r))?.[1] ?? '';
+  const hrefs = (html: string): string[] => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+  const lineOf = (r: Report): string | undefined => renderMarkdown(r).split('\n').find((line) => line.startsWith(SAID));
+
+  it('stands under the bullets on the page, with a link to each', () => {
+    const r = run([bullet('Fix the form first.', [MUST.id])]);
+    expect(textOf(unsaidIn(r))).toContain(SAID);
+    expect(hrefs(unsaidIn(r))).toEqual(['#finding-ccccccccccc1']);
+    expect(partOf(overviewOf(r), 'ai-summary')).toContain('data-summary="unsaid"');
+  });
+
+  it('stands under the bullets in Markdown, inside the markers of the summary', () => {
+    const lines = renderMarkdown(run([bullet('Fix the form first.', [MUST.id])])).split('\n');
+    const from = lines.indexOf('<!-- smokejumper:summary:start -->');
+    const block = lines.slice(from, lines.indexOf('<!-- smokejumper:summary:end -->') + 1);
+    expect(block.slice(3, -3)).toEqual(['- Fix the form first. (1 must fix)', '']);
+    expect(block.at(-3)).toMatch(/^Also fails the run, not in this summary: .+\.$/);
+    expect(block.at(-2)).toBe('');
+  });
+
+  it('names three and counts the rest', () => {
+    const r = run([bullet('Fix the form first.', [MUST.id])], [MUST, ...[1, 2, 3, 4, 5].map(failing)]);
+    expect(hrefs(unsaidIn(r))).toHaveLength(3);
+    expect(textOf(unsaidIn(r))).toContain('and 2 more');
+    expect(lineOf(r)).toContain('and 2 more');
+  });
+
+  it.each([
+    ['every failing one is named', run([bullet('Fix both.', [MUST.id, failing(1).id])])],
+    ['the other one fails nothing', run([bullet('Fix the form first.', [MUST.id])], [MUST, ADVICE])],
+    ['the other one is ignored', run([bullet('Fix the form first.', [MUST.id])], [MUST, finding({ id: IGNORED.id, groupKey: 'x', status: 'suppressed', gating: false })])],
+    ['there is no summary', run([])],
+  ])('says nothing when %s', (_name, r) => {
+    expect(`${overviewOf(r)}${renderMarkdown(r)}`).not.toContain('not in this summary');
+  });
+});
+
 describe('in summary.md and the pull request comment', () => {
   it('stands in the block of the review, over its line and right under the sentence of the verdict', () => {
     const lines = renderMarkdown(withSummary(THREE)).split('\n');

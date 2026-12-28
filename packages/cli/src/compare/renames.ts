@@ -10,7 +10,7 @@ const flowContent = (flow: Flow): string => JSON.stringify([flow.steps, flow.exp
 function specContent(s: AskedSpec): string {
   const ignores = s.ignores.map((i) => JSON.stringify([i.check, i.pattern, i.reason ?? null])).sort();
   const reach = [s.url ?? null, s.auth ?? null, s.crossOrigin === true];
-  return JSON.stringify([s.route, s.status, s.viewports ?? null, s.flows.map(flowContent).sort(), [...s.invariants].sort(), ignores, s.budgets ?? null, ...reach]);
+  return JSON.stringify([s.route, s.status, s.viewports ?? null, s.colorSchemes ?? null, s.flows.map(flowContent).sort(), [...s.invariants].sort(), ignores, s.budgets ?? null, ...reach]);
 }
 
 /** Each entry of `gone` with an entry of `came` that holds the same; each is matched once. */

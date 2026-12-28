@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { routeSlug, wasRefused, type PageResult, type Report } from '@smokejumper/core';
+import { measuredPasses, redirectedAsExpected, routeSlug, wasRefused, type PageResult, type Report } from '@smokejumper/core';
 import { checkNamedPath, checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun, UNUSABLE_NAME } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
@@ -14,6 +14,7 @@ type NotAnalyzed = AnalysisStats['notAnalyzed'][number];
 const REASON = {
   skipped: 'not visited (skipped for the time budget)',
   refused: 'not checked (the site refused the page)',
+  redirected: 'not measured (the page redirected, as its spec expects)',
   noLog: 'no request log',
   unsafe: 'unsafe path in report.json',
   outside: 'request log path outside the run directory',
@@ -114,6 +115,7 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
   };
   if (page.skipped !== undefined) return leave(REASON.skipped);
   if (wasRefused(page)) return leave(REASON.refused);
+  if (redirectedAsExpected(page)) return leave(REASON.redirected);
   if (page.requestLog === undefined) return leave(REASON.noLog);
   const located = await locateLog(run.realRunDir, run.dir, page.requestLog);
   if (!located.ok) return leave(located.reason, located.warn ? page.requestLog : undefined);
@@ -206,7 +208,7 @@ export async function readRunPages(
     warnings: [],
     pageStats: { problemCalls: options.problemCalls },
   };
-  for (const page of report.pages) {
+  for (const page of measuredPasses(report.pages)) {
     if (page.kind !== 'page') continue;
     const id = options.only === undefined ? null : passId(page);
     if (id !== null && !options.only?.has(id)) continue;

@@ -10,6 +10,7 @@
  */
 import { wasRefused, type PageResult } from '@smokejumper/core';
 import { daysBeforeRun, reviewedState } from '../classify';
+import { redirectsOf, redirectWords } from '../redirects';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
@@ -126,6 +127,12 @@ function rowFold(ctx: PageCtx, f: RouteFacts, widths: readonly number[]): string
   return body === '' ? '' : `<details class="more"><summary>${e(COPY.routes.more)}</summary>${body}</details>`;
 }
 
+/** Where the route redirected, one line for each place (D571). */
+function redirects(f: RouteFacts): string {
+  const said = redirectsOf({ pages: f.passes }).map(redirectWords);
+  return said.map((words) => `<p data-part="redirect">${e(words.charAt(0).toUpperCase() + words.slice(1))}</p>`).join('');
+}
+
 function routeRow(ctx: PageCtx, f: RouteFacts, widths: readonly number[], ai: AiCoverage | undefined): string {
   const tags = f.spec.tags.filter(isControlTag);
   const attrs = `data-route-row="${e(f.route)}" data-route-state="${f.state}"${tags.length === 0 ? '' : ` data-tags="${e(tags.join(' '))}"`}`;
@@ -137,7 +144,7 @@ function routeRow(ctx: PageCtx, f: RouteFacts, widths: readonly number[], ai: Ai
   const incompleteIds = [...new Set(f.passes.flatMap((p) => p.incomplete ?? []))];
   const incomplete = incompleteIds.length === 0 ? '' : `<span class="items">${e(COPY.routes.incomplete(incompleteIds))}</span>`;
   const status = `<div class="status"><span class="items">${items}</span>${incomplete}</div>`;
-  return `<article ${attrs}>${head}${purpose}${status}${sizes(ctx, f, widths)}${rowFold(ctx, f, widths)}</article>`;
+  return `<article ${attrs}>${head}${purpose}${status}${redirects(f)}${sizes(ctx, f, widths)}${rowFold(ctx, f, widths)}</article>`;
 }
 
 /** One control per tag in use (a tag of a route in the run that matches the pattern), by name, with the number of its routes. Hidden: only the script shows it. */
@@ -155,10 +162,10 @@ function routesPanel(ctx: PageCtx): string {
   const ai = aiCoverage(ctx);
   const html = (list: readonly RouteFacts[]): string => list.map((f) => routeRow(ctx, f, widths, ai)).join('');
   // a route with a refused page stays in view, though it has no item (D451)
-  const folded = (f: RouteFacts): boolean => f.state === 'clean' && !f.passes.some(wasRefused);
+  const folded = (f: RouteFacts): boolean => (f.state === 'clean' || f.state === 'redirected') && !f.passes.some(wasRefused);
   const clean = rows.filter(folded);
   const fold = clean.length === 0 ? '' : `<details data-part="clean-routes"><summary>${e(COPY.routes.clean(clean.length))}</summary>${html(clean)}</details>`;
-  const strip = `<p data-part="checked">${e(COPY.routes.checked({ routes: counts.routes, notChecked: counts.notChecked }))}</p>`;
+  const strip = `<p data-part="checked">${e(COPY.routes.checked({ routes: counts.routes, notChecked: counts.notChecked, redirected: counts.redirected }))}</p>`;
   const body = strip + tagFilter(rows) + html(rows.filter((f) => !folded(f))) + fold;
   const note = `${plural(rows.length, 'route', 'routes')} · ${plural(ctx.report.pages.length, 'page pass', 'page passes')}`;
   return panel(COPY.routes.title, body, { hint: COPY.routes.howTo, note });

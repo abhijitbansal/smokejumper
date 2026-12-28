@@ -35,7 +35,7 @@ export function Nav() {
         <a className="nav__ext" href={site.repo} rel="noopener">
           {nav.github}
         </a>
-        <a className="nav__ext" href={site.npm} rel="noopener">
+        <a className="nav__ext nav__npm" href={site.npm} rel="noopener">
           {nav.npm}
         </a>
         {/* a page of its own, not a section: a plain link, no scroll handler */}

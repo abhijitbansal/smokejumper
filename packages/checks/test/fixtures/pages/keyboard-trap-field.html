@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A field that keeps the Tab key</title></head>
+<body>
+<main>
+  <h1>A field that keeps the Tab key</h1>
+  <a href="/before">Before</a>
+  <label>Code <input type="text" id="code"></label>
+  <a href="/after">After the field</a>
+</main>
+<script>
+  document.getElementById('code').addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') event.preventDefault();
+  });
+</script>
+</body>
+</html>

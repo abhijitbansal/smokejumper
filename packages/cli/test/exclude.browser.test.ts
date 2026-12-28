@@ -12,7 +12,7 @@ beforeAll(async () => {
     routes: {
       '/': respond.html(page('<a href="/admin">admin</a> <a href="/reports">reports</a>')),
       '/about': respond.html(page('<p>about</p> <a href="/admin/missing">admin page</a>')),
-      '/admin': respond.html(page('<p>admin</p> <img src="/admin/gone.png" alt="">')),
+      '/admin': respond.html(page('<p>admin</p> <img src="/admin/gone.png" alt="">', '', 'Admin')),
       '/reports': respond.html(page('<p>reports</p>')),
       '/versioned': (_req, res) => {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-app-version': '9.8.7' });

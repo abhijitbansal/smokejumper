@@ -47,7 +47,10 @@ function flowsLines(then: readonly Flow[], now: readonly Flow[]): SpecLine[] {
   return [...then.flatMap((f) => flowLines(f, after.get(f.id))), ...now.filter((f) => !before.has(f.id)).flatMap((f) => flowLines(undefined, f))];
 }
 
-const sizesOf = (spec: AskedSpec): string[] => spec.viewports?.map((width) => `${width} px`) ?? ['the sizes of the config'];
+const sizesOf = (spec: AskedSpec): string[] => [
+  ...(spec.viewports?.map((width) => `${width} px`) ?? ['the sizes of the config']),
+  ...(spec.colorSchemes?.map((scheme) => `${scheme} mode`) ?? []),
+];
 
 const budgetsOf = (spec: AskedSpec | undefined): string[] => Object.entries(spec?.budgets ?? {}).map(([key, value]) => `${key} ${value}`);
 

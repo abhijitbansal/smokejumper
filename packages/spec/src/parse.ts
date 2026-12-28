@@ -14,6 +14,8 @@ import {
   parseRequestPattern,
   perfPatternProblem,
   securityPatternProblem,
+  outsideLinksPatternProblem,
+  pageBasicsPatternProblem,
   textPatternProblem,
   BLANKET_REASON,
 } from './patterns';
@@ -157,7 +159,11 @@ function suppressionProblem(id: keyof ChecksConfig, pattern: string): string | n
   switch (id) {
     case 'overflow':
     case 'layout':
+    case 'content':
+    case 'keyboard':
       return isBlanketSelector(pattern) ? `"${pattern}": ${BLANKET_REASON}` : null;
+    case 'outside-links':
+      return outsideLinksPatternProblem(pattern);
     case 'a11y': {
       const [rule = '', ...rest] = pattern.trim().split(/\s+/);
       return rule === '*' || (rest.length > 0 && isBlanketSelector(rest.join(' ')))
@@ -170,6 +176,8 @@ function suppressionProblem(id: keyof ChecksConfig, pattern: string): string | n
       return perfPatternProblem(pattern);
     case 'security':
       return securityPatternProblem(pattern);
+    case 'page-basics':
+      return pageBasicsPatternProblem(pattern);
     case 'console':
       return textPatternProblem(pattern);
     case 'duplicate-requests':

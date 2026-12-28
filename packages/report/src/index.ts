@@ -1,6 +1,6 @@
 export { renderJson } from './json';
 export { cardCounts } from './card-counts';
-export { SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, summaryLines } from './ai-summary';
+export { SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, summaryLines, unsaidLine } from './ai-summary';
 export { groupFindings, type FindingGroup } from './groups';
 export { renderHtml } from './html';
 export { namedPictures, pagePicturesByName } from './html/review-picture';
@@ -23,6 +23,7 @@ export {
 } from './coverage-words';
 export { failedRunOf } from './coverage-earlier';
 export { lostEnd, lostNote } from './coverage-lost';
+export { redirectsOf, redirectWords, type Redirect } from './redirects';
 export { escapeHtml } from './escape';
 export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';
 export {

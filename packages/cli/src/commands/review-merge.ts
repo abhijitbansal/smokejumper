@@ -3,6 +3,7 @@ import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnsw
 import { applyDecisions, type Decided } from './review-decide';
 import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
+import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
@@ -37,6 +38,8 @@ function judgeOnlyProblems(answer: ReviewAnswer): string[] {
   if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack');
   if ((answer.summary?.length ?? 0) > 0) problems.push('summary: a judge-only pack holds no findings to sum up; leave the key out');
   if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass');
+  if ((answer.instructions?.length ?? 0) > 0) problems.push('instructions: a judge-only pack asks for a verdict on each instruction, under "judgments"; leave the key out');
+  if ((answer.ideas?.length ?? 0) > 0) problems.push('ideas: a judge-only pack has no routes to review; leave the key out');
   return problems;
 }
 
@@ -152,7 +155,10 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
   const list = <T>(pick: (a: ReviewAnswer) => T[] | undefined): T[] | undefined => (answers.some((a) => pick(a) !== undefined) ? answers.flatMap((a) => pick(a) ?? []) : undefined);
   const reviewed = list((a) => a.reviewed);
   const appVersion = answers.find((a) => a.appVersion !== undefined)?.appVersion;
+  const instructions = list((a) => a.instructions);
   const optional = {
+    instructions: instructions === undefined ? undefined : combinedResults(instructions),
+    ideas: list((a) => a.ideas),
     judgments: list((a) => a.judgments),
     reviewed: reviewed === undefined ? undefined : [...new Map(reviewed.map((r) => [JSON.stringify(r), r])).values()],
     answers: list((a) => a.answers),
@@ -180,7 +186,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
-  const settled = applyDecisions(good, ctx.context.widths);
+  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings);
   if (!settled.ok) return settled;
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);

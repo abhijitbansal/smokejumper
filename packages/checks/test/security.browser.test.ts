@@ -51,6 +51,7 @@ const overTwoMegabytes = `<!--${'x'.repeat(2_000_000)}-->`;
 const META_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const routes: Record<string, RouteHandler> = {
   '/trigger-missing-headers': served('trigger-missing-headers.html'),
+  '/bare-with-values': served('trigger-missing-headers.html', { 'set-cookie': `theme=${VALUE}`, 'x-powered-by': VALUE, 'cache-control': 'no-store' }),
   '/clean-missing-headers': served('clean-missing-headers.html', SAFE),
   '/clean-meta-csp': served('clean-meta-csp.html', { ...META_HEADERS, 'x-frame-options': 'DENY' }),
   '/meta-csp-no-xfo': served('clean-meta-csp.html', META_HEADERS),
@@ -189,6 +190,14 @@ describe('security: header-backed rules', () => {
   it('a dev server is not asked for a CSP', async () => {
     const result = await env.run({ path: '/trigger-missing-headers', checks: [security], devServer: true });
     expect(result.findings.map((f) => f.target)).toEqual(['missing-headers frame-protection', 'missing-headers referrer-policy', 'missing-headers x-content-type-options']);
+  });
+
+  it('puts the headers of a real response on a missing-headers finding, a cookie by its name alone (D564)', async () => {
+    const result = await env.run({ path: '/bare-with-values', checks: [security] });
+    const referrer = result.findings.find((f) => f.target === 'missing-headers referrer-policy')!;
+    const sent = referrer.details?.['headers'] as Array<{ name: string; value?: string }>;
+    expect(sent.filter((h) => ['cache-control', 'set-cookie', 'x-powered-by'].includes(h.name))).toEqual([{ name: 'cache-control', value: 'no-store' }, { name: 'set-cookie' }, { name: 'x-powered-by' }]);
+    expect(JSON.stringify([result.findings, result.warnings])).not.toContain(VALUE);
   });
 
   it('puts no header value and no cookie value in a finding, a warning or the request log', async () => {

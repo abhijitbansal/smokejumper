@@ -1,11 +1,13 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
+import type { ColorScheme, Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
 import type { RunApp } from './app-version';
+import type { PageShowed } from './coverage';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
 import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewIdea, StoredReviewInstruction } from './review-own-schema';
 
 export type CheckId =
   | 'overflow'
@@ -17,7 +19,11 @@ export type CheckId =
   | 'vitals'
   | 'perf'
   | 'security'
-  | 'layout';
+  | 'layout'
+  | 'content'
+  | 'page-basics'
+  | 'outside-links'
+  | 'keyboard';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -48,7 +54,8 @@ export interface LinkStatus {
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
-  check(url: string): Promise<LinkStatus>;
+  /** `again`: asks once more, whatever an earlier answer was. */
+  check(url: string, again?: boolean): Promise<LinkStatus>;
 }
 export type CreateLinkStatusCache = (request: APIRequestContext) => LinkStatusCache;
 
@@ -106,6 +113,8 @@ export interface RawFinding {
    * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
    */
   alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
+  /** Set by the run (or a judgement of the whole run), never by a page's check: a dark pass saw it (D572). */
+  colorScheme?: 'dark';
 }
 export interface CheckSession {
   setup(page: Page): Promise<void>;
@@ -121,6 +130,18 @@ export interface CheckSession {
   capped?(): string[];
   /** What this page shows about the run as a whole, read after `evaluate`: see `CheckPlugin.runRules`. */
   runFacts?(): string[];
+  /**
+   * What the check finds only by using the page, such as by pressing keys (D602). Called once, after everything else of the
+   * pass is read and saved, so that nothing it moves can change another check's finding, a picture or the request log.
+   * Called only when the page was loaded and did not stall. A probe that throws is a warning, never an incomplete page.
+   */
+  probe?(page: Page): Promise<ProbeResult>;
+}
+export interface ProbeResult {
+  findings: RawFinding[];
+  warnings?: string[];
+  /** As `CheckSession.capped`: what the probe did not get to. */
+  capped?: string[];
 }
 /**
  * A rule that means nothing when every page of the run says `clear` of it (`CheckSession.runFacts`). A page that was not
@@ -151,6 +172,17 @@ export interface CheckPlugin {
   /** The rules of this check that are judged once the last page is done (`RunRule`). */
   readonly runRules?: readonly RunRule[];
   /**
+   * What the check judges once the run is over, after `runRules`: it gets every finding of the run and what each page showed
+   * (`runFacts`; none for a run that broke off), and gives back the findings of the run: less what it takes back, and with
+   * what only the run as a whole can say (D582).
+   */
+  judgeRun?(findings: readonly PlacedFinding[], pages: readonly PageShowed[]): PlacedFinding[];
+  /**
+   * Work of the check's own once the last page is done and the browser is closed, such as requests to other sites (D600).
+   * Not called for a run that broke off.
+   */
+  afterRun?(run: AfterRunInput): Promise<AfterRunResult>;
+  /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
    * could not finish. A check that sets `false` is advisory: it reads what it can, says in its own warnings what it could not
@@ -159,6 +191,29 @@ export interface CheckPlugin {
   readonly needsPage?: boolean;
   create(ctx: CheckContext): CheckSession;
 }
+
+/** What `CheckPlugin.afterRun` is told about the run. */
+export interface AfterRunInput {
+  /** What each page said (`CheckSession.runFacts`). */
+  readonly pages: readonly PageShowed[];
+  /** The globs of `exclude`, `--exclude` and `crawl.exclude`. */
+  readonly excludes: readonly string[];
+  /** Config `crawl.excludeQuery`; absent: the default list. */
+  readonly excludeQuery?: readonly string[];
+  /** When the run must end, in ms since the epoch. */
+  readonly deadline: number;
+}
+export interface AfterRunResult {
+  findings: PlacedFinding[];
+  warnings: string[];
+  /** The check did not look, and says why in `warnings`: it leaves `run.looked.checks`. */
+  off?: true;
+  /** What the check was asked to look at and did not check, redacted: `run.looked.unchecked`. */
+  unchecked?: string[];
+}
+
+/** A finding with the place it was found at, as the outcome of a run holds it. */
+export type PlacedFinding = RawFinding & { route: string; url: string; viewport: number; specId?: string; evidence: Evidence };
 
 export interface Evidence {
   screenshot?: string;
@@ -222,6 +277,8 @@ export interface Finding {
   /** The distinct URLs of the group's raw findings, sorted, at most 20; written only when there are two or more (D311). */
   urls?: string[];
   viewports: number[];
+  /** Only for a finding that dark passes alone saw (D572); its fingerprint holds the scheme. */
+  colorSchemes?: Array<'dark'>;
   message: string;
   selector?: string;
   request?: RequestRef;
@@ -268,6 +325,8 @@ export interface Judgment {
   verdict: 'pass' | 'fail' | 'unsure' | 'skipped-budget';
   reason: string;
   evidence: Evidence;
+  /** the id of the user's instruction this verdict is about (D595); `invariant` then holds its words */
+  instruction?: string;
 }
 
 export interface Logger {
@@ -347,14 +406,18 @@ export interface SpecTarget {
   spec: Spec;
   url: string;
   viewports: number[];
+  /** Absent: light alone (D572). */
+  colorSchemes?: ColorScheme[];
   flowViewport: number | null;
 }
 export interface RunPlan {
   mode: 'crawl' | 'run';
   baseURL: string;
   targets: SpecTarget[];
+  /** How long a page or a link that could not be reached rests before it is asked for again (D633). Default 30 s. */
+  lostWaitMs?: number;
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string; obeyRobots?: boolean };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; colorSchemes?: ColorScheme[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
@@ -384,6 +447,8 @@ export interface RunPlan {
   security?: SecurityContext;
   /** Config `checks.a11y`. Absent means accessibility findings do not gate. */
   a11y?: A11yContext;
+  /** The checks the config switches off, which `deps.checks` does not hold: the run only names them (`run.looked.off`). */
+  checksOff?: CheckId[];
 }
 /**
  * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
@@ -451,6 +516,13 @@ export interface PageResult {
   lighthouse?: LighthouseSummary;
   skipped?: 'time';
   /**
+   * The page was sent on to another place of its origin, `to` (a route, masked); `kind: 'page'` only (D571). With `expected`
+   * the spec's `redirectsTo` named that place and nothing on it was checked; without, the checks ran where it landed.
+   */
+  redirect?: { to: string; expected: boolean };
+  /** The pass ran in dark mode (D572). Absent for a light one. */
+  colorScheme?: 'dark';
+  /**
    * Pathnames (no query, masked by `maskPath`, sorted, distinct) this pass did not request because it carries
    * credentials and they are logout or delete paths. Absent when none.
    */
@@ -479,15 +551,7 @@ export interface ReportDraft {
 
 export interface RunOutcome {
   pages: PageResult[];
-  findings: Array<
-    RawFinding & {
-      route: string;
-      url: string;
-      viewport: number;
-      specId?: string;
-      evidence: Evidence;
-    }
-  >;
+  findings: PlacedFinding[];
   flows: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
@@ -535,7 +599,16 @@ export type ExecuteRun = (plan: RunPlan, deps: RunDeps) => Promise<RunOutcome>;
 export interface Baseline {
   version: 1;
   createdAt: string;
-  entries: Array<{ fingerprint: string; source: FindingSource; route: string; message: string }>;
+  entries: Array<{
+    fingerprint: string;
+    source: FindingSource;
+    route: string;
+    message: string;
+    /** of a finding that dark passes alone saw (D572): a run without dark cannot find it again (D621) */
+    colorSchemes?: Array<'dark'>;
+    /** of one accepted while light was not read: the fingerprint of the same fault in light, which the entry covers too (D620) */
+    lightFingerprint?: string;
+  }>;
 }
 
 export interface ChangedFile {
@@ -585,6 +658,20 @@ export interface RunGit {
 export interface RunLooked {
   checks: string[];
   rulesOff: string[];
+  /** The ids of the checks that `checks.<id>.enabled: false`, or `ci.checks` of a `run --ci`, switched off, sorted (D580, D610). Absent when none. */
+  off?: string[];
+  /**
+   * The addresses of other sites that `outside-links` was to check and did not, redacted and sorted (D600): a finding
+   * about one of them that the run lacks is not fixed. Absent when it checked them all.
+   */
+  unchecked?: string[];
+  /** How many more such addresses there were than `unchecked` holds. */
+  uncheckedMore?: number;
+}
+
+/** What a `run --ci` did with AI: none asked for, a model to call, or one asked for and no key to call it with. */
+export interface RunCi {
+  ai: 'off' | 'on' | 'no-key';
 }
 
 /**
@@ -620,6 +707,7 @@ export interface AskedSpec {
   run: 'yes' | 'not-chosen' | 'excluded';
   status: 'draft' | 'approved';
   viewports?: number[];
+  colorSchemes?: ColorScheme[];
   flows: AskedFlow[];
   invariants: string[];
   /** the `ignore` and `allow` entries of the spec's `checks` */
@@ -675,6 +763,8 @@ export interface ReportMeta {
   /** the run sent a header or basic auth to the site (`hasHttpAccess` of the run's `http`); `buildReport` writes it as `run.httpAccess` (D357) */
   httpAccess?: true;
   changed?: { base: string };
+  /** Set for `run --ci` only; `buildReport` writes it as `run.ci`. */
+  ci?: RunCi;
   /** Absent: git was not read. `null`: it was read and is not known (`gitReason` says why). */
   git?: RunGit | null;
   /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
@@ -723,6 +813,8 @@ export interface Report {
     baseURL: string;
     devServer: boolean;
     changed?: { base: string };
+    /** A `run --ci` (D610). Absent for every other run, and in a report written before 0.7.0. */
+    ci?: RunCi;
     judge: 'off' | 'advisory';
     /** The paths a run with credentials did not request (D304): at most 50, sorted; `more` counts the rest. Absent when none. */
     safety?: { skippedPaths: string[]; more: number };
@@ -780,9 +872,14 @@ export interface Report {
      * journeys. Absent when there is none, and in a report written before it existed.
      */
     draftFailures?: { specs: number; findings: number; journeys: number };
+    /** the routes of the run but those it could not check, and all of them (D563); absent in a report written before */
+    routesChecked?: number;
+    routesTried?: number;
   };
   pages: PageResult[];
   findings: Finding[];
+  /** the problems that reach most pages or come from the server, as a second view of `findings` (D560); written only when non-empty */
+  siteWide?: SiteWideEntry[];
   flows: FlowResult[];
   judgments: Judgment[];
   /** the judge's input for specs no model judged, for an agent to judge (D236); written only when non-empty */
@@ -812,6 +909,10 @@ export interface Report {
     known?: StoredReviewKnown[];
     /** what was found and what to do first, in 1 to 5 bullets of the reviewer; each names findings that the ingest checked (D541) */
     summary?: StoredReviewSummary[];
+    /** the user's instructions of the pack, in the user's words, and what became of each (D595); absent when there was none */
+    instructions?: StoredReviewInstruction[];
+    /** usability ideas, at most 3 a page and 10 a run (D596): not findings, and counted nowhere; absent when the answer gave none */
+    ideas?: StoredReviewIdea[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could
@@ -851,6 +952,26 @@ export interface Report {
     /** why no earlier run was compared */
     compareNote?: string;
   };
+}
+
+/**
+ * One problem (the findings of one report card that are new) that is on most pages or that the server causes. `owner` is who can
+ * mend it as far as the findings show it, else `unknown`.
+ */
+export interface SiteWideEntry {
+  groupKeys: string[];
+  title: string;
+  source: FindingSource;
+  severity: Severity;
+  gating: boolean;
+  /** how many routes hold one of the new findings */
+  pages: number;
+  findings: number;
+  /** the first of those routes; `moreRoutes` counts the others */
+  routes: string[];
+  moreRoutes: number;
+  kind: 'every-page' | 'server';
+  owner: 'hosting' | 'shared-layout' | 'third-party' | 'unknown';
 }
 
 /** One flagged item of the anomaly scan (D406): a place to look, never a finding. */

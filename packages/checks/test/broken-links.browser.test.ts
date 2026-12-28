@@ -50,6 +50,26 @@ describe('broken-links check', () => {
     expect(hit).not.toContain('/account/sign-out');
   });
 
+  it('reads a link that answers 429 as not checked and never gates on it, while a dead link of the same page still gates', async () => {
+    const site = await startServer({
+      routes: {
+        '/limited-page': respond.html('<!doctype html><html lang="en"><title>t</title><main><h1>t</h1><a href="/limited">a</a> <a href="/gone">b</a></main></html>'),
+        '/limited': respond.status(429),
+        '/gone': respond.status(404),
+      },
+    });
+    try {
+      const r = await env.run({ path: '/limited-page', checks: [brokenLinks], server: site });
+      expect(r.warnings).toEqual([]);
+      expect(r.findings.map((f) => [f.target, f.severity, f.gating, f.message]).sort()).toEqual([
+        ['link:/gone', 'medium', true, 'Link to /gone returns 404'],
+        ['link:/limited', 'low', false, 'Link to /limited not checked: it answered 429 (too many requests), which says nothing of the page behind it'],
+      ]);
+    } finally {
+      await site.close();
+    }
+  });
+
   // D153 (1): the probe never requests another origin. A link on this site that redirects to a dead page elsewhere
   // therefore reports its 3xx, and no finding: the check cannot tell that the target is dead.
   it('does not report a same-origin link that redirects to a dead page on another origin, and never requests that origin', async () => {

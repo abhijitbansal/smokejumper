@@ -22,7 +22,7 @@ export const UNREAD_LINKS = 'links';
 export const LOST_SIGN_IN = 'sign-in';
 
 /**
- * What `pages[].incomplete` lists on a page of a crawl that the site refused (403 or 429, D451): no check ran on it. It too
+ * What `pages[].incomplete` lists on a page of a crawl that the site refused (403 or 429, D451; a 405 that turns the visit away, D570): no check ran on it. It too
  * stays on the page of a draft spec.
  */
 export const REFUSED = 'refused';

@@ -58,7 +58,7 @@ const MODULE = JSON.stringify({ name: 'site', type: 'module' });
 const configFiles = async (dir: string) => (await readdir(dir)).filter((f) => f.startsWith('smokejumper.config.')).sort();
 
 describe('smokejumper init', () => {
-  it('writes no GitHub workflow: CI support is not part of 0.1.0 (D196)', async () => {
+  it('writes no GitHub workflow without --ci (D612)', async () => {
     const dir = await project();
     const r = await init(dir);
     expect(r.code).toBe(0);
@@ -89,6 +89,7 @@ describe('smokejumper init', () => {
         'created smokejumper/specs/specs.yaml',
         'created smokejumper/auth.setup.mts',
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
+        'no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions',
         '',
       ].join('\n'),
     );
@@ -213,6 +214,7 @@ describe('smokejumper init', () => {
         'skipped smokejumper/specs/specs.yaml (already exists)',
         'skipped smokejumper/auth.setup.mts (already exists)',
         'skipped .gitignore (already lists **/.smokejumper/runs/ and .auth/)',
+        'no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions',
         '',
       ].join('\n'),
     );

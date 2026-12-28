@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
+import { storedReviewIdeaSchema, storedReviewInstructionSchema } from './review-own-schema';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewKnownSchema, storedReviewPageAnswerSchema, storedReviewSummarySchema, storedReviewVisualAnswerSchema } from './review-schema';
 import { GIT_FILE_STATUS, MAX_ASKED_FLOWS, MAX_ASKED_IGNORES, MAX_ASKED_INVARIANTS, MAX_ASKED_SPECS, MAX_ASKED_STEPS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS, MAX_SETTING_ITEMS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
@@ -38,13 +39,14 @@ const runConfig = z.object({
   flags: z.array(z.object({ name: reportName, value: z.string() })).max(MAX_CONFIG_FLAGS),
   env: z.array(reportName).max(MAX_CONFIG_ENV),
 });
-const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName) });
+const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName), off: z.array(reportName).optional(), unchecked: z.array(z.string()).optional(), uncheckedMore: z.number().int().min(1).optional() });
 const askedSpec = z.object({
   id: reportName,
   route: reportName,
   run: z.enum(['yes', 'not-chosen', 'excluded']),
   status: z.enum(['draft', 'approved']),
   viewports: z.array(z.number()).max(MAX_RUN_SCREENS).optional(),
+  colorSchemes: z.array(z.enum(['light', 'dark'])).max(2).optional(),
   flows: z.array(z.object({ id: reportName, steps: z.array(z.string()).max(MAX_ASKED_STEPS), expect: z.string().optional() })).max(MAX_ASKED_FLOWS),
   invariants: z.array(z.string()).max(MAX_ASKED_INVARIANTS),
   ignores: z.array(z.object({ check: reportName, pattern: z.string(), reason: z.string().optional() })).max(MAX_ASKED_IGNORES),
@@ -77,6 +79,10 @@ const source = z.enum([
   'perf',
   'security',
   'layout',
+  'content',
+  'page-basics',
+  'outside-links',
+  'keyboard',
   'flow',
   'page',
 ]);
@@ -112,6 +118,7 @@ const finding = z.object({
   url: z.string(),
   urls: z.array(z.string()).max(20).optional(),
   viewports: z.array(z.number()),
+  colorSchemes: z.array(z.literal('dark')).length(1).optional(),
   message: z.string(),
   selector: z.string().optional(),
   request: requestRef.optional(),
@@ -137,6 +144,8 @@ const pageResult = z.object({
   status: z.number().nullable(),
   durationMs: z.number(),
   metrics: z.record(z.string(), z.number().nullable()),
+  redirect: z.object({ to: reportName, expected: z.boolean() }).optional(),
+  colorScheme: z.literal('dark').optional(),
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),
@@ -190,6 +199,7 @@ const judgment = z.object({
   verdict: z.enum(['pass', 'fail', 'unsure', 'skipped-budget']),
   reason: z.string(),
   evidence,
+  instruction: z.string().optional(),
 });
 const judgeInput = z.object({
   specId: reportName,
@@ -234,6 +244,7 @@ export const ReportSchema = z.object({
     baseURL: z.string(),
     devServer: z.boolean(),
     changed: z.object({ base: z.string() }).optional(),
+    ci: z.object({ ai: z.enum(['off', 'on', 'no-key']) }).optional(),
     judge: z.enum(['off', 'advisory']),
     safety: z.object({ skippedPaths: z.array(reportName).max(50), more: z.number().int().min(0) }).optional(),
     crawlAuth: z.string().optional(),
@@ -273,9 +284,28 @@ export const ReportSchema = z.object({
     costUsd: z.number(),
     budgetExhausted: z.boolean(),
     draftFailures: z.object({ specs: z.number(), findings: z.number(), journeys: z.number() }).optional(),
+    routesChecked: z.number().int().min(0).optional(),
+    routesTried: z.number().int().min(0).optional(),
   }),
   pages: z.array(pageResult),
   findings: z.array(finding),
+  siteWide: z
+    .array(
+      z.object({
+        groupKeys: z.array(reportName),
+        title: z.string(),
+        source,
+        severity,
+        gating: z.boolean(),
+        pages: z.number().int().min(1),
+        findings: z.number().int().min(1),
+        routes: z.array(reportName),
+        moreRoutes: z.number().int().min(0),
+        kind: z.enum(['every-page', 'server']),
+        owner: z.enum(['hosting', 'shared-layout', 'third-party', 'unknown']),
+      }),
+    )
+    .optional(),
   flows: z.array(flowResult),
   judgments: z.array(judgment),
   judgeInputs: z.array(judgeInput).optional(),
@@ -295,6 +325,8 @@ export const ReportSchema = z.object({
       pageAnswers: z.array(storedReviewPageAnswerSchema).optional(),
       known: z.array(storedReviewKnownSchema).optional(),
       summary: z.array(storedReviewSummarySchema).optional(),
+      instructions: z.array(storedReviewInstructionSchema).optional(),
+      ideas: z.array(storedReviewIdeaSchema).optional(),
     })
     .optional(),
   reviewStatus: z.object({ state: z.literal('not-run'), reason: z.enum(['unattended', 'declined']), recordedAt: z.string() }).optional(),

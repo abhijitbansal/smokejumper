@@ -65,9 +65,11 @@ export function normalizeMessage(text: string): string {
  */
 const identityOf = (source: FindingSource, target: string): string => (source === 'security' ? target : normalizeTarget(target));
 
-export function fingerprint(source: FindingSource, route: string, target: string): string {
+export function fingerprint(source: FindingSource, route: string, target: string, colorScheme?: 'dark'): string {
+  // a finding seen only in dark has a fingerprint of its own (D572); every other one is as it was
+  const scheme = colorScheme === undefined ? '' : `\u0000${colorScheme}`;
   return createHash('sha256')
-    .update(`${source}\u0000${route}\u0000${identityOf(source, target)}`)
+    .update(`${source}\u0000${route}\u0000${identityOf(source, target)}${scheme}`)
     .digest('hex');
 }
 
@@ -223,7 +225,7 @@ function selectorShape(selector: string): string | null {
 }
 
 /**
- * The target part of an a11y finding's groupKey: what one fix repairs, not which element shows it (D433). A contrast fault
+ * The target part of the groupKey of an a11y or a keyboard finding: what one fix repairs, not which element shows it (D433, D630). A contrast fault
  * is its colour pair; any other is the shape of its selector, and the whole target where the shape would tell nothing. It
  * never feeds a fingerprint.
  */

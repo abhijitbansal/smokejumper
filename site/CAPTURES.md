@@ -16,7 +16,7 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 
 | id | ratio (w/h) | what it must show |
 | --- | --- | --- |
-| `report-overview` | 1.6 | The Overview tab of a failing run of the fixture shop: the verdict line, the line that names the file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored), the first fixes. |
+| `report-overview` | 1.6 | The Overview tab of a failing run of the fixture shop: the verdict line with how much was checked, the file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored), the site-wide group, the first fixes. |
 | `report-routes` | 1.6 | The Routes tab: a route with the result at each of the four screen sizes (375, 768, 1536, 1728) and a thumbnail. |
 | `report-perf` | 1.6 | The Performance tab of a run that has a previous run: slow loads over 5 s and over 10 s, and the change since the previous run. |
 | `report-a11y` | 1.6 | The Findings tab filtered to Accessibility, with one finding open: importance, element, HTML, the axe help link, the four picture folds and the Ignore button. The accessibility gate is off, so it sits under Should fix. |

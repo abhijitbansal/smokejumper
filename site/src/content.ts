@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.6.0',
+  version: '0.7.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -47,7 +47,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.6.0',
+  kicker: 'smokejumper 0.7.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -96,7 +96,7 @@ export const gate = {
   id: 'gate',
   kicker: 'The deterministic core',
   title: { a: 'No model in the ', em: 'verdict', b: '.' } satisfies Head,
-  body: 'smokejumper uses a model only for cache misses and advisory judgments, and never to decide pass or fail. These are the code checks it runs on every page.',
+  body: 'smokejumper uses a model only for cache misses and advisory judgments, and never to decide pass or fail. These nine code checks look at every page; four more, below, only advise.',
   columns: { check: 'Check', finds: 'What it finds', gates: 'Fails the build' },
   checks: [
     { id: 'overflow', finds: 'Content cut off or scrolling sideways at one of the widths', gates: 'yes', kind: 'gate' },
@@ -126,11 +126,19 @@ export const gate = {
       body: 'It maps a git diff to the pages it touches and runs only those.',
       command: 'npx smokejumper run --changed --base origin/main',
     },
+    {
+      title: 'On every pull request',
+      body: 'New in 0.7: one command writes the GitHub workflow. The result comes as one comment, and AI is off unless you turn it on.',
+      command: 'npx smokejumper init --ci',
+    },
   ],
   facts: [
     { title: 'Made for agents', body: 'A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read report.json, fix and rerun. Nothing prompts.' },
     { title: 'Evidence, redacted', body: 'report.html links each finding to its screenshot, trace and requests. Known secret shapes are masked.' },
     { title: 'Works behind a login', body: 'auth from-chrome copies the sign-in of your running Chrome; auth login opens a window instead.' },
+    { title: 'Four more that advise', body: 'New in 0.7: content (text such as undefined), page-basics (a missing title or description), outside-links (dead links to other sites) and keyboard. Any check can be switched off.' },
+    { title: 'Redirects you expect', body: 'New in 0.7: redirectsTo in a spec says where a page should send a visitor. A page that lands elsewhere fails.' },
+    { title: 'Light and dark', body: 'New in 0.7: colorSchemes: [light, dark] in the config checks dark mode too, at the smallest and the largest screen.' },
   ],
 } as const;
 
@@ -155,7 +163,7 @@ export const review = {
     },
     {
       title: 'Screenshots, judged',
-      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named.',
+      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named. Your own wishes, in plain words (review.instructions), are judged too.',
       aside: 'The report says whether the review ran and what it covered.',
     },
   ],
@@ -188,7 +196,7 @@ export const report = {
   categoriesLabel: 'Sorted into',
   categories: ['Accessibility', 'Layout', 'Errors', 'Network', 'Links', 'Performance', 'Security', 'Could not be checked'],
   cards: [
-    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
+    { capture: 'report-overview', title: 'Overview', body: 'The verdict and how much was checked, then site-wide causes, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
     { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
@@ -427,26 +435,26 @@ export const slash = {
 
 /*
  * The score is the settled one of two independent reviewers, on nine public sites that need no sign-in. Five more
- * sites were judged for truth only. The sites are named as tested, never with a list of their faults: named examples
+ * sites were judged for truth only, and are told by kind. The nine are named as tested, never with a list of their faults: named examples
  * come only from the shops and demo apps that are made for testing.
  */
 export const tested = {
   id: 'tested',
   kicker: 'Tested on real sites',
-  title: { a: 'Judged on thirteen ', em: 'public', b: ' sites.' } satisfies Head,
+  title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
   body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, what got worse, and the results as they came out.',
-  sameLabel: 'The same nine sites, 0.5.0 and then 0.6.0',
+  sameLabel: 'The same nine sites, 0.6.0 and then 0.7.0',
   same: [
-    { from: '65', to: '57', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got worse.' },
-    { from: '60', to: '67', body: 'of 100 suggestions of the AI review were useful. It makes fewer of them: about 415 now, 555 before. On sites it had never seen, 45 of 100 were real.' },
+    { from: '56', to: '72', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got better.' },
+    { from: '68', to: '57', body: 'of 100 suggestions of the AI review were useful. This got worse: it makes about 620 of them now, 415 before, and many are small. On sites it had never seen, half were real.' },
   ],
-  roundsLabel: 'The results of 0.6.0',
+  roundsLabel: 'The results of 0.7.0',
   rounds: [
     {
       version: 'Nine sites we improved it on',
-      score: '71',
+      score: '74',
       of: '100',
-      note: 'The overall score. In the same sitting 0.5.0 had 72, and a test over the sites shows no difference. When a repeated fault counts once, it is 64.6 and 64.3. It flatters the tool, because we fixed what we found on these sites.',
+      note: 'The overall score, 74.3 before rounding. In the same sitting 0.6.0 had 72.5, and a test over the sites shows no difference. When a repeated fault counts once, it is 67.6 and 65.7. It flatters the tool, because we fixed what we found on these sites.',
       sites: [
         'react.dev',
         'fluent2.microsoft.design',
@@ -460,18 +468,18 @@ export const tested = {
       ],
     },
     {
-      version: 'Four sites it had never seen',
-      score: '11',
-      of: '18',
-      note: '“Must fix” rows that were real; the second reviewer said 12. They are 7 or 8 different faults, one of them listed five times. 2 rows were true but trivial and 4 were false: hidden logo text called clipped, and a rate limit called a broken link.',
-      sites: ['a site with a published fault list', 'a public service', 'the documentation of a framework', 'a practice shop'],
+      version: 'Five sites it had never seen',
+      score: '5',
+      of: '342',
+      note: 'rows that were false; the second reviewer said 7. No “Must fix” row was among them, but of those 16 rows one reviewer called only 2 real and the other 11: nine are one fault, icons asked for more than once. The rest were true but trivial.',
+      sites: ['a page with a published fault list', 'a large company', 'a public service', 'the documentation of a framework', 'a demo shop'],
     },
   ],
   foundLabel: 'What it found',
   found: [
     { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
     { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
-    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named more than half of them.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named about seven in ten of them.' },
   ],
   howLabel: 'How we judged',
   how: [
@@ -480,7 +488,7 @@ export const tested = {
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, at most 12 crawled pages each, and one of the new sites has a single page. The two versions were crawled on different days. The reviewers were Claude models, not people, and gave 74 and 69. We picked the sites. Setting up the AI review earned 0 of its 10 points and met more obstacles than before. The new summary on top of the report said things the report does not bear out on six or seven of the nine sites, and left out a failing problem on three. A fifth new site turned the browser away on its first page and has no score; the tool wrongly reported that as a broken page. One of the four asked for fewer requests, so only its crawl was judged. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each. The two versions were crawled on different days. The reviewers were Claude models, not people, and gave 74.8 and 73.8. We picked the sites. Setting up the AI review earned 0 of its 10 points, as before. The reports are longer than before, and the first item is less often the right one to fix first. The summary on top of the report said things the report does not bear out on two of the nine sites for one reviewer and on six for the other. At the demo shop the shop itself never loaded, so only the bar around it was judged. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */
@@ -649,8 +657,8 @@ export const captures: Record<CaptureId, Capture> = {
   'report-overview': {
     id: 'report-overview',
     ratio: 1.6,
-    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes, each with the element and the amount: a table 541 px past the edge at 375 px on /compare, and a product card with 53 px cut off on /products.',
-    shows: 'The Overview tab of a failing run of the fixture shop: the verdict, the line that names the file to send, the four-level legend, the first fixes.',
+    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the button that opens the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored), how much was checked (46 of 46 pages, no specs), the folded group of 8 site-wide and platform problems, and the first fixes: a missing picture seen on 5 routes, and a table 541 px past the edge at 375 px on /compare.',
+    shows: 'The Overview tab of a failing run of the fixture shop: the verdict and how much was checked, the file to send, the four-level legend, the site-wide group, the first fixes.',
     src: './captures/report-overview.png',
   },
   'report-routes': {

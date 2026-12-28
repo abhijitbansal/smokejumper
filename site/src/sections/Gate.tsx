@@ -7,7 +7,7 @@ import { useReveals, useScroll } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
 /*
- * The gate. Pinned 300svh: the eight checks are ticked off one by one as you scroll.
+ * The gate. Pinned 300svh: the checks are ticked off one by one as you scroll.
  *  0.08-0.90  the checks light in order; the rail fills
  */
 const SPAN: [number, number] = [0.08, 0.9];

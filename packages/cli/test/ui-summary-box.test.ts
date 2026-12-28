@@ -89,6 +89,8 @@ describe('renderSummaryBox', () => {
     expect(renderSummaryBox({ report: failing(), reportPath: '/r/report.html' }, STYLE_60)).toEqual([
       '╭──────────────────────────────────────────────────────────╮',
       '│ FAIL  exit 1                                             │',
+      '│ Gate: 3 of 3 pages checked, 1 user journey,              │',
+      '│   judge on (advisory)                                    │',
       '│ 3 routes at 1 screen size = 3 checks                     │',
       '│   plus 1 user journey (1 failed)                         │',
       '│ Must fix 4   Should fix 2   1 suppressed, 1 baseline     │',
@@ -107,6 +109,21 @@ describe('renderSummaryBox', () => {
       '│ open /r/report.html                                      │',
       '╰──────────────────────────────────────────────────────────╯',
       'report: /r/report.html',
+    ]);
+  });
+
+  it('says how strong the gate was in as many rows as it needs, before the screen-size visits, and cuts none of it', () => {
+    const base = failing();
+    const report: Report = { ...base, run: { ...base.run, mode: 'crawl', asked: { specs: [], more: 0 } }, summary: { ...base.summary, draftFailures: { specs: 1, findings: 12, journeys: 0 } } };
+
+    const said = rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60));
+    const gate = said.slice(1, said.findIndex((row) => row.startsWith('3 routes')));
+
+    expect(gate).toEqual([
+      'Gate: 3 of 3 pages checked,',
+      '  no specs (only the built-in checks gate),',
+      '  1 user journey, judge on (advisory),',
+      '  draft specs would fail the run (12 findings)',
     ]);
   });
 
@@ -157,7 +174,7 @@ describe('renderSummaryBox', () => {
         'INCOMPLETE: 1 page pass skipped for the time budget',
         '1 flow passed only on a retry (flaky)',
       ]);
-      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(4, 7)).toEqual(plain);
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(6, 9)).toEqual(plain);
     });
 
     it('has no INCOMPLETE line for a run that exited 1 (control: the same pages)', () => {

@@ -1,4 +1,4 @@
-import { A11Y_KEYS, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, SECURITY_KEYS, TOP_KEYS } from './config';
+import { checkKeys, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, TOP_KEYS, type ConfigCheckId } from './config';
 import { DEFAULT_PERF } from './perf';
 import { DEFAULT_VIEWPORTS } from './screens';
 import { SECURITY_RULES, type SecurityRuleId } from './security';
@@ -44,6 +44,9 @@ const perfThreshold = (key: keyof typeof DEFAULT_PERF, doc: string): ConfigRow =
 
 const securityRule = (rule: SecurityRuleId, doc: string): ConfigRow => row(`checks.security.rules.${rule}`, 'value', 'same', doc, { default: true });
 
+/** The switch of one check: `checks.<id>.enabled`. */
+const checkSwitch = (id: ConfigCheckId, doc: string): ConfigRow => row(`checks.${id}.enabled`, 'value', 'same', doc, { default: true });
+
 /**
  * One row for every setting a config accepts, in file order (the order of `TOP_KEYS` and `NESTED_KEYS`): the template of `init`,
  * the config that a report stores and a test all read it. A test holds it to the key lists the loader checks a config with and
@@ -54,6 +57,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('framework', 'value', 'none', 'The framework of the app: it picks how a changed file maps to routes.', { default: 'generic' }),
   row('specsDir', 'path', 'none', 'The folder that holds the spec files.', { default: 'smokejumper/specs' }),
   row('viewports', 'value', 'same', 'The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.', { default: [...DEFAULT_VIEWPORTS] }),
+  row('colorSchemes', 'value', 'same', 'The schemes every page is checked in: light, dark or both. Beside light, dark runs at the end screens only.', { default: ['light'] }),
   row('exclude', 'value', 'count', 'Path globs that no command visits or checks.', { default: [] }),
   row('ignore', 'value', 'none', 'Findings to list as ignored, each with a check, a reason and a rule, route or match.', { default: [] }),
   row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, and an optional script that makes it.', {
@@ -95,7 +99,16 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('impact.global', 'value', 'none', 'Changed files that select every spec.', { default: [] }),
   row('capture.fullPage', 'value', 'same', 'Save a full-page screenshot with each page pass.', { default: true }),
   row('capture.hide', 'value', 'none', 'CSS selectors of boxes, such as a cookie notice, to leave out of the full-page pictures.', { default: [] }),
-  row('checks.security.enabled', 'value', 'same', 'Run the security check at all.', { default: true }),
+  checkSwitch('overflow', 'Run the overflow check: a page that scrolls sideways, and clipped text.'),
+  checkSwitch('duplicate-requests', 'Run the duplicate-requests check: the same request sent twice.'),
+  checkSwitch('console', 'Run the console check: console errors and uncaught exceptions.'),
+  checkSwitch('failed-requests', 'Run the failed-requests check: error statuses and network failures.'),
+  checkSwitch('a11y', 'Run the accessibility check (axe).'),
+  row('checks.a11y.gate', 'value', 'same', 'A critical or serious accessibility violation fails the run.', { default: false }),
+  checkSwitch('broken-links', 'Run the broken-links check: a link of a page that answers an error.'),
+  checkSwitch('vitals', 'Record the web vitals of each page.'),
+  checkSwitch('perf', 'Run the perf check: speed tips, slow loads and requests, and the budgets of a spec.'),
+  checkSwitch('security', 'Run the security check at all.'),
   securityRule('secret-in-url', 'A request URL that carries a secret.'),
   securityRule('secret-in-page', 'A secret in the page text or the console.'),
   securityRule('mixed-content', 'An https page that loads or posts to plain http.'),
@@ -103,7 +116,11 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   securityRule('missing-headers', 'A document response without a security header.'),
   securityRule('open-cors', 'An API that answers any origin, with credentials.'),
   securityRule('server-disclosure', 'A response header that names the server software.'),
-  row('checks.a11y.gate', 'value', 'same', 'A critical or serious accessibility violation fails the run.', { default: false }),
+  checkSwitch('layout', 'Run the layout check: covered, spilling and empty content.'),
+  checkSwitch('content', 'Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop.'),
+  checkSwitch('page-basics', 'Run the page-basics check: title, description, language, icon and link preview.'),
+  row('checks.outside-links.enabled', 'value', 'same', 'Check links to other sites. Unset: off for a local or private-network app; true turns it on.', { noDefault: true, example: true }),
+  checkSwitch('keyboard', 'Run the keyboard check: controls Tab cannot reach, focus that cannot be seen, focus traps.'),
   perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
   perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
   perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),
@@ -120,15 +137,19 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('perf.longRequests', 'value', 'count', 'Path globs of requests meant to be long, such as polling.', { default: [] }),
   row('lighthouse.enabled', 'value', 'same', 'Run Lighthouse on each route after the checks.', { default: false }),
   row('lighthouse.formFactor', 'value', 'same', 'The form factor of Lighthouse: mobile or desktop.', { default: 'mobile' }),
-  row('logs.keep', 'value', 'none', 'How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
+  row('review.instructions', 'value', 'none', 'Your own wishes for the AI review and the judge, in plain words (up to 10). No secrets: a model reads them.', { default: [] }),
+  row('logs.keep', 'value', 'none','How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
   row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: 4 }),
+  row('ci.checks', 'value', 'none', 'For run --ci: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on.', { default: 'all' }),
+  row('ci.scope', 'value', 'none', 'For run --ci: changed (the specs the pull request affects) or all.', { default: 'changed' }),
+  row('ci.ai', 'value', 'none', 'For run --ci: off, or on to let the model run journeys and judge, with your own key.', { default: 'off' }),
 ];
 
 /**
  * Every dotted path that takes a setting of its own, in file order, derived from the key lists the loader checks a config
- * with (`TOP_KEYS`, `NESTED_KEYS`, `SECURITY_KEYS`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
+ * with (`TOP_KEYS`, `NESTED_KEYS`, `checkKeys`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
  * with fixed keys (`auth`, `http.headers`, `http.credentials`, `model.pricing`) is one path; `checks.security.rules.<rule>` is
  * one path for each rule.
  */
@@ -138,8 +159,7 @@ export function configLeafPaths(): string[] {
     if (nested === undefined) return [top];
     return nested.flatMap((key) => {
       if (top !== 'checks') return [`${top}.${key}`];
-      if (key === 'a11y') return A11Y_KEYS.map((k) => `checks.a11y.${k}`);
-      return SECURITY_KEYS.flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.security.${k}`]));
+      return checkKeys(key as ConfigCheckId).flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.${key}.${k}`]));
     });
   });
 }

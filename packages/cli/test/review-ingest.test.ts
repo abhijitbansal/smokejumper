@@ -1,13 +1,14 @@
 import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
 import { textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { schemaWithoutInstructions } from './review-shared';
 import { RUN_ID, TWO_ROUTES, project, review } from './review-shared';
 import { heldReport } from './share-copy-helpers';
 
@@ -555,7 +556,7 @@ describe('review --ingest', () => {
     const { specUpdates, ...otherProperties } = properties;
     // the review part is the schema the answer is checked against; specUpdates is the one added property (D332)
     expect(specUpdates).toMatchObject({ type: 'array', maxItems: 200 });
-    expect({ ...rest, properties: otherProperties }).toEqual(reviewAnswerJsonSchema());
+    expect({ ...rest, properties: otherProperties }).toEqual(schemaWithoutInstructions());
   });
 
   it('accepts the report it wrote: a second review of the same run still builds the pack', async () => {

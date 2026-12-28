@@ -33,7 +33,7 @@ export function startPass(s: RunSession, pass: PassId): void {
 export function reportProgress(
   s: RunSession,
   pass: PassId,
-  outcome: { findings: Array<{ checkId: string }>; warnings: string[]; startedAt: number } | 'skipped',
+  outcome: { findings: Array<{ checkId: string }>; warnings: string[]; elapsedMs: number } | 'skipped',
 ): void {
   const { label } = pass;
   s.finished++;
@@ -50,7 +50,7 @@ export function reportProgress(
     else s.deps.log.debug(`${label}: ${w}`);
   }
   const count = outcome.findings.length;
-  const elapsed = Date.now() - outcome.startedAt;
+  const elapsed = outcome.elapsedMs;
   s.deps.log.info(`${counter} ${count} ${count === 1 ? 'finding' : 'findings'} ${(elapsed / 1000).toFixed(1)}s`);
   const passOutcome = outcome.findings.some((f) => f.checkId === 'page') ? 'not-loaded' : count > 0 ? 'findings' : 'ok';
   emit(s, { type: 'pass-end', ...pass, outcome: passOutcome, findings: count, durationMs: elapsed, finished, scheduled });
@@ -60,8 +60,9 @@ export function reportProgress(
  * The page of a pass in a progress line. A crawl visits `/p/1` and `/p/2` of one route `/p/:id`, so there it names the
  * path and query when they differ from the route; a run keeps the route. Redacted like every URL in the report (D178).
  */
-export function passLabel(s: RunSession, job: { route: string; url: string; width: number }): string {
-  if (s.plan.mode !== 'crawl') return `${job.route}@${job.width}`;
+export function passLabel(s: RunSession, job: { route: string; url: string; width: number; colorScheme?: 'dark' }): string {
+  const at = `@${job.width}${job.colorScheme ? ` ${job.colorScheme}` : ''}`;
+  if (s.plan.mode !== 'crawl') return `${job.route}${at}`;
   const url = new URL(job.url);
-  return `${redactText(url.pathname + url.search + (isHashPage(url) ? url.hash : ''))}@${job.width}`;
+  return `${redactText(url.pathname + url.search + (isHashPage(url) ? url.hash : ''))}${at}`;
 }

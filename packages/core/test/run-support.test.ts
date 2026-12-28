@@ -328,6 +328,48 @@ describe('baseline files', () => {
     });
   });
 
+  describe('entries of what the run did not look for (D621)', () => {
+    type Source = Finding['source'];
+    const entry = (source: Source, over: { colorSchemes?: Array<'dark'> } = {}) => ({ fingerprint: `f-${source}`, source, route: '/a', message: 'm', ...over });
+    const inDark = { colorSchemes: ['dark' as const] };
+    const passOf = (scheme: 'light' | 'dark') => ({
+      route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {},
+      ...(scheme === 'dark' ? { colorScheme: scheme } : {}),
+    });
+    /** What a run that visited `/a` leaves of a baseline with this one entry. */
+    const left = (e: ReturnType<typeof entry>, checks: string[], schemes: Array<'light' | 'dark'>, prune = false) => {
+      const existing = { version: 1 as const, createdAt: '2026-12-01T00:00:00.000Z', entries: [e] };
+      return carryOverEntries(existing, new Set(['/a']), prune, () => false, { run: { looked: { checks, rulesOff: [] } }, pages: schemes.map(passOf) });
+    };
+
+    it.each<[string, ReturnType<typeof entry>, string[], Array<'light' | 'dark'>]>([
+      ['a finding of a check that is switched off', entry('console'), ['overflow'], ['light']],
+      ['a dark-only finding in a run of light alone', entry('overflow', inDark), ['overflow'], ['light']],
+      ['a finding of light in a run of dark alone', entry('overflow'), ['overflow'], ['dark']],
+      ['a finding of a flow in a run of dark alone', entry('flow'), [], ['dark']],
+    ])('keeps %s, with and without prune', (_name, e, checks, schemes) => {
+      expect([left(e, checks, schemes), left(e, checks, schemes, true)]).toEqual([{ kept: [e], pruned: 0 }, { kept: [e], pruned: 0 }]);
+    });
+
+    it.each<[string, ReturnType<typeof entry>, string[], Array<'light' | 'dark'>]>([
+      ['a finding of a check that ran', entry('console'), ['console'], ['light']],
+      ['a dark-only finding in a run that checked dark', entry('overflow', inDark), ['overflow'], ['light', 'dark']],
+      ['a finding of light in a run that checked light', entry('overflow'), ['overflow'], ['light', 'dark']],
+      ['a finding of a flow, which is no check', entry('flow'), [], ['light']],
+    ])('drops %s when it is gone', (_name, e, checks, schemes) => {
+      expect(left(e, checks, schemes)).toEqual({ kept: [], pruned: 0 });
+    });
+
+    it('records that a finding is of dark alone, and nothing new for any other', async () => {
+      const dir = await makeTempDir('sj-base-');
+      const written = await writeBaseline(join(dir, 'b.json'), [{ ...finding('aaa', '/a'), ...inDark }, finding('bbb', '/a')]);
+      expect(written.entries).toEqual([
+        { fingerprint: 'aaa', source: 'overflow', route: '/a', message: 'm aaa', colorSchemes: ['dark'] },
+        { fingerprint: 'bbb', source: 'overflow', route: '/a', message: 'm bbb' },
+      ]);
+    });
+  });
+
   it('rejects a file that is not a baseline', async () => {
     const dir = await makeTempDir('sj-base-');
     const file = join(dir, 'b.json');

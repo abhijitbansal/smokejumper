@@ -56,8 +56,9 @@ export async function latestRun(cwd: string, runsDir = '.smokejumper/runs'): Pro
   return { id, dir, report: JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) };
 }
 
-export const page = (body: string, head = ''): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test</title>${head}</head><body><main><h1>Test page</h1>${body}</main></body></html>`;
+/** Pages of one site that a test loads together need titles of their own: `page-basics` reports a title that routes share. */
+export const page = (body: string, head = '', title = 'Test'): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${head}</head><body><main><h1>Test page</h1>${body}</main></body></html>`;
 
 export const CLEAN_PAGE = page('<p>Nothing wrong here.</p>');
 export const BUGGY_PAGE = page(

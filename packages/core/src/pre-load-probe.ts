@@ -16,8 +16,8 @@ export type PreLoadRefusal =
   | { kind: 'stopped'; at: string }
   /** the first redirect that leaves the origin; `landed` is its URL, never requested */
   | { kind: 'left-origin'; landed: string }
-  /** more than 5 same-origin redirects, a timeout or a network error: the end of the chain was not seen */
-  | { kind: 'unseen' };
+  /** more than 5 same-origin redirects, a timeout or a network error (`error`): the end of the chain was not seen */
+  | { kind: 'unseen'; error?: string };
 
 /**
  * The hops a pass that carries credentials never asks: a logout or delete address (`destructiveRoute`) and a hash whose
@@ -41,6 +41,9 @@ export const refusedAtDestructive = (at: string): string => {
 export const REFUSED_CHAIN_UNSEEN =
   'its redirect chain could not be followed to its end, and a run that carries a saved sign-in, http.headers or http.credentials never loads a page it cannot see the end of';
 
+/** A chain of too many redirects cannot be followed; any other error is a connection that broke, and the message names it. */
+const unseenMessage = (error: string | undefined): string => (error === undefined || error.startsWith('too many redirects') ? REFUSED_CHAIN_UNSEEN : `${REFUSED_CHAIN_UNSEEN} (${error})`);
+
 /**
  * Asks `url` with the credentials the page would carry (`storageState`, `http`) and follows its redirects by hand. Undefined
  * when the chain ended on a page on the same origin and no hop was one `skip` names; else the reason to load nothing. The
@@ -59,7 +62,8 @@ export async function refuseBeforeLoad(
     const status = await createLinkStatusCache(api, { skip: options.skip, ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) }).check(url);
     if (status.skipped && status.finalUrl !== undefined) return { kind: 'stopped', at: status.finalUrl };
     if (status.leftOrigin === true && status.finalUrl !== undefined) return { kind: 'left-origin', landed: status.finalUrl };
-    return status.status === null ? { kind: 'unseen' } : undefined;
+    if (status.status !== null) return undefined;
+    return { kind: 'unseen', ...(status.error === undefined ? {} : { error: status.error }) };
   } finally {
     await api.dispose();
   }
@@ -86,7 +90,7 @@ export async function refuseGuardedLoad(
   });
   if (refusal === undefined) return undefined;
   if (refusal.kind === 'left-origin') return { kind: 'redirected-offsite', landed: refusal.landed };
-  return refusal.kind === 'stopped' ? stoppedRefusal(new URL(refusal.at)) : { kind: 'unreachable', message: REFUSED_CHAIN_UNSEEN };
+  return refusal.kind === 'stopped' ? stoppedRefusal(new URL(refusal.at)) : { kind: 'unreachable', message: unseenMessage(refusal.error) };
 }
 
 /** A hop that only its query stopped is no logout or delete path: it goes on no path list (D438), and no value of it is named. */

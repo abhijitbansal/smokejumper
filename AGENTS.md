@@ -1,6 +1,6 @@
 # smokejumper: rules for every agent session
 
-smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Action is planned and not yet released). It crawls or spec-runs an app, gates on code checks, uses a model only for cache misses and advisory judgments, and selects specs from the diff. Product spec: `docs/PLAN.md`. Design and interfaces: `docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md`. Plan: `docs/superpowers/plans/2026-12-03-smokejumper-v0.1.md` (its commit-trailer instruction is superseded by Commits below and D170: no trailer). Every judgment call is in `docs/DECISIONS.md` (binding; read it first).
+smokejumper is a QA agent for web apps (CLI, Claude Code skill and GitHub Action). It crawls or spec-runs an app, gates on code checks, uses a model only for cache misses and advisory judgments, and selects specs from the diff. Product spec: `docs/PLAN.md`. Design and interfaces: `docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md`. Plan: `docs/superpowers/plans/2026-12-03-smokejumper-v0.1.md` (its commit-trailer instruction is superseded by Commits below and D170: no trailer). Every judgment call is in `docs/DECISIONS.md` (binding; read it first).
 
 ## Package graph (D14)
 - `@smokejumper/spec` (spec parser, config) <- `core` (runner, findings, report schema) <- `checks`.
@@ -25,8 +25,9 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - `eval` scores `perf` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: perf` items of its manifest; a perf finding need not gate to count.
 - `eval` scores `security` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: security` items of its manifest; a security finding never gates.
 - `eval` scores `layout` in its own section, on both fixtures: recall 100 percent and 0 false positives against the `check: layout` items of their manifests; a layout finding never gates.
-- **A release is scored with `bench/`, and nobody writes a new rubric (D525).** `bench/README.md` has the steps, `bench/PROTOCOL.md` the rules, fixed before the first crawl. Site names, faults of real sites, lists and labels stay in the private folder outside this repository (D450).
+- **A release is scored with `bench/`: rubric 1 is the headline, rubric 2 stands beside it, and nobody writes a third (D525, D554).** `bench/README.md` has the steps, `bench/PROTOCOL.md` the rules, fixed before the first crawl. Site names, faults of real sites, lists and labels stay in the private folder outside this repository (D450).
 - **CI runs only what a pull request needs, and everything when in doubt (D524).** `scripts/ci-plan.ts` picks the jobs, `verify` is the one required check, a pull request into another branch than `main` runs everything, and `main` runs the tests and the `eval` on both Node versions: after a merge, look at that run, and fix a failure there at once. Never add a retry, a longer limit or `continue-on-error` to get a green run. A new job goes into the `needs` of `verify`. No test is removed before the owner has said yes to a list that names the other test which catches the same fault.
+- **One release, one branch (owner, 2026-12-27).** A plan has one branch from `main` (`feat/v<version>`) and one pull request. Each session or part branches from it (`step/v<version>-<N>`, never pushed) and merges back into it by itself. Only the owner merges into `main`.
 - Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. At most five browser-heavy commands at a time.
 
 ## Commands

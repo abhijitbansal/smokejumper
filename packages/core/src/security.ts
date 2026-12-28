@@ -6,6 +6,12 @@ export interface SecurityContext {
   readonly rules: SecurityRuleSwitches;
 }
 
+/** A response header as a finding keeps it: the value only where it holds nothing of a visitor. */
+export interface HeaderEvidence {
+  name: string;
+  value?: string;
+}
+
 /** The `details` of a finding with `source: 'security'`. */
 export interface SecurityFindingDetails {
   ruleId: SecurityRuleId;
@@ -15,5 +21,7 @@ export interface SecurityFindingDetails {
   kind?: SecretKind;
   /** `cookie-flags`: the flags the cookie lacks, of `Secure`, `HttpOnly`, `SameSite`. */
   missing?: string[];
+  /** `missing-headers`: the headers the document response did send (D564). */
+  headers?: HeaderEvidence[];
   devServer: boolean;
 }

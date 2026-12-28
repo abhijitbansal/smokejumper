@@ -129,10 +129,10 @@ auth:
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse`, `logs` and `ci`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, colorSchemes, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, review, logs, runsDir, runIdHost, concurrency, ci
 error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.yaml: missing required config key "baseURL"
@@ -163,6 +163,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | (number, name or screen)[] | `['phone', 'tablet', 'windows-16', 'macbook-16']` | `run`, `crawl`, `baseline` |
+| `colorSchemes` | `('light' \| 'dark')[]` | `['light']` | `run`, `crawl`, `baseline`: check in dark mode too (see [`colorSchemes`](#colorschemes)) |
 | `exclude` | string[] | `[]` | `run`, `crawl`, `baseline`, `plan`, `impact`, `routes`: pages to leave out (see [`exclude`](#exclude)) |
 | `ignore` | `{ check, rule?, route?, match?, reason }[]` | `[]` | `run`, `crawl`, `baseline`: findings that are reported but never fail a run (see [`ignore`](#ignore)) |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
@@ -191,8 +192,9 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.<check>.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: `false` leaves the check out of the run (see [`checks`](#checks)) |
 | `checks.a11y.gate` | boolean | `false` | `run`, `crawl`, `baseline`: a critical or serious accessibility violation fails the run (see [`checks`](#checks)) |
-| `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
+| `checks.outside-links.enabled` | boolean | unset | `run`, `crawl`, `baseline`: `true` runs `outside-links` for an app on this machine or a private network too (see [`checks.outside-links`](#checksoutside-links)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
 | `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this. A right-sized file must also save at least 100 KB by estimate, so a value under about 100 changes nothing |
@@ -210,10 +212,14 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
+| `review.instructions` | a text or a list of at most 10 texts, each at most 300 characters | `[]` | the AI review (`review`) and the judge (`run`, `crawl`): your own wishes, in plain words, for every page (see [`review`](#review)) |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
 | `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
+| `ci.checks` | `'all'` or a list of check ids | `'all'` | `run --ci` (see [`ci`](#ci)) |
+| `ci.scope` | `'changed' \| 'all'` | `'changed'` | `run --ci` |
+| `ci.ai` | `'off' \| 'on'` | `'off'` | `run --ci` |
 
 ### `baseURL`
 
@@ -258,6 +264,22 @@ These are the sizes of the whole screen, not of a browser window with its toolba
 - Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
 - **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two different entries of one width are refused (the same width or name written twice counts once). A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
 - Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
+
+### `colorSchemes`
+
+The colour schemes every page is checked in: `[light]` (the default), `[dark]` or `[light, dark]`, each at most once. A spec may write its own [`colorSchemes`](specs.md#colorschemes); a crawl uses the config's.
+
+```yaml
+colorSchemes: [light, dark]
+```
+
+- A dark pass loads the page with the browser's `prefers-color-scheme` set to `dark`. **A site that switches its theme only by a class or by `localStorage`, without reading that preference, is not reached:** it shows its light theme again.
+- With `dark` beside `light`, the dark passes run at the narrowest and the widest screen of a page only, so a page with four screens gets two passes more. They run every check but those that measure time (`vitals`, `perf` and its budgets). Flows run in light.
+- With `[dark]` alone, every screen is checked in dark, measured and with flows, as light is by default.
+- A fault seen in both schemes is one finding. One that only dark passes saw says `(dark only)`, lists `colorSchemes: ['dark']` in `report.json` and has a fingerprint of its own, so it needs its own baseline entry. Baselines of light runs stay as they are.
+- A baseline recorded with `[dark]` alone also covers the same fault in light, once light is checked. **The other way round it does not:** a baseline recorded with light covers no finding that says `(dark only)`, so after a change to `[dark]` alone a fault that both schemes show is new until you record a baseline again.
+- `compare` reads a scheme that a run did not check as not looked at, so turning `dark` off never reads as fixing its findings. A fault of dark from a run that did not check light is the same problem as that fault in light in the other run: still there, neither fixed nor new.
+- `smokejumper review` shows a reader the light pictures and page text of a page checked in both, and the dark ones, which its pack says are dark, of a page checked in dark alone.
 
 ### `exclude`
 
@@ -305,8 +327,8 @@ ignore:
 
 | Field | Matches |
 | --- | --- |
-| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `flow` |
-| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout` |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `content`, `page-basics`, `outside-links`, `keyboard`, `flow` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout`, a rule of `content` or of `page-basics`, `dead-link` of `outside-links`, a rule of `keyboard` |
 | `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
 | `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
 | `reason` | required: why, in one line of up to 200 characters |
@@ -468,7 +490,18 @@ The boxes are hidden in those pictures only. The first-screen screenshot, the pa
 
 ### `checks`
 
-Switches for the `a11y` and `security` checks.
+One switch for every check, and the settings of the `a11y`, `security` and `outside-links` checks.
+
+```yaml
+checks:
+  layout:
+    enabled: false
+```
+
+- The checks are `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `content`, `page-basics`, `outside-links` and `keyboard`. Each is on by default; `outside-links` is off for some runs ([below](#checksoutside-links)).
+- A check that is off does not run. The report names it (`run.looked.off`, and "Checks switched off" in `report.html`), and a comparison with an earlier run says that what it found there was not looked for, never that it is fixed.
+- When every check that can fail a run is off (`overflow`, `duplicate-requests`, `console`, `failed-requests`, `broken-links`, `perf`, and `a11y` with `gate: true`), the run says so in one warning. A page that does not load or is redirected, and a journey, can still fail it.
+- To quiet one finding and keep looking, use [`ignore`](#ignore) or a spec's `checks.<check>` instead.
 
 #### `checks.a11y`
 
@@ -483,6 +516,19 @@ checks:
 - `gate` (boolean, default `false`): `true` makes a critical or serious violation "Must fix": the run exits 1. A draft spec's violations never gate, and neither do accepted (baseline) or ignored ones. A crawl of a site with no config uses the default.
 - To ignore a violation on one route, use that spec's [`checks.a11y.ignore`](specs.md#a11yignore-axe-rule-ids). The spec file holds that list; this config does not take it.
 - Comparing a run with an earlier one, a violation that failed the run then and is only reported now is still there, not fixed.
+
+#### `checks.outside-links`
+
+The [`outside-links`](checks.md#outside-links) check asks whether the links to other sites still answer. Left unset, it is off when the app under test is on this machine or a private network.
+
+```yaml
+checks:
+  outside-links:
+    enabled: true
+```
+
+- `enabled` (boolean, no default): `true` runs the check for an app on this machine or a private network too; `false` removes it from every run.
+- In a run that signs in or sends configured HTTP access ([`auth`](#auth-sign-in-states), [`http`](#http)) the check is off whatever this says.
 
 #### `checks.security`
 
@@ -502,8 +548,8 @@ checks:
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "checks.perf"; accepted keys: security, a11y
-error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
+error: /app/smokejumper.config.yaml: unknown config key "checks.perfs"; accepted keys: overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout, content, page-basics, outside-links, keyboard
+error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: enabled, gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rule"; accepted keys: enabled, rules
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```
@@ -546,6 +592,19 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 
 `lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
 
+### `review`
+
+`review.instructions` is your own prompt for the AI review and the judge: one text, or a list of at most 10, each at most 300 characters, in plain words.
+
+```yaml
+review:
+  instructions:
+    - Prices always show the currency
+    - Never address the reader informally
+```
+
+These hold for every page; a spec's [`review`](specs.md#review) key holds for its page. The review pack, its picture jobs and the judge give each one a short id (`c1`, `c2` for these; `s1`, `s2` for the specs'). A finding that rests on one names it, and the report shows your words beside the finding. Every instruction is listed with what came of it: holds, broken, could not be judged, or not checked. So an instruction that nobody looked at is never read as passed. No instruction ever fails a run. A model reads these words, so write no secret in them; what looks like a secret is masked before it is sent or stored. Without an AI review or a model (`--no-model`) they are not used. More: [review.md](review.md#your-own-instructions).
+
 ### `logs`
 
 `logs.keep` (a whole number from 0 to 10000, default `200`) is how many run-log files stay in the log folder after a command ends: the oldest beyond it are removed, and only files that are run logs of this tool and were last written more than an hour ago (see [The run log](cli.md#the-run-log)). That folder is `~/.smokejumper/logs`, shared by every project of the user, and this key belongs to one project, so when projects differ the smallest value that runs wins: a command with `keep: 20` prunes the folder down to 20 files, whatever another project says. `0` only stops the command that reads it from writing a log (nothing is made and nothing is removed); it does not delete the logs that exist. The command reads the key once it has loaded the config, so a command that exits 2 before that (a bad `--run-id`, a crawl URL, `--viewports` or `--max-pages` that is refused, a config that cannot be loaded) still writes a log of its error, as it does with no config. A crawl of a URL that is not the project's `baseURL` uses the default 200. Any other key under `logs` (a `logs.dir`, for one) is an error that lists `keep`: the folder moves with the environment variable `SMOKEJUMPER_LOG_DIR`, never with the config.
@@ -564,6 +623,29 @@ Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>
 
 How many page passes run at once, all in one browser: an integer from 1 to 16. The default is the machine's available parallelism, clamped to 2..8.
 
+### `ci`
+
+What a pull request is checked for. Only `run --ci` reads this block: a `run` without the flag ignores it. The [GitHub Action](action.md) and the workflow that `init --ci` writes run `run --ci`.
+
+```yaml
+ci:
+  checks: all     # all, or a list such as [console, failed-requests, overflow]
+  scope: changed  # changed: only the specs the pull request affects; all: every spec
+  ai: off         # off: no model call; on: the model runs journeys and judges, with your own key
+```
+
+Without the block the values above apply.
+
+| Key | What it does | Flag that wins over it |
+| --- | --- | --- |
+| `checks` | The checks a CI run runs. A list only narrows: a check that `checks.<id>.enabled: false` switches off stays off. The ids are those of [`checks`](#checks) | `--checks <all\|id,id>` |
+| `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so | `--scope <changed\|all>`, `--changed` |
+| `ai` | `off` calls no model: a flow replays from the action cache and the rules, and one that needs a model leaves the run incomplete (exit 3). `on` lets the model resolve flow steps and judge, within `budget` | `--ai <off\|on>`, `--no-model`, `--no-judge` |
+
+With `ai: on` the key is read from the variable that `model.apiKeyEnv` names (`SMOKEJUMPER_API_KEY`). Keep it in a CI secret, never in the config. **With no key set, the run does not fail for it:** a warning says that no model was called, and flows that need one are listed as not run instead of making the run incomplete. So a pull request from a fork, which gets no secret, still gets the result of the code checks. Everything else that can fail a run still does.
+
+So that a green CI run is not read as a full one, the terminal, `summary.md` (the pull request comment) and the report page say in one line what was left out: the specs the change does not affect, the checks switched off, and AI.
+
 ## A config with every key
 
 Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. `VERCEL_AUTOMATION_BYPASS_SECRET` must be set, or a command exits 2. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
@@ -574,6 +656,7 @@ baseURL: ${PREVIEW_URL:-http://localhost:3000}
 framework: nextjs-app
 specsDir: smokejumper/specs
 viewports: [phone, tablet, windows-16, macbook-16]
+colorSchemes: [light]
 exclude: []
 ignore: []
 auth:
@@ -655,9 +738,15 @@ perf:
 lighthouse:
   enabled: false
   formFactor: mobile
+review:
+  instructions: []
 logs:
   keep: 200
 runsDir: .smokejumper/runs
 runIdHost: true
 concurrency: 4
+ci:
+  checks: all
+  scope: changed
+  ai: off
 ```

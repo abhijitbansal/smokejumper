@@ -12,7 +12,7 @@ import { siteValue } from './review-paths';
 /** How many earlier run folders are read, the newest first. */
 const MAX_RUNS_READ = 20;
 /** How many of one page `pack.md` and a picture job print: `pack.json` holds them all, so that all reach the new report. */
-const MAX_TITLES_PRINTED = 20;
+const MAX_TITLES_PRINTED = 40;
 /** The most known findings one pack holds, over all its routes. */
 export const MAX_KNOWN_ENTRIES = 2000;
 

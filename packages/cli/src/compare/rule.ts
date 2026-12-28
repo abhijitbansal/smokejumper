@@ -47,6 +47,21 @@ function pairByFingerprint(then: RunRec, now: RunRec, pairs: Pairs, taken: Set<F
 }
 
 /**
+ * A fault of dark alone whose run did not read light, and the same fault as light shows it in the other run, have two
+ * fingerprints and are one defect: it is neither fixed nor new for a change of `colorSchemes` (D620).
+ */
+function pairAcrossSchemes(then: RunRec, now: RunRec, pairs: Pairs, taken: Set<FindingRec>): void {
+  const nowByFingerprint = new Map(now.findings.map((g) => [g.fingerprint, g] as const));
+  const nowByLight = new Map(now.findings.flatMap((g) => (g.lightFingerprint === undefined ? [] : [[g.lightFingerprint, g] as const])));
+  for (const t of then.findings) {
+    const g = t.lightFingerprint === undefined ? nowByLight.get(t.fingerprint) : nowByFingerprint.get(t.lightFingerprint);
+    if (g === undefined || pairs.has(t) || taken.has(g)) continue;
+    pairs.set(t, g);
+    taken.add(g);
+  }
+}
+
+/**
  * How many findings of one key `pairByKey` looks through for a partner. A key that this many findings share is a defect of a
  * template, not of one page, and the problem is still compared as a whole: the cap only keeps a hostile report from making the
  * look-up quadratic (S14).
@@ -196,6 +211,7 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
   const taken = new Set<FindingRec>();
   const links: Links = [];
   pairByFingerprint(then, now, pairs, taken);
+  pairAcrossSchemes(then, now, pairs, taken);
   pairAcrossBands(then, now, pairs, taken, links);
   linkWithin(then, links);
   linkWithin(now, links);

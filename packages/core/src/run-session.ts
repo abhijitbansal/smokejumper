@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Unreached } from './run-unreached';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { PageShowed } from './coverage';
@@ -58,6 +59,9 @@ export interface RunSession {
   refusedByLimit: Set<string>;
   /** What the site refused in a crawl with no sign-in and no `http` access (D451). */
   refusals: Refusals;
+  /** The one plain GET of each address that answered the browser 405 (D570), and whether any request was told 429. */
+  plainGets: Map<string, Promise<boolean>>;
+  rateLimited: boolean;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
   /** The start URL a crawl was given, while it admits it: the query rule reads it and its redirect hops apart. */
@@ -69,6 +73,10 @@ export interface RunSession {
   /** The links those rules left out, each once. */
   robotsLinks: Set<string>;
   budgetExhausted: boolean;
+  /** The passes whose page was not reached: each is asked for once more when the other pages are done (D633). */
+  unreached: Unreached[];
+  /** The addresses that were asked for again and stayed lost. */
+  stayedLost: Set<string>;
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
   site: RunOutcome['site'];
@@ -108,9 +116,13 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     movedToLeftOut: 0,
     refusedByLimit: new Set(),
     refusals: newRefusals(),
+    plainGets: new Map(),
+    rateLimited: false,
     queryLinks: new Set(),
     robotsLinks: new Set(),
     budgetExhausted: false,
+    unreached: [],
+    stayedLost: new Set(),
     appVersion: undefined,
     site: undefined,
     keyOwners: new Map(),

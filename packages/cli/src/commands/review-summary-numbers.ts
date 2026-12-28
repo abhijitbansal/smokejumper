@@ -37,7 +37,7 @@ const REST = '(?:((?:none\\s+)?of)\\s+(?:the\\s+|all\\s+)?|(other|remaining)\\s+
 const NOT_BETWEEN =
   'of|the|across|among|between|over|into|through|in|on|at|to|and|or|per|with|without|for|by|from|that|which|px|ms|s|sec|seconds?|minutes?|kb|mb|times?|have|has|had|are|is|was|were|causes?|shows?|opens?|leads?|breaks?|gives?|needs?|hides?|covers?|makes?|miss|misses|shares?';
 const BETWEEN = `((?:\\s+(?!(?:${NOT_BETWEEN}|${Object.keys(WORDS).join('|')})(?![\\p{L}-]))[\\p{L}"“”/-]+){0,4}?)`;
-const COUNTED = new RegExp(`${START}${REST}${PART}${NUMBER}(?:\\s+of\\s+(?:the|its|these|those)(?=\\s))?${BETWEEN}\\s+(problem|finding|issue|fault|page|route)(s?)(?![\\p{L}-])`, 'giu');
+const COUNTED = new RegExp(`${START}${REST}${PART}${NUMBER}(?:\\s+of\\s+(?:the|its|these|those)(?=\\s))?${BETWEEN}\\s+(problem|finding|issue|fault|bug|defect|page|route)(s?)(?![\\p{L}-])`, 'giu');
 
 const DIGITS = /(?<![\p{L}\d])\d+(?:[.,]\d+)*/gu;
 const plain = (token: string): string => (/^\d{1,3}(?:,\d{3})+$/.test(token) ? token.replaceAll(',', '') : token);

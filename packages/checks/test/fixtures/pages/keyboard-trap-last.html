@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A trap at the end of the page</title></head>
+<body>
+<main>
+  <h1>A trap at the end of the page</h1>
+  <a href="/one">One</a>
+  <a href="/two">Two</a>
+  <div id="widget">
+    <button type="button" id="first">Smaller</button>
+    <button type="button" id="last">Larger</button>
+  </div>
+</main>
+<script>
+  const first = document.getElementById('first');
+  const last = document.getElementById('last');
+  document.getElementById('widget').addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    (document.activeElement === first ? last : first).focus();
+  });
+</script>
+</body>
+</html>

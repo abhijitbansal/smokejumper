@@ -5,7 +5,7 @@
  * (the script opens it with the toggle); the controls, the Copy buttons and the data are inert text then (`hidden`
  * controls and buttons, a JSON block). A finding is listed once.
  */
-import type { Finding, Severity } from '@smokejumper/core';
+import { darkWords, type Finding, type Severity } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import type { FindingGroup } from '../groups';
@@ -114,7 +114,7 @@ export function urlList(urls: readonly string[]): string {
 
 /** The routes of a group, each with its widths and the id of its finding. */
 function routeList(g: FindingGroup): string {
-  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`);
+  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px${e(darkWords(m))}, id <code>${e(m.id)}</code></span></li>`);
   return `<ul>${items.join('')}</ul>`;
 }
 
@@ -130,6 +130,14 @@ const row = (term: string, body: string): string => (body === '' ? '' : `<dt>${e
 function htmlRow(f: Finding): string {
   const html = f.details?.html;
   return typeof html === 'string' && html !== '' ? `<dt>${e(COPY.a11y.html)}</dt><dd data-field="html"><pre><code>${e(html)}</code></pre></dd>` : '';
+}
+
+/** The headers the document did send, one a line, as `missing-headers` findings keep them (D564). */
+function headersRow(f: Finding): string {
+  const sent = f.details?.headers;
+  if (!Array.isArray(sent) || sent.length === 0) return '';
+  const lines = sent.map((header: { name?: unknown; value?: unknown }) => (typeof header?.value === 'string' ? `${String(header.name)}: ${header.value}` : String(header?.name)));
+  return `<dt>${e(COPY.findings.headers)}</dt><dd data-field="headers"><pre><code>${e(lines.join('\n'))}</code></pre></dd>`;
 }
 
 const noteOf = (f: Finding): string => (f.suppression ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern, f.suppression.by ?? 'spec'))}</p>` : '');
@@ -149,6 +157,7 @@ function moreFold(ctx: PageCtx, g: FindingGroup): string {
     g.routes.length > 1 ? row(COPY.findings.routes, routeList(g)) : each((m) => row(COPY.findings.id, `<code>${e(m.id)}</code>`)),
     row(COPY.findings.urls(urls.length), `${urlList(urls.slice(0, LISTED_URLS))}${more}`),
     each(htmlRow),
+    each(headersRow),
   ].join('');
   // a note on a group whose status is not `suppressed` would contradict the status
   const note = g.status === 'suppressed' ? each(noteOf) : '';

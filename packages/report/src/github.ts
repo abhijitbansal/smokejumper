@@ -231,9 +231,9 @@ function prepareBody(body: string): string {
 /**
  * The repository and pull request of a GitHub Actions run: `GITHUB_REPOSITORY`, and
  * `pull_request.number` (or `issue.number`) from the event JSON at `GITHUB_EVENT_PATH`.
- * Null when either is absent; throws when the event file cannot be read or parsed.
+ * `head` is the last commit of the pull request, when the event names one. Null when either is absent; throws when the event file cannot be read or parsed.
  */
-export function readPullRequestContext(env: NodeJS.ProcessEnv): { repo: string; issueNumber: number } | null {
+export function readPullRequestContext(env: NodeJS.ProcessEnv): { repo: string; issueNumber: number; head?: string } | null {
   const repo = env.GITHUB_REPOSITORY;
   const eventPath = env.GITHUB_EVENT_PATH;
   if (!repo || !eventPath) return null;
@@ -243,7 +243,9 @@ export function readPullRequestContext(env: NodeJS.ProcessEnv): { repo: string; 
   } catch (e) {
     throw new Error(`cannot read the GitHub event file ${eventPath} (GITHUB_EVENT_PATH): ${(e as Error).message}`);
   }
-  const ev = event as { pull_request?: { number?: unknown } | null; issue?: { number?: unknown } | null } | null;
+  const ev = event as { pull_request?: { number?: unknown; head?: { sha?: unknown } | null } | null; issue?: { number?: unknown } | null } | null;
   const n = ev?.pull_request?.number ?? ev?.issue?.number;
-  return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? { repo, issueNumber: n } : null;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n <= 0) return null;
+  const head = ev?.pull_request?.head?.sha;
+  return { repo, issueNumber: n, ...(typeof head === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head) ? { head } : {}) };
 }

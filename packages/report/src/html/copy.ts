@@ -94,9 +94,11 @@ function sizesCell(viewports: readonly number[], runWidths: readonly number[], s
 const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
 const checkedNot = (checked: number, total: number, unit: 'route' | 'URL' = 'route'): string =>
   `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`;
+/** The routes that their specs expect to redirect (D571): they are in no count of checked routes. */
+const redirectCount = (n: number): string => `${plural(n, 'route')} ${n === 1 ? 'redirects' : 'redirect'} as expected`;
 
 /** The state of a route at one screen size, in words (the mark before it has a shape for each). */
-const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out' } as const;
+const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out', redirected: 'redirects as expected' } as const;
 
 export const COPY = {
   widths: widthsSentence,
@@ -104,7 +106,7 @@ export const COPY = {
   sizes: { cell: sizesCell, name: nameOfWidth, withSize: screenWithSize },
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
   category: {
-    a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',
+    a11y: 'Accessibility', layout: 'Layout', content: 'Content', errors: 'Errors', network: 'Network', links: 'Links',
     performance: 'Performance', security: 'Security', unchecked: 'Could not be checked',
   } satisfies Record<Category, string>,
 
@@ -153,6 +155,7 @@ export const COPY = {
   verdict: {
     word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
     passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
+    passRedirected: (routes: number) => `Nothing to fix: ${redirectCount(routes)}, and no page was checked.`,
     /** An incomplete run that ran out of budget: how much was checked. The causes follow in `incompleteBecause`; a crash has `crashed`. */
     incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
@@ -192,6 +195,23 @@ export const COPY = {
     rulesNotListed: (n: number | null) => `the report does not list ${n === null ? 'them' : `${n} of them`}`,
   },
 
+  /** The problems of most pages and of the server (D560). */
+  site: {
+    title: 'Site-wide and platform',
+    count: (problems: number) => plural(problems, 'problem'),
+    reach: (problems: number, pages: number) => `${plural(problems, 'problem')} on ${plural(pages, 'page')}`,
+    owner: (owner: string) => `Likely owner: ${owner}`,
+    owners: {
+      hosting: 'hosting or server settings',
+      'shared-layout': 'a shared layout or component',
+      'third-party': "another party's server",
+      unknown: 'not shown by the findings',
+    },
+    /** Before the first pages in `summary.md`; on the page they are under the line of how far the row reaches. */
+    pages: 'Pages',
+    morePages: (n: number) => `and ${n} more`,
+    fold: (n: number) => `${n} more that fail nothing`,
+  },
   overview: {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
@@ -232,6 +252,7 @@ export const COPY = {
       'redirected-offsite': 'sent to another site',
       'redirected-to-login': 'needs a sign-in',
       'redirected-elsewhere': 'sent to another page',
+      'wrong-redirect': 'did not redirect as expected',
     },
     kindWordUnknown: 'was not checked',
     kindWordRefused: 'refused by the site',
@@ -244,7 +265,15 @@ export const COPY = {
       'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',
     secretLink: 'See where',
     secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
-    limitsTitle: 'What limited this run',
+    limitsTitle: 'Not covered by this run',
+    /** Beside a fix list: how many problems of its level stand in the group above and are not told again. */
+    underSite: (n: number) => `${n} more ${n === 1 ? 'is' : 'are'} under Site-wide and platform above.`,
+    /** On a failing run, what was found and fails nothing, apart from the fixes. */
+    advice: (should: number, look: number) =>
+      `Advice, which fails nothing: ${[should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : ''].filter((part) => part !== '').join(', ')}.`,
+    adviceLink: 'Read the advice',
+    /** Before the words of `gatePhrase`. */
+    gate: (words: string) => `Gate: ${words}.`,
     pageLimit: (checked: number, more: number, max: number) =>
       `Page limit reached: checked ${plural(checked, 'page')} and found at least ${more} more. Raise it with --max-pages <n> (up to ${max}).`,
     safety: (paths: readonly string[]) => `Not requested, because a signed-in run never touches destructive addresses: ${paths.join(', ')}.`,
@@ -288,6 +317,7 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
+    headers: 'Headers the page sent',
     /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
     /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
@@ -395,8 +425,9 @@ export const COPY = {
     lcpAt: 'Main content shown (LCP) at each size',
     journeys: 'User journeys',
     /** The strip above the rows: every route, or how many could not be checked (`notChecked` is the number `countRun` gives). */
-    checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
-      notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
+    checked: ({ routes, notChecked, redirected = 0 }: { routes: number; notChecked: number; redirected?: number }) =>
+      (notChecked <= 0 ? checkedAll(routes - redirected) : checkedNot(Math.max(0, routes - redirected - notChecked), routes - redirected))
+      + (redirected > 0 ? `; ${redirectCount(redirected)}` : ''),
     more: 'Details',
     /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
     incomplete: (ids: readonly string[]) =>
@@ -638,6 +669,7 @@ export const COPY = {
       noPages: 'The run visited no page, so there was nothing to scan.',
       allSkipped: 'Every page was skipped, so there was nothing to scan.',
       allRefused: 'The site refused the pages of this run, so there was nothing to scan.',
+      allRedirected: 'Every page redirected, as its spec expects, so no request log was kept to scan.',
       noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
       missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
     },
@@ -660,6 +692,22 @@ export const COPY = {
     lineRanEmptyPack: (offered: number) => `${plural(offered, 'route')} in the pack, nothing to suggest`,
     /** A review with no stored coverage. */
     lineNoCoverage: (suggestions: number) => `${suggestions === 0 ? 'nothing to suggest' : plural(suggestions, 'suggestion')}; routes covered: not recorded`,
+  },
+
+  /** The user's own instructions (D595) and the usability ideas (D596) of the AI review. */
+  own: {
+    beside: 'Your instruction:',
+    title: 'Your instructions',
+    intro: "Your words, from the config and the specs. What came of each is the AI reviewer's word, and none of it fails a run.",
+    result: { broken: 'Broken', holds: 'Checked, it holds', unsure: 'Could not be judged', unanswered: 'Not checked' },
+    only: 'only',
+    ideasTitle: 'Usability ideas',
+    ideasIntro: 'What could make a page easier to use. Not problems: they are in no count and never fail a run.',
+    noIdeas: 'The AI reviewer had no usability idea for these pages.',
+    onPage: 'On the page:',
+    change: 'One change:',
+    ideasCount: (n: number) => plural(n, 'usability idea'),
+    notProblems: ', not problems.',
   },
 
   analysis: {
@@ -689,7 +737,7 @@ export const COPY = {
     label: {
       started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Command', widths: 'Screen sizes', signIn: 'Sign-in',
       commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
-      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed',
+      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed', checksOff: 'Checks switched off',
     },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
@@ -779,6 +827,7 @@ export const COPY = {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
+    site: 'Problems that one change can mend on many pages, or that the server causes. Each is also on Findings.',
     kind: 'The problems counted by kind, so you see where trouble clusters. A problem on three routes counts once here, as in the header. Each row opens Findings.',
     route: 'The routes with the most problems. A problem on three routes counts once on each of the three. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
@@ -796,6 +845,8 @@ export const COPY = {
     reviewStatus: 'Whether an AI looked at the pages, and why or why not.',
     reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
+    reviewInstructions: 'Each of your own instructions, and what the AI found of it.',
+    reviewIdeas: 'What the AI would change to make the pages easier to use.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
     scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
     notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
@@ -868,6 +919,22 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'Something covers or runs into something else',
     todo: 'Open the page at that width and look. If a box hides a button or a text, or one block runs into the next, change its size or place. A tip does not fail the run.',
   },
+  content: {
+    title: 'Something is wrong with the text of the page',
+    todo: 'Open the page and read what the finding names, then fix the text or what fills it in. A tip does not fail the run.',
+  },
+  'page-basics': {
+    title: 'A page lacks something every page should have',
+    todo: 'Add what the finding names to the head of the page. A tip does not fail the run.',
+  },
+  'outside-links': {
+    title: 'A link to another site is dead',
+    todo: 'Open the address in a browser, then correct the link or remove it. A tip does not fail the run.',
+  },
+  keyboard: {
+    title: 'Something does not work with the keyboard',
+    todo: 'Use the page with the Tab key alone and fix what the finding names. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
@@ -887,10 +954,25 @@ const RULES = new Map<string, RuleCopy>([
   ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
   ['layout/empty', { title: 'The page shows nothing for the data it got', todo: 'Check whether the empty answer is right. When it is, say so on the page, with a way on. When it is not, look at the call. A tip does not fail the run.' }],
   ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
+  ['content/raw-value', { title: 'A value is missing from the text', todo: 'Find where this text gets its value, and show a fallback or nothing when there is none. A tip does not fail the run.' }],
+  ['content/placeholder-text', { title: 'Placeholder text is still on the page', todo: 'Write the real text, or fill the template mark with its value. A tip does not fail the run.' }],
+  ['content/translation-key', { title: 'A translation key shows in place of its text', todo: 'Add the text for this key to the language files, and check that the page loads them. A tip does not fail the run.' }],
+  ['content/stuck-loading', { title: 'A loader never stops', todo: 'Check what the page waits for: show the result, an empty state or an error, and stop the loader. A tip does not fail the run.' }],
+  ['page-basics/missing-title', { title: 'A page has no title', todo: 'Give each page its own <title> that says what is on it. A tip does not fail the run.' }],
+  ['page-basics/repeated-title', { title: 'Several pages have the same title', todo: 'Give each page its own <title>, so a visitor can tell the tabs and the history apart. A tip does not fail the run.' }],
+  ['page-basics/missing-description', { title: 'No description for search results', todo: 'Add <meta name="description"> with a sentence about the page. A tip does not fail the run.' }],
+  ['page-basics/missing-lang', { title: 'The page does not say its language', todo: 'Set the lang attribute on <html>, such as <html lang="en">. A tip does not fail the run.' }],
+  ['page-basics/missing-icon', { title: 'The site has no icon', todo: 'Add <link rel="icon">, or serve /favicon.ico. A tip does not fail the run.' }],
+  ['page-basics/missing-link-preview', { title: 'A shared link shows no preview', todo: 'Add the og:title and og:image tags named in the finding. A tip does not fail the run.' }],
+  ['outside-links/dead-link', { title: 'A link to another site is dead', todo: 'Open the address in a browser, then correct the link or remove it. A tip does not fail the run.' }],
+  ['keyboard/unreachable', { title: 'The keyboard cannot reach this control', todo: 'Make it a button or a link, or give it tabindex="0" and let Enter do what a click does. A tip does not fail the run.' }],
+  ['keyboard/invisible-focus', { title: 'Keyboard focus cannot be seen here', todo: 'Give it a focus style that shows, such as an outline under :focus-visible. A tip does not fail the run.' }],
+  ['keyboard/focus-trap', { title: 'The Tab key gets stuck', todo: 'Let Tab and Shift+Tab leave this part of the page; only an open dialog may hold them. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
   ['page/redirected-elsewhere', { title: 'The page sent the run to another page', todo: 'If the move is intended, update the route in the spec. If not, fix the redirect.' }],
+  ['page/wrong-redirect', { title: 'The page did not redirect as its spec expects', todo: 'If the app is right, set redirectsTo in the spec to where the page goes now. If not, fix the redirect.' }],
   ['security/secret-in-url', { title: 'A secret is in a web address', todo: 'Send it in a header or the request body instead, and replace the secret.' }],
   ['security/secret-in-page', { title: 'A secret is in the page', todo: 'Remove it from the page source and replace the secret. Keep keys on the server.' }],
   ['security/secret-in-page:google-api-key', { title: 'Check that this Google API key is restricted', todo: 'A browser key is meant to be visible. In the Google Cloud console, limit it to your site and to the APIs it needs.' }],

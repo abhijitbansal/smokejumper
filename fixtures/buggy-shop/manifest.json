@@ -513,5 +513,221 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "secret-in-url" }
+  },
+  {
+    "id": "bug-content-nan",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "raw-value", "messageIncludes": "Cart total" }
+  },
+  {
+    "id": "bug-content-template-mark",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "placeholder-text", "messageIncludes": "Welcome back" }
+  },
+  {
+    "id": "bug-content-translation-key",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "translation-key", "messageIncludes": "cart.summary.title" }
+  },
+  {
+    "id": "bug-content-stuck-spinner",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "stuck-loading", "selectorIncludes": "stuck-spinner" }
+  },
+  {
+    "id": "trap-content-raw-value",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "raw-value", "messageIncludes": "until you pick one" }
+  },
+  {
+    "id": "trap-content-placeholder",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "placeholder-text", "messageIncludes": "to insert the name" }
+  },
+  {
+    "id": "trap-content-file-name",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "translation-key", "messageIncludes": "cart.summary.json" }
+  },
+  {
+    "id": "trap-content-quick-spinner",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "stuck-loading", "selectorIncludes": "quick-spinner" }
+  },
+  {
+    "id": "bug-basics-missing-title",
+    "route": "/basics/untitled",
+    "check": "page-basics",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-title" }
+  },
+  {
+    "id": "bug-basics-untitled-axe",
+    "route": "/basics/untitled",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "document-title" }
+  },
+  {
+    "id": "bug-basics-repeated-title",
+    "route": "/",
+    "check": "page-basics",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "repeated-title", "messageIncludes": "Buggy Shop" }
+  },
+  {
+    "id": "bug-basics-no-lang-axe",
+    "route": "/basics/no-lang",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "html-has-lang" }
+  },
+  {
+    "id": "trap-basics-lang-told-once",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-lang" }
+  },
+  {
+    "id": "trap-basics-own-title",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "repeated-title", "messageIncludes": "Basics lab" }
+  },
+  {
+    "id": "trap-basics-title-there",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-title" }
+  },
+  {
+    "id": "trap-basics-local-description",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-description" }
+  },
+  {
+    "id": "trap-basics-local-icon",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-icon" }
+  },
+  {
+    "id": "trap-basics-local-preview",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-link-preview" }
+  },
+  {
+    "id": "bug-keyboard-unreachable",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Save the list" }
+  },
+  {
+    "id": "bug-keyboard-invisible-focus",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "invisible-focus", "messageIncludes": "Add a note" }
+  },
+  {
+    "id": "bug-keyboard-trap",
+    "route": "/keyboard/trap",
+    "check": "keyboard",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap", "messageIncludes": "Smaller text" }
+  },
+  {
+    "id": "trap-keyboard-in-order",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Share the list" }
+  },
+  {
+    "id": "trap-keyboard-card",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "About the tent" }
+  },
+  {
+    "id": "trap-keyboard-disabled",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unreachable", "messageIncludes": "Undo" }
+  },
+  {
+    "id": "trap-keyboard-visible-focus",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "invisible-focus", "messageIncludes": "Print the list" }
+  },
+  {
+    "id": "trap-keyboard-date-field",
+    "route": "/keyboard",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap" }
+  },
+  {
+    "id": "trap-keyboard-dialog",
+    "route": "/keyboard/dialog",
+    "check": "keyboard",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "focus-trap" }
   }
 ]

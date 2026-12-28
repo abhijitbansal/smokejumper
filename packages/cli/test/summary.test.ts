@@ -209,7 +209,7 @@ describe('summary: the first line counts the run in one phrase (D310)', () => {
   it('gives the journeys a row of their own in the box when the phrase is wider than the box, so no count is cut off', () => {
     const style = styleFor({ layout: 'rich', color: false, unicode: true, links: false }, () => 81);
     const rows = renderSummaryBox({ report: wide(), reportPath: '/r/report.html' }, style);
-    expect(rows.slice(2, 4).map((row) => row.replace(/^│ | *│$/g, ''))).toEqual(['35 routes at 3 screen sizes = 105 checks', '  plus 8 user journeys (6 passed, 2 failed)']);
+    expect(rows.slice(2, 5).map((row) => row.replace(/^│ | *│$/g, ''))).toEqual(['Gate: 35 of 35 pages checked, 8 user journeys, judge on (advisory)', '35 routes at 3 screen sizes = 105 checks', '  plus 8 user journeys (6 passed, 2 failed)']);
   });
 
   it('does not count a pass skipped for time as a check', () => {

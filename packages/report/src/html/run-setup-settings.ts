@@ -14,15 +14,15 @@ type GroupId = keyof typeof COPY.setup.group;
 /** The groups in the order of the page. `report` may not import the table of the settings (D14), so a test of `cli` holds this one to it. */
 const GROUP_ORDER: readonly GroupId[] = ['pages', 'checks', 'speed', 'access', 'model', 'files', 'run', 'other'];
 const GROUP_OF_KEY: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([
-  ['baseURL', 'pages'], ['framework', 'pages'], ['viewports', 'pages'], ['exclude', 'pages'], ['crawl.maxPages', 'pages'], ['crawl.sameOrigin', 'pages'],
+  ['baseURL', 'pages'], ['framework', 'pages'], ['viewports', 'pages'], ['colorSchemes', 'pages'], ['exclude', 'pages'], ['crawl.maxPages', 'pages'], ['crawl.sameOrigin', 'pages'],
   ['crawl.exclude', 'pages'], ['crawl.excludeQuery', 'pages'], ['crawl.robots', 'pages'], ['capture.fullPage', 'pages'], ['capture.hide', 'pages'],
   ['ignore', 'checks'], ['apiOrigins', 'checks'],
   ['auth', 'access'], ['loginPaths', 'access'], ['http.headers', 'access'], ['http.credentials', 'access'], ['http.ignoreHTTPSErrors', 'access'], ['crawl.auth', 'access'],
   ['budget.maxUsdPerRun', 'model'],
   ['specsDir', 'files'], ['cache.dir', 'files'], ['baseline.file', 'files'], ['runsDir', 'files'], ['logs.keep', 'files'],
-  ['budget.maxMinutes', 'run'], ['concurrency', 'run'], ['app.version', 'run'], ['runIdHost', 'run'], ['impact.ignore', 'run'], ['impact.global', 'run'],
+  ['budget.maxMinutes', 'run'], ['concurrency', 'run'], ['app.version', 'run'], ['runIdHost', 'run'], ['impact.ignore', 'run'], ['impact.global', 'run'], ['review.instructions', 'model'],
 ]);
-const GROUP_OF_SECTION: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([['checks', 'checks'], ['perf', 'speed'], ['lighthouse', 'speed'], ['model', 'model']]);
+const GROUP_OF_SECTION: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([['checks', 'checks'], ['perf', 'speed'], ['lighthouse', 'speed'], ['model', 'model'], ['ci', 'run']]);
 
 /** The group of a setting; a key this version does not know goes to "Other", so a report of another version loses none. */
 function groupOf(key: string): GroupId {

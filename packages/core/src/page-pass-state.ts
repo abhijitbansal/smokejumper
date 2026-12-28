@@ -189,6 +189,7 @@ export async function openPagePass(input: PagePassInput): Promise<PagePassEnv> {
     viewport: { width: viewport.width, height: viewport.height },
     isMobile: viewport.isMobile,
     hasTouch: viewport.isMobile,
+    ...(input.colorScheme ? { colorScheme: input.colorScheme } : {}),
     ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
     ...httpContextOptions(input.http),
   });

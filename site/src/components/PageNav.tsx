@@ -40,7 +40,7 @@ export function PageNav({ current }: { current: 'try' | 'how' | 'log' }) {
         <a className="nav__ext" href={site.repo} rel="noopener">
           {nav.github}
         </a>
-        <a className="nav__ext" href={site.npm} rel="noopener">
+        <a className="nav__ext nav__npm" href={site.npm} rel="noopener">
           {nav.npm}
         </a>
         <a className="nav__try" href={tryNav.href} aria-current={here('try')}>

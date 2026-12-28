@@ -1,4 +1,6 @@
 export * from './schema';
+export * from './color-schemes';
+export { instructionTexts, MAX_INSTRUCTION_CHARS, MAX_INSTRUCTIONS } from './review-instructions';
 export * from './errors';
 export { parseSpec } from './parse';
 export { appendSpecEntries, changedYamlSpecIds, parseSpecsYaml, SPEC_ID_PATTERN } from './yaml-specs';
@@ -54,6 +56,7 @@ export {
 export { matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS } from './regex-limit';
 export * from './perf';
 export * from './security';
+export * from './page-basics';
 export { sayingWhy, shownName, shownPath } from './shown-name';
 export * from './screens';
 export * from './ignore';

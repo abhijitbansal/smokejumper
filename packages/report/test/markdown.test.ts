@@ -50,9 +50,11 @@ const FAILING_CHANGED_COMMENT = [
   '<!-- smokejumper:report -->',
   '## smokejumper: FAIL',
   '',
-  '**1 problem must be fixed (1 finding).** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, plus 2 user journeys (1 passed, 1 failed), 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+  '**1 problem must be fixed (1 finding).** Run against http://​localhost:3100: 1 of 1 page checked; 1 route at 1 screen size = 1 check, plus 2 user journeys (1 passed, 1 failed), 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
   '',
-  'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
+  'Gate: 2 user journeys, judge off.',
+  '',
+  'Full report and screenshots: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
   '',
   '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
   '| --- | --- | --- | --- | --- | --- | --- |',
@@ -102,7 +104,7 @@ const FAILING_CHANGED_COMMENT = [
   '| --- |',
   '| /blog@375: network did not go idle within 5000 ms |',
   '',
-  '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
+  '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd · [Guide](https://abhijitbansal.github.io/smokejumper/) · [GitHub](https://github.com/abhijitbansal/smokejumper)</sub>',
   '',
 ].join('\n');
 
@@ -120,7 +122,7 @@ describe('renderMarkdown', () => {
   it('headlines FAIL and counts the gating findings when any finding gates', () => {
     const md = renderMarkdown(report([make(1), make(2)]));
     expect(md.split('\n')[1]).toBe('## smokejumper: FAIL');
-    expect(md).toContain('\n**2 problems must be fixed (2 findings).** Crawl of http://​localhost:3100: 1 route at 1 screen size = 1 check, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
+    expect(md).toContain('\n**2 problems must be fixed (2 findings).** Crawl of http://​localhost:3100: 1 of 1 page checked; 1 route at 1 screen size = 1 check, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
   });
 
   // the page says a route that could not be checked beside the problems, not among them: one run must have one number
@@ -407,7 +409,7 @@ describe('renderMarkdown', () => {
   it('adds no truncation note to a comment that fits', () => {
     const md = renderMarkdown(report());
     expect(md.includes('truncated')).toBe(false);
-    expect(md.endsWith('\n<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>\n')).toBe(true);
+    expect(md.endsWith('\n<sub>smokejumper 0.0.0 · run 20261203-120000-abcd · [Guide](https://abhijitbansal.github.io/smokejumper/) · [GitHub](https://github.com/abhijitbansal/smokejumper)</sub>\n')).toBe(true);
   });
 
   it('lists new routes when the report has some, and has no such section otherwise', () => {
@@ -529,7 +531,7 @@ describe('renderMarkdown', () => {
 
   it('links the CI run when runUrl is given, and not otherwise', () => {
     expect(renderMarkdown(report(), { runUrl: 'https://ghe.example.com/o/r/actions/runs/7' })).toContain(
-      '\nFull report, screenshots and traces: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',
+      '\nFull report and screenshots: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',
     );
     expect(renderMarkdown(report())).not.toContain('workflow run');
   });

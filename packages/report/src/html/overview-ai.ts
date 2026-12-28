@@ -9,6 +9,7 @@ import { cutText, escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { panel } from './parts';
+import { instructionLine } from './review-own';
 
 const SHOWN = 3;
 /** The most characters of the title and of the route of a suggestion. */
@@ -27,8 +28,8 @@ export function lossLine(f: ReviewFinding): string {
   return text === '' ? '' : `<p data-field="loss"><b>${e(COPY.review.loss)}</b> ${e(cutText(text, LOSS_MAX))}</p>`;
 }
 
-const itemOf = (f: ReviewFinding): string =>
-  `<li data-ai-item="finding"><p class="muted"><b>${e(COPY.ai.badge)}</b> · ${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</p><h3><a href="#review">${e(cutText(f.title, LINE_MAX))}</a></h3>${lossLine(f)}<p class="where"><code>${e(cutText(f.route, LINE_MAX))}</code></p></li>`;
+const itemOf = (review: NonNullable<PageCtx['report']['review']>) => (f: ReviewFinding): string =>
+  `<li data-ai-item="finding"><p class="muted"><b>${e(COPY.ai.badge)}</b> · ${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</p><h3><a href="#review">${e(cutText(f.title, LINE_MAX))}</a></h3>${lossLine(f)}${instructionLine(review, f)}<p class="where"><code>${e(cutText(f.route, LINE_MAX))}</code></p></li>`;
 
 const reviewOf = (ctx: PageCtx): ReviewFinding[] => ctx.report.review?.findings ?? [];
 
@@ -46,9 +47,10 @@ export function aiLeads(ctx: PageCtx): boolean {
 
 export function aiSuggestions(ctx: PageCtx): string {
   const said = reviewOf(ctx).filter(aiLeads(ctx) ? isStrongest : (f) => f.severity !== 'low');
-  if (said.length === 0) return '';
+  const { review } = ctx.report;
+  if (review === undefined || said.length === 0) return '';
   // a stable sort: two suggestions of equal strength keep the order of the review
   const shown = said.sort((a, b) => RANK[a.severity] - RANK[b.severity] || RANK[a.confidence] - RANK[b.confidence]).slice(0, SHOWN);
-  const list = `<ol class="fixes">${shown.map(itemOf).join('')}</ol>`;
+  const list = `<ol class="fixes">${shown.map(itemOf(review)).join('')}</ol>`;
   return `<div data-part="ai-findings">${panel(COPY.overview.aiSuggestTitle, list, { hint: COPY.hint.aiSuggest })}</div>`;
 }

@@ -1,17 +1,19 @@
 import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
-import { fingerprint, ranChecks, wasRefused, type Report } from '@smokejumper/core';
+import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
-import { codeFindingLines, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
+import { codeFindingLines, DARK_NOTE, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
+import { IDEAS_SECTION } from './review-ideas';
+import { instructionSection } from './review-instructions';
 
 export interface ReviewRoute {
   route: string;
@@ -30,6 +32,8 @@ export interface ReviewRoute {
   unusableName?: true;
   /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended; absent with none */
   journeys?: Array<{ viewport: number; screenshot: string }>;
+  /** set when the run checked the page in dark alone */
+  dark?: true;
 }
 
 /** One more URL of a route, with its own screenshots and page text (same paths as a `ReviewRoute`). */
@@ -83,6 +87,8 @@ export interface ReviewPack {
    * its routes. Additive in `pack.json`, absent without a visual pass.
    */
   visualJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
+  instructions?: Instruction[];
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
@@ -133,6 +139,8 @@ export interface PackOptions {
   taggedSpecs?: readonly Spec[];
   /** the `--tag` values that chose `taggedSpecs`; the pack names them where it says which routes the tags left out */
   tags?: readonly string[];
+  /** the config's `review.instructions`: a judge-only pack has them judged with the invariants (D595) */
+  instructions?: readonly string[];
 }
 
 type Page = Report['pages'][number];
@@ -142,7 +150,7 @@ const byNumber = (a: number, b: number): number => a - b;
 
 const LANDED_ELSEWHERE = 'landed on the login page or another origin';
 /** The targets of the `page` finding that a page pass records for a page that landed elsewhere (D141, `LandingProblem`). */
-const LANDING_TARGETS = ['redirected-offsite', 'redirected-to-login', 'redirected-elsewhere'];
+const LANDING_TARGETS = ['redirected-offsite', 'redirected-to-login', 'redirected-elsewhere', 'wrong-redirect'];
 /** A page of the report as the pack uses it: paths already checked, with what was wrong with its screenshot path, if anything. */
 type CheckedPage = Page & { screenshotProblem?: PathProblem; snapshotProblem?: PathProblem; landed?: true };
 
@@ -163,7 +171,7 @@ function landedPasses(report: Report): Set<string> {
 
 /** The `page` finding that records a landing elsewhere (`LANDING_TARGETS`): about a page that is not worth a review, not about the page's own problems. */
 function isLandingFinding(f: Report['findings'][number]): boolean {
-  return f.source === 'page' && LANDING_TARGETS.some((target) => fingerprint('page', f.route, target) === f.fingerprint);
+  return f.source === 'page' && LANDING_TARGETS.some((target) => fingerprint('page', f.route, target, f.colorSchemes?.[0]) === f.fingerprint);
 }
 
 /** `'...'` with each `'` inside as `'\''`: a shell expands nothing in single quotes (`$`, a backtick and `\` stay as they are). */
@@ -284,8 +292,9 @@ function specsOfOfferedPages(specs: readonly Spec[], routes: readonly ReviewRout
 /** The pages of the report (not those of a crawl's other kinds), each with its paths checked and whether the page landed elsewhere. */
 function checkedPages(report: Report): CheckedPage[] {
   const landed = landedPasses(report);
-  return report.pages
-    .filter((p) => p.kind === 'page')
+  // each page and width once, the light pass where there is one (D572); a redirect that a spec expects holds nothing (D571)
+  return measuredPasses(report.pages)
+    .filter((p) => p.kind === 'page' && !redirectedAsExpected(p))
     .map((p) => {
       const { screenshot, snapshot, ...rest } = p;
       const shot = checkNamedPath(screenshot, 'screenshot');
@@ -326,7 +335,7 @@ function showsJourneyEnd(report: Report, pass: Page): boolean {
 
 /** The pictures of the journeys of a route, narrowest first; a name the tool does not write is left out. */
 function journeyPictures(report: Report, route: string): NonNullable<ReviewRoute['journeys']> {
-  return report.pages
+  return measuredPasses(report.pages)
     .filter((p) => p.kind === 'flows' && p.route === route && showsJourneyEnd(report, p))
     .flatMap((p) => {
       const shot = checkNamedPath(p.screenshot, 'screenshot');
@@ -361,6 +370,7 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
     ...(others.length > 0 ? { variants: others } : {}),
     ...(unusable ? { unusableName: true as const } : {}),
     ...(journeys.length > 0 ? { journeys } : {}),
+    ...(shots.every((p) => p.colorScheme === 'dark') ? { dark: true as const } : {}),
   };
 }
 
@@ -378,8 +388,8 @@ function sortRoutes(
   const variants = opts.variants ?? 1;
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
-  // a judge-only pack has no routes to review: only the invariants
-  const ordered = opts.judgeOnly ? [] : orderRoutesForReview(report);
+  // a judge-only pack has no routes to review: only the invariants. A route with no pass to read only redirected as expected
+  const ordered = opts.judgeOnly ? [] : orderRoutesForReview(report).filter((route) => byRoute.has(route));
   // a route no tagged spec has is not looked at: it is left out, so the coverage never reads as a review of the whole run (D314, D334)
   const leftOutByTag = taggedRoutes === undefined ? [] : ordered.filter((r) => !taggedRoutes.has(r));
   for (const route of taggedRoutes === undefined ? ordered : ordered.filter((r) => taggedRoutes.has(r))) {
@@ -420,7 +430,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
 
   const kept = withStartPage(reviewable, opts.maxPages, report.run.startRoute);
   const leftOut = [...reviewable.filter((r) => !kept.includes(r)).map((r) => r.route), ...leftOutByTag];
-  const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
+  const judge = buildJudgeSection(report, absDir, opts.specs ?? null, opts.judgeOnly ? (opts.instructions ?? []) : undefined);
   const answerPath = join(absDir, 'review', 'answer.json');
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
@@ -570,6 +580,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
   const noText = route.unusableName ? 'none is listed for this route' : 'none was saved for this route';
   lines.push(route.snapshot === undefined ? `- Page text: ${noText}; review the screenshots only.` : `- Page text: ${textFile(route.snapshot)}`);
   if (route.unusableName) lines.push('- A file name report.json gives for this route was not usable: that file is not in this pack.');
+  if (route.dark) lines.push(DARK_NOTE);
   for (const variant of route.variants ?? []) {
     lines.push(`- Another URL of this route: ${siteValue(variant.url)}`, '  - Screenshots (first viewport only):');
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
@@ -584,6 +595,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
         ? ''
         : `; ${w} px is not a width of this pack, so leave ${w} out of \`reviewed\``;
     lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
+    lines.push('  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.');
   }
   if (ownLines.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...ownLines.map(renderCodeFinding));
   else lines.push(`- Already reported by the code checks: ${route.codeFindings.length > 0 ? 'only the lines for every route above' : 'none'}.`);
@@ -702,7 +714,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.',
+    '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Before you write the answer',
@@ -710,9 +722,11 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     'Read your list once more, after the last route:',
     '',
     '- Join small faults of one kind into one finding that lists every place: join them, do not leave one out.',
-    "- Drop what is only taste, and what is inside a third party's content, such as an advert or an embedded player. A third party's box that covers the site's own content is a fault of the page.",
+    '- A small fault with evidence stays, as `low`: only an opinion with nothing to show is no finding.',
+    "- What is inside a third party's content, such as an advert or an embedded player, is not the site's fault. A third party's box that covers the site's own content is a fault of the page.",
     '- A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.',
     '',
+    ...IDEAS_SECTION,
   ];
 }
 
@@ -767,5 +781,6 @@ export function renderPackMarkdown(
 ): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
   const sliced = pictures.some((page) => page.widths.some((at) => at.parts.length > 0));
-  return `${[...introLines(pack, sliced), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
+  const head = [...introLines(pack, sliced), ...instructionSection(pack.instructions ?? []), ...answerLines(pack, asksVersion)];
+  return `${[...head, ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
 }

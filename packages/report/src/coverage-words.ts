@@ -46,6 +46,7 @@ const ROUTE_CAUSE: Record<string, (n: number) => string> = {
   'not-chosen': (n) => `${was(n)} left out because ${n === 1 ? 'its spec was' : 'their specs were'} not chosen`,
   stopped: (n) => `${was(n)} left out because the run stopped early`,
   refused: (n) => `${was(n)} left out because the site refused ${n === 1 ? 'it' : 'them'}`,
+  redirected: (n) => `${was(n)} left out because ${n === 1 ? 'it redirects as its spec expects' : 'they redirect as their specs expect'}`,
   'unread-links': (n) => `${was(n)} left out because the links of the start page could not be read`,
   'page-limit': (n) => `${was(n)} left out by the page limit of the crawl`,
   unknown: (n) => `${n === 1 ? 'is' : 'are'} no longer found by the crawl`,
@@ -362,6 +363,7 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   exclude: 'its page was left out',
   page: 'its page was not checked',
   width: 'its screen size was not used',
+  scheme: 'its colour scheme was not checked',
   check: 'its check did not run',
   rule: 'its rule was off',
   flow: 'its flow did not get as far',
@@ -369,6 +371,7 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   'spec-auth': 'its spec signs in another way now',
   auth: 'the run signed in another way',
   'http-access': 'the run used a different HTTP access',
+  unchecked: 'its address was not checked',
   'not-compared': 'a list was cut, or a setting that decides it differs or was not recorded',
 };
 

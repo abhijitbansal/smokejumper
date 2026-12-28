@@ -229,7 +229,7 @@ describe('executeAndReport: the closing lines', () => {
     const { code, stderr } = await execute('rich');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ Next +│\\n│ {3}to keep specs, a baseline and the history of runs for this app, make a config +│\\n│ {5}npx smokejumper init +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nnote: this copy shows the screens of your app\\. Look at it before you send it\\.\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
+    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ Gate: no pages tried, no specs \\(only the built-in checks gate\\), no user journeys, judge off +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ Next +│\\n│ {3}to keep specs, a baseline and the history of runs for this app, make a config +│\\n│ {5}npx smokejumper init +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nnote: this copy shows the screens of your app\\. Look at it before you send it\\.\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toContain('smokejumper PASS');
     // printed once: the box holds its own `copy` line, and the plain line follows the box
     expect(stderr.match(/^shareable copy: /gm)).toHaveLength(1);

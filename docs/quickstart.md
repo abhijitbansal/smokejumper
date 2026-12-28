@@ -53,8 +53,8 @@ npm i -D smokejumper
 
 In a pnpm or Yarn project, use your own manager (`pnpm add -D smokejumper`, `yarn add -D smokejumper`). When the project has its lockfile but that program is not on the computer, npm is enough:
 
-- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.6.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
-- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.6.0`. Another major version can rewrite the lockfile.
+- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.7.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
+- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.7.0`. Another major version can rewrite the lockfile.
 - **`workspace:` versions in `package.json`:** npm cannot read them and stops with `EUNSUPPORTEDPROTOCOL`. Run pnpm or Yarn.
 
 To try an unreleased build instead, build it from source and install the tarball into your app: see [CONTRIBUTING.md](../CONTRIBUTING.md#use-a-local-build-in-your-app).
@@ -149,7 +149,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-CI support (a GitHub Action) is not released yet and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete. The unreleased Action's design is in [docs/action.md](action.md).
+`npx smokejumper init --ci` writes a GitHub workflow for your project: on each pull request it installs, builds and starts your app and runs `npx smokejumper run --ci` through [the Action](action.md). Which checks run, whether the whole app or what the change affects, and whether a model is called are the [`ci` block](config.md#ci) of your config. On another CI, run `npx smokejumper run --ci` yourself (check out with full history so the base branch exists, give `--base origin/main`, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete.
 
 ### 10. Use the skill
 

@@ -1,11 +1,11 @@
 /** What an ingest says of the findings it was given, and what `review --ingest --check` prints of them (D532). */
-import { MAX_SUMMARY_BULLETS, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
-import { levelOf, SUMMARY_TITLE, summaryLines, type FindingGroup } from '@smokejumper/report';
+import { MAX_SUMMARY_BULLETS, measuredPasses, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
+import { levelOf, SUMMARY_TITLE, summaryLines, unsaidLine, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
 import { liveMembers, problemCards } from './review-summary';
-import { quotesOf, wordsOf, type Placed } from './review-repeats';
+import { namedApart, quotesOf, wordsOf, type Placed } from './review-repeats';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
 
@@ -25,9 +25,12 @@ export function decisionLines({ decided }: Merged): string[] {
   const joins = (decided?.joins ?? []).map(({ into, members, by, isShortened }) => {
     const pages = into.alsoOn === undefined ? '' : `: also on ${pagesSaid(into.alsoOn)}`;
     const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
-    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? '; the words of the others did not fit and are left out' : ''}`;
+    return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? `; its detail has no room for the words of the others: it keeps those of ${refOf(members[0] as Placed)}, with every page, and the answer files keep all` : ''}`;
   });
-  const left = (decided?.leftOut ?? []).map(({ file, index, finding, why }) => `left out ${file} findings[${index}] ${named(finding)}: ${why}`);
+  const left = (decided?.leftOut ?? []).map((out) => {
+    const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${out.of.includes('#') ? out.of : `the code finding ${out.of}`}`;
+    return `left out ${out.file} findings[${out.index}] ${named(out.finding)}: ${why}`;
+  });
   return [...joins, ...left].map(plainLine);
 }
 
@@ -41,13 +44,18 @@ export const joinedLines = ({ joins }: Merged): string[] => (joins ?? []).map(({
 const ALIKE = 0.6;
 const MIN_WORDS = 3;
 
-/** A hint for a reader, never a join: the words of the titles, or a quoted text and the category, are the same. */
+/**
+ * A hint for a reader, never a join: the words of the titles are alike, or the category and a quoted text are the same and
+ * the titles share a word that the text does not hold. A quoted text alone pairs any two faults beside it.
+ */
 function mayBeOne(a: ReviewFinding, b: ReviewFinding): boolean {
+  if (namedApart(a, b)) return false;
   const [short, long] = [wordsOf(a.title), wordsOf(b.title)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
-  const shared = [...short].filter((word) => long.has(word)).length;
-  if (short.size >= MIN_WORDS && shared / short.size >= ALIKE) return true;
+  const shared = [...short].filter((word) => long.has(word));
+  if (short.size >= MIN_WORDS && shared.length / short.size >= ALIKE) return true;
   const quotes = quotesOf(b);
-  return a.category === b.category && [...quotesOf(a)].some((quote) => quotes.has(quote));
+  const spoken = wordsOf([...quotesOf(a)].filter((quote) => quotes.has(quote)).join(' '));
+  return a.category === b.category && spoken.size > 0 && shared.some((word) => !spoken.has(word));
 }
 
 const refOf = ({ file, index }: Placed): string => `${file}#${index}`;
@@ -93,10 +101,27 @@ function summaryNote({ summary }: Merged, problems: number): string[] {
   return [`no summary yet: when the findings are settled, add "summary" to answer.json, ${least} to ${MAX_SUMMARY_BULLETS} bullets that name findings of these lists`];
 }
 
+/** The failing problems no bullet of the summary names, as the ingest will say them. */
+function unsaidNote({ summary, answer }: Merged, codeFindings: Report['findings']): string[] {
+  const unsaid = unsaidLine({ findings: codeFindings, review: { summary, findings: answer.findings } });
+  return unsaid === undefined ? [] : [plainLine(unsaid)];
+}
+
+/** The reviewed pages that are longer than their pictures (D592): nobody looked at the rest, and the report cannot show it. */
+export function unseenLines(report: Report, offered: ReadonlyArray<{ route: string; urls: string[] }>, widths: readonly number[]): string[] {
+  const urls = new Map(offered.map(({ route, urls }) => [route, new Set(urls)]));
+  return measuredPasses(report.pages).flatMap(({ kind, route, url, viewport, slicesEnd }) => {
+    if (kind !== 'page' || slicesEnd === undefined || slicesEnd.at >= slicesEnd.of || !widths.includes(viewport) || urls.get(route)?.has(url) !== true) return [];
+    return [plainLine(`not seen in full: ${route} at ${viewport} px, where the pictures show the top ${slicesEnd.at} of ${slicesEnd.of} px`)];
+  });
+}
+
 /** The summary as the terminal shows it once it is attached (D541); nothing without one. */
 export function attachedSummary(report: Report | undefined): string[] {
   const lines = report === undefined ? [] : summaryLines(report);
-  return lines.length === 0 ? [] : [`${SUMMARY_TITLE}:`, ...lines.map((line) => `- ${plainLine(line)}`)];
+  if (report === undefined || lines.length === 0) return [];
+  const unsaid = unsaidLine(report);
+  return [`${SUMMARY_TITLE}:`, ...lines.map((line) => `- ${plainLine(line)}`), ...(unsaid === undefined ? [] : [plainLine(unsaid)])];
 }
 
 /**
@@ -114,7 +139,7 @@ export function checkLines(files: ReadonlyArray<{ file: string; findings: readon
     ...(likely.length === 0 ? [] : [...likely, '']),
     ...codeLines(cards),
     ...files.map(({ file, findings }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}`),
-    ...(codeFindings === undefined ? [] : summaryNote(merged, cards.length + total)),
+    ...(codeFindings === undefined ? [] : [...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];
   return lines.map(plainLine);

@@ -2,6 +2,7 @@ import picomatch from 'picomatch';
 import { PERF_RULES } from './perf';
 import { matchTexts, REGEX_PATTERN } from './regex-limit';
 import { SECURITY_RULES } from './security';
+import { PAGE_BASICS_RULES } from './page-basics';
 
 export const BLANKET_REASON =
   'blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off';
@@ -171,6 +172,23 @@ export function parseSecurityPattern(pattern: string): { rule: string; glob?: st
 
 export function securityPatternProblem(pattern: string): string | null {
   return rulePatternProblem(pattern, 'security', SECURITY_RULES);
+}
+
+/** A glob of `host/path` that matches every address there is. */
+const EVERY_ADDRESS = new Set(['**/*', '*/**', '**/**']);
+
+/** A `checks.outside-links.ignore` pattern is a glob of the address without its scheme: `example.org/**`. */
+export function outsideLinksPatternProblem(pattern: string): string | null {
+  const glob = pattern.trim();
+  if (isBlanketGlob(glob) || EVERY_ADDRESS.has(glob)) return `"${pattern}": ${BLANKET_REASON}`;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(glob);
+  return scheme ? `"${pattern}": write the address without "${scheme[0]}": ${glob.slice(scheme[0].length)}` : null;
+}
+
+/** A `checks.page-basics.ignore` pattern is a rule id alone: a spec is one route already. */
+export function pageBasicsPatternProblem(pattern: string): string | null {
+  const rule = pattern.trim();
+  return (PAGE_BASICS_RULES as readonly string[]).includes(rule) ? null : `"${pattern}": unknown page-basics rule "${rule}"; accepted: ${PAGE_BASICS_RULES.join(', ')}`;
 }
 
 /**

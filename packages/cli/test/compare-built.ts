@@ -34,6 +34,8 @@ export interface BuiltPage {
   specId?: string;
   kind?: 'page' | 'flows';
   skipped?: boolean;
+  /** a dark pass, and what was found on it (D572) */
+  colorScheme?: 'dark';
   /** the rules or checks whose findings of this pass are not all there */
   capped?: string[];
   /** what the pass left undone: a check that did not finish, or `links` for the unread links of a start page */
@@ -85,7 +87,7 @@ function rawOf(issue: PerfIssue): RawFinding {
 type Raw = RunOutcome['findings'][number];
 
 function rawsOf(p: BuiltPage, base: string, o: BuiltOptions): Raw[] {
-  const where = { route: p.route, url: base + (p.path ?? p.route), viewport: p.w, evidence: {}, ...(p.specId === undefined ? {} : { specId: p.specId }) };
+  const where = { route: p.route, url: base + (p.path ?? p.route), viewport: p.w, evidence: {}, ...(p.specId === undefined ? {} : { specId: p.specId }), ...(p.colorScheme === undefined ? {} : { colorScheme: p.colorScheme }) };
   if (p.skipped === true) return [];
   const thresholds: PerfThresholds = { ...DEFAULT_PERF, ...o.perf };
   const log = (p.reqs ?? []).map((r) => entryOf(r, base));
@@ -107,6 +109,7 @@ function pageOf(p: BuiltPage, base: string): PageResult {
     durationMs: 1,
     metrics: {},
     ...(p.specId === undefined ? {} : { specId: p.specId }),
+    ...(p.colorScheme === undefined ? {} : { colorScheme: p.colorScheme }),
     ...(p.skipped === true ? { skipped: 'time' as const } : {}),
     ...(p.capped === undefined ? {} : { capped: p.capped }),
     ...(p.incomplete === undefined ? {} : { incomplete: p.incomplete }),

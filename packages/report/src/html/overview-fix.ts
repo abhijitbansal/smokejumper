@@ -166,17 +166,23 @@ function named({ groups }: Card): string {
   return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 
-/** The list of fixes: the Must fix groups, else the Should fix ones as suggestions, else the all-clear. */
-export function fixList(ctx: PageCtx): string {
+/**
+ * The list of fixes: the Must fix groups, else the Should fix ones as suggestions, else the all-clear. The groups of `above`
+ * stand in the Site-wide group ahead of it, so they are not told twice; they still count for which list this is.
+ */
+export function fixList(ctx: PageCtx, above: ReadonlySet<FindingGroup> = new Set()): string {
   const live = ctx.groups.filter((g) => g.status !== 'suppressed');
   const must = live.filter((g) => groupLevel(g) === 'must');
   const suggest = live.filter((g) => groupLevel(g) === 'should');
   const suggestions = must.length === 0;
-  const listed = suggestions ? suggest : must;
+  const all = suggestions ? suggest : must;
+  const listed = all.filter((g) => !above.has(g));
   const inOrder = byFixOrder(ctx);
   // a card of several groups stands on their routes together, so the cards are put in order once more
   const cards = cardsOf(listed.sort(inOrder)).sort((a, b) => inOrder(a.group, b.group));
-  if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
+  if (cards.length === 0) return all.length > 0 ? '' : `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
+  const told = all.length - listed.length;
+  const underSite = told > 0 ? `<p class="more">${e(COPY.overview.underSite(told))}</p>` : '';
   const shown = cards.slice(0, THEME.layout.fixesShown);
   // every count on the page is of groups: a card of three counts three
   const groupsOf = (list: readonly Card[]): number => list.reduce((sum, card) => sum + card.groups.length, 0);
@@ -184,8 +190,18 @@ export function fixList(ctx: PageCtx): string {
   const more = rest > 0 ? `<p class="more"><a href="#findings?level=${suggestions ? 'should' : 'must'}">${e(COPY.overview.fixRest(rest))}</a></p>` : '';
   const title = suggestions ? COPY.overview.fixTitleSuggestions : COPY.overview.fixTitle;
   const hint = suggestions ? COPY.hint.fixSuggest : COPY.hint.fix;
-  const list = `<ol class="fixes">${shown.map((card) => fixItem(ctx, card)).join('')}</ol>${more}`;
+  const list = `<ol class="fixes">${shown.map((card) => fixItem(ctx, card)).join('')}</ol>${more}${underSite}`;
   return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, list, { hint, note: COPY.overview.fixCount(groupsOf(shown), groupsOf(cards)) })}</div>`;
+}
+
+/** On a failing run, what was found and fails nothing: apart from the fixes, as missing coverage is (D562). */
+export function adviceLine(ctx: PageCtx): string {
+  const levels = ctx.groups.map(groupLevel);
+  const count = (level: Level): number => levels.filter((of) => of === level).length;
+  const [should, look] = [count('should'), count('look')];
+  if (count('must') === 0 || should + look === 0) return '';
+  const link = `<a href="#findings?level=${should > 0 ? 'should' : 'look'}">${e(COPY.overview.adviceLink)}</a>`;
+  return `<div data-part="advice"><p>${e(COPY.overview.advice(should, look))} ${link}</p></div>`;
 }
 
 const LEVEL_COLUMNS = ['must', 'should', 'look'] as const;

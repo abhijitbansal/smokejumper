@@ -22,6 +22,7 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
   ['crawl.excludeQuery', 'added-less'],
   ['perf.longRequests', 'added-less'],
   ['apiOrigins', 'removed-less'],
+  ['colorSchemes', 'removed-less'],
   ['ignore', 'added-softer'],
   ['loginPaths', 'removed-softer'],
   ['crawl.maxPages', 'lower-less'],
@@ -36,7 +37,11 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
     'baseURL', 'framework', 'specsDir', 'viewports', 'auth', 'http.headers', 'http.credentials', 'http.ignoreHTTPSErrors',
     'app.version', 'model.baseURL', 'model.name', 'model.planner', 'model.apiKeyEnv', 'model.pricing', 'cache.dir', 'budget.maxUsdPerRun',
     'budget.maxMinutes', 'crawl.sameOrigin', 'crawl.auth', 'baseline.file', 'impact.ignore', 'impact.global', 'capture.fullPage', 'capture.hide', 'crawl.robots',
-    'checks.security.enabled', 'lighthouse.enabled', 'lighthouse.formFactor', 'logs.keep', 'runsDir', 'runIdHost', 'concurrency',
+    'checks.security.enabled', 'lighthouse.enabled', 'lighthouse.formFactor', 'logs.keep', 'runsDir', 'runIdHost', 'concurrency', 'review.instructions',
   ),
   ...listed(...RULES.map((rule) => `checks.security.rules.${rule}`)),
+  // what CI switched off is read from the run too: `looked.off` and `run.ci`
+  ...listed('ci.checks', 'ci.scope', 'ci.ai'),
+  // which checks ran is read from what each run recorded it did, as above
+  ...listed(...['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'layout', 'content', 'page-basics', 'outside-links', 'keyboard'].map((id) => `checks.${id}.enabled`)),
 ] as Array<[string, Direction]>);

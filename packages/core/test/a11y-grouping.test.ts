@@ -35,6 +35,23 @@ describe('a box over the page is one fix', () => {
   });
 });
 
+describe('a control that the keyboard cannot use is one fix on every page of a template', () => {
+  const control = (rule: string, selector: string, over: Partial<Raw> = {}): Raw => raw({ checkId: 'keyboard', target: `${rule} ${selector}`, selector, details: { ruleId: rule }, ...over });
+
+  it('groups it by the shape of its selector, and gives it no key of an earlier version, as there was none', () => {
+    const faults = [control('unreachable', 'li.details_tab.details_tab_13_1'), control('unreachable', 'li.details_tab.details_tab_1_1', { route: '/b' })];
+    expect(keys(faults)).toBe(1);
+    expect(build(faults).findings.map((f) => f.details)).toEqual([{ ruleId: 'unreachable' }, { ruleId: 'unreachable' }]);
+  });
+
+  it('keeps two controls, two rules and two places with no name apart', () => {
+    expect(keys([control('invisible-focus', 'input.minus:nth-of-type(1)'), control('invisible-focus', 'input.plus:nth-of-type(3)')])).toBe(2);
+    expect(keys([control('unreachable', '#sort'), control('unreachable', '#filter')])).toBe(2);
+    expect(keys([control('unreachable', 'div.tab'), control('invisible-focus', 'div.tab')])).toBe(2);
+    expect(keys([control('unreachable', 'div:nth-of-type(2)'), control('unreachable', 'div:nth-of-type(3)')])).toBe(2);
+  });
+});
+
 describe('one fix, one group', () => {
   it('groups contrast faults by their colour pair, whatever element and route', () => {
     const faults = [node('color-contrast', '.hero > p', {}, GREY), node('color-contrast', 'footer a', { route: '/b' }, GREY)];

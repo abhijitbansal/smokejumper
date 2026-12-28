@@ -11,9 +11,9 @@ import { storedGlobsMatcher } from './stored-globs';
  * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
  * `http-access`: the two runs did not sign in the same way. `spec`: the run was not asked for it (D419): the budget is gone from
  * the spec of the route, or the step or expectation a flow failed at is gone from that flow. `spec-auth`: the spec of the route
- * signs in another way, or no more, or for the first time.
+ * signs in another way, or no more, or for the first time. `unchecked`: the address of a dead link was not checked (D600).
  */
-export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access';
+export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'scheme' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'unchecked';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
 
 const YES: Looked = { looked: true };
@@ -95,22 +95,46 @@ function ruleIsOff(run: RunRec, f: FindingRec): boolean {
 function checkProblem(run: RunRec, f: FindingRec): NotLooked | null {
   if (f.source === 'flow' || f.source === 'page') return null;
   if (!run.looked.checks.has(f.source)) return 'check';
-  return ruleIsOff(run, f) ? 'rule' : null;
+  if (ruleIsOff(run, f)) return 'rule';
+  if (f.address === undefined) return null;
+  // a cut list may hold the address
+  return run.looked.uncheckedCut === true || run.looked.unchecked?.has(f.address) === true ? 'unchecked' : null;
 }
 
-/** A pass of the route at the width that was not skipped, answered 2xx or 3xx, had no `page` finding and finished the check. */
+/** `keyboard` presses Tab at the widest screen of a page only, so a run with a wider one did not look at this width. */
+const notPressed = (run: RunRec, f: FindingRec, viewport: number): boolean =>
+  f.source === 'keyboard' && run.pages.some((p) => p.route === f.route && p.kind === 'page' && p.viewport > viewport);
+
+/**
+ * A pass of the route at the width that was not skipped, answered 2xx or 3xx, had no `page` finding and finished the check. A pass
+ * that redirected as its spec expects ran no check (D571); it did look at the landing, and the flows run where it sends.
+ */
 function loadedAt(index: RunIndex, f: FindingRec, viewport: number, seenAt: ReadonlySet<string>): boolean {
   if (index.pageFindings.has(key(f.route, viewport))) return false;
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return (index.passes.get(key(f.route, viewport)) ?? []).some(
-    (p) => seenAt.has(p.path) && !p.skipped && p.ok && !(needsCheck && p.unfinished.includes(f.source)),
+    (p) => p.dark === f.dark && seenAt.has(p.path) && !p.skipped && p.ok && !(needsCheck && (p.redirected || p.unfinished.includes(f.source))),
   );
 }
 
 function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: ReadonlySet<string>): NotLooked | null {
   if (loadedAt(index, f, viewport, seenAt)) return null;
-  const atWidth = (index.passes.get(key(f.route, viewport)) ?? []).length > 0;
-  return index.routes.has(f.route) && !atWidth ? 'width' : 'page';
+  const atWidth = index.passes.get(key(f.route, viewport)) ?? [];
+  // a scheme the run did not check is not looked at, so that its findings are never "fixed" (D572)
+  if (atWidth.length > 0 && !atWidth.some((p) => p.dark === f.dark)) return 'scheme';
+  return index.routes.has(f.route) && atWidth.length === 0 ? 'width' : 'page';
+}
+
+/**
+ * Whether every route a finding of the whole run is about was read again, at some width, by a page that the check read: not one
+ * that redirected as its spec expects (no check ran), nor one with a `page` finding (it landed elsewhere or did not load). A
+ * finding of dark alone needs a dark pass of each.
+ */
+function sharedRoutesLoaded(run: RunRec, f: FindingRec): boolean {
+  const { pageFindings } = indexOf(run);
+  const read = (p: PageRec) =>
+    p.kind === 'page' && (f.dark === undefined || p.dark === true) && !p.skipped && p.ok && !p.redirected && !p.unfinished.includes(f.source) && !pageFindings.has(key(p.route, p.viewport));
+  return (f.sharedRoutes ?? []).every((route) => run.pages.some((p) => p.route === route && read(p)));
 }
 
 /**
@@ -268,10 +292,11 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
   const index = indexOf(observer);
   const seenAt = new Set(f.paths);
   for (const w of f.viewports) {
-    const why = widthProblem(index, f, w, seenAt);
+    const why = widthProblem(index, f, w, seenAt) ?? (notPressed(observer, f, w) ? 'width' : null);
     if (why !== null) return no(why);
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
+  if (!sharedRoutesLoaded(observer, f)) return no('page');
   // last: a route that was not loaded says so first
   const why = askedOtherwise(observer, origin, f);
   return why === null ? YES : no(why);

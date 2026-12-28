@@ -13,6 +13,8 @@ import { isExcludeGlob } from './patterns';
 import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
+import { InstructionsSchema, instructionTexts } from './review-instructions';
+import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
@@ -94,6 +96,8 @@ export interface ResolvedConfig {
   isSpecsDirFromEnv?: boolean;
   /** as the config writes them; `screens` is what they mean */
   viewports: ViewportEntry[];
+  /** the colour schemes every page is checked in; a spec may write its own (D572) */
+  colorSchemes: ColorScheme[];
   /** the screens of `viewports`, in its order: one for a width */
   screens: Screen[];
   exclude: string[];
@@ -117,13 +121,18 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean; hide: string[] };
-  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
+  /** One switch for every check, and the settings of `a11y` and `security`. */
+  checks: Record<ConfigCheckId, { enabled: boolean }> & { security: { rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
+  /** The user's own wishes for the AI review and the judge, one line each (D595). */
+  review: { instructions: string[] };
   logs: { keep: number };
   runsDir: string;
   runIdHost: boolean;
   concurrency: number;
+  /** What `run --ci` does (D610); no other command reads it. */
+  ci: { checks: 'all' | ConfigCheckId[]; scope: CiScope; ai: CiAi };
   root: string;
   file: string | null;
   warnings: string[];
@@ -139,6 +148,7 @@ export const TOP_KEYS = [
   'framework',
   'specsDir',
   'viewports',
+  'colorSchemes',
   'exclude',
   'ignore',
   'auth',
@@ -156,16 +166,29 @@ export const TOP_KEYS = [
   'checks',
   'perf',
   'lighthouse',
+  'review',
   'logs',
   'runsDir',
   'runIdHost',
   'concurrency',
+  'ci',
 ] as const;
+/** The values of `ci.scope`: the pages the diff touches, or every page. */
+export const CI_SCOPES = ['changed', 'all'] as const;
+export type CiScope = (typeof CI_SCOPES)[number];
+/** The values of `ci.ai`: whether a CI run calls the model. */
+export const CI_AI = ['off', 'on'] as const;
+export type CiAi = (typeof CI_AI)[number];
 /** The most `logs.keep` takes, and the default of `logs.keep`. */
 const MAX_LOG_KEEP = 10_000;
 export const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
+/** Every check, by the key it has under `checks`: `checks.<id>.enabled` switches it off. In file and error order. */
+export const CONFIG_CHECK_IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content', 'page-basics', 'outside-links', 'keyboard'] as const;
+export type ConfigCheckId = (typeof CONFIG_CHECK_IDS)[number];
+/** The keys of a check that has nothing but its switch. */
+const SWITCH_KEYS = ['enabled'] as const;
 /** The keys of each section that has them, in file order: the second level. The third level is `SECURITY_KEYS`, `SECURITY_RULES`, `CREDENTIALS_KEYS` and `PRICING_KEYS`. */
 export const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
@@ -177,16 +200,20 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage', 'hide'],
-  checks: ['security', 'a11y'],
+  checks: CONFIG_CHECK_IDS,
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
+  review: ['instructions'],
   logs: ['keep'],
+  ci: ['checks', 'scope', 'ai'],
 };
 
 /** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
 export const SECURITY_KEYS = ['enabled', 'rules'] as const;
 /** The keys of `checks.a11y`. A spec file has its own `checks.a11y`, with `ignore`, in its frontmatter. */
-export const A11Y_KEYS = ['gate'] as const;
+export const A11Y_KEYS = ['enabled', 'gate'] as const;
+/** The keys of `checks.<id>`. */
+export const checkKeys = (id: ConfigCheckId): readonly string[] => (id === 'security' ? SECURITY_KEYS : id === 'a11y' ? A11Y_KEYS : SWITCH_KEYS);
 /** The keys of `http.credentials`. */
 export const CREDENTIALS_KEYS = ['username', 'password'] as const;
 /** The keys of one `model.pricing` entry, whose own name is the model's. */
@@ -199,11 +226,10 @@ const SPEC_FILE_KEY_HINTS: Record<string, string> = {
 
 /** The keys under each section of `checks`: `NESTED_KEYS` validates one level only, this is the second and the third. */
 function rejectUnknownCheckKeys(checks: unknown, where: string): void {
-  const { security, a11y } = (checks ?? {}) as { security?: unknown; a11y?: unknown };
+  const sections = (checks ?? {}) as Partial<Record<ConfigCheckId, unknown>>;
   const levels: Array<[string, unknown, readonly string[]]> = [
-    ['checks.a11y', a11y, A11Y_KEYS],
-    ['checks.security', security, SECURITY_KEYS],
-    ['checks.security.rules', (security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
+    ...CONFIG_CHECK_IDS.map((id): [string, unknown, readonly string[]] => [`checks.${id}`, sections[id], checkKeys(id)]),
+    ['checks.security.rules', (sections.security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
   ];
   for (const [path, value, accepted] of levels) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
@@ -219,10 +245,35 @@ function rejectUnknownCheckKeys(checks: unknown, where: string): void {
 const securityRulesSchema = z.object(
   Object.fromEntries(SECURITY_RULES.map((rule) => [rule, z.boolean().default(true)])) as Record<SecurityRuleId, z.ZodDefault<z.ZodBoolean>>,
 );
+const enabled = z.boolean().default(true);
+/** A check whose only setting is its switch. */
+const switchSchema = z.object({ enabled }).prefault({});
 const checksSchema = z
   .object({
-    a11y: z.object({ gate: z.boolean().default(false) }).prefault({}),
-    security: z.object({ enabled: z.boolean().default(true), rules: securityRulesSchema.prefault({}) }).prefault({}),
+    overflow: switchSchema,
+    'duplicate-requests': switchSchema,
+    console: switchSchema,
+    'failed-requests': switchSchema,
+    a11y: z.object({ enabled, gate: z.boolean().default(false) }).prefault({}),
+    'broken-links': switchSchema,
+    vitals: switchSchema,
+    perf: switchSchema,
+    security: z.object({ enabled, rules: securityRulesSchema.prefault({}) }).prefault({}),
+    layout: switchSchema,
+    content: switchSchema,
+    'page-basics': switchSchema,
+    // no default: unset, the run decides from the address of the app (D601)
+    'outside-links': z.object({ enabled: z.boolean().optional() }).prefault({}),
+    keyboard: switchSchema,
+  })
+  .prefault({});
+
+const CI_CHECKS_PROBLEM = `must be all, or a list of one or more check ids: ${CONFIG_CHECK_IDS.join(', ')}`;
+const ciSchema = z
+  .object({
+    checks: z.union([z.literal('all'), z.array(z.enum(CONFIG_CHECK_IDS)).min(1, CI_CHECKS_PROBLEM)], { error: CI_CHECKS_PROBLEM }).default('all'),
+    scope: z.enum(CI_SCOPES, { error: `must be one of ${CI_SCOPES.join(', ')}` }).default('changed'),
+    ai: z.enum(CI_AI, { error: `must be one of ${CI_AI.join(', ')}` }).default('off'),
   })
   .prefault({});
 
@@ -392,6 +443,7 @@ export const ConfigSchema = z.object({
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
   specsDir: pathText.default('smokejumper/specs'),
   viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
+  colorSchemes: colorSchemesSchema.default(['light']),
   exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
   auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
@@ -466,10 +518,12 @@ export const ConfigSchema = z.object({
       formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
+  review: z.object({ instructions: InstructionsSchema.default([]).transform(instructionTexts) }).prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
+  ci: ciSchema,
 });
 
 /** Rejects an unknown key at the top level or in a nested section, naming the keys accepted there. */

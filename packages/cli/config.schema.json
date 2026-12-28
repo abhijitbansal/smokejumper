@@ -109,6 +109,29 @@
       },
       "description": "The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio."
     },
+    "colorSchemes": {
+      "default": [
+        "light"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
+          {
+            "type": "string",
+            "pattern": "\\$\\{"
+          }
+        ]
+      },
+      "description": "The schemes every page is checked in: light, dark or both. Beside light, dark runs at the end screens only."
+    },
     "exclude": {
       "default": [],
       "type": "array",
@@ -139,6 +162,10 @@
                   "perf",
                   "security",
                   "layout",
+                  "content",
+                  "page-basics",
+                  "outside-links",
+                  "keyboard",
                   "flow"
                 ]
               },
@@ -536,14 +563,103 @@
       "default": {},
       "type": "object",
       "properties": {
+        "overflow": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the overflow check: a page that scrolls sideways, and clipped text."
+            }
+          },
+          "additionalProperties": false
+        },
+        "duplicate-requests": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the duplicate-requests check: the same request sent twice."
+            }
+          },
+          "additionalProperties": false
+        },
+        "console": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the console check: console errors and uncaught exceptions."
+            }
+          },
+          "additionalProperties": false
+        },
+        "failed-requests": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the failed-requests check: error statuses and network failures."
+            }
+          },
+          "additionalProperties": false
+        },
         "a11y": {
           "default": {},
           "type": "object",
           "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the accessibility check (axe)."
+            },
             "gate": {
               "default": false,
               "type": "boolean",
               "description": "A critical or serious accessibility violation fails the run."
+            }
+          },
+          "additionalProperties": false
+        },
+        "broken-links": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the broken-links check: a link of a page that answers an error."
+            }
+          },
+          "additionalProperties": false
+        },
+        "vitals": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Record the web vitals of each page."
+            }
+          },
+          "additionalProperties": false
+        },
+        "perf": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the perf check: speed tips, slow loads and requests, and the budgets of a spec."
             }
           },
           "additionalProperties": false
@@ -598,6 +714,65 @@
                 }
               },
               "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "layout": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the layout check: covered, spilling and empty content."
+            }
+          },
+          "additionalProperties": false
+        },
+        "content": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop."
+            }
+          },
+          "additionalProperties": false
+        },
+        "page-basics": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the page-basics check: title, description, language, icon and link preview."
+            }
+          },
+          "additionalProperties": false
+        },
+        "outside-links": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Check links to other sites. Unset: off for a local or private-network app; true turns it on."
+            }
+          },
+          "additionalProperties": false
+        },
+        "keyboard": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the keyboard check: controls Tab cannot reach, focus that cannot be seen, focus traps."
             }
           },
           "additionalProperties": false
@@ -728,6 +903,33 @@
       },
       "additionalProperties": false
     },
+    "review": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "default": [],
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "maxItems": 10
+            }
+          ],
+          "description": "Your own wishes for the AI review and the judge, in plain words (up to 10). No secrets: a model reads them."
+        }
+      },
+      "additionalProperties": false
+    },
     "logs": {
       "default": {},
       "type": "object",
@@ -758,6 +960,88 @@
       "minimum": 1,
       "maximum": 16,
       "description": "How many pages are checked at once; the default follows the CPU count (2 to 8)."
+    },
+    "ci": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "checks": {
+          "default": "all",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "all"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "overflow",
+                      "duplicate-requests",
+                      "console",
+                      "failed-requests",
+                      "a11y",
+                      "broken-links",
+                      "vitals",
+                      "perf",
+                      "security",
+                      "layout",
+                      "content",
+                      "page-basics",
+                      "outside-links",
+                      "keyboard"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "\\$\\{"
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "For run --ci: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on."
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "changed",
+                "all"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "changed",
+          "description": "For run --ci: changed (the specs the pull request affects) or all."
+        },
+        "ai": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "off",
+          "description": "For run --ci: off, or on to let the model run journeys and judge, with your own key."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
