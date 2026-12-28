@@ -113,6 +113,19 @@ describe('setup: setup is easy (10)', () => {
     expect(result.notMetAgain).toEqual({ of: 3, names: ['one'] });
     expect(result.metNewly).toEqual([]);
   });
+  it('counts beside it only the obstacles that blocked somebody, at the same weights', () => {
+    const judged = [{ ...obstacles[0]!, blocked: true }, { ...obstacles[1]!, blocked: false }, { ...obstacles[2]!, blocked: true }];
+    const result = setup({ notes: [note('S1', [1, 2]), note('S3', [2])], obstacles: judged }, sources);
+    expect(result.before).toMatchObject({ weight: 4, blocking: { points: 10 - (3 * 5) / 9, names: ['one'] } });
+    expect(result.after).toMatchObject({ weight: 1, blocking: { points: 10, names: [] } });
+  });
+  it('never gives blocking obstacles a figure under 0', () => {
+    const heavy = Array.from({ length: 9 }, (_, i) => ({ n: i, name: `o${i}`, weight: 3, blocked: true }));
+    expect(setup({ notes: [note('S1', heavy.map((o) => o.n))], obstacles: heavy }, sources).before!.blocking!.points).toBe(0);
+  });
+  it('has no such figure for labels that do not say who was blocked', () => {
+    expect(setup({ notes: [note('S1', [1])], obstacles }, sources).before).not.toHaveProperty('blocking');
+  });
   it('names what only the build after met', () => {
     expect(setup({ notes: [note('S1', [1]), note('S3', [3])], obstacles }, sources).metNewly).toEqual(['three']);
   });

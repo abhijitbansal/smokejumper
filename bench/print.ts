@@ -1,7 +1,7 @@
 import { REVIEWERS, type Role } from './config.ts';
 import { verdictOf, type BuildFigures, type Figures } from './figures.ts';
 import { fixed } from './numbers.ts';
-import type { Share, Tally } from './score.ts';
+import { totalOf, type Share, type Tally } from './score.ts';
 import { STEPS, type StepsScore } from './steps.ts';
 
 /** The figures as Markdown, ready for `SETTLEMENT.md`. */
@@ -39,6 +39,27 @@ function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildF
   ];
 }
 
+/** Setup by real difficulty (D638) beside the score. Nothing for labels that do not say who was blocked. */
+function realDifficulty(figures: Figures): string[] {
+  const of = COLUMNS.map(({ who, role }) => ({ who, role, setup: figures.reviewers[who].setup[role]?.blocking, parts: figures.reviewers[who][role] }));
+  if (of.some(({ setup }) => setup === undefined)) return [];
+  const totals = (way: 'every' | 'once'): string[] => of.map(({ setup, parts }) => totalOf(parts[way].parts.with(5, setup!.points)));
+  return [
+    '## Setup by real difficulty, beside the score',
+    '',
+    'The headline is rubric 1 above. Here part 6 counts only an obstacle that stopped an agent, cost it work or misled it, at the same weights.',
+    '',
+    '| | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    row('setup by real difficulty (10)', of.map(({ setup }) => fixed(setup!.points, 1))),
+    row('total with it, every row counts', totals('every')),
+    row('total with it, a repeat counts as trivial', totals('once')),
+    '',
+    ...of.map(({ who, role, setup }) => `- Blocked somebody, reviewer ${who}, build ${role}: ${setup!.names.join('; ') || 'none'}`),
+    '',
+  ];
+}
+
 /** A line for each build that gave usability ideas, and none for one that gave none. */
 function ideaLines(figures: Figures): string[] {
   return (['before', 'after'] as const).flatMap((role) => {
@@ -70,6 +91,7 @@ export function printed(figures: Figures, goneCount: number, smallCheck = false)
     '',
     ...ideaLines(figures),
     ...(figures.steps === undefined ? [] : rubricTwo(figures.steps, cells)),
+    ...realDifficulty(figures),
     '## Better or not',
     '',
     ...(smallCheck ? ['A small check proves no gain: these lines decide nothing.', ''] : []),

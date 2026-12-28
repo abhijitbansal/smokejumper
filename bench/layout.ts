@@ -12,6 +12,7 @@ import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
 import { hasSummary, withoutPacked, withoutSummary } from './shown.ts';
+import { BLOCKED } from './labels.ts';
 import { STEPS } from './steps.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
@@ -225,6 +226,8 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   putNotes(sitting, hiders);
   // says that the obstacles of this sitting name a step (rubric 2)
   write(join(sitting.review, 'steps.json'), STEPS);
+  // says that they also say whether it blocked somebody (D638)
+  write(join(sitting.review, 'blocked.json'), { blocked: BLOCKED });
   putBriefs(scoring, sitting.review, { 'BRIEF.md': 'reviewer.md', 'BRIEF-setup.md': 'reviewer-setup.md' });
   write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
   write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);

@@ -86,6 +86,15 @@ describe('problemsOfSetup with the steps of rubric 2', () => {
   it('asks for no step in a sitting that was laid out without them', () => expect(problemsOfSetup(setup(), ['S001'])).toEqual([]));
 });
 
+describe('problemsOfSetup when a sitting asks who was blocked', () => {
+  const setup = (blocked?: unknown) => ({ notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, ...(blocked === undefined ? {} : { blocked: blocked as boolean }) }] });
+
+  it.each([true, false])('takes %s', (blocked) => expect(problemsOfSetup(setup(blocked), ['S001'], undefined, true)).toEqual([]));
+  it.each<[string, unknown]>([['nothing', undefined], ['a word', 'yes']])('refuses %s', (_, blocked) =>
+    expect(problemsOfSetup(setup(blocked), ['S001'], undefined, true)).toEqual(['setup: the obstacle 1 does not say `blocked`; accepted: true, false']));
+  it('asks nothing of a sitting that was laid out without it', () => expect(problemsOfSetup(setup(), ['S001'])).toEqual([]));
+});
+
 describe('problemsOfSetup', () => {
   const setup = { notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }, { id: 'S002', kind: 'none' as const, obstacle: [] }], obstacles: [{ n: 1, name: 'one', weight: 2 }] };
   it('finds none in a complete file', () => expect(problemsOfSetup(setup, ['S001', 'S002'])).toEqual([]));

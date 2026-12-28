@@ -121,6 +121,11 @@ describe('layOut', () => {
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
   });
 
+  it('asks the reviewers which obstacles blocked an agent', () => {
+    const folder = laidOut();
+    expect(read<{ blocked: string }>(folder, 'review/blocked.json').blocked).toContain('could not finish');
+    expect(readFileSync(join(folder, 'review/BRIEF-setup.md'), 'utf8')).toContain('blocked.json');
+  });
   it('tells the reviewers the ten steps of rubric 2', () => {
     const folder = laidOut();
     const steps = read<Array<{ id: string; what: string }>>(folder, 'review/steps.json');

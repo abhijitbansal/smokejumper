@@ -114,7 +114,15 @@ export interface SetupOfBuild {
   /** the same without the limit at 0: the only figure of this part that still moves */
   uncapped: number;
   met: Array<{ n: number; name: string; weight: number; sites: number }>;
+  /** only where the labels say who was blocked */
+  blocking?: BlockingSetup;
 }
+/** The same part from the obstacles alone that blocked somebody (D638). It stands beside the score and is in no total of a rubric. */
+export interface BlockingSetup {
+  points: number;
+  names: string[];
+}
+
 export interface SetupScore extends Partial<Record<Role, SetupOfBuild>> {
   /** the obstacles the build before met and no run of the build after, its repeats included */
   notMetAgain: { of: number; names: string[] };
@@ -134,11 +142,13 @@ export function setup(labels: SetupLabels, sources: ReadonlyMap<string, { site: 
   };
   const byNumber = new Map(labels.obstacles.map((o) => [o.n, o]));
   const names = (numbers: number[]): string[] => numbers.map((n) => byNumber.get(n)!.name);
+  const says = labels.obstacles.length > 0 && labels.obstacles.every((o) => typeof o.blocked === 'boolean');
   const ofBuild = (role: Role): SetupOfBuild => {
     const met = [...metBy([role])].map(([n, sites]) => ({ ...byNumber.get(n)!, sites: sites.size }));
     const weight = sum(met.map((o) => o.weight));
     const uncapped = 10 - (weight * 5) / 9;
-    return { weight, uncapped, points: Math.max(0, uncapped), met: met.map(({ n, name, weight: w, sites }) => ({ n, name, weight: w, sites })).sort((a, b) => b.sites - a.sites || a.n - b.n) };
+    const blocking = met.filter((o) => o.blocked === true);
+    return { weight, uncapped, points: Math.max(0, uncapped), ...(says ? { blocking: { points: Math.max(0, 10 - (sum(blocking.map((o) => o.weight)) * 5) / 9), names: blocking.map((o) => o.name) } } : {}), met: met.map(({ n, name, weight: w, sites }) => ({ n, name, weight: w, sites })).sort((a, b) => b.sites - a.sites || a.n - b.n) };
   };
   const before = [...metBy(['before']).keys()];
   const after = metBy(['after', 'after2']);

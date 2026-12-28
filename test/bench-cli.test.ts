@@ -238,6 +238,19 @@ describe('bench', () => {
     expect(out).toContain('| crawl | 1/2 | 2/2 |');
   });
 
+  it('prints setup by real difficulty beside the score, and changes no total of rubric 1', async () => {
+    const folder = stepped();
+    put(folder, 'review/blocked.json', { blocked: 'x' });
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/setup.json`, { notes: [{ id: 'S001', kind: 'tool', obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, step: 'crawl', blocked: who === 'A' }] });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    expect(out).toContain('| setup by real difficulty (10) | 8.3 | 10.0 | 10.0 | 10.0 |');
+    expect(out).toContain('| total with it, every row counts | 62.3 | 90.0 | 64.0 | 90.0 |');
+    expect(out).toContain('- Blocked somebody, reviewer A, build before: one');
+  });
+
   it('refuses the figure of rubric 2 when a log lacks a step, says which, and prints rubric 1', async () => {
     const folder = stepped({ drop: 'plan --ingest a.json' });
     await sealAll(folder);
