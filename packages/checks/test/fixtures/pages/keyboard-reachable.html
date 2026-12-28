@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Everything here is reached, or is no control</title>
+<style>.hot { cursor: pointer; display: inline-block; padding: 8px; border: 1px solid #555; margin: 4px; }</style>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<main id="main">
+  <h1>Nothing to report</h1>
+  <button type="button" class="hot" onclick="void 0">A button</button>
+  <a class="hot" href="/elsewhere">A link</a>
+  <div class="hot" role="button" tabindex="0" onclick="void 0">A role button in the Tab order</div>
+  <div class="hot card" onclick="void 0"><h2>A card</h2><a href="/card">Read the card</a></div>
+  <label class="hot" onclick="void 0"><input type="checkbox"> A label</label>
+  <div role="tablist">
+    <button role="tab" id="t1" aria-selected="true" aria-controls="p">First tab</button>
+    <span class="hot" role="tab" tabindex="-1" aria-selected="false" aria-controls="p" onclick="void 0">Second tab</span>
+    <span class="hot" role="tab" aria-selected="false" aria-controls="p" onclick="void 0">Third tab, moved to with arrow keys</span>
+  </div>
+  <div id="p" role="tabpanel" aria-labelledby="t1">Panel</div>
+  <ul role="menu" aria-label="Actions"><li class="hot" role="menuitem" onclick="void 0">A menu item</li></ul>
+  <button type="button" disabled class="hot">A disabled button</button>
+  <div class="hot" role="button" aria-disabled="true" onclick="void 0">Disabled by name</div>
+  <div class="hot" style="display:none" onclick="void 0">Not displayed</div>
+  <div class="hot" style="visibility:hidden" onclick="void 0">Not visible</div>
+  <div class="hot" style="opacity:0" onclick="void 0">Seen through</div>
+  <div aria-hidden="true"><div class="hot" onclick="void 0">Hidden from assistive tools</div></div>
+  <div inert><div class="hot" onclick="void 0">Inert</div></div>
+  <div class="hot">A pointer and no click handler</div>
+  <div id="delegate"><span>A container that listens, without the pointer of a control</span></div>
+  <div class="datepicker"><span class="hot" onclick="void 0">14</span></div>
+  <div class="video-player"><span class="hot" onclick="void 0">Scrub</span></div>
+  <x-toggle class="hot" onclick="void 0">A custom element</x-toggle>
+  <button type="button">More</button>
+  <div class="hot" onclick="void 0">More</div>
+  <div class="hot wrapper"><span class="hot" onclick="void 0"></span><a href="/beside">Open</a></div>
+</main>
+<script>
+  document.getElementById('delegate').addEventListener('click', () => {});
+</script>
+</body>
+</html>

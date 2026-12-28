@@ -11,9 +11,9 @@ import { storedGlobsMatcher } from './stored-globs';
  * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
  * `http-access`: the two runs did not sign in the same way. `spec`: the run was not asked for it (D419): the budget is gone from
  * the spec of the route, or the step or expectation a flow failed at is gone from that flow. `spec-auth`: the spec of the route
- * signs in another way, or no more, or for the first time.
+ * signs in another way, or no more, or for the first time. `unchecked`: the address of a dead link was not checked (D600).
  */
-export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access';
+export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'unchecked';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
 
 const YES: Looked = { looked: true };
@@ -95,8 +95,15 @@ function ruleIsOff(run: RunRec, f: FindingRec): boolean {
 function checkProblem(run: RunRec, f: FindingRec): NotLooked | null {
   if (f.source === 'flow' || f.source === 'page') return null;
   if (!run.looked.checks.has(f.source)) return 'check';
-  return ruleIsOff(run, f) ? 'rule' : null;
+  if (ruleIsOff(run, f)) return 'rule';
+  if (f.address === undefined) return null;
+  // a cut list may hold the address
+  return run.looked.uncheckedCut === true || run.looked.unchecked?.has(f.address) === true ? 'unchecked' : null;
 }
+
+/** `keyboard` presses Tab at the widest screen of a page only, so a run with a wider one did not look at this width. */
+const notPressed = (run: RunRec, f: FindingRec, viewport: number): boolean =>
+  f.source === 'keyboard' && run.pages.some((p) => p.route === f.route && p.kind === 'page' && p.viewport > viewport);
 
 /** A pass of the route at the width that was not skipped, answered 2xx or 3xx, had no `page` finding and finished the check. */
 function loadedAt(index: RunIndex, f: FindingRec, viewport: number, seenAt: ReadonlySet<string>): boolean {
@@ -274,7 +281,7 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
   const index = indexOf(observer);
   const seenAt = new Set(f.paths);
   for (const w of f.viewports) {
-    const why = widthProblem(index, f, w, seenAt);
+    const why = widthProblem(index, f, w, seenAt) ?? (notPressed(observer, f, w) ? 'width' : null);
     if (why !== null) return no(why);
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }

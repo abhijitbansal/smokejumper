@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A page that changes what the scan answers</title></head>
+<body>
+<main>
+  <h1>A page that changes what the scan answers</h1>
+  <div id="hot" style="cursor:pointer;display:inline-block;padding:8px" onclick="void 0">Save draft</div>
+</main>
+<script>
+  // every search of the scan now answers with a text where a number belongs
+  Array.prototype.findIndex = () => 'not a number';
+</script>
+</body>
+</html>

@@ -280,6 +280,8 @@ A spec describes a page, and the page changes. The AI review (D332, [review.md](
 | `layout` | `ignore` | CSS selectors |
 | `content` | `ignore` | CSS selectors |
 | `page-basics` | `ignore` | a `page-basics` rule id |
+| `outside-links` | `ignore` | globs over the host and path of an address |
+| `keyboard` | `ignore` | CSS selectors |
 
 `vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
@@ -297,9 +299,10 @@ A suppression must name a selector, request or message. These are rejected (D28)
 
 | Check | Rejected |
 | --- | --- |
-| `overflow`, `layout`, `content` | `*`, `html`, `body`, `:root` (any case) |
+| `overflow`, `layout`, `content`, `keyboard` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
+| `outside-links` | `*`, `**`, `/*`, `/**`, `*/*`, `*/**`, `**/*`, `**/**`, and an address written with `http://` or `https://` |
 | `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
 | `security` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
 | `page-basics` | any entry that is not one of its six rule ids |
@@ -342,6 +345,30 @@ checks:
     ignore:
       - pattern: .api-examples
         reason: The examples show placeholder values on purpose.
+```
+
+### `outside-links.ignore`: address globs
+
+A glob over the host and path of the dead address, without the scheme and the query. The finding is ignored only when every page that links to the address ignores it, by its own spec.
+
+```yaml
+checks:
+  outside-links:
+    ignore:
+      - pattern: old.example.com/**
+        reason: The old site is down on purpose until the move is done.
+```
+
+### `keyboard.ignore`: CSS selectors
+
+A finding is suppressed when the element it names, or any ancestor of it, matches the selector. A trap is named by the first of its elements.
+
+```yaml
+checks:
+  keyboard:
+    ignore:
+      - pattern: .map-canvas
+        reason: The map is moved with the arrow keys from its own toolbar.
 ```
 
 ### `page-basics.ignore`: rule ids

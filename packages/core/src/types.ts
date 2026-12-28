@@ -20,7 +20,9 @@ export type CheckId =
   | 'security'
   | 'layout'
   | 'content'
-  | 'page-basics';
+  | 'page-basics'
+  | 'outside-links'
+  | 'keyboard';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -124,6 +126,18 @@ export interface CheckSession {
   capped?(): string[];
   /** What this page shows about the run as a whole, read after `evaluate`: see `CheckPlugin.runRules`. */
   runFacts?(): string[];
+  /**
+   * What the check finds only by using the page, such as by pressing keys (D602). Called once, after everything else of the
+   * pass is read and saved, so that nothing it moves can change another check's finding, a picture or the request log.
+   * Called only when the page was loaded and did not stall. A probe that throws is a warning, never an incomplete page.
+   */
+  probe?(page: Page): Promise<ProbeResult>;
+}
+export interface ProbeResult {
+  findings: RawFinding[];
+  warnings?: string[];
+  /** As `CheckSession.capped`: what the probe did not get to. */
+  capped?: string[];
 }
 /**
  * A rule that means nothing when every page of the run says `clear` of it (`CheckSession.runFacts`). A page that was not
@@ -160,6 +174,11 @@ export interface CheckPlugin {
    */
   judgeRun?(findings: readonly PlacedFinding[], pages: readonly PageShowed[]): PlacedFinding[];
   /**
+   * Work of the check's own once the last page is done and the browser is closed, such as requests to other sites (D600).
+   * Not called for a run that broke off.
+   */
+  afterRun?(run: AfterRunInput): Promise<AfterRunResult>;
+  /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
    * could not finish. A check that sets `false` is advisory: it reads what it can, says in its own warnings what it could not
@@ -167,6 +186,26 @@ export interface CheckPlugin {
    */
   readonly needsPage?: boolean;
   create(ctx: CheckContext): CheckSession;
+}
+
+/** What `CheckPlugin.afterRun` is told about the run. */
+export interface AfterRunInput {
+  /** What each page said (`CheckSession.runFacts`). */
+  readonly pages: readonly PageShowed[];
+  /** The globs of `exclude`, `--exclude` and `crawl.exclude`. */
+  readonly excludes: readonly string[];
+  /** Config `crawl.excludeQuery`; absent: the default list. */
+  readonly excludeQuery?: readonly string[];
+  /** When the run must end, in ms since the epoch. */
+  readonly deadline: number;
+}
+export interface AfterRunResult {
+  findings: PlacedFinding[];
+  warnings: string[];
+  /** The check did not look, and says why in `warnings`: it leaves `run.looked.checks`. */
+  off?: true;
+  /** What the check was asked to look at and did not check, redacted: `run.looked.unchecked`. */
+  unchecked?: string[];
 }
 
 /** A finding with the place it was found at, as the outcome of a run holds it. */
@@ -593,6 +632,13 @@ export interface RunLooked {
   rulesOff: string[];
   /** The ids of the checks that `checks.<id>.enabled: false` switched off, sorted (D580). Absent when none. */
   off?: string[];
+  /**
+   * The addresses of other sites that `outside-links` was to check and did not, redacted and sorted (D600): a finding
+   * about one of them that the run lacks is not fixed. Absent when it checked them all.
+   */
+  unchecked?: string[];
+  /** How many more such addresses there were than `unchecked` holds. */
+  uncheckedMore?: number;
 }
 
 /**

@@ -1,6 +1,6 @@
 # Checks
 
-Twelve code checks run on every page at every viewport, with no model. Eleven of them produce findings; `vitals` records metrics only. Each can be switched off with [`checks.<check>.enabled`](config.md#checks). Which findings fail a run is decided by these checks alone, and `perf`, `security`, `layout`, `content` and `page-basics` are advisory: no `security`, `layout`, `content` or `page-basics` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
+Fourteen code checks run with no model, on every page at every viewport unless a check's section says otherwise. Thirteen of them produce findings; `vitals` records metrics only. Each can be switched off with [`checks.<check>.enabled`](config.md#checks). Which findings fail a run is decided by these checks alone, and `perf`, `security`, `layout`, `content`, `page-basics`, `outside-links` and `keyboard` are advisory: no `security`, `layout`, `content`, `page-basics`, `outside-links` or `keyboard` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
 
 ## How a page is checked
 
@@ -31,6 +31,8 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `layout` | medium ([layout](#layout)) | never |
 | `content` | medium ([content](#content)) | never |
 | `page-basics` | medium for a page with no title, else low ([page-basics](#page-basics)) | never |
+| `outside-links` | medium ([outside-links](#outside-links)) | never |
+| `keyboard` | medium ([keyboard](#keyboard)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -131,6 +133,20 @@ An internal page is asked for less: only `missing-title`, `repeated-title` and `
 
 A missing tag has the rule as its target, so the same lack on every page is one problem of the site. Suppress a rule with `checks.page-basics.ignore` ([specs.md](specs.md#page-basicsignore-rule-ids)). A comparison of two runs calls a `repeated-title` finding fixed only when the later run loaded every route it names.
 
+## keyboard
+
+Advisory: a `keyboard` finding has severity `medium` and never gates. It runs on one screen of each page, the widest, after every other check has read the page, so nothing it moves changes another finding or a picture. It presses only Tab and Shift+Tab, never Enter or Space, at most 60 times a page and for about 8 s, and puts focus and every scroll position back. Three rules (`details.ruleId`), at most 10 findings of the first two per page:
+
+- `unreachable`: a control that a mouse can use and Tab cannot reach. It is an element with the pointer of a control and a click handler, or the role `button` or `link`, that is not focusable and has no focusable element inside or around it.
+- `invisible-focus`: Tab lands on a control and nothing about it changes. The computed outline, box shadow, border, background, colour and text decoration of the element, its parents and their pseudo-elements are compared with and without focus, and two pictures of the screen then have to show the same (a pixel one to three levels off is the noise of painting).
+- `focus-trap`: Tab and Shift+Tab stay among a few elements (at most 8) that are not in a dialog, a menu or a list box, while the page has other controls, which Tab cannot get to from inside.
+
+When in doubt it says nothing. Not reported: a tab, menu item, option, radio button or grid cell that is moved to with arrow keys; hidden, inert and disabled controls; custom elements, date pickers, calendars, carousels, sliders and players found by their class; a control that another one of the same name reaches; anything while a modal is open; a trap inside a box fixed to the screen. Focus is not judged on a text field, a text area or an editor (they show a caret), a frame, a player or an element with a shadow root, and not on a control that is outside the screen or covered. A date or a time field takes several presses of Tab and is no trap.
+
+Limits: a page with more than 60 stops is read to the 60th only. The page's `capped` then lists `invisible-focus` and `focus-trap`, so a comparison does not call a finding of either fixed. A control is found by the pointer of a mouse: one that shows no pointer is not looked for. At most 10 pairs of pictures are taken on one page; when more would be needed, `capped` lists `invisible-focus` too.
+
+Suppress with CSS selectors in `checks.keyboard.ignore` ([specs.md](specs.md#keyboardignore-css-selectors)).
+
 ## duplicate-requests
 
 Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`. A request to another origin than the page's names its host (no scheme) in its target (`GET cdn.example.com/x`) and its origin in the message, so it never shares a finding with the same path on the page's own origin.
@@ -220,7 +236,34 @@ Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/sign
 
 Suppress with path globs in `checks.broken-links.ignore`.
 
-Limits: links to other origins are not checked, a link that redirects to another origin is not followed (a dead target behind it is not reported), and only anchors count (not images, scripts or buttons).
+Limits: links to other origins are left to [outside-links](#outside-links), a link that redirects to another origin is not followed (a dead target behind it is not reported), and only anchors count (not images, scripts or buttons).
+
+## outside-links
+
+Advisory: an `outside-links` finding has severity `medium` and never gates. It takes the links (`a[href]`, `area[href]`) of the pages to other origins, `http` and `https` only, and asks each address once per run, without its fragment, when every page is done. One rule, `dead-link`: the address answers 404 or 410, or its host name does not exist. A timeout or a refused connection is not that. There is one finding for each dead address; it names the pages and the link texts (`details.url`, `details.status`, `details.routes`, `details.texts`).
+
+It is **off** when the run signs in or sends configured HTTP access, because the links of such pages may be private; no setting turns it on then. It is also off when the app under test is on this machine or a private network (by its name, or by what the name resolves to), unless the config sets [`checks.outside-links.enabled: true`](config.md#checks). The report then says that it was off, why, and how many addresses were not checked.
+
+How an address is asked:
+
+- One `HEAD` request. After 404, 405 or 501, one `GET` whose body is not read, to be sure.
+- No cookie, sign-in state, configured header, `Authorization` or referrer. The only headers are `accept` and `user-agent: smokejumper`.
+- At most 100 addresses a run, at most 4 at once and 1 per host, 10 s per address and 60 s for all.
+- Redirects are followed by hand, at most 5, and every hop is held to the rules below.
+
+Never requested:
+
+- an address with a user name or password;
+- this machine, a private, link-local or cloud metadata address, and a name that resolves to one (every address of the name has to be public, on every hop), and names with no dot, `.local`, `.internal`, `.lan`, `.test`, `.home.arpa` and `.onion`;
+- a path or query that the config excludes (`exclude`, `crawl.exclude`, `--exclude`, `crawl.excludeQuery`) or that signs out;
+- a link that looks like an action: a delete, sign-out, unsubscribe, confirm, verify, reset, cancel, approve, reject, revoke, remove, activate or opt-out word in a short path segment or query;
+- a link with a token, a key, a signature or an email address in it.
+
+Everything else reads **not checked**: 401, 403, 405, 429, 5xx, any other status, a timeout, TLS trouble, a connection that failed, too many redirects, and the addresses past 100. The report has one warning with the count of each, `run.looked.unchecked` in `report.json` lists the addresses, and a comparison does not call a finding of one of them fixed.
+
+Addresses are redacted like every other address in the report. Ignore an address with a glob over its host and path in `checks.outside-links.ignore` ([specs.md](specs.md#outside-linksignore-address-globs)); the finding is ignored only when every page that links to it ignores it.
+
+Limits: the request comes from this machine without a browser, so a site may answer it differently (a bot wall answers 403, which reads "not checked"). Behind an HTTP proxy the request goes directly, and a name that cannot be placed reads "not checked", not dead. Ports that browsers refuse are not refused.
 
 ## vitals
 

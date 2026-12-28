@@ -22,6 +22,7 @@ const BUCKET_OF: Record<LostReason, Bucket> = {
   'spec-auth': 'not-looked',
   auth: 'not-looked',
   'http-access': 'not-looked',
+  unchecked: 'not-looked',
   draft: 'other',
   setting: 'other',
   unknown: 'other',

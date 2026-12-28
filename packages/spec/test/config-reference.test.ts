@@ -103,6 +103,7 @@ describe('CONFIG_REFERENCE defaults', () => {
       'app.version',
       'model.pricing',
       'crawl.auth',
+      'checks.outside-links.enabled',
       'concurrency',
     ]);
   });
@@ -119,6 +120,7 @@ describe('CONFIG_REFERENCE defaults', () => {
     ['app.version', '1.4.2'],
     ['model.pricing', { 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } }],
     ['crawl.auth', 'admin'],
+    ['checks.outside-links.enabled', true],
     ['concurrency', 4],
   ] as const)('gives the example of %s as data, a secret in it as ${NAME}', (path, example) => {
     expect(rowOf(path)?.example).toEqual(example);

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A long page</title>
+<style>.hot { cursor: pointer; display: inline-block; padding: 8px; margin: 4px; border: 1px solid #555; }</style>
+</head>
+<body>
+<main>
+  <h1>A long page</h1>
+  <div id="divs"></div>
+  <div id="buttons"></div>
+</main>
+<script>
+  for (let i = 1; i <= 12; i += 1) {
+    const div = document.createElement('div');
+    div.className = 'hot';
+    div.id = 'd' + i;
+    div.textContent = 'Row ' + i;
+    div.onclick = () => {};
+    document.getElementById('divs').append(div);
+  }
+  for (let i = 1; i <= 70; i += 1) {
+    const button = document.createElement('button');
+    button.textContent = 'Button ' + i;
+    document.getElementById('buttons').append(button);
+  }
+</script>
+</body>
+</html>

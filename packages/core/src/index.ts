@@ -100,6 +100,7 @@ export { REFUSAL_PREFIX } from './refusal';
 export { addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
 export { loadDocument } from './load-document';
 export { applyRunRules, cappedMarks, lookedOf, needsPage, type PageShowed } from './coverage';
+export { lookedAfter, runAfterChecks, type AfterRuns } from './run-after';
 export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
 export { redactText, redactForIdentity, redactDeep,redactAndCut, capText, capDeep, scrubDeep, isSensitiveQueryName, REDACTED } from './redact';

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Controls Tab cannot reach</title>
+<style>.hot { cursor: pointer; display: inline-block; padding: 8px; border: 1px solid #555; margin: 4px; }</style>
+</head>
+<body>
+<main>
+  <h1>Controls Tab cannot reach</h1>
+  <button type="button">A real button</button>
+  <div class="hot" id="by-attribute" onclick="void 0">Save draft</div>
+  <div class="hot" id="by-listener">Add to basket</div>
+  <span class="hot" id="by-role" role="button">Show more</span>
+  <div class="hot" id="by-property">Refresh list</div>
+  <div class="hot" id="icon-only"><svg width="16" height="16" aria-hidden="true"><rect width="16" height="16"/></svg></div>
+</main>
+<script>
+  document.getElementById('by-listener').addEventListener('click', () => {});
+  document.getElementById('by-property').onclick = () => {};
+  document.getElementById('icon-only').addEventListener('click', () => {});
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { defaultChecks } from '@smokejumper/checks';
+import { defaultChecks, outsideLinks, outsideLinksByConfig } from '@smokejumper/checks';
 import { resolveConfig } from '@smokejumper/spec';
 import { describe, expect, it } from 'vitest';
 import { checksOfRun } from '../src/commands/checks-on';
@@ -16,6 +16,15 @@ describe('checksOfRun', () => {
     expect(made.checks).toEqual(defaultChecks);
     expect(made.off).toEqual([]);
     expect(made.warning).toBeNull();
+  });
+
+  // unset, the check decides from the app's address; only the config's yes turns it on for an app on this machine (D601)
+  it.each([
+    ['unset', {}, outsideLinks],
+    ['true', { 'outside-links': { enabled: true } }, outsideLinksByConfig],
+  ])('hands outside-links the config’s word on an app on this machine: %s', (_name, checks, check) => {
+    expect(check).toBeDefined();
+    expect(checksOfRun(configOf(checks), false).checks.find((c) => c.id === 'outside-links')).toBe(check);
   });
 
   it('leaves a check that is off out of the run and names it', () => {

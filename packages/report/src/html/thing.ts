@@ -148,6 +148,7 @@ const THINGS: Partial<Record<Finding['source'], (f: Finding) => Parts>> = {
   content: contentThing,
   // the rule says what is missing; a repeated title is named
   'page-basics': (f) => ({ element: textOf(f.details?.title) }),
+  'outside-links': (f) => ({ element: textOf(f.details?.url) }),
   'broken-links': brokenLinkThing,
   'failed-requests': failedRequestThing,
   'duplicate-requests': duplicateThing,

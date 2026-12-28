@@ -29,8 +29,8 @@ export function toggle(text: string, keys: readonly string[]): string {
   return lines.join('\n');
 }
 
-/** True when no row under the top-level `key` has a default: the whole of it is an example, with a second mark. */
-export const holdsExamplesOnly = (key: string, rows = CONFIG_REFERENCE): boolean => rows.filter((r) => r.path.split('.')[0] === key).every((r) => r.noDefault === true);
+/** True when no row at or under the dotted `key` has a default: the whole of it is an example, with a second mark. */
+export const holdsExamplesOnly = (key: string, rows = CONFIG_REFERENCE): boolean => rows.filter((r) => r.path === key || r.path.startsWith(`${key}.`)).every((r) => r.noDefault === true);
 
 /** `text` with every setting switched on at its default: what one toggle of each block gives. Examples stay comments. */
 export const uncomment = (text: string): string => toggle(text, commentedKeys().filter((key) => !holdsExamplesOnly(key)));
@@ -38,15 +38,16 @@ export const uncomment = (text: string): string => toggle(text, commentedKeys().
 /**
  * `text` (with its blocks on, `uncomment`) with the example at the dotted `path` on as well. A top-level one, or a block that holds
  * examples only, has both its marks in front; an example inside a block has its second mark at its indentation, and so have the
- * lines of its value below it.
+ * lines of its value below it. A section of examples inside a block (`checks.outside-links`) is opened as a whole.
  */
 export function withExample(text: string, path: string): string {
   const [top = '', ...rest] = path.split('.');
   if (holdsExamplesOnly(top)) return toggle(toggle(text, [top]), [top]);
   const lines = text.split('\n');
-  const indent = '  '.repeat(rest.length);
+  const opens = rest.length > 1 && holdsExamplesOnly(`${top}.${rest[0]}`) ? rest.slice(0, 1) : rest;
+  const indent = '  '.repeat(opens.length);
   const block = lines.indexOf(`${top}:`);
-  const at = lines.findIndex((line, i) => i > block && line.startsWith(`${indent}${MARK}${rest.at(-1)}:`));
+  const at = lines.findIndex((line, i) => i > block && line.startsWith(`${indent}${MARK}${opens.at(-1)}:`));
   if (block === -1 || at === -1) throw new Error(`the template has no commented line for "${path}" in a block that is on`);
   const off = (line: string): string => line.replace(`${indent}${MARK}`, indent);
   lines[at] = off(lines[at] as string);

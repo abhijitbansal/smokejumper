@@ -74,6 +74,8 @@ const BY_SOURCE: Readonly<Record<FindingSource, (rule: string | null) => boolean
   content: NAMES_A_THING,
   // a lack is the page's, the same target on every page; a repeated title names the title
   'page-basics': (rule) => rule !== null && rule !== 'repeated-title',
+  'outside-links': NAMES_A_THING,
+  keyboard: NAMES_A_THING,
   'duplicate-requests': NAMES_A_THING,
   console: NAMES_A_THING,
   'failed-requests': NAMES_A_THING,
