@@ -159,7 +159,7 @@ describe('the visual pass of review', () => {
 
   it('has a large blank area reported with low confidence when its words are in the page text', () => {
     expect(TEXT).toContain(
-      '- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one.',
+      '- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.',
     );
     expect(TEXT).not.toContain('is not empty');
   });

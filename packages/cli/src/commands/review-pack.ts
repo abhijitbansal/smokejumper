@@ -589,6 +589,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
         ? ''
         : `; ${w} px is not a width of this pack, so leave ${w} out of \`reviewed\``;
     lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
+    lines.push('  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.');
   }
   if (ownLines.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...ownLines.map(renderCodeFinding));
   else lines.push(`- Already reported by the code checks: ${route.codeFindings.length > 0 ? 'only the lines for every route above' : 'none'}.`);
@@ -707,7 +708,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one.',
+    '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Before you write the answer',

@@ -81,7 +81,7 @@ Write it to the file \`${answer}\` in the folder that holds this file (\`review\
 - A small fault you can point at is reported, with severity \`low\`: a block off the line its neighbours share, ${leftOver}a field with no visible label. Use \`medium\` or \`high\` only when the loss stops or misleads a visitor.
 - An opinion with nothing to point at is no finding, and neither is what is normal on the web: code that scrolls sideways, ${contents}a tab row that scrolls, a card or link known by its place.
 - Leave out a fault inside a third party's content, such as an advert or an embedded player. A third party's box that covers the site's own content is a fault of the page.
-- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with \`confidence: "low"\` and "blank in the picture" in the \`title\`. An embedded frame or video that shows nothing is not one.
+- A large blank area is a finding: look for its words in the page text file of that page first. When they are there, report it still, with \`confidence: "low"\` and "blank in the picture" in the \`title\`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with \`confidence: "low"\`.
 - No finding without something you can point at in a picture.
 
 ## Before you write the file

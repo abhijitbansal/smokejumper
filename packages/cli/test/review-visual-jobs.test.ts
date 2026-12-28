@@ -441,7 +441,7 @@ describe('a picture job names every picture of a long page', () => {
     expect(job).toContain('  - page text, only to check an area you would call empty: snapshots/long@375.yml\n');
     expect(job).toContain('- A large blank area is a finding: look for its words in the page text file of that page first.');
     expect(pack).toContain(
-      '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one.\n',
+      '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.\n',
     );
   });
 });
