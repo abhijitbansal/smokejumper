@@ -107,6 +107,15 @@ function unsaidNote({ summary, answer }: Merged, codeFindings: Report['findings'
   return unsaid === undefined ? [] : [plainLine(unsaid)];
 }
 
+/** The reviewed pages that are longer than their pictures (D592): nobody looked at the rest, and the report cannot show it. */
+export function unseenLines(report: Report, offered: ReadonlyArray<{ route: string; urls: string[] }>, widths: readonly number[]): string[] {
+  const urls = new Map(offered.map(({ route, urls }) => [route, new Set(urls)]));
+  return report.pages.flatMap(({ kind, route, url, viewport, slicesEnd }) => {
+    if (kind !== 'page' || slicesEnd === undefined || slicesEnd.at >= slicesEnd.of || !widths.includes(viewport) || urls.get(route)?.has(url) !== true) return [];
+    return [plainLine(`not seen in full: ${route} at ${viewport} px, where the pictures show the top ${slicesEnd.at} of ${slicesEnd.of} px`)];
+  });
+}
+
 /** The summary as the terminal shows it once it is attached (D541); nothing without one. */
 export function attachedSummary(report: Report | undefined): string[] {
   const lines = report === undefined ? [] : summaryLines(report);

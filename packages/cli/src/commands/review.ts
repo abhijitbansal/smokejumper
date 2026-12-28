@@ -25,7 +25,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { attachedSummary, checkLines, decisionLines, droppedLines, joinedLines, levelsOf } from './review-check';
+import { attachedSummary, checkLines, decisionLines, droppedLines, joinedLines, levelsOf, unseenLines } from './review-check';
 import { alreadyKnown, keptSeverity, namedElsewhere, knownFromEarlier, MAX_KNOWN_ENTRIES } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
@@ -133,6 +133,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   const loadedPack = await readPackFor(dir, answers.find(hasJudgments), io);
   if (typeof loadedPack === 'number') return loadedPack;
   const packed = loadedPack.value;
+  const unseen = packed === undefined || packed.judgeOnly ? [] : unseenLines(report, packed.offered.routes, packed.offered.widths);
   const refresh = await readPackedRefresh(dir);
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
@@ -160,6 +161,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     for (const line of [...(merged.warnings ?? []).map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged)]) io.err(`${line}\n`);
     const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
     for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])])) io.err(`${line}\n`);
+    for (const line of unseen) io.err(`${line}\n`);
     for (const line of checkLines(files, merged, packed?.judgeOnly === true ? undefined : report.findings)) io.out(`${line}\n`);
     return 0;
   }
@@ -202,6 +204,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   }
   for (const line of joinedLines(merged)) io.err(`${line}\n`);
   if (options.quiet !== true) {
+    for (const line of unseen) io.err(`${line}\n`);
     const counts = {
       leftOut: merged.decided?.leftOut.length ?? 0,
       dropped: merged.dropped?.length ?? 0,
