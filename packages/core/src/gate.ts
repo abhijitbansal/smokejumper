@@ -6,9 +6,11 @@ import { countRun } from './run-counts';
 import type { Report } from './types';
 
 export interface GateCounts {
-  /** the routes of the run but those it could not check, and all of them */
+  /** the routes of the run but those it could not check, and all of them; one that redirects as its spec expects is in neither (D571) */
   pagesChecked: number;
   pagesTried: number;
+  /** every page of the run redirects as its spec expects */
+  onlyRedirects?: true;
   mode: Report['run']['mode'];
   /** the approved specs this run applied; null when the report does not say which specs there were */
   approvedSpecs: number | null;
@@ -34,11 +36,13 @@ function specsOf({ asked, anonymous, config }: Gated['run']): Pick<GateCounts, '
 }
 
 export function gateCounts(report: Gated): GateCounts {
-  const { routes, notChecked, journeys } = countRun(report);
+  const { routes, notChecked, redirected, journeys } = countRun(report);
+  const tried = routes - redirected;
   const { draftFailures } = report.summary;
   return {
-    pagesChecked: routes - notChecked,
-    pagesTried: routes,
+    pagesChecked: tried - notChecked,
+    pagesTried: tried,
+    ...(tried === 0 && routes > 0 ? { onlyRedirects: true as const } : {}),
     mode: report.run.mode,
     ...specsOf(report.run),
     journeys: journeys.passed + journeys.failed + journeys.skipped,
@@ -62,8 +66,8 @@ function draftWords(failures: GateCounts['draftFailures']): string | null {
   return `draft specs would fail the run (${parts.join(', ')})`;
 }
 
-export const pagesPhrase = ({ pagesChecked, pagesTried }: GateCounts): string =>
-  pagesTried === 0 ? 'no pages tried' : `${pagesChecked} of ${plural(pagesTried, 'page')} checked`;
+export const pagesPhrase = ({ pagesChecked, pagesTried, onlyRedirects }: GateCounts): string =>
+  onlyRedirects ? 'no pages to check' : pagesTried === 0 ? 'no pages tried' : `${pagesChecked} of ${plural(pagesTried, 'page')} checked`;
 
 /** What the pages were checked against: the specs, the journeys, the judge, and what draft specs would fail. */
 export function strengthPhrase(counts: GateCounts): string {

@@ -40,6 +40,19 @@ describe('gateCounts and gatePhrase', () => {
     expect(gatePhrase(gateCounts(input({ mode: 'crawl', ...run })))).toBe('2 of 2 pages checked, no specs (only the built-in checks gate), no user journeys, judge off');
   });
 
+  it('leaves a page that redirects as its spec expects out of both counts, and one that did not load out of the first', () => {
+    const sentOn = (route: string, viewport = 375) => page(route, { viewport, redirect: { to: '/home', expected: true } });
+    const counts = (pages: PageResult[], findings: Finding[] = []) => pagesPhrase(gateCounts(input({}, { pages, findings })));
+
+    expect(counts([page('/a'), sentOn('/old')])).toBe('1 of 1 page checked');
+    expect(counts([page('/a'), sentOn('/old'), sentOn('/old', 1440)])).toBe('1 of 1 page checked');
+    // redirected at one width, checked at the other
+    expect(counts([page('/a'), sentOn('/old'), page('/old', { viewport: 1440 })])).toBe('2 of 2 pages checked');
+    // redirected at one width, refused at the other: tried, and taken off once
+    expect(counts([page('/a'), sentOn('/old')], [unreached('/old')])).toBe('1 of 2 pages checked');
+    expect(counts([sentOn('/old')])).toBe('no pages to check');
+  });
+
   it('says that no page was tried, not that none of none was checked', () => {
     expect(pagesPhrase(gateCounts(input({ asked: asked() }, { pages: [] })))).toBe('no pages tried');
   });

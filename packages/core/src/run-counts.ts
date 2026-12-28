@@ -93,10 +93,10 @@ export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): 
       ranRoutes.add(p.route);
     }
   }
-  const redirected = [...sentOn].filter((route) => !ranRoutes.has(route)).length;
   const notChecked = new Set<string>();
   for (const route of routes) if (!ranRoutes.has(route) && !sentOn.has(route)) notChecked.add(route);
   for (const f of report.findings) if (f.source === 'page' && f.status !== 'suppressed') notChecked.add(f.route);
+  const redirected = [...sentOn].filter((route) => !ranRoutes.has(route) && !notChecked.has(route)).length;
   return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, journeys: journeysOf(report.flows), notChecked: notChecked.size, redirected, ...(darkChecks > 0 ? { darkChecks } : {}) };
 }
 
