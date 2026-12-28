@@ -26,6 +26,11 @@ const BLOCKED_HERE = 'net::ERR_BLOCKED_BY_CLIENT';
 // the page pass bounds a check's read of the page and the flow pass does not, so this read bounds itself
 const IMAGE_READ_MS = 5000;
 const MAX_REASON_CHARS = 200;
+// the addresses by which an app asks who is signed in, by the last part or two of their path
+const WHO_IS_SIGNED_IN = /\/(?:me|session|whoami|who-am-i|user|current[-_]?user|auth\/(?:status|session))(?:\.json)?\/?$/i;
+// fewer characters than this is a blank page, a loader or a bare "Unauthorized": the page did not render normally
+const RENDERED_CHARS = 20;
+const PAGE_READ_MS = 5000;
 // a request with one of these changes nothing on the server, so it cannot have signed anyone in
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 // the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
@@ -49,6 +54,8 @@ interface Seen {
   shownUrl?: string;
   phase: string;
   cors?: boolean;
+  /** The 401 that a visitor who is not signed in gets when the app asks who is. */
+  asksWho?: boolean;
 }
 
 function pathOf(url: string): string {
@@ -147,6 +154,11 @@ class FailedRequestsSession implements CheckSession {
   private unreadImages: string | undefined;
   /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
   private mayBeSignedIn = false;
+  /** What the last document of the page answered, and whether the page showed its content when it was read. */
+  private documentStatus = 0;
+  private rendered = false;
+  /** Why the page did not say whether it shows its content. */
+  private unreadPage: string | undefined;
 
   constructor(private readonly ctx: CheckContext) {
     for (const suppression of ctx.suppressions) {
@@ -279,7 +291,14 @@ class FailedRequestsSession implements CheckSession {
       gating: !isFavicon && !unsigned,
       request: { method: req.method(), url: req.url(), status, resourceType: type },
       phase: this.ctx.phase(),
+      ...(unsigned && WHO_IS_SIGNED_IN.test(new URL(req.url()).pathname) ? { asksWho: true } : {}),
     });
+  }
+
+  private noteDocument(page: Page, res: Response): void {
+    const req = res.request();
+    const status = res.status();
+    if (req.resourceType() === 'document' && req.isNavigationRequest() && req.frame() === page.mainFrame() && (status < 300 || status > 399)) this.documentStatus = status;
   }
 
   /** A request that never got a response (an abort is not a failure). */
@@ -326,14 +345,34 @@ class FailedRequestsSession implements CheckSession {
     // the context, not the page: a sign-in form may be sent into a new tab, whose first request leaves before its page
     // exists. Each pass has a context of its own, so this hears no other pass
     page.context().on('request', (req) => this.onSent(req));
-    page.on('response', (res) => this.onResponse(res));
+    page.on('response', (res) => {
+      this.noteDocument(page, res);
+      this.onResponse(res);
+    });
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
   }
 
   /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
   async collect(page: Page): Promise<void> {
-    await Promise.all([this.askAgain(), this.readImages(page)]);
+    await Promise.all([this.askAgain(), this.readImages(page), this.readRendered(page)]);
+  }
+
+  /** Read only when a 401 waits on the answer. A page that cannot be read keeps the finding. */
+  private async readRendered(page: Page): Promise<void> {
+    if (![...this.seen.values()].some(({ texts }) => [...texts.values()].some((s) => s.asksWho))) return;
+    let timer: NodeJS.Timeout | undefined;
+    const tooLate = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer from the page within ${PAGE_READ_MS / 1000} s`)), PAGE_READ_MS);
+    });
+    try {
+      const shown = await Promise.race([page.evaluate(() => document.body?.innerText.replace(/\s+/g, ' ').trim().length ?? 0), tooLate]);
+      this.rendered = shown >= RENDERED_CHARS;
+    } catch (e) {
+      this.unreadPage = redactText((e as Error).message.split('\n')[0] ?? '').slice(0, MAX_REASON_CHARS);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async readImages(page: Page): Promise<void> {
@@ -356,7 +395,10 @@ class FailedRequestsSession implements CheckSession {
   }
 
   warnings(): string[] {
-    return this.unreadImages === undefined ? [] : [`failed-requests: images of other sites could not be read: ${this.unreadImages}`];
+    return [
+      ...(this.unreadImages === undefined ? [] : [`failed-requests: images of other sites could not be read: ${this.unreadImages}`]),
+      ...(this.unreadPage === undefined ? [] : [`failed-requests: the page could not be read, so a 401 is reported: ${this.unreadPage}`]),
+    ];
   }
 
   private findingOf(s: Seen): RawFinding {
@@ -382,8 +424,19 @@ class FailedRequestsSession implements CheckSession {
     return finding;
   }
 
+  /** No finding: a page that renders normally asked who is signed in and was told that nobody is. A rule that allows it keeps it, suppressed. */
+  private isSignedOutAnswer(seen: Seen, finding: RawFinding): boolean {
+    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && this.documentStatus < 400;
+  }
+
   async evaluate(): Promise<RawFinding[]> {
-    return [...this.seen.values()].map(({ texts, more }) => asOneFinding([...texts.values()].map((s) => this.findingOf(s)), more));
+    return [...this.seen.values()].flatMap(({ texts, more }) => {
+      const findings = [...texts.values()].flatMap((s) => {
+        const finding = this.findingOf(s);
+        return this.isSignedOutAnswer(s, finding) ? [] : [finding];
+      });
+      return findings.length === 0 ? [] : [asOneFinding(findings, more)];
+    });
   }
 }
 
