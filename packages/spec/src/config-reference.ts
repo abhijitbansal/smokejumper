@@ -138,6 +138,9 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
   row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: 4 }),
+  row('ci.checks', 'value', 'none', 'For run --ci: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on.', { default: 'all' }),
+  row('ci.scope', 'value', 'none', 'For run --ci: changed (the specs the pull request affects) or all.', { default: 'changed' }),
+  row('ci.ai', 'value', 'none', 'For run --ci: off, or on to let the model run journeys and judge, with your own key.', { default: 'off' }),
 ];
 
 /**
