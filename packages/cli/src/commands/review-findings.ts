@@ -71,6 +71,9 @@ function ruleOf(finding: Finding): string {
 const MAX_NAMES = 8;
 const MAX_NAME_CHARACTERS = 80;
 
+/** What a contrast message measured, at its end. It differs from element to element, and says nothing of which one is meant. */
+const MEASURED = / \([\d.]+:1, needs [\d.]+:1\)$/;
+
 /** What `message` has that `first` has not: the words both share at the start and at the end are taken off. */
 function differing(message: string, first: string): string {
   let start = 0;
@@ -96,7 +99,10 @@ function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
   line.count = group.length;
   // cut at the longest length, two long messages can still read the same: it is then said once
   if (second !== undefined && shown(second) !== line.message) line.also = shown(second);
-  const names = [...new Set(further.map((message) => differing(shortened(message), shortened(first))).filter((name) => name !== ''))];
+  const bare = (message: string): string => shortened(message).replace(MEASURED, '');
+  const said = new Set([bare(first), ...(second === undefined ? [] : [bare(second)])]);
+  const left = [...new Set(further.map(bare))].filter((message) => !said.has(message));
+  const names = [...new Set(left.map((message) => differing(message, bare(first))).filter((name) => name !== ''))];
   if (names.length > 0) line.others = names.slice(0, MAX_NAMES);
   if (names.length > MAX_NAMES) line.unnamed = names.length - MAX_NAMES;
   return line;

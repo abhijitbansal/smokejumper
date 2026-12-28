@@ -58,6 +58,14 @@ describe('the "already reported" list of a pack (D441)', () => {
     expect(reported(renderPackMarkdown(packOf(failed)))[0]).toContain('; also `https://cdn.example/c.png`, `https://cdn.example/d.png`');
   });
 
+  it('names the element alone where the measured contrast differs too, and says no element twice', () => {
+    const measured = [['a.one', '4.21'], ['a.two', '4.21'], ['a.one', '2.2'], ['a.three', '3.8'], ['a.three', '3.9']] as const;
+    const findings = measured.map(([at, ratio], i) => contrast(i, { message: `Too little contrast at ${at} (${ratio}:1, needs 4.5:1)` }));
+    expect(reported(renderPackMarkdown(packOf(findings)))).toEqual([
+      '  - [high] a11y `color-contrast`: 5 findings, for example `Too little contrast at a.one (4.21:1, needs 4.5:1)` and `Too little contrast at a.two (4.21:1, needs 4.5:1)`; also `a.three`',
+    ]);
+  });
+
   it('keeps one line each for two rules of a check and for the same rule of two checks', () => {
     const findings = [contrast(1), contrast(2, { details: { ruleId: 'image-alt' }, message: 'no alt' }), contrast(3, { source: 'perf', message: 'a perf one' })];
     expect(reported(renderPackMarkdown(packOf(findings)))).toEqual([
