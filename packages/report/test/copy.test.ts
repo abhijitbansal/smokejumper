@@ -848,6 +848,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['review.atWidths', () => COPY.review.atWidths([375, 1440]), 'at 375, 1440 px'],
   ['review.notReviewable', () => COPY.review.notReviewable(['/members', '/slow']), 'Could not be reviewed: 2 routes (/members, /slow)'],
   ['review.notReviewable', () => COPY.review.notReviewable(['/members']), 'Could not be reviewed: 1 route (/members)'],
+  ['review.storedAnswers', () => COPY.review.storedAnswers(1, ['full/a']), 'Not read again: 1 picture job showed what an earlier run showed, so the answer given then was used (run full/a)'],
+  ['review.storedAnswers', () => COPY.review.storedAnswers(3, ['a', 'b']), 'Not read again: 3 picture jobs showed what an earlier run showed, so the answer given then was used (run a, b)'],
 
   ['anomalies.passes', () => COPY.anomalies.passes(6), 'Read the numbers of 6 page visits.'],
   ['anomalies.passes', () => COPY.anomalies.passes(1), 'Read the numbers of 1 page visit.'],

@@ -218,6 +218,15 @@ describe('the Review tab', () => {
     expect(textOf(html)).toContain(COPY.review.notReported(['/b'])); // offered but not reported as reviewed, said inside the reviewed line
   });
 
+  it('says which picture jobs nobody read for this run, and only when there are some', () => {
+    const base = reportWithCoverage({ offered: ['/a'] });
+    const stored = (n: number) => ({ job: `review/visual-${n}.md`, routes: ['/a'], model: 'm', run: 'full/20261206-090000-<b>', readAt: '2026-12-06T09:00:00.000Z' });
+    const html = reviewTab({ ...base, review: { ...base.review!, storedAnswers: [stored(1), stored(2)] } });
+    expect(dataValues(html, 'coverage')).toEqual(['offered', 'stored-answers']);
+    expect(html).toContain('Not read again: 2 picture jobs showed what an earlier run showed, so the answer given then was used (run full/20261206-090000-&lt;b&gt;)');
+    expect(dataValues(reviewTab(base), 'coverage')).toEqual(['offered']);
+  });
+
   it('without a list from the reviewer the reviewed line is not drawn', () => {
     const html = reviewTab(reportWithCoverage({ offered: ['/a', '/b'] }));
     expect(dataValues(html, 'coverage')).toEqual(['offered']);
