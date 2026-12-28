@@ -2,7 +2,7 @@
  * What the Routes tab knows of each route before it draws a row: its state, the state of each screen size of the run, its finding
  * counts, its URLs and what its specs say. Every number is read from the report; the order of the rows is decided here.
  */
-import { countRun, ranChecks, wasRefused, type PageResult, type RunCounts } from '@smokejumper/core';
+import { countRun, ranChecks, redirectedAsExpected, wasRefused, type PageResult, type RunCounts } from '@smokejumper/core';
 import { routeCounts } from '../card-counts';
 import { criticalityOf, levelOf, type Criticality } from '../classify';
 import type { PageCtx } from './context';
@@ -10,8 +10,11 @@ import type { RouteSpecFacts } from './extras';
 import { routesOf } from './references';
 import type { COPY } from './copy';
 
-/** `problem`: a Must fix or Should fix item. `unchecked`: the run could not check it (the rule of `countRun.notChecked`). `clean`: the rest. */
-export type RouteState = 'problem' | 'unchecked' | 'clean';
+/**
+ * `problem`: a Must fix or Should fix item. `unchecked`: the run could not check it (the rule of `countRun.notChecked`).
+ * `redirected`: it redirected as its spec expects, so there was nothing to check (D571). `clean`: the rest.
+ */
+export type RouteState = 'problem' | 'unchecked' | 'redirected' | 'clean';
 /** The state of a route at one screen size. */
 export type Mark = keyof typeof COPY.routes.mark;
 
@@ -43,7 +46,7 @@ export interface RoutesFacts {
   rows: RouteFacts[];
 }
 
-const STATE_ORDER: Record<RouteState, number> = { problem: 0, unchecked: 1, clean: 2 };
+const STATE_ORDER: Record<RouteState, number> = { problem: 0, unchecked: 1, redirected: 2, clean: 2 };
 const CRITICALITY_ORDER: Record<Criticality, number> = { high: 0, normal: 1, low: 2 };
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -72,7 +75,8 @@ function markOf(atWidth: readonly PageResult[], hasPageFinding: boolean, hasProb
   if (atWidth.every((p) => p.skipped !== undefined)) return 'skipped';
   if (hasPageFinding) return 'unchecked';
   if (hasProblem) return 'problem';
-  return atWidth.some(wasRefused) ? 'unchecked' : 'ok';
+  if (atWidth.some(wasRefused)) return 'unchecked';
+  return atWidth.some(redirectedAsExpected) && !atWidth.some(ranChecks) ? 'redirected' : 'ok';
 }
 
 interface FindingIndex {
@@ -129,10 +133,11 @@ export function routeFacts(ctx: PageCtx): RoutesFacts {
   const rows = routesOf(ctx).map((route): RouteFacts => {
     const passes = passesOf.get(route) ?? [];
     const items = index.items.get(route) ?? { must: 0, should: 0, look: 0 };
-    const unchecked = !passes.some(ranChecks) || index.pageRoutes.has(route);
+    const sentOn = !passes.some(ranChecks) && passes.some(redirectedAsExpected);
+    const unchecked = (!passes.some(ranChecks) && !sentOn) || index.pageRoutes.has(route);
     return {
       route,
-      state: unchecked ? 'unchecked' : items.must + items.should > 0 ? 'problem' : 'clean',
+      state: unchecked ? 'unchecked' : items.must + items.should > 0 ? 'problem' : sentOn ? 'redirected' : 'clean',
       items,
       criticality: criticalityOf(route, ctx.extras.specs),
       passes,

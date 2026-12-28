@@ -153,7 +153,7 @@ export function scoreRun(
   fullManifest: ManifestItem[],
   opts: ScoreOptions,
 ): Score {
-  // perf, security and layout findings are scored apart (`scorePerf`, `scoreSecurity`, `scoreLayout`): the gate sees neither them nor their
+  // perf, security, layout, content and page-basics findings are scored apart (`scorePerf` and the four after it): the gate sees neither them nor their
   // manifest items. A `slow-load` or `slow-request` finding can fail a run, but eval does not score gating.
   const report = { ...fullReport, findings: fullReport.findings.filter((f) => !ADVISORY_CHECKS.includes(f.source)) };
   const manifest = fullManifest.filter((i) => !ADVISORY_CHECKS.includes(i.check));
@@ -329,17 +329,29 @@ export const LAYOUT_CHECK = 'layout';
 /** The rule ids of `packages/checks/src/layout-scan.ts`. */
 export const LAYOUT_RULE_IDS: readonly string[] = ['covered', 'spills'];
 
+export const CONTENT_CHECK = 'content';
+
+/** The rule ids of `packages/checks/src/content.ts`. */
+export const CONTENT_RULE_IDS: readonly string[] = ['raw-value', 'placeholder-text', 'translation-key', 'stuck-loading'];
+
 /** The checks scored in a section of their own, not by the gate. Eval scores whether a finding is raised, never whether it gates. */
-const ADVISORY_CHECKS: readonly string[] = [PERF_CHECK, SECURITY_CHECK, LAYOUT_CHECK];
+export const PAGE_BASICS_CHECK = 'page-basics';
+/** `PAGE_BASICS_RULES` of `packages/spec`. */
+export const PAGE_BASICS_RULE_IDS: readonly string[] = ['missing-title', 'repeated-title', 'missing-description', 'missing-lang', 'missing-icon', 'missing-link-preview'];
+const ADVISORY_CHECKS: readonly string[] = [PERF_CHECK, SECURITY_CHECK, LAYOUT_CHECK, CONTENT_CHECK, PAGE_BASICS_CHECK];
 
 export type SecurityScore = PerfScore;
 export type LayoutScore = PerfScore;
+export type ContentScore = PerfScore;
+export type PageBasicsScore = PerfScore;
 
 /** The rules a manifest item of an advisory check may name. */
 const ADVISORY_RULE_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   [PERF_CHECK, PERF_RULE_IDS],
   [SECURITY_CHECK, SECURITY_RULE_IDS],
   [LAYOUT_CHECK, LAYOUT_RULE_IDS],
+  [CONTENT_CHECK, CONTENT_RULE_IDS],
+  [PAGE_BASICS_CHECK, PAGE_BASICS_RULE_IDS],
 ]);
 
 /**
@@ -383,6 +395,11 @@ export function scoreLayout(report: { findings: EvalFinding[]; pages: ScorePage[
   return scoreAdvisory(LAYOUT_CHECK, report, manifest, mode);
 }
 
+/** As layout, both fixture apps score it. */
+export function scoreContent(report: { findings: EvalFinding[]; pages: ScorePage[] }, manifest: ManifestItem[], mode: EvalMode): ContentScore {
+  return scoreAdvisory(CONTENT_CHECK, report, manifest, mode);
+}
+
 /** The held-out app scores no perf and no security: an item of one in its manifest would be scored nowhere, so it is an error. */
 const lintHeldOut = (check: string, manifest: ManifestItem[]): string[] =>
   manifest.filter((i) => i.check === check).map((i) => `held-out-vite does not score ${check}; remove ${i.id}`);
@@ -419,6 +436,18 @@ export function gateSecurity(score: SecurityScore): { pass: boolean; reasons: st
 
 export function gateLayout(score: LayoutScore): { pass: boolean; reasons: string[] } {
   return gateAdvisory(LAYOUT_CHECK, score);
+}
+
+export function gateContent(score: ContentScore): { pass: boolean; reasons: string[] } {
+  return gateAdvisory(CONTENT_CHECK, score);
+}
+
+export function scorePageBasics(report: { findings: EvalFinding[]; pages: ScorePage[] }, manifest: ManifestItem[], mode: EvalMode): PageBasicsScore {
+  return scoreAdvisory(PAGE_BASICS_CHECK, report, manifest, mode);
+}
+
+export function gatePageBasics(score: PageBasicsScore): { pass: boolean; reasons: string[] } {
+  return gateAdvisory(PAGE_BASICS_CHECK, score);
 }
 
 export function gate(score: Score): { pass: boolean; reasons: string[] } {

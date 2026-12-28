@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { STEPS } from '../bench/steps';
 import { newFolder, put, SCORING } from './helpers/bench-scoring';
 import { root } from './helpers/cli-docs';
 
@@ -204,6 +205,87 @@ describe('bench', () => {
       { site: 'alpha', groupKey: 'key-b990', label: 'real', defect: 1001 },
     ]);
     expect(await bench('ledger', folder, next)).toMatchObject({ code: 1, err: expect.stringContaining('EEXIST') });
+  });
+
+  /** The same sitting, laid out with the steps of rubric 2: a log for every agent, and a step on every obstacle. */
+  function stepped(but: { scoring?: object; drop?: string; step?: string } = {}): string {
+    const folder = sitting();
+    const scoring = { ...JSON.parse(readFileSync(join(folder, 'scoring.json'), 'utf8')), ...but.scoring };
+    put(folder, 'scoring.json', scoring);
+    put(folder, 'lead/sealed/scoring.json', readFileSync(join(folder, 'scoring.json'), 'utf8'));
+    put(folder, 'review/steps.json', STEPS);
+    const run = '.smokejumper/runs';
+    const commands = ['crawl x', 'plan --pack /', `review ${run}/full/a`, `review ${run}/full/a --ingest a.json`, `analyze ${run}/full/a`, `analyze ${run}/full/a --ingest a.json`, 'plan --ingest a.json', 'run', `review ${run}/specrun/a`, `review ${run}/specrun/a --ingest a.json`];
+    for (const site of ['alpha', 'beta']) {
+      for (const [build, role] of [['b987', 'before'], ['b990', 'after']]) {
+        const lines = commands.filter((args) => !(site === 'beta' && role === 'after' && args === but.drop)).map((args) => `${site} ${role} exit=0 secs=1 at=2027-01-01T00:00:00.000Z run=- args=${args}`);
+        put(folder, `runs/${site}/${build}/commands.log`, `${lines.join('\n')}\n`);
+      }
+    }
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/setup.json`, { notes: [{ id: 'S001', kind: 'tool', obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, ...(but.step === 'left out' ? {} : { step: but.step ?? 'crawl' }) }] });
+    return folder;
+  }
+
+  it('prints part 6 of rubric 2 and its total beside rubric 1', async () => {
+    const folder = stepped();
+    await sealAll(folder);
+    const { code, out, err } = await bench('score', folder);
+    expect([code, err]).toEqual([0, '']);
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    // the note of alpha before stands for an obstacle at the crawl: 1 of 2 agents there
+    expect(out).toContain('| part 6 of rubric 2 (10) | 9.5 | 10.0 | 9.5 | 10.0 |');
+    expect(out).toContain('| total of rubric 2, every row counts | 63.5 | 90.0 | 63.5 | 90.0 |');
+    expect(out).toContain('| crawl | 1/2 | 2/2 |');
+  });
+
+  it('refuses the figure of rubric 2 when a log lacks a step, says which, and prints rubric 1', async () => {
+    const folder = stepped({ drop: 'plan --ingest a.json' });
+    await sealAll(folder);
+    const { code, out, err } = await bench('score', folder);
+    expect(code).toBe(1);
+    expect(err).toContain('rubric 2 has no figure for the build after: commands.log holds no command for beta after: drafts taken in');
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    expect(out).toContain('| part 6 of rubric 2 (10) | 9.5 | no figure | 9.5 | no figure |');
+  });
+
+  it('seals no labels of this sitting that give an obstacle no step', async () => {
+    const folder = stepped({ step: 'left out' });
+    await bench('seal', folder, 'gone');
+    expect(await bench('check', folder, 'A')).toMatchObject({ code: 1, out: expect.stringContaining('setup: the obstacle 1 has no step') });
+    expect(await bench('seal', folder, 'A')).toMatchObject({ code: 1 });
+  });
+
+  it('says nothing of rubric 2 or of ideas for a sitting that has neither', async () => {
+    const folder = sitting();
+    await sealAll(folder);
+    const { out } = await bench('score', folder);
+    expect(out).not.toMatch(/rubric 2|idea|proves no gain/i);
+  });
+
+  it('prints the share of the usability ideas that are real, beside the score', async () => {
+    const folder = sitting();
+    put(folder, 'review/alpha/pool.json', { site: 'alpha', ai: [{ id: 'R001' }], anomaly: [{ id: 'N001' }], code: [], idea: [{ id: 'I001' }, { id: 'I002' }] });
+    const key = JSON.parse(readFileSync(join(folder, 'lead/sealed/key.json'), 'utf8'));
+    Object.assign(key.findings.alpha, { I001: ['after'], I002: ['after'] });
+    put(folder, 'lead/sealed/key.json', key);
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/alpha.json`, { ...labels(true), ideas: [{ id: 'I001', label: 'real' }, { id: 'I002', label: who === 'A' ? 'trivial' : 'real' }] });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out).toContain('Usability ideas of the build after that are real, beside the score: A 1 of 2 (50 percent), B 2 of 2 (100 percent).');
+    expect(out).not.toContain('ideas of the build before');
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+  });
+
+  it('says of a small check that it proves no gain, and takes no label from it', async () => {
+    const folder = stepped({ scoring: { smallCheck: true } });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out.split('\n')[0]).toContain('A small check, not a score: it proves no gain');
+    const next = join(folder, 'next-ledger.json');
+    expect(await bench('ledger', folder, next)).toMatchObject({ code: 1, err: expect.stringContaining('a small check hands no label on') });
+    expect(existsSync(next)).toBe(false);
   });
 
   it('runs a build on a site and gives back its exit code', async () => {

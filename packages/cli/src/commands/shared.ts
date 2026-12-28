@@ -11,7 +11,6 @@ import {
   createOpenAICompatibleProvider,
   type ModelClient,
 } from '@smokejumper/ai';
-import { defaultChecks } from '@smokejumper/checks';
 import {
   apiContextOptions,
   buildReport,
@@ -61,11 +60,12 @@ import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
 import { excludedSentence, leftOutRoute, queryExcludedSentence, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
+import { checksOfRun } from './checks-on';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type ColorScheme, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -406,6 +406,9 @@ export function logResult(session: Session, report: Report, runDir: string): voi
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** The `colorSchemes` of a target or a crawl, only when dark is asked: a run of light alone is planned as it always was. */
+export const darkAsked = (schemes: ColorScheme[]): { colorSchemes?: ColorScheme[] } => (schemes.includes('dark') ? { colorSchemes: schemes } : {});
+
 /** What the banner says of the run's size: the specs of a `run`, the page limit and screen sizes of a `crawl`. */
 export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly unknown[]; crawl?: { maxPages: number; viewports: readonly number[] } }): string {
   if (args.mode === 'run') return plural(args.targets.length, 'spec', 'specs');
@@ -563,8 +566,9 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
     } else {
       // one deadline for the page passes and for Lighthouse after them
       const deadline = Date.now() + config.budget.maxMinutes * 60_000;
-      outcome = await executeRun(runPlanOf(args, folder.runDir, deadline), {
-        checks: config.checks.security.enabled ? defaultChecks : defaultChecks.filter((c) => c.id !== 'security'),
+      const selected = checksOfRun(config, setup.cli.devServer === true);
+      outcome = await executeRun({ ...runPlanOf(args, folder.runDir, deadline), checksOff: selected.off }, {
+        checks: selected.checks,
         browser,
         ...(auth ? { auth } : {}),
         log: setup.log,
@@ -572,6 +576,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
         scrubSaved: savedTextScrubberOf(config, io.env),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       });
+      if (selected.warning !== null) outcome.warnings.push(selected.warning);
       // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
       if (setup.lighthouse && launched) {
         outcome = await addLighthouse({ args, run: setup.lighthouse, blockedByHttp: setup.blockedByHttp, cdpPort: launched.cdpPort, runDir: folder.runDir, deadline, log: setup.log, outcome });

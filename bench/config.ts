@@ -50,6 +50,8 @@ export interface Scoring {
   lists?: string;
   /** the labels of earlier sittings, as `ledger` writes them; only the lay-out needs it */
   ledger?: string;
+  /** three sites before the full scoring (D554): it proves no gain, and its labels never enter the ledger */
+  smallCheck?: boolean;
 }
 
 /** `scoring.json` as it is written: paths from its folder, and the repeat folders optional. */
@@ -110,7 +112,7 @@ export function refuseGit(path: string): string {
 export function readScoring(folderArgument: string): Scoring {
   const folder = refuseGit(existsSync(folderArgument) ? realpathSync.native(folderArgument) : resolve(folderArgument));
   const raw = readJson<Written>(join(folder, 'scoring.json'));
-  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger'], 'scoring.json');
+  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger', 'smallCheck'], 'scoring.json');
   if (raw.rubric !== RUBRIC) throw new Error(`rubric ${raw.rubric} is not the rubric of these scripts (${RUBRIC})`);
   if (!Array.isArray(raw.sites) || raw.sites.length === 0) throw new Error('sites: at least one is needed');
   const sites = raw.sites.map((site, i) => siteOf(site, `sites[${i}]`));
@@ -120,6 +122,7 @@ export function readScoring(folderArgument: string): Scoring {
   for (const id of repeats) if (!ids.includes(id)) throw new Error(`repeats: ${JSON.stringify(id)} is no site of this scoring`);
   if (twice(repeats) !== undefined) throw new Error(`repeats: ${JSON.stringify(twice(repeats))} stands twice`);
   if (raw.hide !== undefined && !(Array.isArray(raw.hide) && raw.hide.every((word) => typeof word === 'string'))) throw new Error('hide: a list of words is needed');
+  if (raw.smallCheck !== undefined && typeof raw.smallCheck !== 'boolean') throw new Error('smallCheck: true or false is needed');
   known(raw.builds ?? {}, ['before', 'after'], 'builds');
   if (raw.builds?.after === undefined) throw new Error('builds.after is needed');
   const after = buildOf(raw.builds.after, folder, 'builds.after');
@@ -128,8 +131,14 @@ export function readScoring(folderArgument: string): Scoring {
   const alone = before === undefined ? -1 : sites.findIndex((site) => site.crawlOnly);
   if (alone >= 0) throw new Error(`sites[${alone}].crawlOnly: only an unseen site can be judged by its crawl alone`);
   const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, refuseGit(resolve(folder, raw[key]))]])));
-  return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths };
+  return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths, ...(raw.smallCheck === undefined ? {} : { smallCheck: raw.smallCheck }) };
 }
+
+/** The site agents of a site: one a build, and one more a build on a repeat site. */
+export const variantsOf = (scoring: Scoring, site: string): Variant[] => {
+  const roles = (['before', 'after'] as const).filter((role) => scoring.builds[role] !== undefined);
+  return roles.flatMap((role): Variant[] => (scoring.repeats.includes(site) ? [role, `${role}2`] : [role]));
+};
 
 /** The folder of one build on one site, or of its repeat. */
 export function folderOf(scoring: Scoring, site: string, variant: Variant): string {

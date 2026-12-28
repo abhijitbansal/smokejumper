@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -8,6 +8,7 @@ import { changeGroups, coverageHeadline, softenedWords } from './coverage-words'
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
+import { redirectsOf, redirectWords } from './redirects';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { draftJourneys } from './html/overview-explain';
@@ -486,7 +487,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), messageCell(g.first.message), rowTarget(g)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), `${sizes(g.viewports)}${darkWords(g.first)}`, messageCell(g.first.message), rowTarget(g)]),
         maxRows,
       ),
     );
@@ -507,8 +508,17 @@ function addIncompleteBlocks(sections: Sections, report: Report): void {
   if (incompletePages.length === 0) return;
   const { blocks, maxRows } = sections;
   blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, p.incomplete.join(', ')]), maxRows));
+  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.colorScheme === undefined ? p.viewport : `${p.viewport} dark`, p.incomplete.join(', ')]), maxRows));
   addMore(sections, incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
+}
+
+/** Every redirect of the run with its destination (D571): none of them passes unsaid. */
+function addRedirectBlocks(sections: Sections, report: Report): void {
+  const found = redirectsOf(report);
+  if (found.length === 0) return;
+  const { blocks, maxRows } = sections;
+  blocks.push(['### Redirects'], found.slice(0, maxRows).map((r) => `- ${cell(r.route)} ${redirectWords({ to: cell(r.to), expected: r.expected })}`));
+  addMore(sections, found.length, 'more redirect');
 }
 
 function addFlowBlocks(sections: Sections, report: Report): void {
@@ -628,6 +638,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addSiteBlocks(sections, report);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);
+  addRedirectBlocks(sections, report);
   addFlowBlocks(sections, report);
   addJudgmentBlocks(sections, report);
   addImpactBlocks(sections, report);

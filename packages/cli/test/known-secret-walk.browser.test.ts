@@ -65,7 +65,7 @@ beforeAll(async () => {
   site = await startServer({
     routes: {
       '/': respond.html(page(HOME)),
-      '/second': respond.html(page(SECOND)),
+      '/second': respond.html(page(SECOND, '', 'Second')),
       [`/data/${SECRET}/list`]: (_q, r) => { r.writeHead(500); r.end('no'); },
     },
   });

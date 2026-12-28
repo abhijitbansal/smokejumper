@@ -90,6 +90,8 @@ function ruleOf(raw: Raw): string {
  */
 function compareRaws(a: Raw, b: Raw): number {
   return (
+    // light first, so that what stands for a fault of both schemes is what a light run shows
+    isDark(a) - isDark(b) ||
     a.viewport - b.viewport ||
     cmp(a.specId ?? '', b.specId ?? '') ||
     cmp(a.url, b.url) ||
@@ -105,6 +107,25 @@ function compareRaws(a: Raw, b: Raw): number {
 
 function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const isDark = (r: Raw): number => Number(r.colorScheme === 'dark');
+
+/** The raws of a run by the fingerprint of their finding: one that dark passes alone saw has a fingerprint of its own (D572). */
+function byFingerprint(raws: Raw[]): Map<string, RunOutcome['findings']> {
+  const groups = new Map<string, RunOutcome['findings']>();
+  for (const raw of raws) {
+    const fp = fingerprint(raw.checkId, raw.route, raw.target);
+    const list = groups.get(fp);
+    if (list) list.push(raw);
+    else groups.set(fp, [raw]);
+  }
+  return new Map(
+    [...groups].map(([fp, group]) => {
+      const first = group[0] as Raw;
+      return [group.every((r) => isDark(r) === 1) ? fingerprint(first.checkId, first.route, first.target, 'dark') : fp, group];
+    }),
+  );
 }
 
 /** At most this many a11y findings per route and rule that are not `new` (D25, moved here from the check by D174). */
@@ -196,6 +217,7 @@ function shapeOfRaw(raw: Raw): string | null {
 
 /** One finding for the raws that share a fingerprint: the status, the representative raw and the best severity. */
 function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>): Finding {
+  const darkOnly = group.every((r) => isDark(r) === 1);
   const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
   // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
   // for it, written by an older version or by hand, must not turn that into a pass (D172).
@@ -217,10 +239,12 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
   const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.target, r.details)).find((shape) => shape !== null) : undefined;
   const shape = shapeOfRaw(first) ?? scrolls ?? first.target;
-  const key = groupKey(first.checkId, shape, rule);
+  // a fault of dark alone is not the same row as one that light shows too
+  const keyRule = darkOnly ? `${rule}\u0000dark` : rule;
+  const key = groupKey(first.checkId, shape, keyRule);
   // an earlier version keyed an a11y finding (D433), a page that scrolls sideways (D457) and a console message that names its
   // page (D527) by its own target: an `ignore` entry or a report of that time names that key
-  const oldKey = first.checkId === 'layout' ? key : groupKey(first.checkId, first.target, rule);
+  const oldKey = first.checkId === 'layout' ? key : groupKey(first.checkId, first.target, keyRule);
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,
@@ -232,6 +256,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     route: first.route,
     url: first.url,
     viewports: [...new Set(group.map((r) => r.viewport))].sort((a, b) => a - b),
+    ...(darkOnly ? { colorSchemes: ['dark' as const] } : {}),
     message: first.message,
     evidence: evidenceOfGroup(first, group),
   };
@@ -267,13 +292,7 @@ function findingsOf(
   const known = new Set(baseline?.entries.map((e) => e.fingerprint) ?? []);
   const raws = outcome.findings.flatMap(unfolded).sort(compareRaws);
 
-  const groups = new Map<string, RunOutcome['findings']>();
-  for (const raw of raws) {
-    const fp = fingerprint(raw.checkId, raw.route, raw.target);
-    const list = groups.get(fp);
-    if (list) list.push(raw);
-    else groups.set(fp, [raw]);
-  }
+  const groups = byFingerprint(raws);
 
   const built: Finding[] = [];
   const parts = new Map<Finding, Finding[]>();
@@ -360,10 +379,9 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
  */
 function draftFailuresOf(outcome: RunOutcome, findings: Finding[], specById: Map<string, Spec>): Report['summary']['draftFailures'] {
   const held = new Map<string, string[]>();
-  for (const raw of outcome.findings.flatMap(unfolded)) {
-    if (!raw.gating || raw.suppressedBy !== undefined || !isDraftRaw(raw, specById)) continue;
-    const fp = fingerprint(raw.checkId, raw.route, raw.target);
-    held.set(fp, [...(held.get(fp) ?? []), raw.specId as string]);
+  for (const [fp, group] of byFingerprint(outcome.findings.flatMap(unfolded))) {
+    const specs = group.filter((r) => r.gating && r.suppressedBy === undefined && isDraftRaw(r, specById)).map((r) => r.specId as string);
+    if (specs.length > 0) held.set(fp, specs);
   }
   const counted = findings.filter((f) => f.status === 'new' && !f.gating && held.has(f.fingerprint));
   if (counted.length === 0) return undefined;

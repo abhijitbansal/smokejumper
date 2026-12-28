@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crawlOf, problemsIn, sampleOf, type Report } from '../bench/report';
+import { crawlOf, ideasOf, problemsIn, sampleOf, type Report } from '../bench/report';
 
 const finding = (groupKey: string, more: object = {}) => ({ groupKey, source: 'a11y', message: `message of ${groupKey}`, status: 'new', gating: false, route: '/', ...more });
 const report = (findings: object[], more: object = {}): Report => ({ findings, pages: [{}], summary: { exitCode: 0 }, ...more }) as unknown as Report;
@@ -35,6 +35,20 @@ describe('sampleOf: the drawn advice', () => {
   });
   it('a problem of which one finding fails the run is must fix', () => {
     expect(keys([finding('a'), finding('a', { gating: true })])).toEqual([]);
+  });
+});
+
+describe('ideasOf: the usability ideas of the AI review', () => {
+  const idea = { title: 'Name the button', page: '/about', evidence: 'the button says Go', suggestion: 'say what it sends' };
+  const reviewed = (ideas: unknown) => report([], { review: { findings: [], ideas } });
+  it('takes title, page, evidence and suggestion of each, and nothing else', () => {
+    expect(ideasOf(reviewed([{ ...idea, id: 'u1', run: 'x' }]))).toStrictEqual([idea]);
+  });
+  it('a report without ideas, or without a review, has none', () => {
+    expect([ideasOf(report([], { review: { findings: [] } })), ideasOf(report([])), ideasOf(reviewed([]))]).toEqual([[], [], []]);
+  });
+  it.each<[string, unknown]>([['a list', { '/': [idea] }], ['ideas with a title', [{ name: 'x' }]], ['ideas with a title', [null]]])('stops when they are not %s, so that none is lost unseen', (_, ideas) => {
+    expect(() => ideasOf(reviewed(ideas))).toThrow('the usability ideas of a report are a list, each with a title');
   });
 });
 

@@ -65,9 +65,11 @@ export function normalizeMessage(text: string): string {
  */
 const identityOf = (source: FindingSource, target: string): string => (source === 'security' ? target : normalizeTarget(target));
 
-export function fingerprint(source: FindingSource, route: string, target: string): string {
+export function fingerprint(source: FindingSource, route: string, target: string, colorScheme?: 'dark'): string {
+  // a finding seen only in dark has a fingerprint of its own (D572); every other one is as it was
+  const scheme = colorScheme === undefined ? '' : `\u0000${colorScheme}`;
   return createHash('sha256')
-    .update(`${source}\u0000${route}\u0000${identityOf(source, target)}`)
+    .update(`${source}\u0000${route}\u0000${identityOf(source, target)}${scheme}`)
     .digest('hex');
 }
 

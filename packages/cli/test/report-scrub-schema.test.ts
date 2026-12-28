@@ -47,7 +47,7 @@ function closedSlots(schema: z.ZodType, value: unknown, path = ''): Array<[strin
   });
 }
 
-const CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'flow', 'page'] as const;
+const CHECKS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'page-basics', 'flow', 'page'] as const;
 const FLOW_STATUSES = ['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error'] as const;
 const RULES = ['global', 'unmapped', 'deleted', 'git-error', 'tsconfig-unreadable', 'basepath-unknown'] as const;
 const INPUT_REASONS = ['no model', 'budget', 'call failed', 'no verdict'] as const;

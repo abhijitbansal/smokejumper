@@ -58,6 +58,9 @@ export interface RunSession {
   refusedByLimit: Set<string>;
   /** What the site refused in a crawl with no sign-in and no `http` access (D451). */
   refusals: Refusals;
+  /** The one plain GET of each address that answered the browser 405 (D570), and whether any request was told 429. */
+  plainGets: Map<string, Promise<boolean>>;
+  rateLimited: boolean;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
   /** The start URL a crawl was given, while it admits it: the query rule reads it and its redirect hops apart. */
@@ -108,6 +111,8 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     movedToLeftOut: 0,
     refusedByLimit: new Set(),
     refusals: newRefusals(),
+    plainGets: new Map(),
+    rateLimited: false,
     queryLinks: new Set(),
     robotsLinks: new Set(),
     budgetExhausted: false,

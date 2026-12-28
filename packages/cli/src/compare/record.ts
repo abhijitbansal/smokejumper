@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { besideLight, boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, redirectedAsExpected, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { cardCounts, levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -18,6 +18,8 @@ const COMMIT_SHOWN = 7;
 
 /** One finding of a run, reduced to what a comparison reads. Every text is redacted and cut. */
 export interface FindingRec {
+  /** seen by dark passes alone (D572) */
+  dark?: true;
   fingerprint: string;
   /** `groupKey`; the fingerprint for a report that has none (the finding is a problem of its own) */
   groupKey: string;
@@ -46,6 +48,8 @@ export interface FindingRec {
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
   paths: readonly string[];
+  /** the other routes a finding of the whole run is about (`details.routes`): it is looked at only when all of them are (D582) */
+  sharedRoutes?: readonly string[];
   /** the finding lists as many addresses as the report keeps: it may have been seen at more */
   pathsCut: boolean;
   viewports: readonly number[];
@@ -82,6 +86,10 @@ export interface FailedAt {
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
 export interface PageRec {
+  /** a dark pass (D572) */
+  dark?: true;
+  /** a dark pass beside a light one of the same page and width: checked, not measured */
+  beside?: true;
   route: string;
   path: string;
   viewport: number;
@@ -89,6 +97,8 @@ export interface PageRec {
   skipped: boolean;
   /** the site refused the page, so no check ran on it */
   refused: boolean;
+  /** the page redirected as its spec expects, so no check ran on it (D571) */
+  redirected: boolean;
   ok: boolean;
   /** the checks that did not finish here */
   unfinished: readonly string[];
@@ -361,6 +371,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
   const oldGroupKey = text(f.details?.oldGroupKey);
+  const routes = f.source === 'page-basics' && Array.isArray(f.details?.routes) ? f.details.routes : [];
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
@@ -374,8 +385,10 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     specFile: specFile === null ? null : safe(specFile),
     measured: measuredOf(f, runOrigin),
     paths,
+    ...(routes.length === 0 ? {} : { sharedRoutes: routes.flatMap((route) => (typeof route === 'string' ? [safe(route)] : [])) }),
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,
+    ...(f.colorSchemes === undefined ? {} : { dark: true as const }),
     severity: f.severity,
     status: f.status,
     gating: f.gating,
@@ -395,14 +408,17 @@ const metric = (page: PageResult, key: string): number | null => {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 };
 
-function pageRec(page: PageResult): PageRec {
+function pageRec(page: PageResult, beside: ReadonlySet<PageResult>): PageRec {
   return {
+    ...(page.colorScheme === undefined ? {} : { dark: true as const }),
+    ...(beside.has(page) ? { beside: true as const } : {}),
     route: safe(page.route),
     path: safe(pathOf(page.url, page.route)),
     viewport: page.viewport,
     kind: page.kind,
     skipped: page.skipped !== undefined,
     refused: wasRefused(page),
+    redirected: redirectedAsExpected(page),
     ok: isOk(page.status),
     unfinished: page.unfinished ?? page.incomplete ?? [],
     capped: page.capped ?? [],
@@ -411,6 +427,11 @@ function pageRec(page: PageResult): PageRec {
     inpMs: metric(page, 'inpMs'),
     requestLog: page.requestLog === undefined ? null : page.requestLog,
   };
+}
+
+function pageRecs(pages: readonly PageResult[]): PageRec[] {
+  const beside = besideLight(pages);
+  return pages.map((page) => pageRec(page, beside));
 }
 
 const STEP_RAN = new Set(['passed', 'healed']);
@@ -448,9 +469,12 @@ function askedOf(report: Report): RunAsked | null {
   return { more, specs: specs.map((spec) => ({ ...spec, route: safe(spec.route) })) };
 }
 
-/** What a report that has no `run.looked` is assumed to have looked at: every default check, and the rules `--dev-server` leaves out. */
+/** The checks that came after `run.looked`: a report without it did not run them. */
+const SINCE_LOOKED: ReadonlySet<string> = new Set(['content', 'page-basics']);
+
+/** What a report that has no `run.looked` is assumed to have looked at: every default check of its time, and the rules `--dev-server` leaves out. */
 function assumedLooked(report: Report): { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> } {
-  const looked = lookedOf(defaultChecks, { devServer: report.run.devServer });
+  const looked = lookedOf(defaultChecks.filter((c) => !SINCE_LOOKED.has(c.id)), { devServer: report.run.devServer });
   return { checks: new Set(looked.checks), rulesOff: new Set(looked.rulesOff) };
 }
 
@@ -498,7 +522,7 @@ export function recordOf(report: Report): RunRec {
     recorded,
     crawl: run.mode === 'crawl',
     looked,
-    pages: report.pages.map(pageRec),
+    pages: pageRecs(report.pages),
     flows: report.flows.map(flowRec),
     findings,
     pageCount: report.summary.pages,

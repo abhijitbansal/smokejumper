@@ -13,8 +13,12 @@ export interface RunCounts {
   pageChecks: number;
   /** the flows of `flows[]` by how they ended (D440): each flow once, not the pass that ran the flows of a page */
   journeys: JourneyCounts;
-  /** distinct routes with an unsuppressed finding of source `page`, or with no page pass that ran */
+  /** distinct routes with an unsuppressed finding of source `page`, or with no page pass that ran and none that redirected as expected */
   notChecked: number;
+  /** distinct routes with a page pass that redirected as its spec expects, and none that was checked (D571) */
+  redirected: number;
+  /** how many of `pageChecks` ran in dark mode (D572); absent when none did */
+  darkChecks?: number;
 }
 
 /** `passed` holds the healed flows, `failed` the ones that never ran because their page did not load, `skipped` those left out for the budget or the want of a model. */
@@ -63,29 +67,37 @@ export function judgmentSummary(
 
 /** A page the site refused was loaded and not checked (D451). */
 export const wasRefused = (p: Pick<Report['pages'][number], 'incomplete'>): boolean => p.incomplete?.includes(REFUSED) === true;
-/** Whether the checks of a page pass ran: it was neither skipped for time nor refused. */
-export const ranChecks = (p: Pick<Report['pages'][number], 'skipped' | 'incomplete'>): boolean => p.skipped === undefined && !wasRefused(p);
+/** A page that its spec expects to redirect did, so nothing on it was checked (D571). */
+export const redirectedAsExpected = (p: Pick<Report['pages'][number], 'redirect'>): boolean => p.redirect?.expected === true;
+/** Whether the checks of a page pass ran: it was not skipped for time, not refused and not an expected redirect. */
+export const ranChecks = (p: Pick<Report['pages'][number], 'skipped' | 'incomplete' | 'redirect'>): boolean =>
+  p.skipped === undefined && !wasRefused(p) && !redirectedAsExpected(p);
 
 export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): RunCounts {
   const routes = new Set<string>();
   const urls = new Set<string>();
   const widths = new Set<number>();
   const ranRoutes = new Set<string>();
+  const sentOn = new Set<string>();
   let pageChecks = 0;
+  let darkChecks = 0;
   for (const p of report.pages) {
     routes.add(p.route);
     if (p.kind === 'flows') continue;
     urls.add(p.url);
     widths.add(p.viewport);
+    if (redirectedAsExpected(p)) sentOn.add(p.route);
     if (ranChecks(p)) {
       pageChecks++;
+      if (p.colorScheme !== undefined) darkChecks++;
       ranRoutes.add(p.route);
     }
   }
+  const redirected = [...sentOn].filter((route) => !ranRoutes.has(route)).length;
   const notChecked = new Set<string>();
-  for (const route of routes) if (!ranRoutes.has(route)) notChecked.add(route);
+  for (const route of routes) if (!ranRoutes.has(route) && !sentOn.has(route)) notChecked.add(route);
   for (const f of report.findings) if (f.source === 'page' && f.status !== 'suppressed') notChecked.add(f.route);
-  return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, journeys: journeysOf(report.flows), notChecked: notChecked.size };
+  return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, journeys: journeysOf(report.flows), notChecked: notChecked.size, redirected, ...(darkChecks > 0 ? { darkChecks } : {}) };
 }
 
 /** The severities that make a finding worth fixing soon even when it does not fail the run. */
@@ -121,9 +133,11 @@ export function countPhrase(counts: RunCounts): string {
     .filter(([, n]) => n > 0)
     .map(([end, n]) => `${n} ${end}`);
   const journeys = flows > 0 ? `, plus ${plural(flows, 'user journey')} (${ends.join(', ')})` : '';
-  if (pageChecks === 0 && flows === 0) return '0 routes checked';
-  if (pageChecks === 0) return `0 page checks${journeys}`;
+  const sentOn = counts.redirected > 0 ? `; ${plural(counts.redirected, 'route')} ${counts.redirected === 1 ? 'redirects' : 'redirect'} as expected` : '';
+  if (pageChecks === 0 && flows === 0 && sentOn === '') return '0 routes checked';
+  if (pageChecks === 0) return `0 page checks${journeys}${sentOn}`;
   const urlPart = urls > routes ? ` (${urls} URLs)` : '';
   const joiner = pageChecks === Math.max(urls, routes) * widths.length ? ' = ' : ', ';
-  return `${plural(routes, 'route')}${urlPart} at ${plural(widths.length, 'screen size')}${joiner}${plural(pageChecks, 'check')}${journeys}`;
+  const dark = counts.darkChecks === undefined ? '' : ` (${counts.darkChecks} in dark)`;
+  return `${plural(routes, 'route')}${urlPart} at ${plural(widths.length, 'screen size')}${joiner}${plural(pageChecks, 'check')}${dark}${journeys}${sentOn}`;
 }

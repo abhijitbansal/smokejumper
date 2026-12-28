@@ -38,13 +38,14 @@ const runConfig = z.object({
   flags: z.array(z.object({ name: reportName, value: z.string() })).max(MAX_CONFIG_FLAGS),
   env: z.array(reportName).max(MAX_CONFIG_ENV),
 });
-const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName) });
+const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName), off: z.array(reportName).optional() });
 const askedSpec = z.object({
   id: reportName,
   route: reportName,
   run: z.enum(['yes', 'not-chosen', 'excluded']),
   status: z.enum(['draft', 'approved']),
   viewports: z.array(z.number()).max(MAX_RUN_SCREENS).optional(),
+  colorSchemes: z.array(z.enum(['light', 'dark'])).max(2).optional(),
   flows: z.array(z.object({ id: reportName, steps: z.array(z.string()).max(MAX_ASKED_STEPS), expect: z.string().optional() })).max(MAX_ASKED_FLOWS),
   invariants: z.array(z.string()).max(MAX_ASKED_INVARIANTS),
   ignores: z.array(z.object({ check: reportName, pattern: z.string(), reason: z.string().optional() })).max(MAX_ASKED_IGNORES),
@@ -77,6 +78,8 @@ const source = z.enum([
   'perf',
   'security',
   'layout',
+  'content',
+  'page-basics',
   'flow',
   'page',
 ]);
@@ -112,6 +115,7 @@ const finding = z.object({
   url: z.string(),
   urls: z.array(z.string()).max(20).optional(),
   viewports: z.array(z.number()),
+  colorSchemes: z.array(z.literal('dark')).length(1).optional(),
   message: z.string(),
   selector: z.string().optional(),
   request: requestRef.optional(),
@@ -137,6 +141,8 @@ const pageResult = z.object({
   status: z.number().nullable(),
   durationMs: z.number(),
   metrics: z.record(z.string(), z.number().nullable()),
+  redirect: z.object({ to: reportName, expected: z.boolean() }).optional(),
+  colorScheme: z.literal('dark').optional(),
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),

@@ -121,6 +121,30 @@ describe('layOut', () => {
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
   });
 
+  it('tells the reviewers the ten steps of rubric 2', () => {
+    const folder = laidOut();
+    const steps = read<Array<{ id: string; what: string }>>(folder, 'review/steps.json');
+    expect(steps.map((step) => step.id)).toEqual(['crawl', 'spec-pack', 'review-pack', 'review-attached', 'analysis-pack', 'analysis-attached', 'drafts', 'journeys', 'journeys-review-pack', 'journeys-review-attached']);
+    expect(steps.every((step) => step.what.length > 0)).toBe(true);
+    expect(readFileSync(join(folder, 'review/BRIEF-setup.md'), 'utf8')).toContain('steps.json');
+  });
+
+  it('gives the usability ideas a list of their own, with no word of the build', () => {
+    const folder = laidOut({ ideasOf: 'b990' });
+    const pool = read<{ ai: object[]; idea: Array<{ id: string; title: string; page: string; evidence: string; suggestion: string }> }>(folder, 'review/alpha/pool.json');
+    // the crawl and the journeys of the build after, and of its repeat
+    expect(pool.idea.map((idea) => idea.id)).toEqual(['I001', 'I002', 'I003', 'I004']);
+    expect(pool.idea.map((idea) => idea.title).sort()).toEqual(['idea of full', 'idea of full', 'idea of specrun', 'idea of specrun']);
+    expect(pool.idea[0]).toMatchObject({ page: '/', evidence: 'seen on (day)', suggestion: 'name it' });
+    expect(pool.ai).toHaveLength(8);
+    const key = read<Key>(folder, 'lead/sealed/key.json');
+    expect(pool.idea.map((idea) => key.findings.alpha![idea.id]![0]).sort()).toEqual(['after', 'after', 'after2', 'after2']);
+  });
+
+  it('has no list of ideas when no build gives one', () => {
+    expect(Object.keys(read<object>(laidOut(), 'review/alpha/pool.json'))).toEqual(['site', 'ai', 'anomaly', 'code']);
+  });
+
   it('never runs twice', () => {
     const folder = laidOut();
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow('review exists: a sitting is laid out once');

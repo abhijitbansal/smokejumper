@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { join, sep } from 'node:path';
 import type { Role, Variant } from './config.ts';
 import type { Known } from './figures.ts';
-import { problemsIn, crawlOf, type AgentRow, type Finding, type Report } from './report.ts';
+import { problemsIn, crawlOf, ideasOf, type AgentRow, type Finding, type Report } from './report.ts';
 
 /** Mixes what several runs report into lists that do not say which build a line comes from. Nothing here reads a file. */
 
@@ -63,6 +63,11 @@ export function aiPool(runs: readonly Run[], random: Random): { ai: Shown[]; ano
   const ai = mixed(runs, 'R', (report) => report.review?.findings, random);
   const anomaly = mixed(runs, 'N', (report) => report.analysis?.anomalies, random);
   return { ai: ai.rows, anomaly: anomaly.rows, key: { ...ai.key, ...anomaly.key } };
+}
+
+/** The usability ideas of all runs of a site (I...), a list of their own: never a row of the findings. */
+export function ideaPool(runs: readonly Run[], random: Random): { rows: Shown[]; key: KeyPart } {
+  return mixed(runs, 'I', ideasOf, random);
 }
 
 /** A must-fix note of the tool that says why a finding does not fail the run: it would tell a reviewer the answer. */

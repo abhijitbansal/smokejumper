@@ -99,7 +99,7 @@ export { isCheckId, LOST_SIGN_IN, REFUSED, UNREAD_LINKS } from './pass-warnings'
 export { REFUSAL_PREFIX } from './refusal';
 export { addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
 export { loadDocument } from './load-document';
-export { applyRunRules, cappedMarks, lookedOf, needsPage } from './coverage';
+export { applyRunRules, cappedMarks, lookedOf, needsPage, type PageShowed } from './coverage';
 export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
 export { redactText, redactForIdentity, redactDeep,redactAndCut, capText, capDeep, scrubDeep, isSensitiveQueryName, REDACTED } from './redact';
@@ -122,8 +122,9 @@ export {
   type SkippedPaths,
   type StoppedNavigationWatch,
 } from './destructive-paths';
-export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, type JourneyCounts, type RunCounts } from './run-counts';
+export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, redirectedAsExpected, type JourneyCounts, type RunCounts } from './run-counts';
 export { gateCounts, gatePhrase, pagesPhrase, strengthPhrase, type GateCounts } from './gate';
 export { pageLimitSentence } from './page-limit';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
+export { besideLight, darkWords, measuredPasses } from './color-scheme';

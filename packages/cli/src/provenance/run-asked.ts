@@ -36,12 +36,13 @@ function ignoresOf(checks: ChecksConfig, scrub: Scrub): AskedSpec['ignores'] {
 
 /** What a spec asks to be checked, masked. */
 function contentOf(spec: Spec, scrub: Scrub): Content {
-  const { route, status, viewports, flows, invariants, checks, budgets } = spec.frontmatter;
+  const { route, status, viewports, colorSchemes, flows, invariants, checks, budgets } = spec.frontmatter;
   return redactDeep({
     id: scrub(spec.id),
     route: scrub(route),
     status,
     ...(viewports === undefined ? {} : { viewports }),
+    ...(colorSchemes === undefined ? {} : { colorSchemes }),
     flows: flows.map((f) => ({ id: scrub(f.id), steps: f.steps.map(scrub), ...(f.expect === undefined ? {} : { expect: scrub(f.expect) }) })),
     invariants: invariants.map(scrub),
     ignores: ignoresOf(checks, scrub),

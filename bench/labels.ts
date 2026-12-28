@@ -1,10 +1,14 @@
 /** The files the two blind reviewers write (`briefs/reviewer.md`, `briefs/reviewer-setup.md`), and what is wrong with one. */
+import { NO_STEP } from './steps.ts';
 
 export const LABELS = ['real', 'trivial', 'false', 'unverified'] as const;
 export type Label = (typeof LABELS)[number];
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export type List = 'A' | 'B';
+/** A usability idea is judged apart: it is no finding, and it has no defect and no severity. */
+export const IDEA_LABELS = ['real', 'trivial', 'false'] as const;
+export type IdeaLabel = (typeof IDEA_LABELS)[number];
 
 export interface FindingLabel {
   id: string;
@@ -36,6 +40,8 @@ export interface SiteLabels {
   clarity?: Answers;
   /** the same with the summary of the report shown, for the builds that write one (`shown.ts`) */
   clarityShown?: Answers;
+  /** only where the material holds usability ideas */
+  ideas?: Array<{ id: string; label: IdeaLabel; why?: string }>;
 }
 
 /** What the reviewers of a site were given. */
@@ -45,6 +51,8 @@ export interface SiteMaterial {
   code: string[];
   blind: Record<List, string[]>;
   letters: string[];
+  /** the ids of the usability ideas */
+  ideas?: string[];
   /** the defects of this site that this reviewer's list already numbers; absent: the numbers are free */
   defects?: number[];
   /** the first number that no earlier label of this site has */
@@ -73,6 +81,14 @@ function labelProblems(where: string, labels: readonly FindingLabel[]): string[]
     ...(isOneOf(l.label, LABELS) ? [] : [`${where}: ${l.id} has the label ${JSON.stringify(l.label)}; accepted: ${LABELS.join(', ')}`]),
     ...(Number.isInteger(l.defect) ? [] : [`${where}: ${l.id} has no defect number`]),
   ]);
+}
+
+function ideaProblems(labels: SiteLabels, ids: readonly string[]): string[] {
+  const ideas = labels.ideas ?? [];
+  return [
+    ...idProblems('ideas', ideas.map((idea) => idea.id), ids, 'has no label'),
+    ...ideas.filter((idea) => !isOneOf(idea.label, IDEA_LABELS)).map((idea) => `ideas: ${idea.id} has the label ${JSON.stringify(idea.label)}; accepted: ${IDEA_LABELS.join(', ')}`),
+  ];
 }
 
 function blindProblems(items: readonly ListedItem[], material: SiteMaterial): string[] {
@@ -106,6 +122,7 @@ export function problemsOf(labels: SiteLabels, material: SiteMaterial): string[]
     ...labels.pool.filter((r) => typeof r.code !== 'boolean').map((r) => `pool: ${r.id} does not say \`code\``),
     ...labels.pool.filter((r) => r.id.startsWith('N') && typeof r.explained !== 'boolean').map((r) => `pool: ${r.id} does not say \`explained\``),
     ...blindProblems(labels.blind, material),
+    ...ideaProblems(labels, material.ideas ?? []),
     ...clarityProblems('clarity'),
     ...(labels.clarityShown === undefined ? [] : material.letters.filter((letter) => letter in labels.clarityShown!).filter((letter) => !isWholeAnswer(labels.clarityShown![letter])).map((letter) => `clarityShown ${letter}: five numbers from 0 to 3 are needed`)),
   ];
@@ -116,6 +133,8 @@ export interface Obstacle {
   name: string;
   /** 1: a message of the tool solved it; 2: it needed the docs; 3: no setting solves it */
   weight: number;
+  /** the step of rubric 2 at which it was met, or `none`; labels of earlier sittings have none */
+  step?: string;
 }
 
 export interface SetupLabels {
@@ -125,7 +144,15 @@ export interface SetupLabels {
 
 const KINDS = ['tool', 'harness', 'site', 'none'];
 
-export function problemsOfSetup(setup: SetupLabels, ids: readonly string[]): string[] {
+function stepProblems(obstacles: readonly Obstacle[], steps: readonly string[]): string[] {
+  const accepted = [...steps, NO_STEP];
+  return obstacles
+    .filter((o) => !isOneOf(o.step, accepted))
+    .map((o) => `setup: the obstacle ${o.n} has ${o.step === undefined ? 'no step' : `the step ${JSON.stringify(o.step)}`}; accepted: ${accepted.join(', ')}`);
+}
+
+/** `steps`: the step ids of a sitting that asks for them. Without them no step is asked, and earlier labels read as before. */
+export function problemsOfSetup(setup: SetupLabels, ids: readonly string[], steps?: readonly string[]): string[] {
   const defined = setup.obstacles.map((o) => o.n);
   return [
     ...idProblems('setup', setup.notes.map((n) => n.id), ids, 'has no label'),
@@ -134,5 +161,6 @@ export function problemsOfSetup(setup: SetupLabels, ids: readonly string[]): str
     ...setup.notes.filter((n) => n.kind === 'tool' && n.obstacle.length === 0).map((n) => `setup: ${n.id} is about the tool and names no obstacle`),
     ...defined.filter((n, i) => defined.indexOf(n) !== i).map((n) => `setup: the obstacle ${n} is defined twice`),
     ...setup.obstacles.filter((o) => ![1, 2, 3].includes(o.weight)).map((o) => `setup: the obstacle ${o.n} has the weight ${o.weight}; accepted: 1, 2, 3`),
+    ...(steps === undefined ? [] : stepProblems(setup.obstacles, steps)),
   ];
 }
