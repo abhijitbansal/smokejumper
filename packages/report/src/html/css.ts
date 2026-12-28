@@ -311,6 +311,12 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .cov li{color:inherit}
 #review .small-things{margin-top:20px}
 #review .small-things>summary{cursor:pointer;font-weight:700}
+/* the user's instructions and the usability ideas (D595, D596): one block each, the AI's mark first */
+#review .own{list-style:none;margin:8px 0 0;padding:0}
+#review .own li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#review .own p{margin:4px 0 0}
+#review .own li>p:first-child{margin:0}
+#review .own li>p:first-child>b{color:var(--sj-ai)}
 .small-print{display:none}
 /* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
    clipped, not removed, for a screen reader. */
@@ -458,6 +464,8 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
 #overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-part="ai-summary"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
+/* the words of the user among the model's are not marked as AI (D595) */
+#overview [data-part="ai-findings"] [data-field="instruction"] b{color:inherit}
 /* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
 #overview [data-part="judged-names"],#overview [data-part="judged-names"]+[data-part="more-rules"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}

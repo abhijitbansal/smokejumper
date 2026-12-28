@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import type { PerfBudgets } from './perf';
+import { InstructionsSchema } from './review-instructions';
 
 export type SpecStatus = 'draft' | 'approved';
 export const CRITICALITIES = ['high', 'normal', 'low'] as const;
@@ -72,6 +73,8 @@ export interface SpecFrontmatter {
   sources: string[];
   flows: Flow[];
   invariants: string[];
+  /** The user's own wishes for the AI review and the judge of this page (D595). */
+  review?: string | string[];
   checks: ChecksConfig;
   /** Per-route performance limits; a finding is raised when a measured value is over one (see `PerfBudgets`). */
   budgets?: PerfBudgets;
@@ -121,6 +124,7 @@ export const SPEC_KEY_ORDER = [
   'sources',
   'flows',
   'invariants',
+  'review',
   'checks',
   'budgets',
   'status',
@@ -240,6 +244,7 @@ export const FrontmatterSchema = z.object({
   sources: z.array(z.string().min(1)).default([]),
   flows: z.array(FlowSchema).default([]),
   invariants: z.array(z.string().min(1)).default([]),
+  review: InstructionsSchema.optional(),
   checks: ChecksSchema.default({}),
   budgets: BudgetsSchema.optional(),
   status: z.enum(['draft', 'approved']).default('draft'),

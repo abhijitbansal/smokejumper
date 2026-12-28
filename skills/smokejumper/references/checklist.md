@@ -23,6 +23,11 @@ Use these values in the `category` field of a finding. Use `other` only when non
 - `consistency`: the same thing named, formatted or styled two ways across routes: a product with two names, two date formats, two looks for the same button. Compare the routes of the pack with each other.
 - `accessibility`: only what axe cannot judge: a link text that says nothing out of context ("here", "more"), an icon-only control with no name in the page text, contrast you can see is too low in a screenshot.
 
+## Instructions and ideas
+
+- The pack may hold "Your instructions": the wishes of the project's owner. Check each on the pages it is for, name its id on a finding that rests on it, and give a result for every id ([the answer file](answer.md#instructions-of-the-owner)).
+- A usability idea is what would make a page easier, with nothing wrong on it. It goes under `ideas`, not `findings`, with what is on the page and one change ([the answer file](answer.md#usability-ideas)). Most pages need none.
+
 ## Severity and confidence
 
 - `severity`: how much a visitor would be hurt. `high`: the page is broken or misleading (a checkout button that reads "undefined", a price of 0). `medium`: a visitor notices and trusts the site less (a typo in a heading). `low`: polish.

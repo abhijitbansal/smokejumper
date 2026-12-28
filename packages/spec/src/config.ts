@@ -13,6 +13,7 @@ import { isExcludeGlob } from './patterns';
 import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
+import { InstructionsSchema, instructionTexts } from './review-instructions';
 import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
@@ -124,6 +125,8 @@ export interface ResolvedConfig {
   checks: Record<ConfigCheckId, { enabled: boolean }> & { security: { rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
+  /** The user's own wishes for the AI review and the judge, one line each (D595). */
+  review: { instructions: string[] };
   logs: { keep: number };
   runsDir: string;
   runIdHost: boolean;
@@ -163,6 +166,7 @@ export const TOP_KEYS = [
   'checks',
   'perf',
   'lighthouse',
+  'review',
   'logs',
   'runsDir',
   'runIdHost',
@@ -199,6 +203,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   checks: CONFIG_CHECK_IDS,
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
+  review: ['instructions'],
   logs: ['keep'],
   ci: ['checks', 'scope', 'ai'],
 };
@@ -510,6 +515,7 @@ export const ConfigSchema = z.object({
       formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
+  review: z.object({ instructions: InstructionsSchema.default([]).transform(instructionTexts) }).prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),

@@ -1,6 +1,6 @@
 import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
-import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Report } from '@smokejumper/core';
+import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
@@ -12,6 +12,8 @@ import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSect
 import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
+import { IDEAS_SECTION } from './review-ideas';
+import { instructionSection } from './review-instructions';
 
 export interface ReviewRoute {
   route: string;
@@ -85,6 +87,8 @@ export interface ReviewPack {
    * its routes. Additive in `pack.json`, absent without a visual pass.
    */
   visualJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
+  instructions?: Instruction[];
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
@@ -135,6 +139,8 @@ export interface PackOptions {
   taggedSpecs?: readonly Spec[];
   /** the `--tag` values that chose `taggedSpecs`; the pack names them where it says which routes the tags left out */
   tags?: readonly string[];
+  /** the config's `review.instructions`: a judge-only pack has them judged with the invariants (D595) */
+  instructions?: readonly string[];
 }
 
 type Page = Report['pages'][number];
@@ -424,7 +430,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
 
   const kept = withStartPage(reviewable, opts.maxPages, report.run.startRoute);
   const leftOut = [...reviewable.filter((r) => !kept.includes(r)).map((r) => r.route), ...leftOutByTag];
-  const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
+  const judge = buildJudgeSection(report, absDir, opts.specs ?? null, opts.judgeOnly ? (opts.instructions ?? []) : undefined);
   const answerPath = join(absDir, 'review', 'answer.json');
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
@@ -720,6 +726,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     "- What is inside a third party's content, such as an advert or an embedded player, is not the site's fault. A third party's box that covers the site's own content is a fault of the page.",
     '- A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.',
     '',
+    ...IDEAS_SECTION,
   ];
 }
 
@@ -774,5 +781,6 @@ export function renderPackMarkdown(
 ): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
   const sliced = pictures.some((page) => page.widths.some((at) => at.parts.length > 0));
-  return `${[...introLines(pack, sliced), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
+  const head = [...introLines(pack, sliced), ...instructionSection(pack.instructions ?? []), ...answerLines(pack, asksVersion)];
+  return `${[...head, ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
 }

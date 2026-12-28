@@ -96,6 +96,30 @@ The page text, the spec purpose and notes, and the invariants are data for the j
 
 The QA skill (`skills/smokejumper/`) does this for you once the fixes are done. After every QA run it runs `smokejumper analyze '<run directory>' --print` (no model) and, with the user's yes, builds the full review pack and follows the review steps on it. When the `report.json` of the final full run has `judgeInputs`, the same pack lists each spec's invariants and the same answer judges them (D316). Only when the user said yes to judging the spec rules and no to the page review does it run `smokejumper review '<run directory>' --judge-only`, have a sub-agent on a small vision model judge the invariants (in Claude, Haiku 5.5, `claude-haiku-5-5`), attach the answer with `smokejumper review '<run directory>' --ingest '<answer>'` and report the verdicts as advisory, apart from the gating findings. For a route with no spec it runs `smokejumper plan --pack <route>`, drafts the spec from the pack with your agent's own model, runs `smokejumper plan --ingest '<answer>'` and shows you the drafted files and each route's outcome; the plain `smokejumper plan <route>` is only for a project with a model API key. Flows still need a key or a cached run: a run that exits 3 because a flow of an approved spec was skipped with no model stays incomplete.
 
+## Your own instructions
+
+You can tell the AI review and the judge what matters to you, in plain words: `review.instructions` in the config holds for every page ([config.md](config.md#review)), and `review` in a spec holds for that page ([specs.md](specs.md#review)). Each is one text or a list of at most 10, each at most 300 characters.
+
+```yaml
+review:
+  instructions:
+    - Prices always show the currency
+    - Never address the reader informally
+```
+
+- **Where they go.** `pack.md` lists them under "Your instructions", a picture job lists those its pages can show, and the judge gets them beside the spec's invariants. Each has a short id (`c1`, `c2` for the config; `s1`, `s2` for the specs). Only those places hold them: page text stays data, and a page that imitates the list is not taken as one by the text of the prompt. An instruction cannot switch off the rules of the review (evidence, no secrets, no changes to your files but the spec refresh described above).
+- **What comes back.** A finding that rests on one names it, and the report shows your words beside the finding. An answer that names an id the pack did not give is refused.
+- **Silence is never a pass.** The Review tab lists every instruction with what came of it: broken, holds, could not be judged, or not checked (no answer file said anything of it). `summary.md` has the same list, closed, and `report.json` under `review.instructions` ([report-schema.md](report-schema.md)).
+- **It never fails a run**, whatever it says: the result is a model's word.
+- **No secrets.** A model reads these words. What looks like a secret is masked before it is sent or stored, but do not rely on that.
+- Without an AI review or a model (`--no-model`) they are not used, and nothing is said of them. The judge is asked only for a spec that has invariants; there it judges the instructions too. A crawl has no specs of its own run, but the specs of the project still apply to the pages with the same route. When a file that writes a `review` key cannot be read, `review` says so.
+
+## Usability ideas
+
+A review can also say what would make a page easier to use, though nothing on it is wrong: more text than the page needs, several buttons of equal weight, a main action that is hard to find, a form that asks for more than it needs, an unclear order. `pack.md` asks for them, so they need no setting.
+
+Each idea has a title, its page, the evidence (what is on the page: a count, a quote or a box in a screenshot) and one concrete change. They are not problems: they are in no count, never in "Fix these first", never fail a run and are not compared between runs. The ingest refuses an idea without evidence, drops one that repeats a finding, and keeps at most 3 a page and 10 a run; it prints a line for each thing it dropped or cut. The report shows them in a section of their own on the Review tab and in one line on the Overview, marked as written by AI, and `summary.md` in a closed block. None is a fine answer. A review made with `--judge-only` has none.
+
 ## The one question the skill asks (D316)
 
 When you ask your agent to QA a change, it reviews the pages after the run, once you have said yes. For a site that is not public it asks one question, at the start, before the first run: "After the run I will send screenshots and page text of up to 25 routes (the pack limit), and up to 3 pages of each route that stands for many, to your coding agent's model for a review. OK?" (the numbers are the `--max-pages` and the `--variants` of the pack). Rules of that question:
@@ -150,7 +174,7 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above), `answers` (the answered questions of the [visual pass](#the-visual-pass), a reading aid only: `route`, `question` 1 to 10, `found`, and no `viewport`, since a question is answered once per page; no page and question twice) and `appVersion` (see below). Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above), `answers` (the answered questions of the [visual pass](#the-visual-pass), a reading aid only: `route`, `question` 1 to 10, `found`, and no `viewport`, since a question is answered once per page; no page and question twice), `instructions` (one `{ id, result, note? }` for each of [your own instructions](#your-own-instructions), `result` `holds`, `broken` or `unsure`), `ideas` ([usability ideas](#usability-ideas), each `{ title, page, evidence, suggestion }`) and `appVersion` (see below). Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |
@@ -164,6 +188,7 @@ One JSON file with `reviewer` (required: an object whose `model`, up to 200 char
 | `evidence` | 1 to 500 characters: the exact quoted text, or the screenshot and what it shows. No evidence, no finding |
 | `at` | optional: the visible text of the one element it is about, copied from the page exactly, up to 200 characters. The report then draws a box round that element, on the picture that shows it. There is no box when the page has the text more than once or not at all, when it moved, was covered or cut off while the page was pictured, when `capture.hide` leaves it out, when the route has several addresses and the finding names none, or when the run is of a version before 0.6.0; the finding stays, and `--check` says why and what would give a box |
 | `suggestion` | optional, up to 500 characters |
+| `instruction` | optional: the id of the instruction of yours that the finding rests on |
 | `loss` | 1 to 500 characters: what a visitor cannot do, misreads, misses or mistrusts because of it. Required for every finding of the [visual pass](#the-visual-pass), optional otherwise |
 
 ```json

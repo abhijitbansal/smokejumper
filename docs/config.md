@@ -211,6 +211,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
+| `review.instructions` | a text or a list of at most 10 texts, each at most 300 characters | `[]` | the AI review (`review`) and the judge (`run`, `crawl`): your own wishes, in plain words, for every page (see [`review`](#review)) |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
 | `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
@@ -576,6 +577,19 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 
 `lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
 
+### `review`
+
+`review.instructions` is your own prompt for the AI review and the judge: one text, or a list of at most 10, each at most 300 characters, in plain words.
+
+```yaml
+review:
+  instructions:
+    - Prices always show the currency
+    - Never address the reader informally
+```
+
+These hold for every page; a spec's [`review`](specs.md#review) key holds for its page. The review pack, its picture jobs and the judge give each one a short id (`c1`, `c2` for these; `s1`, `s2` for the specs'). A finding that rests on one names it, and the report shows your words beside the finding. Every instruction is listed with what came of it: holds, broken, could not be judged, or not checked. So an instruction that nobody looked at is never read as passed. No instruction ever fails a run. A model reads these words, so write no secret in them; what looks like a secret is masked before it is sent or stored. Without an AI review or a model (`--no-model`) they are not used. More: [review.md](review.md#your-own-instructions).
+
 ### `logs`
 
 `logs.keep` (a whole number from 0 to 10000, default `200`) is how many run-log files stay in the log folder after a command ends: the oldest beyond it are removed, and only files that are run logs of this tool and were last written more than an hour ago (see [The run log](cli.md#the-run-log)). That folder is `~/.smokejumper/logs`, shared by every project of the user, and this key belongs to one project, so when projects differ the smallest value that runs wins: a command with `keep: 20` prunes the folder down to 20 files, whatever another project says. `0` only stops the command that reads it from writing a log (nothing is made and nothing is removed); it does not delete the logs that exist. The command reads the key once it has loaded the config, so a command that exits 2 before that (a bad `--run-id`, a crawl URL, `--viewports` or `--max-pages` that is refused, a config that cannot be loaded) still writes a log of its error, as it does with no config. A crawl of a URL that is not the project's `baseURL` uses the default 200. Any other key under `logs` (a `logs.dir`, for one) is an error that lists `keep`: the folder moves with the environment variable `SMOKEJUMPER_LOG_DIR`, never with the config.
@@ -709,6 +723,8 @@ perf:
 lighthouse:
   enabled: false
   formFactor: mobile
+review:
+  instructions: []
 logs:
   keep: 200
 runsDir: .smokejumper/runs

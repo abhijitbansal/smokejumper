@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from '@smokejumper/spec';
+import { findingInstructionProblems, ideaPageProblems, instructionResultProblems, reviewInstructionIdSchema, reviewOwnShape, type OwnProblem } from './review-own-schema';
 
 /** What the answer of a review (the file `smokejumper review --ingest` reads) may hold: closed objects, bounded text (D233). */
 export const REVIEW_CATEGORIES = ['wording', 'visual', 'layout', 'ux', 'content', 'consistency', 'accessibility', 'other'] as const;
@@ -39,6 +40,8 @@ const reviewFindingShape = {
   loss: z.string().min(1).max(500).optional(),
   /** The visible text of the one element it is about, copied from the page (D545): the tool looks for it and draws a box round it. */
   at: z.string().trim().min(1).max(200).optional(),
+  /** The id of the user's instruction it rests on (D595), as the pack gave it. */
+  instruction: reviewInstructionIdSchema.optional(),
 };
 
 /** A finding as the answer file writes it: closed, so a misspelt key is an error the writer can fix. */
@@ -72,6 +75,7 @@ export const storedReviewFindingSchema = z.object({
   loss: z.string().optional(),
   at: z.string().optional(),
   place: storedReviewPlaceSchema.optional(),
+  instruction: z.string().optional(),
 });
 
 /**
@@ -99,6 +103,7 @@ export const storedReviewJudgmentSchema = z.object({
   verdict: z.enum(REVIEW_VERDICTS),
   reason: z.string(),
   evidence: z.string().optional(),
+  instruction: z.string().optional(),
 });
 
 /**
@@ -223,6 +228,7 @@ export const reviewAnswerSchema = z
     leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
     /** What was found and what to do first, for a reader who opens nothing else (D541). Stored as `StoredReviewSummary`. */
     summary: z.array(reviewSummarySchema).max(MAX_SUMMARY_BULLETS).optional(),
+    ...reviewOwnShape,
   })
   .strict();
 
@@ -257,31 +263,25 @@ export interface ReviewAnswerContext {
   partial?: boolean;
   /** the file is the answer of the visual pass: each of its findings needs a `loss` (D443) */
   visual?: boolean;
+  /** the ids of the user's instructions that the pack gives (D595); absent when it gives none */
+  instructions?: string[];
 }
 
 export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
   path.reduce<string>((out, key) => (typeof key === 'number' ? `${out}[${key}]` : out === '' ? String(key) : `${out}.${String(key)}`), '') || '(root)';
 
-/** The index of the finding a path belongs to, or -1 for a problem outside `findings[]`: errors are listed in finding order. */
-const findingIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'findings' && typeof path[1] === 'number' ? path[1] : -1);
-
-/** The index of the judgment a path belongs to, or -1 for a problem of `judgments` itself (its length, its type). */
-const judgmentIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'judgments' && typeof path[1] === 'number' ? path[1] : -1);
-
-/** The index of the `reviewed` entry a path belongs to, or -1 for a problem of `reviewed` itself (its length, its type). */
-const reviewedIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'reviewed' && typeof path[1] === 'number' ? path[1] : -1);
-
-/** The index of the `answers` entry a path belongs to, or -1 for a problem of `answers` itself (its length, its type). */
-const answerIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'answers' && typeof path[1] === 'number' ? path[1] : -1);
-
-/** Where an error sorts: top-level and finding problems, then `reviewed`, `answers`, judgment problems, then the missing verdicts. */
-type Group = 'findings' | 'reviewed' | 'answers' | 'judgments' | 'missing';
+/** Where an error sorts: top-level and finding problems, then `reviewed`, `answers`, `instructions`, `ideas`, judgment problems, then the missing verdicts. */
+type Group = 'findings' | 'reviewed' | 'answers' | 'instructions' | 'ideas' | 'judgments' | 'missing';
 interface Found {
   group: Group;
   index: number;
   text: string;
 }
-const GROUP_ORDER: Record<Group, number> = { findings: 0, reviewed: 1, answers: 2, judgments: 3, missing: 4 };
+const GROUP_ORDER: Record<Group, number> = { findings: 0, reviewed: 1, answers: 2, instructions: 3, ideas: 4, judgments: 5, missing: 6 };
+
+/** The groups whose problems are filed by the place of their entry, as `findings` is. */
+const LISTS: ReadonlySet<PropertyKey> = new Set<Group>(['judgments', 'reviewed', 'answers', 'instructions', 'ideas']);
+const entryIndex = (path: ReadonlyArray<PropertyKey>): number => (typeof path[1] === 'number' ? path[1] : -1);
 
 const NO_PACK = 'the answer names url or reviewed, and this run has no review pack; run smokejumper review <run> first';
 /** A `url` that passed the shape (1 to 2000 characters): one that did not has its shape error and is not also checked against the pack. */
@@ -368,8 +368,9 @@ function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
       badEntries.add(issue.path[1]);
       continue;
     }
-    const group: Group = top === 'judgments' || top === 'reviewed' || top === 'answers' ? top : 'findings';
-    const index = { findings: findingIndex, reviewed: reviewedIndex, answers: answerIndex, judgments: judgmentIndex }[group](issue.path);
+    const group: Group = top !== undefined && LISTS.has(top) ? (top as Group) : 'findings';
+    // -1 for a problem of the list itself (its length, its type) and of a key outside every list
+    const index = top === group ? entryIndex(issue.path) : -1;
     if (issue.code === 'unrecognized_keys') {
       for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
     } else {
@@ -455,6 +456,16 @@ function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found
   }
 }
 
+/** What names an instruction of the user or a page of an idea, checked against the pack (D595, D596). */
+function checkOwn(answer: { findings?: unknown; instructions?: unknown; ideas?: unknown }, ctx: ReviewAnswerContext, found: Found[]): void {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const ids = ctx.instructions ?? [];
+  const add = (group: Group, problems: OwnProblem[]): void => void found.push(...problems.map((p) => ({ group, ...p })));
+  add('findings', findingInstructionProblems(list(answer.findings), ids));
+  add('instructions', instructionResultProblems(list(answer.instructions), ids));
+  add('ideas', ideaPageProblems(list(answer.ideas), ctx.routes, ctx.pack?.routes.map((r) => r.route) ?? []));
+}
+
 /**
  * Checks the answer a reviewer wrote against `reviewAnswerSchema`, then against the run: each finding's `route` is a
  * route of the run and its `viewport`, when given, a width of the run; each judgment names a spec of the pack and an
@@ -481,6 +492,7 @@ export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): Re
     checkPackReferences(Array.isArray(findings) ? findings : [], Array.isArray(answer.reviewed) ? answer.reviewed : [], ctx, found);
   }
   if (Array.isArray(findings)) checkFindingRoutes(findings, ctx, found);
+  if (answer !== undefined) checkOwn(answer, ctx, found);
   if (Array.isArray(findings) && ctx.visual === true) checkLosses(findings, found);
   if (Array.isArray(answer?.answers)) checkAnswers(answer.answers, ctx, found);
   const judgments = answer?.judgments;

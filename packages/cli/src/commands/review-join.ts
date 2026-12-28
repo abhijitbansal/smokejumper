@@ -4,7 +4,7 @@
  * grouping by one key. It loses nothing its members said, and names only their own routes. Pure.
  */
 import { reviewFindingSchema, type ReviewFinding } from '@smokejumper/core';
-import { MAX_DETAIL, quotesOf, sentence, SEVERITY_RANK, wordsOf } from './review-repeats';
+import { instructionOf, MAX_DETAIL, otherInstruction, quotesOf, sentence, SEVERITY_RANK, wordsOf } from './review-repeats';
 
 export interface Join {
   /** the finding that stands for the group, as the report holds it */
@@ -85,6 +85,9 @@ export const otherPages = (members: readonly ReviewFinding[]): string[] =>
 export function asOne(members: readonly ReviewFinding[]): ReviewFinding | undefined {
   const [lead, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
   const { alsoOn: _own, ...finding } = { ...lead };
+  // what one member rests on, the whole rests on
+  const instruction = instructionOf(members);
+  if (instruction !== undefined) finding.instruction = instruction;
   const pages = otherPages(members);
   if (pages.length > 0) Object.assign(finding, { alsoOn: pages });
   const named = new Set<string>();
@@ -125,7 +128,7 @@ function folded(group: readonly ReviewFinding[]): Array<{ finding: ReviewFinding
   const apart: ReviewFinding[] = [];
   let finding = alone(first);
   for (const next of rest) {
-    const together = onePageEach ? asOne([...members, next]) : undefined;
+    const together = onePageEach && !otherInstruction(finding, next) ? asOne([...members, next]) : undefined;
     if (together === undefined) apart.push(next);
     else {
       members.push(next);

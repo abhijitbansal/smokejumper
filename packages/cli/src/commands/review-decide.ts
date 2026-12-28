@@ -7,7 +7,7 @@
 import { reviewFindingSchema, type Report, type ReviewAnswer, type ReviewFinding } from '@smokejumper/core';
 import { alone, asOne, otherPages, pagesSaid } from './review-join';
 import type { Placed } from './review-repeats';
-import { listed, MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
+import { instructionOf, listed, MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
 
 export interface DecidedJoin {
@@ -96,7 +96,8 @@ const topSeverity = (members: readonly ReviewFinding[]): ReviewFinding['severity
 /** The members as one finding: the first leads, with the highest level of all, the pages of all and the widths of all. */
 function folded(members: readonly ReviewFinding[], widths: readonly number[]): { finding: ReviewFinding; isShortened: boolean } {
   const [first, ...others] = members as [ReviewFinding, ...ReviewFinding[]];
-  const lead = { ...first, severity: topSeverity(members) };
+  const instruction = instructionOf(members);
+  const lead = { ...first, severity: topSeverity(members), ...(instruction === undefined ? {} : { instruction }) };
   const whole = asOne([lead, ...others]);
   if (whole !== undefined) return { finding: withWidths(whole, members, widths), isShortened: false };
   const pages = otherPages(members);
@@ -107,7 +108,8 @@ function folded(members: readonly ReviewFinding[], widths: readonly number[]): {
 function withRepeats(finding: ReviewFinding, repeats: readonly ReviewFinding[], widths: readonly number[]): ReviewFinding {
   const members = [finding, ...repeats];
   const severity = topSeverity(members);
-  const raised = severity === finding.severity ? finding : { ...finding, severity };
+  const instruction = instructionOf(members);
+  const raised = severity === finding.severity && instruction === finding.instruction ? finding : { ...finding, severity, ...(instruction === undefined ? {} : { instruction }) };
   const pages = otherPages(members);
   const more = pages.filter((route) => finding.alsoOn?.includes(route) !== true);
   if (more.length === 0) return withWidths(raised, members, widths);

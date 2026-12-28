@@ -2,6 +2,7 @@
 import { judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment, type StoredReviewSummary } from '@smokejumper/core';
 import type { PackedJudge } from './review-judge';
 import { markGone, notReportedAgain } from './review-known';
+import type { Own } from './review-own-ingest';
 
 /** The verdicts of an accepted answer as `report.json` stores them, in (spec, index) order, with the route and the text of each invariant from the pack. */
 function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): StoredReviewJudgment[] {
@@ -10,6 +11,7 @@ function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): Stor
     .sort((a, b) => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : a.index - b.index))
     .map((j) => {
       const entry = entries.get(j.specId) as PackedJudge['entries'][number];
+      const own = entry.instructions?.[j.index - (entry.invariants.length - entry.instructions.length)];
       return redactDeep({
         specId: j.specId,
         route: entry.route,
@@ -17,6 +19,7 @@ function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): Stor
         verdict: j.verdict,
         reason: j.reason,
         ...(j.evidence === undefined ? {} : { evidence: j.evidence }),
+        ...(own === undefined ? {} : { instruction: own }),
       });
     });
 }
@@ -42,11 +45,11 @@ function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefin
   });
 }
 
-/** The `review` key of `report.json` for an accepted answer, with the summary as `mergeAnswers` settled it. */
-export function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: ReviewAnswer, settled?: readonly StoredReviewSummary[]): Record<string, unknown> {
+/** The `review` key of `report.json` for an accepted answer, with the summary as `mergeAnswers` settled it and what `settledOwn` kept (none for a judge-only answer). */
+export function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: ReviewAnswer, settled?: readonly StoredReviewSummary[], own?: Own): Record<string, unknown> {
   // a judge-only answer holds no findings and looked at no page: it keeps the findings, the coverage and the kind that an
   // earlier review stored, as they were read, and with none it is a judge-only review with no coverage (D314)
-  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown; pageAnswers?: unknown; known?: unknown; summary?: unknown } | undefined;
+  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown; pageAnswers?: unknown; known?: unknown; summary?: unknown; instructions?: unknown; ideas?: unknown } | undefined;
   const judgeOnly = packed?.judgeOnly === true;
   const findings = judgeOnly ? (Array.isArray(earlier?.findings) ? earlier.findings : []) : answer.findings;
   // an answer of a width and one of a page are stored apart: a reader of `answers` needs a `viewport` in every entry
@@ -57,6 +60,8 @@ export function storedReview(raw: Record<string, unknown>, packed: PackedJudge |
   const known = judgeOnly ? earlier?.known : packed === undefined || packed.known.length === 0 ? undefined : redactDeep(markGone(notReportedAgain(packed.known, answer.findings), answer.gone));
   // it names findings by their place, so it stays only with the findings it was written for
   const summary = judgeOnly ? earlier?.summary : settled;
+  const instructions = judgeOnly ? earlier?.instructions : own?.instructions;
+  const ideas = judgeOnly ? earlier?.ideas : own?.ideas;
   return {
     reviewer: answer.reviewer,
     ingestedAt: new Date().toISOString(),
@@ -68,6 +73,8 @@ export function storedReview(raw: Record<string, unknown>, packed: PackedJudge |
     ...(pageAnswers === undefined ? {} : { pageAnswers }),
     ...(Array.isArray(known) && known.length > 0 ? { known } : {}),
     ...(summary === undefined ? {} : { summary }),
+    ...(instructions === undefined ? {} : { instructions }),
+    ...(ideas === undefined ? {} : { ideas: redactDeep(ideas) }),
   };
 }
 

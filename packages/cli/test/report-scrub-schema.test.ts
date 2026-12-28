@@ -86,6 +86,7 @@ const added = (word: string) => ({
     ingestedAt: '2026-12-03T00:00:00.000Z',
     kind: pick(word, ['pages', 'judge-only'] as const),
     findings: (['consistency', 'accessibility'] as const).map((category) => ({ route: '/a', category, severity: 'low', confidence: 'low', title: 't', detail: 'd', evidence: 'e' })),
+    instructions: [{ id: 'c1', text: 't', result: 'unanswered' }],
   },
   reviewStatus: { state: 'not-run', reason: pick(word, ['unattended', 'declined'] as const), recordedAt: '2026-12-03T00:00:00.000Z' },
   analysis: {
