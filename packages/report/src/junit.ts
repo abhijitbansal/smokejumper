@@ -1,4 +1,4 @@
-import { fingerprint, LOST_SIGN_IN, ranChecks, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { fingerprint, LOST_SIGN_IN, ranChecks, redirectedAsExpected, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
 
@@ -17,6 +17,7 @@ const CRASH_SUITE = 'smokejumper';
 
 const SKIP_PAGE ='the time budget ran out before this page pass';
 const SKIP_REFUSED = 'the site refused this page, so this check did not run';
+const SKIP_REDIRECTED = 'this page redirects as its spec expects, so this check did not run';
 const SKIP_FLOW: Partial<Record<FlowResult['status'], string>> = {
   'skipped-budget': 'skipped-budget: the model or time budget ran out',
   'skipped-no-model': 'skipped-no-model: a step needs a model and none is configured',
@@ -141,8 +142,10 @@ function addPageCases(book: CaseBook, report: Report): Map<string, number> {
     for (const check of PAGE_CHECKS) {
       const tc = book.checkCase(p.route, check, p.viewport);
       if (ranChecks(p)) tc.ran = true;
-      else tc.skip ??= p.skipped === undefined ? SKIP_REFUSED : SKIP_PAGE;
+      else tc.skip ??= p.skipped !== undefined ? SKIP_PAGE : redirectedAsExpected(p) ? SKIP_REDIRECTED : SKIP_REFUSED;
     }
+    // the redirect the spec asks for is what passed here (D571)
+    if (redirectedAsExpected(p)) book.checkCase(p.route, 'redirect', p.viewport).ran = true;
   }
   return suiteMs;
 }

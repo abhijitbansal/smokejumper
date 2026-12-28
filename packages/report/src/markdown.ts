@@ -8,6 +8,7 @@ import { changeGroups, coverageHeadline, softenedWords } from './coverage-words'
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
+import { redirectsOf, redirectWords } from './redirects';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { draftJourneys } from './html/overview-explain';
@@ -486,6 +487,15 @@ function addIncompleteBlocks(sections: Sections, report: Report): void {
   addMore(sections, incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
 }
 
+/** Every redirect of the run with its destination (D571): none of them passes unsaid. */
+function addRedirectBlocks(sections: Sections, report: Report): void {
+  const found = redirectsOf(report);
+  if (found.length === 0) return;
+  const { blocks, maxRows } = sections;
+  blocks.push(['### Redirects'], found.slice(0, maxRows).map((r) => `- ${cell(r.route)} ${redirectWords({ to: cell(r.to), expected: r.expected })}`));
+  addMore(sections, found.length, 'more redirect');
+}
+
 function addFlowBlocks(sections: Sections, report: Report): void {
   if (report.flows.length === 0) return;
   const { blocks, maxRows } = sections;
@@ -602,6 +612,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addHeadBlocks(sections, report, runHref, opts.comparison);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);
+  addRedirectBlocks(sections, report);
   addFlowBlocks(sections, report);
   addJudgmentBlocks(sections, report);
   addImpactBlocks(sections, report);

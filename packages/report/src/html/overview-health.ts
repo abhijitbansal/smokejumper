@@ -43,14 +43,15 @@ export function failSentence(report: Report, groups: readonly FindingGroup[], be
  * how many suggestions on how many routes, or that the run is clean. It is one of the three: the header and the list count
  * the suggestions too, and the first screen has no room for two sentences (D364).
  */
-function passSentence(ctx: PageCtx, routes: number): string {
+function passSentence(ctx: PageCtx, { routes, redirected }: ReturnType<typeof countRun>): string {
+  const checked = routes - redirected;
   const failed = draftJourneys(ctx.report);
   if (failed !== null) return failed;
   const suggestions = ctx.groups.filter((g) => {
     const level = levelOf({ gating: false, severity: g.severity, status: g.status });
     return !g.gating && (level === 'should' || level === 'look');
   });
-  if (suggestions.length === 0) return COPY.verdict.passClean(routes);
+  if (suggestions.length === 0) return checked === 0 && redirected > 0 ? COPY.verdict.passRedirected(redirected) : COPY.verdict.passClean(checked);
   return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
 }
 
@@ -68,20 +69,22 @@ interface IncompleteView {
  * cause, the crash message, and gets it first.
  */
 function incompleteView(report: Report, counts: ReturnType<typeof countRun>): IncompleteView {
-  if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };
+  // a route that redirects as its spec expects is in no count of checked routes (D571)
+  const total = counts.routes - counts.redirected;
+  if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(total, counts.notChecked), total), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };
   const why = incompleteReasons(report);
-  const checked = checkedRoutes(counts.routes, counts.notChecked);
+  const checked = checkedRoutes(total, counts.notChecked);
   // routes skipped for the budget are the budget's cause already, so they are not a second one; routes that a page finding names (unreachable, sent to a login) are another (R11)
   const unchecked = uncheckedFacts(report);
   const uncheckedCause = counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : why.budget && unchecked.total > 0 ? [COPY.verdict.uncheckedOnly(unchecked.total, unchecked.unit)] : [];
   const causes = [...uncheckedCause, ...reasonCauses(why)];
   const stoppedEarly = why.budget || causes.length === 0;
   const sentence = stoppedEarly
-    ? COPY.verdict.incomplete(checked, counts.routes)
+    ? COPY.verdict.incomplete(checked, total)
     : why.refused > 0
       ? COPY.verdict.incompleteRefused(why.refused)
       : counts.notChecked > 0
-      ? COPY.verdict.incompleteUnchecked(checked, counts.routes)
+      ? COPY.verdict.incompleteUnchecked(checked, total)
       : why.pagesThrew > 0
         ? COPY.verdict.incompleteThrew(why.pagesThrew)
         : why.unreadLinks
@@ -98,7 +101,7 @@ function verdictBlock(ctx: PageCtx): string {
   const v = verdictOf(report);
   const counts = countRun(report);
   const incomplete = v.cls === 'incomplete' ? incompleteView(report, counts) : undefined;
-  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(report, ctx.groups) : passSentence(ctx, counts.routes));
+  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(report, ctx.groups) : passSentence(ctx, counts));
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
   const drafts = v.cls === 'pass' ? draftsLine(report) : v.cls === 'incomplete' ? journeysLine(report) : '';
   const explained = `${drafts}${judgmentsLine(report)}`;

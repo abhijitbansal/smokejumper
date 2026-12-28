@@ -1,6 +1,6 @@
 import { appSourceLabel, countPhrase, countRun, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts } from '@smokejumper/report';
-import { anomalyLine, skippedStepLines } from '../commands/summary';
+import { anomalyLine, redirectLines, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -181,6 +181,7 @@ function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
   for (const line of skippedStepLines(report)) add([line]);
+  for (const line of redirectLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {

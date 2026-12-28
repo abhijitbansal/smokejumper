@@ -98,12 +98,15 @@ function checkProblem(run: RunRec, f: FindingRec): NotLooked | null {
   return ruleIsOff(run, f) ? 'rule' : null;
 }
 
-/** A pass of the route at the width that was not skipped, answered 2xx or 3xx, had no `page` finding and finished the check. */
+/**
+ * A pass of the route at the width that was not skipped, answered 2xx or 3xx, had no `page` finding and finished the check. A pass
+ * that redirected as its spec expects ran no check (D571); it did look at the landing, and the flows run where it sends.
+ */
 function loadedAt(index: RunIndex, f: FindingRec, viewport: number, seenAt: ReadonlySet<string>): boolean {
   if (index.pageFindings.has(key(f.route, viewport))) return false;
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return (index.passes.get(key(f.route, viewport)) ?? []).some(
-    (p) => seenAt.has(p.path) && !p.skipped && p.ok && !(needsCheck && p.unfinished.includes(f.source)),
+    (p) => seenAt.has(p.path) && !p.skipped && p.ok && !(needsCheck && (p.redirected || p.unfinished.includes(f.source))),
   );
 }
 

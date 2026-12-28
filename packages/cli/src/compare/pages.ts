@@ -24,7 +24,7 @@ export const measuresOfStats = (pages: readonly PageStats[]): Measure[] =>
 
 /** The page passes that ran, from the digest: LCP is in report.json, transfer is not (it needs the request log). */
 export const measuresOfRec = (rec: RunRec): Measure[] =>
-  rec.pages.filter((p) => p.kind === 'page' && !p.skipped).map((p) => ({ route: p.route, path: p.path, viewport: p.viewport, lcpMs: p.lcpMs, transferBytes: null }));
+  rec.pages.filter((p) => p.kind === 'page' && !p.skipped && !p.redirected).map((p) => ({ route: p.route, path: p.path, viewport: p.viewport, lcpMs: p.lcpMs, transferBytes: null }));
 
 function delta(current: number | null, previous: number | null): NumberDelta | null {
   return current === null || previous === null ? null : { current, previous, delta: current - previous };

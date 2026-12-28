@@ -267,6 +267,7 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #routes [data-width-mark]::before{content:"\\2713" / "";position:absolute;left:0;top:0;box-sizing:border-box;width:18px;height:18px;border:1px solid var(--muted);font-size:12px;font-weight:700;line-height:16px;text-align:center;background:var(--ground)}
 #routes [data-mark="problem"]::before{content:"!" / "";border-color:var(--ink);background:var(--ink);color:var(--ground)}
 #routes [data-mark="unchecked"]::before{content:"?" / "";border:2px dashed var(--ink);line-height:14px}
+#routes [data-mark="redirected"]::before{content:"\\2192" / ""}
 #routes [data-mark="skipped"]{color:var(--muted)}
 #routes [data-mark="skipped"]::before{content:"\\2013" / "";border:2px dotted var(--muted);line-height:14px}
 #routes .items{color:var(--muted)}

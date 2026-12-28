@@ -16,8 +16,8 @@ export function toolChanged(a: string, b: string): boolean {
   return x === null || y === null ? a !== b : x !== y;
 }
 
-/** The widths the run checked pages at: a pass that was skipped or that the site refused checked nothing. */
-const widthsOf = (rec: RunRec): number[] => [...new Set(rec.pages.filter((p) => !p.skipped && !p.refused).map((p) => p.viewport))].sort((a, b) => a - b);
+/** The widths the run checked pages at: a pass that was skipped, refused or redirected as expected checked nothing. */
+const widthsOf = (rec: RunRec): number[] => [...new Set(rec.pages.filter((p) => !p.skipped && !p.refused && !p.redirected).map((p) => p.viewport))].sort((a, b) => a - b);
 
 const sizeOf = (rec: RunRec, width: number): SizeSaid => ({ width, name: COPY.sizes.name(width, rec.screens) });
 
@@ -106,7 +106,7 @@ function routesCut(then: RunRec, now: RunRec): number {
  * it). A sign-in or HTTP access that differs is a note, not a count.
  */
 export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Comparison, 'notChecked'>): ComparedRun['notChecked'] {
-  const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped && !p.refused;
+  const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped && !p.refused && !p.redirected;
   const had = now.pages.filter(loaded);
   const nowPasses = new Set(had.map(passId));
   const nowPages = new Set(had.map(pageOnly));

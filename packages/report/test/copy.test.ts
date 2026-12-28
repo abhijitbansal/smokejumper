@@ -62,6 +62,7 @@ const STRINGS: Record<string, string> = {
   'overview.kindWord.redirected-offsite': 'sent to another site',
   'overview.kindWord.redirected-to-login': 'needs a sign-in',
   'overview.kindWord.redirected-elsewhere': 'sent to another page',
+  'overview.kindWord.wrong-redirect': 'did not redirect as expected',
   'overview.kindWordUnknown': 'was not checked',
   'overview.kindWordRefused': 'refused by the site',
   'specs.criticality.high': 'High criticality',
@@ -180,6 +181,7 @@ const STRINGS: Record<string, string> = {
   'routes.mark.problem': 'a problem to fix',
   'routes.mark.unchecked': 'could not be checked',
   'routes.mark.skipped': 'skipped, the time ran out',
+  'routes.mark.redirected': 'redirects as expected',
 
   'performance.notMeasured': 'not measured',
   'performance.verdictBad': 'A page or request went over the fail limit, so the run fails.',
@@ -324,6 +326,7 @@ const STRINGS: Record<string, string> = {
   'anomalies.why.noPages': 'The run visited no page, so there was nothing to scan.',
   'anomalies.why.allSkipped': 'Every page was skipped, so there was nothing to scan.',
   'anomalies.why.allRefused': 'The site refused the pages of this run, so there was nothing to scan.',
+  'anomalies.why.allRedirected': 'Every page redirected, as its spec expects, so no request log was kept to scan.',
   'anomalies.why.noLog': 'No page of this run has a request log that could be read, so there was nothing to scan.',
   'anomalies.why.missing':
     'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
@@ -464,6 +467,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
 
   ['verdict.passClean', () => COPY.verdict.passClean(35), 'Nothing to fix: every check passed on all 35 routes.'],
   ['verdict.passClean', () => COPY.verdict.passClean(1), 'Nothing to fix: every check passed on all 1 route.'],
+  ['verdict.passRedirected', () => COPY.verdict.passRedirected(1), 'Nothing to fix: 1 route redirects as expected, and no page was checked.'],
+  ['verdict.passRedirected', () => COPY.verdict.passRedirected(2), 'Nothing to fix: 2 routes redirect as expected, and no page was checked.'],
   ['verdict.incomplete', () => COPY.verdict.incomplete(3, 5), 'The run stopped early: 3 of 5 routes checked. Fix the cause and run again.'],
   ['verdict.incomplete', () => COPY.verdict.incomplete(0, 1), 'The run stopped early: 0 of 1 route checked. Fix the cause and run again.'],
   ['verdict.crashed', () => COPY.verdict.crashed('browser closed'), 'The run stopped early after an error: browser closed.'],
@@ -618,6 +623,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['routes.checked', () => COPY.routes.checked({ routes: 35, notChecked: 2 }), '33 of 35 routes checked; 2 could not be'],
   ['routes.checked', () => COPY.routes.checked({ routes: 35, notChecked: 0 }), '35 routes checked'],
   ['routes.checked', () => COPY.routes.checked({ routes: 1, notChecked: 0 }), '1 route checked'],
+  ['routes.checked', () => COPY.routes.checked({ routes: 3, notChecked: 0, redirected: 1 }), '2 routes checked; 1 route redirects as expected'],
+  ['routes.checked', () => COPY.routes.checked({ routes: 5, notChecked: 1, redirected: 2 }), '2 of 3 routes checked; 1 could not be; 2 routes redirect as expected'],
   ['routes.checked', () => COPY.routes.checked({ routes: 2, notChecked: 5 }), '0 of 2 routes checked; 2 could not be'], // a count that does not fit the routes never goes below 0 checked
   ['routes.incomplete', () => COPY.routes.incomplete(['console', 'a11y']), 'incomplete: console, a11y'],
   // `links` is no check: a reader must not take it for broken-links

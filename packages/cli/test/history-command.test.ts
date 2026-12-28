@@ -127,6 +127,22 @@ describe('smokejumper history --route', () => {
     expect(r.stderr).toBe('error: route "/a" was checked in none of the 2 runs: the site refused it in 2 of them\n');
   });
 
+  // a page that redirected as its spec expects was not measured (D571)
+  const redirected = pageOf('/a', 375, { redirect: { to: '/login', expected: true }, metrics: {}, requestLog: undefined });
+
+  it('a run in which the page redirected as expected has no row for it', async () => {
+    const { cwd } = await writeDays([DAYS[0]!, { day: 5, pages: [redirected] }, DAYS[2]!]);
+    const lines = (await history(cwd, ['--route', '/a'])).stdout.trimEnd().split('\n');
+    expect(lines.slice(3).map((line) => line.trim().split(/\s{2,}/)[0])).toEqual([refOf(3), refOf(9)]);
+  });
+
+  it('a route that redirected as expected in every run is said to redirect, not to be in no run', async () => {
+    const { cwd } = await writeDays([{ day: 3, pages: [redirected] }, { day: 9, pages: [redirected] }]);
+    const r = await history(cwd, ['--route', '/a']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe('error: route "/a" was measured in none of the 2 runs: it redirected, as its spec expects, in 2 of them\n');
+  });
+
   it('a screen size with no log gets a dash for transfer and still shows its LCP', async () => {
     const { cwd } = await writeDays([{ day: 3, pages: [pageOf('/a', 375, { metrics: lcp(1000), requestLog: undefined })] }, { day: 9, pages: [pageOf('/a', 375, { metrics: lcp(900) })], logs: logOf(300 * KB) }]);
     const lines = (await history(cwd, ['--route', '/a'])).stdout.trimEnd().split('\n');

@@ -45,8 +45,8 @@ export function limitsFor(limit: number): ScanLimits {
   return { folders: Math.max(SCAN_FOLDERS, limit * 3), matches: limit - 1, bytes: SCAN_BYTES * Math.max(1, Math.ceil(limit / SCAN_MATCHES)) };
 }
 
-/** A page pass that was checked: one that was skipped, or that the site refused (D451), has no measure to list. */
-const checked = (p: PageRec): boolean => p.kind === 'page' && !p.skipped && !p.refused;
+/** A page pass that was measured: one skipped, refused by the site (D451) or redirected as expected (D571) has no measure to list. */
+const checked = (p: PageRec): boolean => p.kind === 'page' && !p.skipped && !p.refused && !p.redirected;
 const isOf = (route: string, p: PageRec): boolean => p.route === route || p.path === route;
 const plain = (route: string, rec: RunRec): boolean => rec.pages.some((p) => checked(p) && isOf(route, p));
 
@@ -54,6 +54,8 @@ const plain = (route: string, rec: RunRec): boolean => rec.pages.some((p) => che
 function noRows(route: string, chain: readonly RunRec[]): string {
   const refused = chain.filter((rec) => rec.pages.some((p) => p.refused && isOf(route, p))).length;
   if (refused > 0) return `route "${plainLine(route)}" was checked in none of the ${chain.length} runs: the site refused it in ${refused} of them`;
+  const redirected = chain.filter((rec) => rec.pages.some((p) => p.redirected && isOf(route, p))).length;
+  if (redirected > 0) return `route "${plainLine(route)}" was measured in none of the ${chain.length} runs: it redirected, as its spec expects, in ${redirected} of them`;
   const nearest = nearestRoutes(route, chain.flatMap((rec) => rec.pages.filter(checked).map((p) => p.route)));
   return `route "${plainLine(route)}" is in none of the ${chain.length} runs.${nearest.length > 0 ? ` Nearest: ${nearest.map(plainLine).join(', ')}` : ''}`;
 }

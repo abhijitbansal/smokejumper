@@ -205,7 +205,7 @@ describe('parseSpec', () => {
     });
 
     it('SPEC_KEY_ORDER is the order the keys are written in', () => {
-      expect(SPEC_KEY_ORDER).toEqual(['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'auth', 'viewports', 'sources', 'flows', 'invariants', 'checks', 'budgets', 'status', 'reviewed']);
+      expect(SPEC_KEY_ORDER).toEqual(['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'auth', 'redirectsTo', 'viewports', 'sources', 'flows', 'invariants', 'checks', 'budgets', 'status', 'reviewed']);
     });
 
     it('an unquoted date in reviewed.at is read as the text 2026-12-19, not as a Date', () => {
@@ -266,7 +266,7 @@ describe('parseSpec', () => {
 
     it('the unknown-key error lists the four new keys among the accepted ones', () => {
       expect(failure(minimal('bogus: 1\n')).message).toContain(
-        'route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed',
+        'route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, sources, flows, invariants, checks, budgets, status, reviewed',
       );
     });
   });
@@ -392,5 +392,40 @@ describe('serializeSpec', () => {
     it('accepts an ordinary path with a query (positive control)', () => {
       expect(parse('---\nroute: /x\nurl: /x?a=1&b=2\npurpose: p\n---\n').spec.frontmatter.url).toBe('/x?a=1&b=2');
     });
+  });
+});
+
+describe('redirectsTo (D571)', () => {
+  it.each([
+    ['a path', 'redirectsTo: /home\n', '/home'],
+    ['a route pattern', 'redirectsTo: /orders/[id]\n', '/orders/[id]'],
+    ['one target per sign-in', 'redirectsTo:\n  admin: /admin/home\n  none: /welcome\n', { admin: '/admin/home', none: '/welcome' }],
+  ])('takes %s and keeps it through serializeSpec', (_what, line, expected) => {
+    const { spec } = parse(minimal(line));
+
+    expect(spec.frontmatter.redirectsTo).toEqual(expected);
+    expect(parse(serializeSpec(spec.frontmatter, '')).spec.frontmatter.redirectsTo).toEqual(expected);
+  });
+
+  it('is written after auth and before viewports, and a spec without it gains no key', () => {
+    const { spec } = parse(minimal('viewports: [800]\nredirectsTo: /home\nauth: admin\n'));
+
+    expect(serializeSpec(spec.frontmatter, '')).toContain('auth: admin\nredirectsTo: /home\nviewports:\n  - 800\n');
+    expect(serializeSpec(parse(minimal()).spec.frontmatter, '')).not.toContain('redirectsTo');
+  });
+
+  it.each([
+    ['a path with no leading slash', 'redirectsTo: home\n', 'start with "/"'],
+    ['an address of another host', 'redirectsTo: //evil.example/x\n', 'must not start with "//"'],
+    ['a path with a query', 'redirectsTo: /home?tab=1\n', 'must not hold a query'],
+    ['a map with no sign-in', 'redirectsTo: {}\n', 'a map needs at least one sign-in'],
+    ['a map with a bad target', 'redirectsTo:\n  admin: home\n', 'redirectsTo.admin'],
+    ['a list', 'redirectsTo: [/home]\n', 'a path, a route pattern, or a map'],
+    ['a number', 'redirectsTo: 5\n', 'a path, a route pattern, or a map'],
+  ])('refuses %s at the line of the key', (_what, line, words) => {
+    const err = failure(minimal(line));
+
+    expect(err.message).toContain(words);
+    expect(err.line).toBeGreaterThanOrEqual(4);
   });
 });

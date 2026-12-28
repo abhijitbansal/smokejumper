@@ -137,6 +137,7 @@ const pageResult = z.object({
   status: z.number().nullable(),
   durationMs: z.number(),
   metrics: z.record(z.string(), z.number().nullable()),
+  redirect: z.object({ to: reportName, expected: z.boolean() }).optional(),
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),

@@ -1,4 +1,4 @@
-import { hasListedQuery, resolveSpecUrl, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { hasListedQuery, resolveSpecUrl, redirectTargetFor, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
@@ -304,7 +304,10 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   });
   // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
   // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
+  // So is a page whose spec expects a redirect (D571): its page pass is what holds the landing against the spec.
+  const expects = redirectTargetFor(a.spec?.frontmatter.redirectsTo, a.spec?.frontmatter.auth ?? c.crawl.auth) !== undefined;
   const keepRequested =
+    expects ||
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);

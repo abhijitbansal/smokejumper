@@ -23,6 +23,7 @@ export {
 } from './coverage-words';
 export { failedRunOf } from './coverage-earlier';
 export { lostEnd, lostNote } from './coverage-lost';
+export { redirectsOf, redirectWords, type Redirect } from './redirects';
 export { escapeHtml } from './escape';
 export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';
 export {

@@ -35,7 +35,7 @@ describe('parseSpecsYaml', () => {
   it('names the line and the accepted keys of an unknown key', () => {
     const r = parse('about:\n  route: /about\n  purpos: X\n');
     expect(r.errors[0]?.message).toBe(
-      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
+      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
     );
   });
   it('accepts budgets with the same keys and checks as frontmatter, and maps a budget key to its line', () => {
@@ -101,7 +101,7 @@ describe('parseSpecsYaml', () => {
   });
   it('lists every accepted key in the error of an entry that is not a mapping', () => {
     expect(parse('a: 5\n').errors[0]?.message).toBe(
-      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
+      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
     );
   });
   it('names the notes key as the path of a notes error', () => {

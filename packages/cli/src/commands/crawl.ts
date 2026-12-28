@@ -9,6 +9,7 @@ import { loadProjectConfig } from '../project-config';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
+import { redirectsAuthProblem } from './redirects-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { addConfigSecrets, withSession, type Session } from '../session';
 import { runNameFrom, runUser } from './run-name';
@@ -127,6 +128,10 @@ function crawlConfig(found: ResolvedConfig | null, start: URL, foreign: boolean,
 async function readSpecs(config: ResolvedConfig, io: Io): Promise<Spec[]> {
   const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
   for (const err of loaded.errors) io.err(`warning: ignoring spec: ${errorText(err.message)}\n`);
+  for (const spec of loaded.specs) {
+    const redirects = redirectsAuthProblem(spec, Object.keys(config.auth));
+    if (redirects !== null) io.err(`warning: ${errorText(redirects)}\n`);
+  }
   return loaded.specs;
 }
 

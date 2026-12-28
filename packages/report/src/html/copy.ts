@@ -94,9 +94,11 @@ function sizesCell(viewports: readonly number[], runWidths: readonly number[], s
 const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
 const checkedNot = (checked: number, total: number, unit: 'route' | 'URL' = 'route'): string =>
   `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`;
+/** The routes that their specs expect to redirect (D571): they are in no count of checked routes. */
+const redirectCount = (n: number): string => `${plural(n, 'route')} ${n === 1 ? 'redirects' : 'redirect'} as expected`;
 
 /** The state of a route at one screen size, in words (the mark before it has a shape for each). */
-const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out' } as const;
+const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out', redirected: 'redirects as expected' } as const;
 
 export const COPY = {
   widths: widthsSentence,
@@ -153,6 +155,7 @@ export const COPY = {
   verdict: {
     word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
     passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
+    passRedirected: (routes: number) => `Nothing to fix: ${redirectCount(routes)}, and no page was checked.`,
     /** An incomplete run that ran out of budget: how much was checked. The causes follow in `incompleteBecause`; a crash has `crashed`. */
     incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
@@ -232,6 +235,7 @@ export const COPY = {
       'redirected-offsite': 'sent to another site',
       'redirected-to-login': 'needs a sign-in',
       'redirected-elsewhere': 'sent to another page',
+      'wrong-redirect': 'did not redirect as expected',
     },
     kindWordUnknown: 'was not checked',
     kindWordRefused: 'refused by the site',
@@ -395,8 +399,9 @@ export const COPY = {
     lcpAt: 'Main content shown (LCP) at each size',
     journeys: 'User journeys',
     /** The strip above the rows: every route, or how many could not be checked (`notChecked` is the number `countRun` gives). */
-    checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
-      notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
+    checked: ({ routes, notChecked, redirected = 0 }: { routes: number; notChecked: number; redirected?: number }) =>
+      (notChecked <= 0 ? checkedAll(routes - redirected) : checkedNot(Math.max(0, routes - redirected - notChecked), routes - redirected))
+      + (redirected > 0 ? `; ${redirectCount(redirected)}` : ''),
     more: 'Details',
     /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
     incomplete: (ids: readonly string[]) =>
@@ -638,6 +643,7 @@ export const COPY = {
       noPages: 'The run visited no page, so there was nothing to scan.',
       allSkipped: 'Every page was skipped, so there was nothing to scan.',
       allRefused: 'The site refused the pages of this run, so there was nothing to scan.',
+      allRedirected: 'Every page redirected, as its spec expects, so no request log was kept to scan.',
       noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
       missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
     },
@@ -891,6 +897,7 @@ const RULES = new Map<string, RuleCopy>([
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
   ['page/redirected-elsewhere', { title: 'The page sent the run to another page', todo: 'If the move is intended, update the route in the spec. If not, fix the redirect.' }],
+  ['page/wrong-redirect', { title: 'The page did not redirect as its spec expects', todo: 'If the app is right, set redirectsTo in the spec to where the page goes now. If not, fix the redirect.' }],
   ['security/secret-in-url', { title: 'A secret is in a web address', todo: 'Send it in a header or the request body instead, and replace the secret.' }],
   ['security/secret-in-page', { title: 'A secret is in the page', todo: 'Remove it from the page source and replace the secret. Keep keys on the server.' }],
   ['security/secret-in-page:google-api-key', { title: 'Check that this Google API key is restricted', todo: 'A browser key is meant to be visible. In the Google Cloud console, limit it to your site and to the APIs it needs.' }],

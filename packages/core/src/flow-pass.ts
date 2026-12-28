@@ -7,7 +7,7 @@ import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedP
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
-import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landingFinding, type LandingProblem } from './landing';
 import { loadDocument } from './load-document';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
@@ -52,6 +52,8 @@ export interface FlowPassInput {
   signInAgain?: string;
   /** Paths that count as the login page (landing on one gates the pass); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
+  /** As `PagePassInput.redirectsTo` (D571): the flows run where the expected redirect lands, and nothing is measured there. */
+  redirectsTo?: string;
   /** Config `http` (D154): headers for the page's origin, basic-auth credentials, the TLS opt-out. */
   http?: HttpOptions;
   /** Config `apiOrigins`, handed to every check. */
@@ -152,6 +154,8 @@ interface FlowPassState extends FlowPassEnv {
   /** The pre-load probe's refusal, when the guard refused the start page. */
   refused: Awaited<ReturnType<typeof refuseGuardedLoad>> | undefined;
   landing: LandingProblem | null;
+  /** The page ended on the redirect its spec expects: nothing is measured there (D571). Decided before any flow moves it. */
+  sentOn: boolean;
   flows: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
@@ -285,12 +289,22 @@ async function navigate(st: FlowPassState): Promise<void> {
   if (!st.navigated && st.refused === undefined) warnings.push(`navigation failed for ${url}: ${st.navigationError}`);
 }
 
-// Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
-const classify = (st: FlowPassState): LandingProblem | null =>
-  classifyLanding(st.url, st.page.url(), {
-    loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS,
-    signedIn: st.input.storageState !== undefined,
-  });
+// Another origin, or the login page for a spec that signs in: no check or flow runs there (D141). A spec that expects a
+// redirect is held to it instead (D571).
+const classify = (st: FlowPassState): LandingProblem | null => {
+  const options = { loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: st.input.storageState !== undefined };
+  const { redirectsTo } = st.input;
+  return redirectsTo === undefined ? classifyLanding(st.url, st.page.url(), options) : classifyExpectedLanding(st.url, st.page.url(), redirectsTo, options);
+};
+
+/** The checks' sessions of a page that is measured, or none. */
+const measured = (st: FlowPassState): Sessions => (st.sentOn ? [] : st.sessions);
+
+/** Whether the start page is where its spec says it should be sent; an error page there is measured like any other. */
+const endedAsExpected = (st: FlowPassState): boolean => {
+  const { redirectsTo } = st.input;
+  return st.navigated && redirectsTo !== undefined && (st.status ?? 0) < 400 && isExpectedRedirect(st.url, st.page.url(), redirectsTo);
+};
 
 /**
  * The spec's page again, after the flows (invariants describe it, and the flows may have left the browser on another
@@ -365,7 +379,7 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
 /** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
 async function runFlows(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
-  for (const { plugin, session } of st.sessions) {
+  for (const { plugin, session } of measured(st)) {
     try {
       await session.collect(st.page);
     } catch (e) {
@@ -407,7 +421,7 @@ function pageFindings(st: FlowPassState, raw: RunOutcome['findings']): FlowResul
     unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));
   };
   if (refused?.kind === 'redirected-offsite') {
-    const finding = landingFinding('redirected-offsite', url, refused.landed, { signInAgain: input.signInAgain });
+    const finding = landingFinding('redirected-offsite', url, refused.landed, { signInAgain: input.signInAgain, expected: input.redirectsTo });
     raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
     addUnrun(finding.message);
   } else if (!st.navigated) {
@@ -416,7 +430,7 @@ function pageFindings(st: FlowPassState, raw: RunOutcome['findings']): FlowResul
     addUnrun(message);
   }
   if (landing !== null) {
-    const finding = landingFinding(landing, url, st.page.url(), { signInAgain: input.signInAgain });
+    const finding = landingFinding(landing, url, st.page.url(), { signInAgain: input.signInAgain, expected: input.redirectsTo });
     raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
     addUnrun(finding.message);
   }
@@ -426,7 +440,7 @@ function pageFindings(st: FlowPassState, raw: RunOutcome['findings']): FlowResul
 /** What each check found on the page, with its warnings. */
 async function checkFindings(st: FlowPassState, raw: RunOutcome['findings']): Promise<void> {
   const { input, spec, route, url } = st;
-  for (const { plugin, session } of st.landing === null ? st.sessions : []) {
+  for (const { plugin, session } of st.landing === null ? measured(st) : []) {
     try {
       for (const f of await session.evaluate()) {
         raw.push({ ...f, route, url, viewport: input.width, specId: spec.id, evidence: {} });
@@ -577,8 +591,10 @@ function leftOutResult(st: FlowPassState): FlowPassResult | undefined {
 
 async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const { input, spec, route, url } = st;
-  st.landing = st.navigated ? classify(st) : null;
+  // an expected redirect may still be on its way right after load, so only a settled page is judged against it
+  st.landing = st.navigated && input.redirectsTo === undefined ? classify(st) : null;
   if (st.navigated && st.landing === null) await settleLanding(st);
+  st.sentOn = endedAsExpected(st);
   const leftOut = leftOutResult(st);
   if (leftOut !== undefined) return leftOut;
   if (st.navigated && st.landing === null) await runFlows(st);
@@ -641,6 +657,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       navigationError: '',
       refused: undefined,
       landing: null,
+      sentOn: false,
       flows: [],
       judgments: [],
       judgeInputs: [],

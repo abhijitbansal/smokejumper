@@ -20,6 +20,7 @@ import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { errorText, specWarningText, warnLine } from '../error-text';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
+import { redirectsAuthProblem } from './redirects-auth';
 import { runNameFrom } from './run-name';
 import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
@@ -123,6 +124,11 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
     if (auth !== undefined && !authNames.includes(auth)) {
       // the file name, the auth name and the names of the config are outside text: one plain line (F13)
       io.err(`error: ${errorText(sayingWhy(`${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.map(shownName).join(', ') || '(none configured)'}`))}\n`);
+      return 2;
+    }
+    const redirects = redirectsAuthProblem(s, authNames);
+    if (redirects !== null) {
+      io.err(`error: ${errorText(redirects)}\n`);
       return 2;
     }
   }

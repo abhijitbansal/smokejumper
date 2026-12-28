@@ -1,4 +1,4 @@
-import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, redirectTargetFor, type ChecksConfig, type Spec } from '@smokejumper/spec';
 import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
@@ -58,6 +58,12 @@ const untilStopped = (s: RunSession, links: LinkStatusCache, unasked: () => void
   },
 });
 
+/** What `redirectsTo` of the spec expects of a visit with this sign-in, as an option of its pass (D571). */
+function expectedOf(spec: Spec | undefined, auth: string | undefined): { redirectsTo?: string } {
+  const redirectsTo = redirectTargetFor(spec?.frontmatter.redirectsTo, auth);
+  return redirectsTo === undefined ? {} : { redirectsTo };
+}
+
 /** The options of the page pass of a job, for the given sign-in state. */
 function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): PagePassInput {
   const { plan, deps } = s;
@@ -79,6 +85,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     ...(s.movedFrom.size > 0 ? { linkOrigins: [...s.movedFrom] } : {}),
     crawl: plan.mode === 'crawl',
     turnedAway: (url) => turnedAway(s, url),
+    ...expectedOf(job.spec, job.spec?.frontmatter.auth ?? plan.crawl?.auth),
     // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
     ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
     fullPage: plan.capture?.fullPage === true,
@@ -307,7 +314,7 @@ export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: 
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
   const result = await passWithRefresh(s, authName, route, storageState, (state) =>
-    runFlowPass({ ...flowPassInput(s, spec, width, key, url, links, signInAgain, state), ...(narrowWidth !== undefined ? { narrowWidth } : {}) }),
+    runFlowPass({ ...flowPassInput(s, spec, width, key, url, links, signInAgain, state), ...expectedOf(spec, authName), ...(narrowWidth !== undefined ? { narrowWidth } : {}) }),
   );
   recordFlows(s, spec, width, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });

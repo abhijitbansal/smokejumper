@@ -451,6 +451,11 @@ export interface PageResult {
   lighthouse?: LighthouseSummary;
   skipped?: 'time';
   /**
+   * The page was sent on to another place of its origin, `to` (a route, masked); `kind: 'page'` only (D571). With `expected`
+   * the spec's `redirectsTo` named that place and nothing on it was checked; without, the checks ran where it landed.
+   */
+  redirect?: { to: string; expected: boolean };
+  /**
    * Pathnames (no query, masked by `maskPath`, sorted, distinct) this pass did not request because it carries
    * credentials and they are logout or delete paths. Absent when none.
    */

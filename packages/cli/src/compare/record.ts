@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, redirectedAsExpected, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { cardCounts, levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -89,6 +89,8 @@ export interface PageRec {
   skipped: boolean;
   /** the site refused the page, so no check ran on it */
   refused: boolean;
+  /** the page redirected as its spec expects, so no check ran on it (D571) */
+  redirected: boolean;
   ok: boolean;
   /** the checks that did not finish here */
   unfinished: readonly string[];
@@ -403,6 +405,7 @@ function pageRec(page: PageResult): PageRec {
     kind: page.kind,
     skipped: page.skipped !== undefined,
     refused: wasRefused(page),
+    redirected: redirectedAsExpected(page),
     ok: isOk(page.status),
     unfinished: page.unfinished ?? page.incomplete ?? [],
     capped: page.capped ?? [],

@@ -56,7 +56,7 @@ export function isSecretLeak(f: Finding): boolean {
 }
 
 /** The kinds of a `page` finding (D306); the page says each in its own words. */
-export const PAGE_KINDS = ['unreachable', 'redirected-offsite', 'redirected-to-login', 'redirected-elsewhere'] as const;
+export const PAGE_KINDS = ['unreachable', 'redirected-offsite', 'redirected-to-login', 'redirected-elsewhere', 'wrong-redirect'] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
 /** How a 0.2 `page` finding starts, which is the only place its kind is written (`landing.ts`, `page-pass.ts`). */
@@ -65,6 +65,7 @@ const PAGE_MESSAGE_KINDS: ReadonlyArray<readonly [prefix: string, kind: PageKind
   ['Page was redirected to another origin', 'redirected-offsite'],
   ['Page was redirected to the login page', 'redirected-to-login'],
   ['Page was redirected to another path', 'redirected-elsewhere'],
+  ['Page did not redirect as the spec expects', 'wrong-redirect'],
 ];
 
 /**
