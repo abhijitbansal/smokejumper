@@ -106,5 +106,13 @@
     "expected": "clean",
     "modes": ["crawl", "run"],
     "match": {}
+  },
+  {
+    "id": "bug-shared-title",
+    "route": "/",
+    "check": "page-basics",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "repeated-title", "messageIncludes": "Fieldnotes" }
   }
 ]

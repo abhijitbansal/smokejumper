@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { beaconTrapProblem, startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
-import { gate, gateContent, gateLayout, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scoreContent, scoreLayout, scorePerf, scoreSecurity, type EvalMode, type ContentScore, type EvalFinding, type LayoutScore, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
+import { gate, gateContent, gateLayout, gatePageBasics, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scoreContent, scoreLayout, scorePageBasics, scorePerf, scoreSecurity, type EvalMode, type ContentScore, type EvalFinding, type LayoutScore, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -253,15 +253,17 @@ interface ScoredRun {
   layout: LayoutScore;
   /** The advisory content findings, on both apps. */
   content: ContentScore;
+  /** The advisory page-basics findings, on both apps. */
+  'page-basics': ContentScore;
 }
 
-const ADVISORY_GATES = { perf: gatePerf, security: gateSecurity, layout: gateLayout, content: gateContent };
+const ADVISORY_GATES = { perf: gatePerf, security: gateSecurity, layout: gateLayout, content: gateContent, 'page-basics': gatePageBasics };
 
 async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
   return runs.map((run) => {
     const report = { findings: run.findings, pages: run.passes };
-    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode), layout: scoreLayout(report, manifest, run.mode), content: scoreContent(report, manifest, run.mode) };
+    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode), layout: scoreLayout(report, manifest, run.mode), content: scoreContent(report, manifest, run.mode), 'page-basics': scorePageBasics(report, manifest, run.mode) };
   });
 }
 
@@ -398,9 +400,10 @@ async function scoreBuggyShop(manifests: Manifests, ws: string, fixtureWatcher: 
   const securityPass = printAdvisoryScores('security', buggyShop);
   const layoutPass = printAdvisoryScores('layout', buggyShop);
   const contentPass = printAdvisoryScores('content', buggyShop);
+  const basicsPass = printAdvisoryScores('page-basics', buggyShop);
   const planned = await planCheck();
   console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-  const pass = scoresPass && perfPass && securityPass && layoutPass && contentPass && planned.ok;
+  const pass = scoresPass && perfPass && securityPass && layoutPass && contentPass && basicsPass && planned.ok;
   console.log('\nfindings per route:');
   for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
   console.log('\nnot scored: the shipping-total judge bug (needs a model).');
@@ -415,9 +418,10 @@ async function scoreHeldOut(heldOut: Awaited<ReturnType<typeof startHeldOut>>, m
   console.log('');
   const layoutPass = printAdvisoryScores('layout', heldOutScores);
   const contentPass = printAdvisoryScores('content', heldOutScores);
+  const basicsPass = printAdvisoryScores('page-basics', heldOutScores);
   const beaconProblem = beaconTrapProblem(heldOut.backends.beaconCount());
   if (beaconProblem !== null) console.log(`  GATE FAIL (held-out-vite): ${beaconProblem}`);
-  const pass = heldOutScored && layoutPass && contentPass && beaconProblem === null;
+  const pass = heldOutScored && layoutPass && contentPass && basicsPass && beaconProblem === null;
   printPending(manifests.heldOut);
   console.log('\nfindings per route:');
   for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);

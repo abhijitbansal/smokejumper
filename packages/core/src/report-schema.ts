@@ -78,6 +78,7 @@ const source = z.enum([
   'security',
   'layout',
   'content',
+  'page-basics',
   'flow',
   'page',
 ]);

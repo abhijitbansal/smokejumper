@@ -1,6 +1,6 @@
 # Checks
 
-Eleven code checks run on every page at every viewport, with no model. Ten of them produce findings; `vitals` records metrics only. Each can be switched off with [`checks.<check>.enabled`](config.md#checks). Which findings fail a run is decided by these checks alone, and `perf`, `security`, `layout` and `content` are advisory: no `security`, `layout` or `content` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
+Twelve code checks run on every page at every viewport, with no model. Eleven of them produce findings; `vitals` records metrics only. Each can be switched off with [`checks.<check>.enabled`](config.md#checks). Which findings fail a run is decided by these checks alone, and `perf`, `security`, `layout`, `content` and `page-basics` are advisory: no `security`, `layout`, `content` or `page-basics` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
 
 ## How a page is checked
 
@@ -30,6 +30,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `security` | info to high, by rule ([security](#security)) | never |
 | `layout` | medium ([layout](#layout)) | never |
 | `content` | medium ([content](#content)) | never |
+| `page-basics` | medium for a page with no title, else low ([page-basics](#page-basics)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -114,6 +115,21 @@ Advisory: a `content` finding has severity `medium` and never gates. It reads th
 - `stuck-loading`: a loader on the first screen that is still there after the page settled and 1 s later, with no request to the page's own origin waiting for its answer. A loader is `aria-busy="true"`, a `progressbar` or `<progress>` with no value, text such as `Loading…`, or a small element with a class such as `spinner` or `loading` that turns or says so.
 
 Never read: what is in `code`, `pre`, `kbd`, `samp`, `var`, a field, an editor or hidden text, and every part of a page that holds a block of code (the `article` or `main` around it, else the page). Suppress with CSS selectors in `checks.content.ignore` ([specs.md](specs.md#contentignore-css-selectors)). At most 5000 text nodes and elements are read per page.
+
+## page-basics
+
+Advisory: a `page-basics` finding never gates. It reads the head of each page that answered with HTML and a status under 400 (an error page is left alone). Six rules (`details.ruleId`):
+
+- `missing-title`: the page has no title, or an empty one.
+- `repeated-title`: two or more routes of the run have the same title. It is judged once the run is over, as one finding that names the routes (`details.routes`, at most three in the message). The pages of one route pattern (`/products/[id]`) count only when all of them have that title, and `#/` routes of one document count once.
+- `missing-description`: no `<meta name="description">`, or an empty one.
+- `missing-lang`: no `lang` on `<html>`. It is left out on a page where `a11y` reports `html-has-lang`, so one fault is told once.
+- `missing-icon`: no `<link rel="icon">` or `apple-touch-icon`, and `/favicon.ico` of the page's origin does not answer with a file.
+- `missing-link-preview`: no `og:title` or no `og:image`.
+
+An internal page is asked for less: only `missing-title`, `repeated-title` and `missing-lang`. It is internal when the page asks not to be indexed (`noindex` in a robots tag or the `X-Robots-Tag` header), when the run is signed in, or when the host is this machine or a private network (`localhost`, a private IP address, a name with no dot, `.local`, `.internal`, `.lan`, `.test`, `.home.arpa`). So a run against a local development server never asks for a description, an icon or a link preview.
+
+A missing tag has the rule as its target, so the same lack on every page is one problem of the site. Suppress a rule with `checks.page-basics.ignore` ([specs.md](specs.md#page-basicsignore-rule-ids)). A comparison of two runs calls a `repeated-title` finding fixed only when the later run loaded every route it names.
 
 ## duplicate-requests
 

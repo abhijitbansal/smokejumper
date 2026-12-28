@@ -577,5 +577,85 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "stuck-loading", "selectorIncludes": "quick-spinner" }
+  },
+  {
+    "id": "bug-basics-missing-title",
+    "route": "/basics/untitled",
+    "check": "page-basics",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-title" }
+  },
+  {
+    "id": "bug-basics-untitled-axe",
+    "route": "/basics/untitled",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "document-title" }
+  },
+  {
+    "id": "bug-basics-repeated-title",
+    "route": "/",
+    "check": "page-basics",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "repeated-title", "messageIncludes": "Buggy Shop" }
+  },
+  {
+    "id": "bug-basics-no-lang-axe",
+    "route": "/basics/no-lang",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "html-has-lang" }
+  },
+  {
+    "id": "trap-basics-lang-told-once",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-lang" }
+  },
+  {
+    "id": "trap-basics-own-title",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "repeated-title", "messageIncludes": "Basics lab" }
+  },
+  {
+    "id": "trap-basics-title-there",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-title" }
+  },
+  {
+    "id": "trap-basics-local-description",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-description" }
+  },
+  {
+    "id": "trap-basics-local-icon",
+    "route": "/basics/no-lang",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-icon" }
+  },
+  {
+    "id": "trap-basics-local-preview",
+    "route": "/basics",
+    "check": "page-basics",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-link-preview" }
   }
 ]

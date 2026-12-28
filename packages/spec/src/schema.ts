@@ -36,6 +36,8 @@ export interface ChecksConfig {
   layout?: { ignore: Suppression[] };
   /** Each entry is a CSS selector of the element that holds the text or the loader. */
   content?: { ignore: Suppression[] };
+  /** Each entry is a rule of `PAGE_BASICS_RULES`. */
+  'page-basics'?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -87,6 +89,7 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   security: 'ignore',
   layout: 'ignore',
   content: 'ignore',
+  'page-basics': 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -145,6 +148,7 @@ export const ChecksSchema = z.object({
   security: suppressionList('ignore').optional(),
   layout: suppressionList('ignore').optional(),
   content: suppressionList('ignore').optional(),
+  'page-basics': suppressionList('ignore').optional(),
 });
 
 export const BudgetsSchema = z.object({

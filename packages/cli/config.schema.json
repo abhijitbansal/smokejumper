@@ -140,6 +140,7 @@
                   "security",
                   "layout",
                   "content",
+                  "page-basics",
                   "flow"
                 ]
               },
@@ -712,6 +713,18 @@
               "default": true,
               "type": "boolean",
               "description": "Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop."
+            }
+          },
+          "additionalProperties": false
+        },
+        "page-basics": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the page-basics check: title, description, language, icon and link preview."
             }
           },
           "additionalProperties": false

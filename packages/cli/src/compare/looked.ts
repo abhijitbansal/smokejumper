@@ -113,6 +113,12 @@ function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: 
   return index.routes.has(f.route) && !atWidth ? 'width' : 'page';
 }
 
+/** Whether every route a finding of the whole run is about was loaded again, at some width, by a page that the check read. */
+function sharedRoutesLoaded(run: RunRec, f: FindingRec): boolean {
+  const loaded = (route: string) => run.pages.some((p) => p.route === route && p.kind === 'page' && !p.skipped && p.ok && !p.unfinished.includes(f.source));
+  return (f.sharedRoutes ?? []).every(loaded);
+}
+
 /**
  * Whether `now` got at least as far in a flow as `then`: it started, it got through as many steps as `then` did, and it ran to its
  * end unless `then` stopped too (a step loop stops at the first step that fails, so the steps after it were never run). A flow that
@@ -272,6 +278,7 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
     if (why !== null) return no(why);
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
+  if (!sharedRoutesLoaded(observer, f)) return no('page');
   // last: a route that was not loaded says so first
   const why = askedOtherwise(observer, origin, f);
   return why === null ? YES : no(why);

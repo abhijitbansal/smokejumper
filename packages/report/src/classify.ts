@@ -34,6 +34,7 @@ const CATEGORY_OF_SOURCE: Record<Finding['source'], Category> = {
   security: 'security',
   layout: 'layout',
   content: 'content',
+  'page-basics': 'content',
   page: 'unchecked',
 };
 

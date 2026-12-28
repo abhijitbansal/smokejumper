@@ -35,7 +35,7 @@ describe('categoryOf', () => {
     ['overflow', 'layout'], ['console', 'errors'], ['flow', 'errors'], ['failed-requests', 'network'],
     ['duplicate-requests', 'network'], ['a11y', 'a11y'], ['broken-links', 'links'], ['vitals', 'performance'],
     ['perf', 'performance'], ['security', 'security'], ['page', 'unchecked'],
-    ['content', 'content'],
+    ['content', 'content'], ['page-basics', 'content'],
   ] as const)('a %s finding is in the category %s', (source, category) => expect(categoryOf({ source })).toBe(category));
 
   it('names the nine categories in the order the page shows them', () => {

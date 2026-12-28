@@ -3,7 +3,7 @@ import { DEFAULT_SECURITY_RULES, resolveConfig } from '../src/index';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
 /** Every check a config can name, in the order of the errors and of the config reference. */
-const IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content'] as const;
+const IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content', 'page-basics'] as const;
 const ACCEPTED = 'secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure';
 
 describe('resolveConfig checks.security', () => {

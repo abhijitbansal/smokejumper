@@ -7,11 +7,12 @@ import { duplicateRequests } from './duplicate-requests';
 import { failedRequests } from './failed-requests';
 import { layout } from './layout';
 import { overflow } from './overflow';
+import { pageBasics } from './page-basics';
 import { perf } from './perf';
 import { security } from './security';
 import { vitals } from './vitals';
 
-export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security, layout, content };
+export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security, layout, content, pageBasics };
 export { findDuplicateRequests, type DuplicateGroup, type DuplicateLogEntry } from './duplicate-requests';
 export const defaultChecks: CheckPlugin[] = [
   overflow,
@@ -25,4 +26,5 @@ export const defaultChecks: CheckPlugin[] = [
   security,
   layout,
   content,
+  pageBasics,
 ];

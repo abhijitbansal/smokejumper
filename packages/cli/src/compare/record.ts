@@ -46,6 +46,8 @@ export interface FindingRec {
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
   paths: readonly string[];
+  /** the other routes a finding of the whole run is about (`details.routes`): it is looked at only when all of them are (D582) */
+  sharedRoutes?: readonly string[];
   /** the finding lists as many addresses as the report keeps: it may have been seen at more */
   pathsCut: boolean;
   viewports: readonly number[];
@@ -361,6 +363,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
   const oldGroupKey = text(f.details?.oldGroupKey);
+  const routes = f.source === 'page-basics' && Array.isArray(f.details?.routes) ? f.details.routes : [];
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
@@ -374,6 +377,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     specFile: specFile === null ? null : safe(specFile),
     measured: measuredOf(f, runOrigin),
     paths,
+    ...(routes.length === 0 ? {} : { sharedRoutes: routes.flatMap((route) => (typeof route === 'string' ? [safe(route)] : [])) }),
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,
     severity: f.severity,
@@ -449,7 +453,7 @@ function askedOf(report: Report): RunAsked | null {
 }
 
 /** The checks that came after `run.looked`: a report without it did not run them. */
-const SINCE_LOOKED: ReadonlySet<string> = new Set(['content']);
+const SINCE_LOOKED: ReadonlySet<string> = new Set(['content', 'page-basics']);
 
 /** What a report that has no `run.looked` is assumed to have looked at: every default check of its time, and the rules `--dev-server` leaves out. */
 function assumedLooked(report: Report): { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> } {

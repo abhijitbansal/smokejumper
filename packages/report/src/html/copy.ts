@@ -872,6 +872,10 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'Something is wrong with the text of the page',
     todo: 'Open the page and read what the finding names, then fix the text or what fills it in. A tip does not fail the run.',
   },
+  'page-basics': {
+    title: 'A page lacks something every page should have',
+    todo: 'Add what the finding names to the head of the page. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
@@ -895,6 +899,12 @@ const RULES = new Map<string, RuleCopy>([
   ['content/placeholder-text', { title: 'Placeholder text is still on the page', todo: 'Write the real text, or fill the template mark with its value. A tip does not fail the run.' }],
   ['content/translation-key', { title: 'A translation key shows in place of its text', todo: 'Add the text for this key to the language files, and check that the page loads them. A tip does not fail the run.' }],
   ['content/stuck-loading', { title: 'A loader never stops', todo: 'Check what the page waits for: show the result, an empty state or an error, and stop the loader. A tip does not fail the run.' }],
+  ['page-basics/missing-title', { title: 'A page has no title', todo: 'Give each page its own <title> that says what is on it. A tip does not fail the run.' }],
+  ['page-basics/repeated-title', { title: 'Several pages have the same title', todo: 'Give each page its own <title>, so a visitor can tell the tabs and the history apart. A tip does not fail the run.' }],
+  ['page-basics/missing-description', { title: 'No description for search results', todo: 'Add <meta name="description"> with a sentence about the page. A tip does not fail the run.' }],
+  ['page-basics/missing-lang', { title: 'The page does not say its language', todo: 'Set the lang attribute on <html>, such as <html lang="en">. A tip does not fail the run.' }],
+  ['page-basics/missing-icon', { title: 'The site has no icon', todo: 'Add <link rel="icon">, or serve /favicon.ico. A tip does not fail the run.' }],
+  ['page-basics/missing-link-preview', { title: 'A shared link shows no preview', todo: 'Add the og:title and og:image tags named in the finding. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
