@@ -195,7 +195,7 @@ const COVER_WORDS = vocabulary(`${BOX_WORDS} cover covers covering covered hide 
 /** Every word of `text` is of `words` or one of the check's own `names`. */
 const saysNoMore = (text: string, words: ReadonlySet<string>, names: ReadonlySet<string>): boolean => lettersOf(text).every((word) => isOf(word, words) || isOf(word, names));
 
-const withoutQuotes = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, ' ');
+export const withoutQuotes = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, ' ');
 
 /** The finding names the file that failed, by its whole name, no other picture, and nothing but that it is missing. */
 function namesOnlyThisPicture(f: ReviewFinding, address: string, page: string): boolean {
