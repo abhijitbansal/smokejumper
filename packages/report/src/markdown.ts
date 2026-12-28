@@ -30,6 +30,8 @@ export interface MarkdownOptions {
    * from the environment), and the line says "your specs folder".
    */
   specsDir?: string | null;
+  /** The last commit of the pull request, when the run was made on the merge of it that GitHub checks out. Named in place of that merge. */
+  pullCommit?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
@@ -131,12 +133,12 @@ const SHORT_COMMIT_CHARS = 7;
  * image or a mention, or start a new line (the schema holds the commit and the version to their patterns when a report is
  * read; the span is the second defence for a report object that did not come through it).
  */
-function provenanceLine(run: Report['run']): string | null {
+function provenanceLine(run: Report['run'], pullCommit?: string): string | null {
   const sentences: string[] = [];
   const git = run.git;
   if (git !== undefined && git !== null) {
-    const commit = codeSpan(oneLine(String(git.commit).slice(0, SHORT_COMMIT_CHARS)));
-    const place = git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
+    const commit = codeSpan(oneLine(String(pullCommit ?? git.commit).slice(0, SHORT_COMMIT_CHARS)));
+    const place = pullCommit !== undefined ? 'merged with the base branch' : git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
     // git-lfs files that read modified and were left out of the count (D346 (6)): a count only, read as a positive whole number
     const left = Number.isInteger(git.notCompared) && (git.notCompared as number) >= 1 ? (git.notCompared as number) : 0;
     const notCompared = left === 0 ? '' : `${left} git-lfs ${left === 1 ? 'file was' : 'files were'} not compared`;
@@ -146,7 +148,7 @@ function provenanceLine(run: Report['run']): string | null {
     } else if (git.dirty === null) {
       sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked${notCompared === '' ? '' : `: ${notCompared}`}).`);
     } else {
-      sentences.push(`Commit ${commit} ${place}.`);
+      sentences.push(`Commit ${commit}${pullCommit === undefined ? '' : ','} ${place}.`);
     }
   }
   if (run.app !== undefined) {
@@ -427,7 +429,7 @@ function addCoverageBlocks(sections: Sections, comparison: MarkdownOptions['comp
 }
 
 /** The marker, the headline, the summary sentence, then the review line, what was checked less, the provenance line and the run link. */
-function addHeadBlocks(sections: Sections, report: Report, runHref: string | null, comparison: MarkdownOptions['comparison']): void {
+function addHeadBlocks(sections: Sections, report: Report, runHref: string | null, { comparison, pullCommit }: MarkdownOptions): void {
   const { blocks, whole } = sections;
   const s = report.summary;
   const verdict = verdictOf(s);
@@ -446,14 +448,14 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   }
   // after the review block: `spliceReview` puts that block right after the summary sentence, and a render must agree with it
   addCoverageBlocks(sections, comparison, verdict);
-  const provenance = provenanceLine(report.run);
+  const provenance = provenanceLine(report.run, pullCommit);
   if (provenance !== null) blocks.push([provenance]);
   // how strong the gate was (D563); the pages are in the sentence, ahead of the screen-size visits
   blocks.push([COPY.overview.gate(strengthPhrase(gate))]);
   // the check ids of the note come from the report, a file anybody can edit
   const ci = ciNote(report);
   if (ci !== null) blocks.push([escapeMarkdown(oneLine(ci))]);
-  if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
+  if (runHref !== null) blocks.push([`Full report and screenshots: [workflow run](<${runHref}>)`]);
 }
 
 /** The routes a line of the Site-wide section names; `report.json` and the page name more. */
@@ -637,7 +639,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
   const sections: Sections = { blocks: [], whole: new Set<string[]>(), maxRows };
 
-  addHeadBlocks(sections, report, runHref, opts.comparison);
+  addHeadBlocks(sections, report, runHref, opts);
   addSiteBlocks(sections, report);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);

@@ -184,6 +184,18 @@ async function draftOptionsFor(report: Report, file: string, options: CommentOpt
   return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: postedSpecsDir({ config, env: io.env }) }) };
 }
 
+/** The last commit of the pull request when the run was made on GitHub's own merge of it, a commit nobody finds in the history. */
+function pullCommitOf(report: Report, env: Io['env']): string | undefined {
+  const commit = report.run.git?.commit;
+  if (commit === undefined || commit !== env.GITHUB_SHA) return undefined;
+  try {
+    const head = readPullRequestContext(env)?.head;
+    return head === commit ? undefined : head;
+  } catch {
+    return undefined; // `targetOf` tells of an event file that cannot be read
+  }
+}
+
 /** The repository and the pull request number: the flags, else GITHUB_REPOSITORY and the event; an exit code when either is missing or wrong. */
 function targetOf(options: CommentOptions, io: Io, fail: Fail): { repo: string; issueNumber: number } | number {
   let repo = options.repo;
@@ -234,7 +246,8 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   const draftOptions = await draftOptionsFor(report, file, options, io, fail);
   if (typeof draftOptions === 'number') return draftOptions;
   const comparison = await comparisonOf(report, file, options);
-  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
+  const pullCommit = pullCommitOf(report, io.env);
+  const body = renderMarkdown(report, { ...(pullCommit === undefined ? {} : { pullCommit }), ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
 
   const target = targetOf(options, io, fail);
   if (typeof target === 'number') return target;

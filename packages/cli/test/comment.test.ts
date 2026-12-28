@@ -219,6 +219,34 @@ describe('smokejumper comment', () => {
     expect(gh.calls[0]).toBe('GET https://api.github.com/repos/octo/shop/issues/9/comments?per_page=100&page=1');
   });
 
+  // GitHub checks out a merge of the pull request with its base: a commit that nobody made and nobody finds in the history
+  describe('of the merge commit of a pull request', () => {
+    const MERGE = 'd53f444'.padEnd(40, '0');
+    const HEAD = 'abc1234'.padEnd(40, '0');
+    const base = sampleReport();
+    const onCommit = (commit: string) => JSON.stringify({ ...base, run: { ...base.run, git: { commit, branch: null, dirty: false, changedFiles: 0 } } });
+    const bodyOf = async (report: string, sha: unknown, githubSha: string) => {
+      const { dir, env } = await workspace({ report, event: { pull_request: { number: 7, head: { sha } } } });
+      const gh = fakeGitHub();
+      expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, GITHUB_SHA: githubSha })).code).toBe(0);
+      return gh.comments[0]?.body;
+    };
+
+    it('names the last commit of the pull request, and says it was merged with the base', async () => {
+      const body = await bodyOf(onCommit(MERGE), HEAD, MERGE);
+      expect(body).toContain('\nCommit `abc1234`, merged with the base branch.\n');
+      expect(body).not.toContain('d53f444');
+    });
+
+    it.each([
+      ['the run was made on another commit', '1234567'.padEnd(40, '0'), HEAD, MERGE, '1234567'],
+      ['the event holds no commit id', MERGE, '`x` [a](http://evil.example)', MERGE, 'd53f444'],
+      ['the event holds none', MERGE, undefined, MERGE, 'd53f444'],
+    ])('names the commit of the run when %s', async (_label, commit, sha, githubSha, shown) => {
+      expect(await bodyOf(onCommit(commit), sha, githubSha)).toContain(`\nCommit \`${shown}\` (detached).\n`);
+    });
+  });
+
   it('resolves --report against --cwd and the working directory', async () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();
@@ -233,7 +261,7 @@ describe('smokejumper comment', () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();
     expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
-    expect(gh.comments[0]?.body).toContain(`\nFull report, screenshots and traces: [workflow run](<${link}>)\n`);
+    expect(gh.comments[0]?.body).toContain(`\nFull report and screenshots: [workflow run](<${link}>)\n`);
   });
 
   it.each([
