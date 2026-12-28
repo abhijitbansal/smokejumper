@@ -50,6 +50,16 @@ export {
   type StoredReviewFinding,
   type StoredReviewPlace,
 } from './review-schema';
+export {
+  INSTRUCTION_RESULTS,
+  MAX_IDEAS_PER_PAGE,
+  MAX_IDEAS_PER_RUN,
+  type ReviewIdea,
+  type ReviewInstructionResult,
+  type StoredReviewIdea,
+  type StoredReviewInstruction,
+} from './review-own-schema';
+export { numberedInstructions, type Instruction } from './review-instructions';
 export { pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText } from './page-places';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';

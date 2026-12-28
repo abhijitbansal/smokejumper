@@ -7,6 +7,7 @@ import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
 import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewIdea, StoredReviewInstruction } from './review-own-schema';
 
 export type CheckId =
   | 'overflow'
@@ -284,6 +285,8 @@ export interface Judgment {
   verdict: 'pass' | 'fail' | 'unsure' | 'skipped-budget';
   reason: string;
   evidence: Evidence;
+  /** the id of the user's instruction this verdict is about (D595); `invariant` then holds its words */
+  instruction?: string;
 }
 
 export interface Logger {
@@ -839,6 +842,10 @@ export interface Report {
     known?: StoredReviewKnown[];
     /** what was found and what to do first, in 1 to 5 bullets of the reviewer; each names findings that the ingest checked (D541) */
     summary?: StoredReviewSummary[];
+    /** the user's instructions of the pack, in the user's words, and what became of each (D595); absent when there was none */
+    instructions?: StoredReviewInstruction[];
+    /** usability ideas, at most 3 a page and 10 a run (D596): not findings, and counted nowhere; absent when the answer gave none */
+    ideas?: StoredReviewIdea[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could

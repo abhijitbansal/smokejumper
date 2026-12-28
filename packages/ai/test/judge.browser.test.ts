@@ -38,13 +38,14 @@ describe('createJudge', () => {
       baseURL: 'https://api.anthropic.com/v1',
     });
 
-  async function judge(s: Spec, fake: FakeModel, maxUsd = 10, at = `${server.url}/c`) {
+  async function judge(s: Spec, fake: FakeModel, maxUsd = 10, at = `${server.url}/c`, instructions?: string[]) {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
       await page.goto(at);
       const runDir = await makeTempDir('sj-judge-');
-      const out = await createJudge({ client: client(fake, maxUsd), model: 'claude-haiku-4-5' }).judge(page, { spec: s, runDir, baseURL: server.url });
+      const made = createJudge({ client: client(fake, maxUsd), model: 'claude-haiku-4-5', ...(instructions ? { instructions } : {}) });
+      const out = await made.judge(page, { spec: s, runDir, baseURL: server.url });
       return { out, runDir };
     } finally {
       await context.close();
@@ -132,6 +133,30 @@ describe('createJudge', () => {
     } finally {
       await elsewhere.close();
     }
+  });
+
+  it('judges the instructions of the config and of the spec in the same call, naming each by its id', async () => {
+    const own = parseSpec('---\nroute: /c\npurpose: p\ninvariants:\n  - A heading names the page\nreview: Never address the reader informally\nstatus: approved\n---\n', '/r/specs/c.md', '/r').spec;
+    const fake = fakeModel([
+      { when: 'Purpose:', reply: { verdicts: [{ index: 0, verdict: 'pass', reason: 'a', evidence: '' }, { index: 1, verdict: 'fail', reason: 'b', evidence: '' }, { index: 2, verdict: 'unsure', reason: 'c', evidence: '' }] } },
+    ]);
+
+    const { out } = await judge(own, fake, 10, `${server.url}/c`, ['Prices always show the currency']);
+
+    expect(fake.requests).toHaveLength(1);
+    expect(out.map((j) => [j.instruction, j.invariant, j.verdict])).toEqual([
+      [undefined, 'A heading names the page', 'pass'],
+      ['c1', 'Prices always show the currency', 'fail'],
+      ['s1', 'Never address the reader informally', 'unsure'],
+    ]);
+  });
+
+  it('makes no call for a spec without invariants, whatever the instructions are', async () => {
+    const fake = fakeModel([]);
+    const none = parseSpec('---\nroute: /c\npurpose: p\nreview: Formal address\nstatus: approved\n---\n', '/r/specs/c.md', '/r').spec;
+    const { out } = await judge(none, fake, 10, `${server.url}/c`, ['Prices show the currency']);
+    expect(out).toEqual([]);
+    expect(fake.requests).toHaveLength(0);
   });
 
   it('a spec without invariants makes no call and returns nothing', async () => {

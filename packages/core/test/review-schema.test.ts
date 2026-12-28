@@ -247,8 +247,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, both kinds of `leaveOut` and a bullet of the summary
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(10);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, both kinds of `leaveOut`, a bullet of the summary, the result of an instruction and a usability idea
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(12);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });
