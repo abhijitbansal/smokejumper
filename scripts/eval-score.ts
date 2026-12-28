@@ -338,12 +338,16 @@ export const CONTENT_RULE_IDS: readonly string[] = ['raw-value', 'placeholder-te
 export const PAGE_BASICS_CHECK = 'page-basics';
 /** `PAGE_BASICS_RULES` of `packages/spec`. */
 export const PAGE_BASICS_RULE_IDS: readonly string[] = ['missing-title', 'repeated-title', 'missing-description', 'missing-lang', 'missing-icon', 'missing-link-preview'];
-const ADVISORY_CHECKS: readonly string[] = [PERF_CHECK, SECURITY_CHECK, LAYOUT_CHECK, CONTENT_CHECK, PAGE_BASICS_CHECK];
+export const KEYBOARD_CHECK = 'keyboard';
+/** The rule ids of `packages/checks/src/keyboard.ts`. */
+export const KEYBOARD_RULE_IDS: readonly string[] = ['unreachable', 'invisible-focus', 'focus-trap'];
+const ADVISORY_CHECKS: readonly string[] = [PERF_CHECK, SECURITY_CHECK, LAYOUT_CHECK, CONTENT_CHECK, PAGE_BASICS_CHECK, KEYBOARD_CHECK];
 
 export type SecurityScore = PerfScore;
 export type LayoutScore = PerfScore;
 export type ContentScore = PerfScore;
 export type PageBasicsScore = PerfScore;
+export type KeyboardScore = PerfScore;
 
 /** The rules a manifest item of an advisory check may name. */
 const ADVISORY_RULE_IDS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -352,6 +356,7 @@ const ADVISORY_RULE_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   [LAYOUT_CHECK, LAYOUT_RULE_IDS],
   [CONTENT_CHECK, CONTENT_RULE_IDS],
   [PAGE_BASICS_CHECK, PAGE_BASICS_RULE_IDS],
+  [KEYBOARD_CHECK, KEYBOARD_RULE_IDS],
 ]);
 
 /**
@@ -448,6 +453,15 @@ export function scorePageBasics(report: { findings: EvalFinding[]; pages: ScoreP
 
 export function gatePageBasics(score: PageBasicsScore): { pass: boolean; reasons: string[] } {
   return gateAdvisory(PAGE_BASICS_CHECK, score);
+}
+
+/** As layout, both fixture apps score it. */
+export function scoreKeyboard(report: { findings: EvalFinding[]; pages: ScorePage[] }, manifest: ManifestItem[], mode: EvalMode): KeyboardScore {
+  return scoreAdvisory(KEYBOARD_CHECK, report, manifest, mode);
+}
+
+export function gateKeyboard(score: KeyboardScore): { pass: boolean; reasons: string[] } {
+  return gateAdvisory(KEYBOARD_CHECK, score);
 }
 
 export function gate(score: Score): { pass: boolean; reasons: string[] } {
