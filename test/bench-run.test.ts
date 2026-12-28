@@ -203,6 +203,11 @@ describe('isRefused', () => {
     expect(isRefused('', { findings: [link(1), link(2), link(2)], pages: [] })).toBe(false);
     expect(isRefused('', { findings: [link(1), link(2), link(3)], pages: [] })).toBe(true);
   });
+  it('counts a link that answers 429 in the words of 0.7 too, which lists it as not checked', () => {
+    const limited = (n: number) => ({ ...link(n), message: `Link to /p${n} not checked: it answered 429 (too many requests), which says nothing of the page behind it` });
+    expect(isRefused('', { findings: [limited(1), limited(2)], pages: [] })).toBe(false);
+    expect(isRefused('', { findings: [limited(1), limited(2), limited(3)], pages: [] })).toBe(true);
+  });
   it('a page that answers 404 is no refusal', () => expect(isRefused('status 404', { findings: [], pages: [{ status: 404 }] })).toBe(false));
 });
 

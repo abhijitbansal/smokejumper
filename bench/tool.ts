@@ -11,8 +11,10 @@ import type { Report } from './report.ts';
 
 const REFUSED_LINKS = 3;
 
+/** Up to 0.6 a link "returns 429"; from 0.7 on it is "not checked: it answered 429" (D570). */
+const SAYS_429 = /\b(?:returns|not checked: it answered) 429\b/;
 /** The messages of the links that answered 429. */
-export const links429 = (report: Pick<Report, 'findings'>): Set<string> => new Set(report.findings.map((finding) => finding.message).filter((message) => message.includes('returns 429')));
+export const links429 = (report: Pick<Report, 'findings'>): Set<string> => new Set(report.findings.map((finding) => finding.message).filter((message) => SAYS_429.test(message)));
 
 /** A page or the start address answered 403 or 429, or three links or more answered 429. */
 export function isRefused(errors: string, report: Pick<Report, 'pages' | 'findings'> | undefined): boolean {
