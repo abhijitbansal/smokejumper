@@ -51,6 +51,8 @@ interface Shown {
   width: number;
   title: string;
   ignored?: Suppression;
+  /** not part of the fact: `judgeBasics` reads it off the pass */
+  colorScheme?: 'dark';
 }
 
 const FACT = 'page-basics:title:';
@@ -87,7 +89,10 @@ function repeatedTitle(title: string, pages: readonly Shown[]): PlacedFinding[] 
   const more = routes.length - NAMED;
   const message = `${routes.length} routes have the title "${title}": ${routes.slice(0, NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
   const first = [...new Map(kept.filter((page) => page.route === routes[0]).map((page) => [page.width, page])).values()];
+  // dark only when no light pass of any named route saw the title (D572)
+  const scheme = kept.every((page) => page.colorScheme === 'dark') ? { colorScheme: 'dark' as const } : {};
   return first.map((page) => ({
+    ...scheme,
     checkId: 'page-basics',
     severity: 'low',
     gating: false,
@@ -110,7 +115,9 @@ export function judgeBasics(findings: readonly PlacedFinding[], pages: readonly 
   const at = (f: PlacedFinding) => `${f.url} ${f.viewport}`;
   const toldByAxe = new Set(findings.filter((f) => f.checkId === 'a11y' && f.details?.['ruleId'] === 'html-has-lang').map(at));
   const kept = findings.filter((f) => !(f.checkId === 'page-basics' && f.details?.['ruleId'] === 'missing-lang' && toldByAxe.has(at(f))));
-  const shown = pages.flatMap((page) => page.facts.filter((fact) => fact.startsWith(FACT)).map((fact) => JSON.parse(fact.slice(FACT.length)) as Shown));
+  const shown = pages.flatMap((page) =>
+    page.facts.filter((fact) => fact.startsWith(FACT)).map((fact): Shown => ({ ...(JSON.parse(fact.slice(FACT.length)) as Shown), ...(page.colorScheme ? { colorScheme: page.colorScheme } : {}) })),
+  );
   // a fixed order, whatever order the pages were done in
   shown.sort((a, b) => inOrder(a.url, b.url) || a.width - b.width);
   return [...kept, ...[...titlesByRoute(shown)].flatMap(([title, same]) => repeatedTitle(title, same))];

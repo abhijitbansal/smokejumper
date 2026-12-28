@@ -198,7 +198,7 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   s.pages.push(withStartLinks(s, job, result, page));
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
   if (job.readAppVersion === true && result.site) s.site = result.site;
-  s.pageFacts.push({ facts: result.runFacts ?? [], ...(result.page.capped ? { capped: result.page.capped } : {}) });
+  s.pageFacts.push({ facts: result.runFacts ?? [], ...(result.page.capped ? { capped: result.page.capped } : {}), ...scheme });
   for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence };

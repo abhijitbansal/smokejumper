@@ -110,7 +110,7 @@ export interface RawFinding {
    * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
    */
   alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
-  /** Set by the run, never by a check: the pass that saw it was a dark one (D572). */
+  /** Set by the run (or a judgement of the whole run), never by a page's check: a dark pass saw it (D572). */
   colorScheme?: 'dark';
 }
 export interface CheckSession {

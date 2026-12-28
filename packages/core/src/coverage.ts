@@ -22,6 +22,8 @@ export function lookedOf(checks: readonly CheckPlugin[], scope: RunScope): RunLo
 export interface PageShowed {
   readonly facts: readonly string[];
   readonly capped?: readonly string[];
+  /** a dark pass (D572) */
+  readonly colorScheme?: 'dark';
 }
 
 /**
