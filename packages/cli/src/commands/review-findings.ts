@@ -22,6 +22,9 @@ export interface CodeFindingLine {
   unnamed?: number;
 }
 
+/** Said of the pictures of a route that the run checked in dark alone (D572): a reviewer would take them for the light page. */
+export const DARK_NOTE = '- These pictures are in dark mode: the run did not check this page in light.';
+
 type Finding = Report['findings'][number];
 
 /** The longest code-check message the pack holds, in characters; a longer one is cut and ends with an ellipsis (D233). */

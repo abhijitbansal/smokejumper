@@ -54,7 +54,7 @@ describe('the "already reported" list of a pack (D441)', () => {
   });
 
   it('takes the words two messages share at both ends off the names', () => {
-    const failed = ['a', 'b', 'c', 'd'].map((name, i) => fnd(i, '/pricing', { source: 'network', severity: 'medium', message: `Cross-origin image https://cdn.example/${name}.png failed`, details: {} }));
+    const failed = ['a', 'b', 'c', 'd'].map((name, i) => fnd(i, '/pricing', { source: 'console', severity: 'medium', message: `Cross-origin image https://cdn.example/${name}.png failed`, details: {} }));
     expect(reported(renderPackMarkdown(packOf(failed)))[0]).toContain('; also `https://cdn.example/c.png`, `https://cdn.example/d.png`');
   });
 

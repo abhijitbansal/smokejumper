@@ -1,5 +1,5 @@
 /** What an ingest says of the findings it was given, and what `review --ingest --check` prints of them (D532). */
-import { MAX_SUMMARY_BULLETS, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
+import { MAX_SUMMARY_BULLETS, measuredPasses, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
 import { levelOf, SUMMARY_TITLE, summaryLines, unsaidLine, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
@@ -110,7 +110,7 @@ function unsaidNote({ summary, answer }: Merged, codeFindings: Report['findings'
 /** The reviewed pages that are longer than their pictures (D592): nobody looked at the rest, and the report cannot show it. */
 export function unseenLines(report: Report, offered: ReadonlyArray<{ route: string; urls: string[] }>, widths: readonly number[]): string[] {
   const urls = new Map(offered.map(({ route, urls }) => [route, new Set(urls)]));
-  return report.pages.flatMap(({ kind, route, url, viewport, slicesEnd }) => {
+  return measuredPasses(report.pages).flatMap(({ kind, route, url, viewport, slicesEnd }) => {
     if (kind !== 'page' || slicesEnd === undefined || slicesEnd.at >= slicesEnd.of || !widths.includes(viewport) || urls.get(route)?.has(url) !== true) return [];
     return [plainLine(`not seen in full: ${route} at ${viewport} px, where the pictures show the top ${slicesEnd.at} of ${slicesEnd.of} px`)];
   });

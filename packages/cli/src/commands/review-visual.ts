@@ -1,8 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { FULL_PAGE_MAX_HEIGHT, pngHeight, type Report } from '@smokejumper/core';
-import type { CodeFindingLine } from './review-findings';
-import { renderCodeFinding, splitShared } from './review-findings';
+import { FULL_PAGE_MAX_HEIGHT, measuredPasses, pngHeight, type Report } from '@smokejumper/core';
+import { DARK_NOTE, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
 import { notShown } from './review-judge';
 import { knownLines, type KnownFindings } from './review-known';
 import type { ReviewPack } from './review-pack';
@@ -44,6 +43,8 @@ export interface VisualPage {
   widths: VisualWidth[];
   codeFindings: CodeFindingLine[];
   known?: KnownFindings;
+  /** set when the run checked the page in dark alone */
+  dark?: true;
 }
 
 export interface VisualJob {
@@ -99,7 +100,7 @@ async function belowLine(runDir: string, realRunDir: string, page: Report['pages
  * thousands, is not one the agent is told to open.
  */
 async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['routes'][number], width: number, cut: ReadonlySet<string>): Promise<VisualWidth[]> {
-  const page = report.pages.find((p) => p.kind === 'page' && p.route === route.route && p.url === route.url && p.viewport === width);
+  const page = measuredPasses(report.pages).find((p) => p.kind === 'page' && p.route === route.route && p.url === route.url && p.viewport === width);
   const screen = route.screenshots[String(width)];
   if (screen === undefined) return [];
   const listed = new Set(page?.screenshotParts);
@@ -118,7 +119,7 @@ export async function pagePictures(report: Report, pack: ReviewPack, cut: Readon
   for (const route of pack.routes) {
     const at: VisualWidth[] = [];
     for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width, cut)));
-    if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings, ...(route.known === undefined ? {} : { known: route.known }) });
+    if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings, ...(route.known === undefined ? {} : { known: route.known }), ...(route.dark ? { dark: true as const } : {}) });
   }
   return pages;
 }
@@ -146,7 +147,7 @@ export const jobRecord = ({ job, pages }: VisualJob): { job: string; answer: str
 
 /** The pictures of one page and what the code checks reported on it beyond the lines every page has. */
 function pageLines(page: VisualPage, own: readonly CodeFindingLine[], hasShared: boolean): string[] {
-  const lines = [`### ${siteValue(page.route)}`, ''];
+  const lines = [`### ${siteValue(page.route)}`, '', ...(page.dark ? [DARK_NOTE] : [])];
   for (const at of page.widths) {
     // the text of the pass calls the parts "the same page from the top down": here each one shows the frame of the box again
     const note = at.isBoxed ? ' (this page scrolls inside a box: each part is the whole window, so what stands around the box is in every part and is not a repeat)' : '';

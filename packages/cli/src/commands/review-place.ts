@@ -3,7 +3,7 @@
  * each visible text stands (`snapshots/<key>.places.json`). A box is given only when one text of the page fits, it stood still
  * while the page was pictured, and a picture shows it whole. In every other case there is no box, and `whyNot` says why.
  */
-import { pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText, type Report, type ReviewFinding, type StoredReviewPlace } from '@smokejumper/core';
+import { measuredPasses, pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText, type Report, type ReviewFinding, type StoredReviewPlace } from '@smokejumper/core';
 import { namedPictures, pagePicturesByName } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { readRunFile } from './run-files';
@@ -74,7 +74,7 @@ function placeIn(picture: PlacedPicture, box: PlaceBox): StoredReviewPlace {
 
 /** The page passes a finding is about: those of a picture it names, else those of its route, address and width, the narrowest first. */
 function passesOf(f: ReviewFinding, report: Report, named: ReadonlySet<string>): Report['pages'] {
-  const own = report.pages.filter((p) => p.kind === 'page' && p.route === f.route && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
+  const own = measuredPasses(report.pages).filter((p) => p.kind === 'page' && p.route === f.route && (f.url === undefined || p.url === f.url) && (f.viewport === undefined || p.viewport === f.viewport));
   const pictured = own.filter((p) => [p.screenshot, p.screenshotFull, ...(p.screenshotParts ?? [])].some((path) => path !== undefined && named.has(path)));
   return [...(pictured.length > 0 ? pictured : own)].sort((a, b) => a.viewport - b.viewport);
 }

@@ -22,9 +22,9 @@ export type RunFileKind = 'screenshot' | 'snapshot' | 'requestLog';
  * or `-part1` to `-part10` (its slices); or `<spec id>-judge` for what the judge saw, with `-judge-narrow` for its second picture.
  */
 const TOOL_FILE_NAMES: Record<RunFileKind, RegExp> = {
-  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:(?:-flows)?(?:-full)?|-part(?:[1-9]|10))|-judge(?:-narrow)?)\.png$/,
-  snapshot: /^snapshots\/[a-z0-9-]+(?:@\d+(?:-flows)?|-judge)\.yml$/,
-  requestLog: /^requests\/[a-z0-9-]+@\d+(?:-flows)?\.json$/,
+  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:-dark)?(?:(?:-flows)?(?:-full)?|-part(?:[1-9]|10))|-judge(?:-narrow)?)\.png$/,
+  snapshot: /^snapshots\/[a-z0-9-]+(?:@\d+(?:-dark)?(?:-flows)?|-judge)\.yml$/,
+  requestLog: /^requests\/[a-z0-9-]+@\d+(?:-dark)?(?:-flows)?\.json$/,
 };
 /** A file system takes no longer name, so the tool never wrote one. */
 const MAX_FILE_NAME_CHARACTERS = 255;
