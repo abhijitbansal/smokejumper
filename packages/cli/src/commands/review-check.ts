@@ -27,7 +27,10 @@ export function decisionLines({ decided }: Merged): string[] {
     const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
     return `joined ${members.length} findings into ${named(into)}, as ${by} says${pages}; of ${each}${isShortened ? '; the words of the others did not fit and are left out' : ''}`;
   });
-  const left = (decided?.leftOut ?? []).map(({ file, index, finding, why }) => `left out ${file} findings[${index}] ${named(finding)}: ${why}`);
+  const left = (decided?.leftOut ?? []).map((out) => {
+    const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${out.of.includes('#') ? out.of : `the code finding ${out.of}`}`;
+    return `left out ${out.file} findings[${out.index}] ${named(out.finding)}: ${why}`;
+  });
   return [...joins, ...left].map(plainLine);
 }
 

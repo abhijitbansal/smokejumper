@@ -702,7 +702,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- Before you call an area empty, look for its text in the page text file: an area whose text is there is not empty. One that may still be loading (a frame, a video, a box that loads later) is not reported.',
+    '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Before you write the answer',
@@ -710,7 +710,8 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     'Read your list once more, after the last route:',
     '',
     '- Join small faults of one kind into one finding that lists every place: join them, do not leave one out.',
-    "- Drop what is only taste, and what is inside a third party's content, such as an advert or an embedded player. A third party's box that covers the site's own content is a fault of the page.",
+    '- A small fault with evidence stays, as `low`: only an opinion with nothing to show is no finding.',
+    "- What is inside a third party's content, such as an advert or an embedded player, is not the site's fault. A third party's box that covers the site's own content is a fault of the page.",
     '- A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.',
     '',
   ];

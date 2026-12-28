@@ -47,7 +47,12 @@ function resolver(files: readonly AnswerFile[], merging: Merging): (ref: string)
     if (at === undefined || files[at]?.answer.findings[index] === undefined) return { problem: `is no finding of these files (${sizes}; the first finding of a file is #0)` };
     const isIt = (p: { file: string; index: number }): boolean => p.file === name && p.index === index;
     const left = settled.decided.leftOut.find(isIt);
-    if (left !== undefined) return { problem: `was left out: ${left.why}` };
+    if (left?.kind === 'wrong') return { problem: `was left out as wrong: ${left.checked}` };
+    if (left !== undefined) {
+      // a repeat means the finding it repeats, as a drop of the tool's own does
+      const cut = left.of.lastIndexOf('#');
+      return cut === -1 ? { problem: `repeats a code check; name ${left.of}` } : ofFile(left.of.slice(0, cut), Number(left.of.slice(cut + 1)));
+    }
     // the first of a join stands for the others
     const lead = settled.decided.joins.find((join) => join.members.some(isIt))?.members[0];
     if (lead !== undefined && !isIt(lead)) return ofFile(lead.file, lead.index);

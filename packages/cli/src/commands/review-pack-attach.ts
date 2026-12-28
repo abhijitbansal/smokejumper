@@ -6,7 +6,9 @@ const CHECK = 'Run the line below with ` --check` at its end. It writes nothing.
 /** Several readers name one fault in different words: only a reader of all files can say so (D532). */
 const DECIDE = [
   `${CHECK} every file, such as \`visual-answer-1.json#0\`, those that may be one problem, the problems of the code checks, such as \`3f9a1c0b2d4e\`, and what is wrong with a file.`,
-  'Read the findings and add your decisions to `answer.json`; change no other answer file. `"same": [["answer.json#2", "visual-answer-1.json#0"]]` makes one finding of those that are one problem, on one page or on several: the first is kept, with the highest severity, all pages and what the others say. `"leaveOut": [{ "finding": "visual-answer-1.json#3", "why": "the menu opens on hover" }]` leaves out one that you checked and that is wrong. Name a finding once.',
+  // one step: what to decide, and the two ways to leave a finding out under it
+  'Read the findings and add your decisions to `answer.json`; change no other answer file. `"same": [["answer.json#2", "visual-answer-1.json#0"]]` makes one finding of those that are one problem, on one page or on several: the first is kept, with the highest severity, all pages and what the others say.\n' +
+    '   - `leaveOut`, a list, takes two kinds of entry and nothing else. `{ "finding": "visual-answer-1.json#3", "kind": "wrong", "checked": "the menu opens on hover: the page text holds its entries" }` is one you checked and found to be false. `{ "finding": "visual-answer-2.json#0", "kind": "repeat", "of": "visual-answer-1.json#1" }` is one that says nothing but what `of` says, a finding of these files or of the code checks; the one that stays gets its page. A small finding that is true stays, as `low`. Name a `finding` once.',
 ];
 
 const SUM_UP = [

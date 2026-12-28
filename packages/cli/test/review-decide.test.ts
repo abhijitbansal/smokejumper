@@ -2,7 +2,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mergeAnswers } from '../src/commands/review-merge';
-import { pg, project, report, review } from './review-shared';
+import { gatingFinding, pg, project, report, review } from './review-shared';
 
 // The agent that reviews reads every answer file, so it can say which findings are one and which are none. The tool only
 // carries that out: it joins nothing more by itself.
@@ -68,11 +68,93 @@ describe('the widths of findings that `same` joins', () => {
   });
 });
 
-describe('`leaveOut` of an answer', () => {
-  it('leaves the finding out and says which and why', () => {
-    const result = merge(part('answer.json', { leaveOut: [{ finding: 'one.json#1', why: 'the menu opens on hover' }] }), part('one.json', { findings: [PRICE, OTHER] }));
+const wrong = (ref: string, checked = 'w') => ({ finding: ref, kind: 'wrong', checked });
+const repeat = (ref: string, of: string) => ({ finding: ref, kind: 'repeat', of });
+/** A finding of the code checks of the run, on a route no finding of these tests has. */
+const CODE = gatingFinding();
+const withCode = (...parts: ReturnType<typeof part>[]) =>
+  mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [CODE], known: [] });
+
+describe('`leaveOut` of a finding that is wrong', () => {
+  it('leaves the finding out and says which, and what was checked', () => {
+    const result = merge(part('answer.json', { leaveOut: [wrong('one.json#1', 'the menu opens on hover')] }), part('one.json', { findings: [PRICE, OTHER] }));
     expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'The price is cut' })]);
-    expect(result.ok && result.decided?.leftOut.map((l) => [l.file, l.index, l.finding.title, l.why])).toEqual([['one.json', 1, 'The menu is empty', 'the menu opens on hover']]);
+    expect(result.ok && result.decided?.leftOut.map((l) => [l.file, l.index, l.finding.title, l])).toEqual([
+      ['one.json', 1, 'The menu is empty', expect.objectContaining({ kind: 'wrong', checked: 'the menu opens on hover' })],
+    ]);
+  });
+});
+
+describe('`leaveOut` of a finding that repeats another', () => {
+  const titles = (result: ReturnType<typeof merge>) => (result.ok ? result.answer.findings.map((f) => f.title) : result.errors);
+
+  it('leaves it out, and the repeated one gets its page and its level, and none of its words', () => {
+    const result = merge(part('answer.json', { leaveOut: [repeat('one.json#1', 'one.json#0')] }), part('one.json', { findings: [PRICE, TOTAL] }));
+    expect(findingsOf(result)).toEqual([{ ...PRICE, severity: 'high', alsoOn: ['/b'], detail: 'The price ends early. Also on: /b.' }]);
+  });
+
+  it('changes nothing of the repeated one when it is on the same page at the same width', () => {
+    const again = finding({ title: 'The price has no end', detail: 'Its last digit is missing.' });
+    const result = merge(part('answer.json', { leaveOut: [repeat('one.json#1', 'one.json#0')] }), part('one.json', { findings: [PRICE, again] }));
+    expect(findingsOf(result)).toEqual([PRICE]);
+  });
+
+  it('gives the repeated one no width when the two were seen at all of the run', () => {
+    const wide = finding({ viewport: 1440, title: 'The price has no end' });
+    const result = merge(part('answer.json', { leaveOut: [repeat('one.json#1', 'one.json#0')] }), part('one.json', { findings: [PRICE, wide] }));
+    const { viewport: _viewport, ...everywhere } = PRICE;
+    expect(findingsOf(result)).toEqual([everywhere]);
+  });
+
+  it('may repeat a finding of the code checks', () => {
+    const result = withCode(part('answer.json', { leaveOut: [repeat('one.json#1', CODE.id)] }), part('one.json', { findings: [PRICE, OTHER] }));
+    expect(titles(result)).toEqual(['The price is cut']);
+  });
+
+  it('may repeat one that is itself a repeat, when the last one stays', () => {
+    const result = merge(part('answer.json', { leaveOut: [repeat('one.json#0', 'one.json#1'), repeat('one.json#1', 'one.json#2')] }), part('one.json', { findings: [PRICE, TOTAL, OTHER] }));
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'The menu is empty', severity: 'high', alsoOn: ['/a', '/b'] })]);
+  });
+
+  it('gives the page to the finding that stands for the repeated one after `same`', () => {
+    const result = merge(part('answer.json', { same: [['one.json#0', 'one.json#1']], leaveOut: [repeat('one.json#2', 'one.json#1')] }), part('one.json', { findings: [PRICE, TOTAL, OTHER] }));
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'The price is cut', alsoOn: ['/b', '/c'] })]);
+  });
+});
+
+describe('a `leaveOut` entry that is neither kind refuses the answer and shows both forms', () => {
+  const FORM =
+    'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
+  const one = part('one.json', { findings: [PRICE, TOTAL] });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a reason alone', { finding: 'one.json#0', why: 'taste' }],
+    ['another kind', { finding: 'one.json#0', kind: 'minor', checked: 'x' }],
+    ['wrong with nothing checked', { finding: 'one.json#0', kind: 'wrong' }],
+    ['wrong with only spaces', { finding: 'one.json#0', kind: 'wrong', checked: '   ' }],
+    ['a repeat of nothing named', { finding: 'one.json#0', kind: 'repeat' }],
+  ])('%s', (_name, entry) => {
+    expect(findingsOf(merge(part('answer.json', { leaveOut: [entry] }), one))).toEqual([`answer.json: leaveOut[0]: ${FORM}`]);
+  });
+
+  it('one line per entry, however much is wrong with it', () => {
+    const result = merge(part('answer.json', { leaveOut: [{ finding: 'one.json#0', why: 'taste' }, wrong('one.json#1'), { finding: 'one.json#1' }] }), one);
+    expect(findingsOf(result)).toEqual([`answer.json: leaveOut[0]: ${FORM}`, `answer.json: leaveOut[2]: ${FORM}`]);
+  });
+});
+
+describe('a `repeat` must point at a finding that stays', () => {
+  const sizes = '(answer.json 0, one.json 3; the first finding of a file is #0)';
+  const one = part('one.json', { findings: [PRICE, TOTAL, OTHER] });
+
+  it.each<[string, unknown[], string]>([
+    ['a place no file has', [repeat('one.json#0', 'one.json#9')], `"one.json#9" is no finding of these files ${sizes}`],
+    ['an id the run has not', [repeat('one.json#0', '0123456789ab')], '"0123456789ab" is no finding of the code checks in this run'],
+    ['itself', [repeat('one.json#0', 'one.json#0')], '"one.json#0" is left out too; name a finding that stays'],
+    ['one that repeats it', [repeat('one.json#0', 'one.json#1'), repeat('one.json#1', 'one.json#0')], '"one.json#1" is left out too; name a finding that stays'],
+    ['one that is left out as wrong', [repeat('one.json#0', 'one.json#1'), wrong('one.json#1')], '"one.json#1" is left out too; name a finding that stays'],
+  ])('not %s', (_name, leaveOut, error) => {
+    expect((findingsOf(withCode(part('answer.json', { leaveOut }), one)) as string[])[0]).toBe(`answer.json: leaveOut[0].of: ${error}`);
   });
 });
 
@@ -81,14 +163,14 @@ describe('a repeat found by the tool after a decision', () => {
     const result = merge(
       part('one.json', { findings: [OTHER, PRICE] }),
       part('two.json', { findings: [TOTAL, PRICE] }),
-      part('answer.json', { leaveOut: [{ finding: 'one.json#0', why: 'w' }, { finding: 'two.json#0', why: 'w' }] }),
+      part('answer.json', { leaveOut: [wrong('one.json#0'), wrong('two.json#0')] }),
     );
     expect(result.dropped?.map((d) => [d.file, d.index, d.of?.file, d.of?.index])).toEqual([['two.json', 1, 'one.json', 1]]);
   });
 });
 
 describe('a decision that names no finding, or one twice, is refused', () => {
-  it.each([[{ same: [['answer.json#0', 'visual-answer-1.json#0']] }], [{ leaveOut: [{ finding: 'answer.json#0', why: 'w' }] }]])('one of a picture job, which may not decide: %j', (rest) => {
+  it.each([[{ same: [['answer.json#0', 'visual-answer-1.json#0']] }], [{ leaveOut: [wrong('answer.json#0')] }]])('one of a picture job, which may not decide: %j', (rest) => {
     const result = merge(part('answer.json', { findings: [PRICE] }), part('visual-answer-1.json', { findings: [TOTAL], ...rest }));
     expect(findingsOf(result)).toEqual([`visual-answer-1.json: ${Object.keys(rest)[0]}: only the file of the whole review may decide about findings; put it into answer.json`]);
   });
@@ -96,9 +178,9 @@ describe('a decision that names no finding, or one twice, is refused', () => {
   const one = part('one.json', { findings: [PRICE, TOTAL] });
   it.each([
     ['a file that is not there', { same: [['one.json#0', 'three.json#0']] }, 'answer.json: same[0][1]: "three.json#0" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
-    ['a number too high', { leaveOut: [{ finding: 'one.json#2', why: 'w' }] }, 'answer.json: leaveOut[0].finding: "one.json#2" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
+    ['a number too high', { leaveOut: [wrong('one.json#2')] },'answer.json: leaveOut[0].finding: "one.json#2" is no finding of these files (answer.json 0, one.json 2; the first finding of a file is #0)'],
     ['two groups', { same: [['one.json#0', 'one.json#1'], ['one.json#1', 'one.json#0']] }, 'answer.json: same[1][0]: "one.json#1" is named a second time; name a finding once'],
-    ['a group and the list of those left out', { same: [['one.json#0', 'one.json#1']], leaveOut: [{ finding: 'one.json#0', why: 'w' }] }, 'answer.json: leaveOut[0].finding: "one.json#0" is named a second time; name a finding once'],
+    ['a group and the list of those left out', { same: [['one.json#0', 'one.json#1']], leaveOut: [wrong('one.json#0')] }, 'answer.json: leaveOut[0].finding: "one.json#0" is named a second time; name a finding once'],
   ])('%s', (_name, rest, error) => {
     expect((findingsOf(merge(part('answer.json', rest), one)) as string[])[0]).toBe(error);
   });
@@ -111,8 +193,8 @@ describe('a decision that names no finding, or one twice, is refused', () => {
 });
 
 describe('review --ingest --check', () => {
-  async function run() {
-    const p = await project(report([pg('/pricing', 375), pg('/pricing', 1440), pg('/about', 375), pg('/about', 1440)]));
+  async function run(codeFindings = [] as ReturnType<typeof gatingFinding>[]) {
+    const p = await project(report([pg('/pricing', 375), pg('/pricing', 1440), pg('/about', 375), pg('/about', 1440)], codeFindings));
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     await mkdir(join(p.dir, 'review'), { recursive: true });
     const write = async (name: string, rest: Record<string, unknown>): Promise<string> => {
@@ -147,6 +229,19 @@ describe('review --ingest --check', () => {
     expect(await r.stored()).toBe(before);
   });
 
+  it('says for each repeat what it repeats', async () => {
+    const r = await run([gatingFinding()]);
+    const file = await r.write('answer.json', {
+      findings: [on('/pricing', 'One', 'd1'), on('/about', 'Two', 'd2'), on('/pricing', 'Three', 'd3')],
+      leaveOut: [repeat('answer.json#1', 'answer.json#0'), repeat('answer.json#2', gatingFinding().id)],
+    });
+    const { code, stderr } = await review(r.cwd, [r.dir, '--ingest', file]);
+    expect(code).toBe(0);
+    expect(stderr).toBe(
+      `left out answer.json findings[1] "Two" (/about): repeats answer.json#0\nleft out answer.json findings[2] "Three" (/pricing): repeats the code finding ${gatingFinding().id}\n`,
+    );
+  });
+
   it('exits 2 with the errors of an ingest, and writes nothing', async () => {
     const r = await run();
     const file = await r.write('answer.json', { findings: [on('/gone', 't', 'd')] });
@@ -168,13 +263,13 @@ describe('review --ingest --check', () => {
     const file = await r.write('answer.json', {
       findings: [on('/pricing', 'One', 'd1'), on('/about', 'Two', 'd2'), on('/about', 'Three', 'd3')],
       same: [['answer.json#0', 'answer.json#1']],
-      leaveOut: [{ finding: 'answer.json#2', why: 'it is meant so' }],
+      leaveOut: [wrong('answer.json#2', 'it is meant so')],
     });
     const check = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
     expect(check.stdout).toContain('the files are valid: 1 finding would be attached; nothing was written');
     const { code, stderr } = await review(r.cwd, [r.dir, '--ingest', file]);
     expect(code).toBe(0);
-    expect(stderr).toBe(`joined 2 findings into "One" (/pricing), as ${basename(file)} says: also on /about; of ${basename(file)}#0 "One", ${basename(file)}#1 "Two"\nleft out ${basename(file)} findings[2] "Three" (/about): it is meant so\n`);
+    expect(stderr).toBe(`joined 2 findings into "One" (/pricing), as ${basename(file)} says: also on /about; of ${basename(file)}#0 "One", ${basename(file)}#1 "Two"\nleft out ${basename(file)} findings[2] "Three" (/about): wrong; checked: it is meant so\n`);
     const stored = JSON.parse(await r.stored()).review;
     expect(stored.findings.map((f: { title: string }) => f.title)).toEqual(['One']);
     expect(Object.keys(stored)).not.toEqual(expect.arrayContaining(['same']));

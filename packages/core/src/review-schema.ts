@@ -181,7 +181,21 @@ export const reviewGoneSchema = z.object({ route: z.string().min(1).max(500), ti
 const reviewRefSchema = z.string().max(300).regex(/^[^#\n]+#\d{1,4}$/, 'must be a file name and the place of a finding, such as visual-answer-1.json#0');
 
 /** A finding of an answer file that the reviewer does not report, with the reason, which the ingest prints (D532). */
-export const reviewLeaveOutSchema = z.object({ finding: reviewRefSchema, why: z.string().min(1).max(300) }).strict();
+/** A finding of an answer file by its name, or a finding of the code checks by its id. */
+const reviewNameSchema = z.string().max(300).regex(/^(?:[0-9a-f]{12}|[^#\n]+#\d{1,4})$/, 'must be the id of a finding of the code checks, such as 3f9a1c0b2d4e, or a file name and the place of a finding, such as answer.json#0');
+
+/**
+ * A finding that is not reported (D555): because it is wrong, with what was checked, or because it repeats another. There
+ * is no third reason: what is small and true stays, as `low`.
+ */
+export const reviewLeaveOutSchema = z.discriminatedUnion('kind', [
+  z.object({ finding: reviewRefSchema, kind: z.literal('wrong'), checked: z.string().trim().min(1).max(300) }).strict(),
+  z.object({ finding: reviewRefSchema, kind: z.literal('repeat'), of: reviewNameSchema }).strict(),
+]);
+
+/** Said for an entry of `leaveOut` that is neither kind, whatever is wrong with it. */
+const LEAVE_OUT_FORM =
+  'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
 
 /** The bullets of a summary, the characters of one, and the findings one may name (D541). */
 export const MAX_SUMMARY_BULLETS = 5;
@@ -189,10 +203,8 @@ export const MIN_SUMMARY_BULLETS = 3;
 export const MAX_SUMMARY_TEXT = 300;
 export const MAX_SUMMARY_FINDINGS = 50;
 
-const summaryRefSchema = z.string().max(300).regex(/^(?:[0-9a-f]{12}|[^#\n]+#\d{1,4})$/, 'must be the id of a finding of the code checks, such as 3f9a1c0b2d4e, or a file name and the place of a finding, such as answer.json#0');
-
 /** A bullet of the summary as the answer writes it. What it names and counts is checked by the ingest, which knows the run. */
-export const reviewSummarySchema = z.object({ text: z.string().trim().min(1).max(MAX_SUMMARY_TEXT), findings: z.array(summaryRefSchema).min(1).max(MAX_SUMMARY_FINDINGS) }).strict();
+export const reviewSummarySchema = z.object({ text: z.string().trim().min(1).max(MAX_SUMMARY_TEXT), findings: z.array(reviewNameSchema).min(1).max(MAX_SUMMARY_FINDINGS) }).strict();
 
 /** A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`. */
 export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)) });
@@ -347,8 +359,15 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
 
 /** The problems zod found in the answer, each filed under the group (findings, reviewed, judgments) of its path. */
 function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
+  const badEntries = new Set<number>();
   for (const issue of issues) {
     const top = issue.path[0];
+    // one line per entry, with both forms: "unknown key" and "expected string" would not say which form was meant
+    if (top === 'leaveOut' && typeof issue.path[1] === 'number') {
+      if (!badEntries.has(issue.path[1])) found.push({ group: 'findings', index: -1, text: `leaveOut[${issue.path[1]}]: ${LEAVE_OUT_FORM}` });
+      badEntries.add(issue.path[1]);
+      continue;
+    }
     const group: Group = top === 'judgments' || top === 'reviewed' || top === 'answers' ? top : 'findings';
     const index = { findings: findingIndex, reviewed: reviewedIndex, answers: answerIndex, judgments: judgmentIndex }[group](issue.path);
     if (issue.code === 'unrecognized_keys') {

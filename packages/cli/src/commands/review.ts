@@ -592,7 +592,8 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
   const whole = jobs.length > 0 ? { ...checked, visualJobs: jobs.map(jobRecord) } : checked;
   const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
-  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared)] as const);
+  const told = { siteWide: plan.linked.report.siteWide, routes: pack.routes };
+  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared, told)] as const);
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
   const written = await writeRunFiles(

@@ -180,7 +180,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
-  const settled = applyDecisions(good, ctx.context.widths);
+  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings);
   if (!settled.ok) return settled;
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);
