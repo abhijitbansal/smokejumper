@@ -9,7 +9,8 @@ import { finding, report } from './helpers';
 import { TRUNCATED } from './markdown-shared';
 
 describe('renderMarkdown defeats GitHub autolinks and references (R5)', () => {
-  const md = (message: string) => renderMarkdown(report([finding({ message })]));
+  // the last line is the tool's own and links its guide and source; what a finding says stands above it
+  const md = (message: string) => renderMarkdown(report([finding({ message })])).replace(/\n<sub>smokejumper .*<\/sub>\n$/, '');
   it.each([
     ['https://evil.example/x', 'https://\u200Bevil.example/x'],
     ['see http://a.test now', 'http://\u200Ba.test'],

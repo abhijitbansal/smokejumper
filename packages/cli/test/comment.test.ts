@@ -490,7 +490,7 @@ describe('smokejumper comment: drafts of new routes', () => {
         '',
         ADOPT,
         '',
-        '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
+        '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd · [Guide](https://abhijitbansal.github.io/smokejumper/) · [GitHub](https://github.com/abhijitbansal/smokejumper)</sub>',
         '',
       ].join('\n'),
     );

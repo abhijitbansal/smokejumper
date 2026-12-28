@@ -102,7 +102,7 @@ const FAILING_CHANGED_COMMENT = [
   '| --- |',
   '| /blog@375: network did not go idle within 5000 ms |',
   '',
-  '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
+  '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd · [Guide](https://abhijitbansal.github.io/smokejumper/) · [GitHub](https://github.com/abhijitbansal/smokejumper)</sub>',
   '',
 ].join('\n');
 
@@ -407,7 +407,7 @@ describe('renderMarkdown', () => {
   it('adds no truncation note to a comment that fits', () => {
     const md = renderMarkdown(report());
     expect(md.includes('truncated')).toBe(false);
-    expect(md.endsWith('\n<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>\n')).toBe(true);
+    expect(md.endsWith('\n<sub>smokejumper 0.0.0 · run 20261203-120000-abcd · [Guide](https://abhijitbansal.github.io/smokejumper/) · [GitHub](https://github.com/abhijitbansal/smokejumper)</sub>\n')).toBe(true);
   });
 
   it('lists new routes when the report has some, and has no such section otherwise', () => {

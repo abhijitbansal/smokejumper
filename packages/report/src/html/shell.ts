@@ -1,5 +1,6 @@
 import { LEVELS, levelOf, reviewState } from '../classify';
 import { escapeHtml as e } from '../escape';
+import { GUIDE_URL, SOURCE_URL } from '../home';
 import { CHART_CSS } from './chart-css';
 import { chartsOf } from './chart-panel';
 import { CHART_SCRIPT } from './chart-script';
@@ -106,6 +107,9 @@ function tabSection(t: Tab): string {
   return `<section id="${t.id}" class="tab" aria-labelledby="t-${t.id}"><p class="tab-title" id="t-${t.id}">${e(t.label)}</p>${t.body}</section>`;
 }
 
+const homeLink = (href: string, label: string): string => `<a href="${href}" rel="noopener noreferrer">${label}</a>`;
+const HOME_LINKS = `${homeLink(GUIDE_URL, 'Guide')} · ${homeLink(SOURCE_URL, 'GitHub')}`;
+
 export function renderShell(ctx: PageCtx, tabs: readonly Tab[]): string {
   const { report } = ctx;
   const v = verdictOf(report);
@@ -129,7 +133,7 @@ ${legend(ctx)}
 <main>
 ${tabs.map(tabSection).join('\n')}
 </main>
-<footer><p class="muted">smokejumper ${e(report.tool.version)}, report schema ${e(report.schemaVersion)}.</p></footer>${drawing}
+<footer><p class="muted">smokejumper ${e(report.tool.version)}, report schema ${e(report.schemaVersion)}. ${HOME_LINKS}</p></footer>${drawing}
 </body>
 </html>
 `;

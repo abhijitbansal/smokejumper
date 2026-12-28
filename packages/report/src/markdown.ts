@@ -1,4 +1,5 @@
 import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
 import { levelOf } from './classify';
@@ -608,6 +609,6 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addWarningBlocks(sections, report);
   addAnalysisBlock(sections, report);
 
-  sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);
+  sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)} · [Guide](${GUIDE_URL}) · [GitHub](${SOURCE_URL})</sub>`]);
   return cap(sections.blocks, sections.whole);
 }
