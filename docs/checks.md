@@ -135,7 +135,7 @@ Advisory: a `page-basics` finding never gates. It reads the head of each page th
 
 - `missing-title`: the page has no title, or an empty one.
 - `repeated-title`: two or more routes of the run have the same title. It is judged once the run is over, as one finding that names the routes (`details.routes`, at most three in the message). The pages of one route pattern (`/products/[id]`) count only when all of them have that title, and `#/` routes of one document count once.
-- `missing-description`: no `<meta name="description">`, or an empty one.
+- `missing-description`: neither `<meta name="description">` nor `og:description`, or only empty ones.
 - `missing-lang`: no `lang` on `<html>`. It is left out on a page where `a11y` reports `html-has-lang`, so one fault is told once.
 - `missing-icon`: no `<link rel="icon">` or `apple-touch-icon`, and `/favicon.ico` of the page's origin does not answer with a file.
 - `missing-link-preview`: no `og:title` or no `og:image`.

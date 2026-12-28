@@ -47,6 +47,10 @@ describe('page-basics check', () => {
     expect(await rules('/page-basics/clean-complete.html')).toEqual([]);
   });
 
+  it('takes the description a page gives for shared links for its description', async () => {
+    expect(await rules('/page-basics/clean-social-description.html')).toEqual([]);
+  });
+
   it('hands over the title of a page for the rule on shared titles, and none for one that was sent on to another', async () => {
     const facts = async (path: string) => (await env.run({ path, checks: [pageBasics], publicHost: HOST, links: probe({}) })).runFacts ?? [];
     expect(await facts('/page-basics/clean-complete.html')).toEqual([expect.stringContaining('"title":')]);
