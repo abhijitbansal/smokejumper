@@ -83,10 +83,16 @@ export function namedApart(a: ReviewFinding, b: ReviewFinding): boolean {
   return one.size > 0 && other.size > 0 && ![...one].some((r) => other.has(r));
 }
 
+/** The first instruction of the user that one of them names (D595). */
+export const instructionOf = (members: readonly ReviewFinding[]): string | undefined => members.find((f) => f.instruction !== undefined)?.instruction;
+
+/** Two findings that rest on two instructions are two, however alike they read. */
+export const otherInstruction = (a: ReviewFinding, b: ReviewFinding): boolean => a.instruction !== undefined && b.instruction !== undefined && a.instruction !== b.instruction;
+
 /** Why `later` is the same report as `earlier`; `undefined` when that is not clear. */
 function repeats(earlier: ReviewFinding, later: ReviewFinding): string | undefined {
   if (earlier.route !== later.route || (earlier.url !== undefined && later.url !== undefined && earlier.url !== later.url)) return undefined;
-  if (namedApart(earlier, later)) return undefined;
+  if (namedApart(earlier, later) || otherInstruction(earlier, later)) return undefined;
   const oneWidth = earlier.viewport === undefined || later.viewport === undefined || earlier.viewport === later.viewport;
   const [a, b] = [quotesOf(earlier), quotesOf(later)];
   // a text the later one quotes and the earlier one does not is another element, or one more
@@ -247,8 +253,8 @@ export const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 
  */
 function checkThatHas(f: ReviewFinding, code: readonly CodeFinding[], widths: readonly number[]): CodeFinding | undefined {
   const kind = kindOf(f.title);
-  // a finding of several pages says more than one check of one page does
-  if (kind === undefined || !saysOneThing(f, kind) || (f.alsoOn ?? []).some((route) => route !== f.route)) return undefined;
+  // a finding of several pages says more than one check of one page does, and one that rests on an instruction of the user too
+  if (f.instruction !== undefined || kind === undefined || !saysOneThing(f, kind) || (f.alsoOn ?? []).some((route) => route !== f.route)) return undefined;
   const seenAt = f.viewport === undefined ? widths : [f.viewport];
   return code.find(
     (c) =>
@@ -294,6 +300,8 @@ function withRepeats(kept: ReviewFinding, repeats: readonly ReviewFinding[], wid
   const suggestion = all.find((f) => f.suggestion !== undefined)?.suggestion;
   if (loss !== undefined) finding.loss = loss;
   if (suggestion !== undefined) finding.suggestion = suggestion;
+  const instruction = instructionOf(all);
+  if (instruction !== undefined) finding.instruction = instruction;
   const pages = [...new Set(all.flatMap((f) => f.alsoOn ?? []))].filter((route) => route !== kept.route);
   if (pages.length > 0) finding.alsoOn = pages;
 

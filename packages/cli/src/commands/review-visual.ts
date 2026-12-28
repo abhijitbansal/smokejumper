@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { FULL_PAGE_MAX_HEIGHT, measuredPasses, pngHeight, type Report } from '@smokejumper/core';
+import { FULL_PAGE_MAX_HEIGHT, measuredPasses, pngHeight, type Instruction, type Report } from '@smokejumper/core';
 import { DARK_NOTE, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
 import { notShown } from './review-judge';
 import { knownLines, type KnownFindings } from './review-known';
@@ -8,6 +8,7 @@ import type { ReviewPack } from './review-pack';
 import { fileOfRun, siteValue, wholePicture, type WholePicture } from './review-paths';
 import { visualPassText } from './review-visual-text';
 import { CUT_NOTE } from './review-cut';
+import { jobInstructionLines } from './review-instructions';
 
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
 const ROUTES_PER_JOB = 2;
@@ -200,10 +201,11 @@ function toldLines(job: VisualJob, { siteWide, routes }: Told): string[] {
  * never with the path of this machine: the file goes into the zip of a run, and a folder name could end a code span.
  * `shared` holds the code-check lines that every route of the pack has.
  */
-export function renderJobMarkdown(job: VisualJob, shared: readonly CodeFindingLine[], told: Told): string {
+export function renderJobMarkdown(job: VisualJob, shared: readonly CodeFindingLine[], told: Told, instructions: readonly Instruction[] = []): string {
   const widths = [...new Set(job.pages.flatMap((page) => page.widths.map((at) => at.width)))].sort((a, b) => a - b);
   const { own } = splitShared(job.pages.map((page) => page.codeFindings), shared);
   const lines = [
+    ...jobInstructionLines(instructions, job.pages.map((page) => page.route)),
     '## Pages',
     '',
     'Every path below is relative to the run folder: the folder above the one that holds this file.',
