@@ -19,7 +19,7 @@
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
 | [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the visual pass over the pictures, the answer format, where each agent loads it from, cost notes. |
 | [analyze.md](analyze.md) | `analyze`: what `stats.json` holds, the thresholds, what each flag means, and the data rules; the pack an agent reads to find anomalies. |
-| [action.md](action.md) | The planned GitHub Action (unreleased): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
+| [action.md](action.md) | The GitHub Action: example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) | The agent skill and its references (`references/`); `references/commands.md` is generated from the CLI. |
 
@@ -28,7 +28,7 @@
 | Doc | What it is |
 | --- | --- |
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
-| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, comparing runs, CI run (planned, unreleased), how a crawl finds pages, what is written on disk; design principles and the code that enforces them. |
+| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, comparing runs, the CI run, how a crawl finds pages, what is written on disk; design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package, with the 0.6.0 note. |
 | [ci/README.md](ci/README.md) | How long our own CI takes, before and after 0.6.0, and the tests that sometimes failed. |
@@ -41,7 +41,7 @@
 | [superpowers/plans/2026-12-22-real-site-accuracy.md](superpowers/plans/2026-12-22-real-site-accuracy.md) | The plan of 0.5.0: fewer false alarms, safer crawls, a visual pass and clearer cards. |
 | [test-checklists/feat-v0.4-test-checklist.html](test-checklists/feat-v0.4-test-checklist.html) | Manual test checklist for 0.4.0, for what automation could not cover (Markdown twin and spec beside it). |
 | [test-checklists/feat-v0.3-test-checklist.html](test-checklists/feat-v0.3-test-checklist.html) | Manual test checklist for 0.3.0, for what automation could not cover (Markdown twin and spec beside it). |
-| [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md), [../SECURITY.md](../SECURITY.md), [../action/README.md](../action/README.md) | Building and testing; rules for agent sessions; reporting a vulnerability; the unreleased Action. |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md), [../SECURITY.md](../SECURITY.md), [../action/README.md](../action/README.md) | Building and testing; rules for agent sessions; reporting a vulnerability; the GitHub Action. |
 
 ## Launch material
 

@@ -1,18 +1,18 @@
 # GitHub Action
 
 > [!NOTE]
-> **Status: unreleased.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work. A release tag, `v0.1.0` or any later one, holds the `action/` folder untested until the Action ships, so no release tag may be referenced as a GitHub action. The examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
+> **First release: 0.7.0.** Reference the Action as `abhijitbansal/smokejumper/action@v0.7.0` or a later tag; the tags before `v0.7.0` hold an `action/` folder that never ran. What has and has not been shown on a GitHub runner is listed at the top of [action/README.md](../action/README.md).
 
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
-The run step calls `npx --no-install smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx --no-install smokejumper comment --report <report.json>`.
+The run step calls `npx --no-install smokejumper run --ci`, so which specs, which checks and whether a model is called come from the [`ci` block](config.md#ci) of the config: by default the specs the pull request affects, every check that is on, and no model. A pull request then gets one comment, posted by `npx --no-install smokejumper comment --report <report.json>`, which names what the run left out.
 
 > [!WARNING]
 > Never run this action on `pull_request_target` with code from a fork. That event runs in the base repository with its secrets and a write-capable `GITHUB_TOKEN`; checking out and building the fork's code there (and running its `npm` scripts or sign-in script, or Smokejumper with its `smokejumper.config.yaml`, which picks the address that is opened, the headers and the variables that are read) hands both to whoever opened the pull request. Use the `pull_request` event: a fork's run then gets a read-only token and no secrets, and the comment step fails without failing the job.
 
 ## A complete workflow
 
-A workflow like this one is the design for CI (`init` does not write it). This version starts a production build in the job and tests it:
+`npx smokejumper init --ci` writes this workflow for your project, with the package manager, the build and start scripts and the address read from it, and the actions pinned to commit SHAs ([cli.md](cli.md#init)). It marks what it could not tell. This version starts a production build in the job and tests it:
 
 ```yaml
 name: smokejumper
@@ -36,30 +36,29 @@ jobs:
           node-version: 24
       - run: npm ci # installs the CLI from your devDependencies
       - run: npm run build
-      - uses: abhijitbansal/smokejumper/action@<release-tag>
+      - uses: abhijitbansal/smokejumper/action@v0.7.0
         with:
           base-url: http://localhost:3000
           start-command: npm start # the action starts the app, waits for it and stops it
-          mode: changed # or all
-          api-key: ${{ secrets.SMOKEJUMPER_API_KEY }} # optional
+          api-key: ${{ secrets.SMOKEJUMPER_API_KEY }} # used only when ci.ai is on
 ```
 
 - `fetch-depth: 0` gives the impact map the base branch. With a shallow clone git cannot diff, so every spec runs.
 - `start-command` is run in `working-directory`, in the background, before the action waits for `base-url`, and stopped (with its child processes) after the run, even a failing one. Its output goes to a file and is printed, last 50 lines, only when `base-url` never answers. Leave it out when you start the app in an earlier step or test a preview deploy.
-- The design references `abhijitbansal/smokejumper/action@<release-tag>`: a release tag of this repository, or a commit SHA. No tag carries a tested Action yet, so no release tag may be referenced until the Action ships.
+- Pin the Action to a release tag of this repository from `v0.7.0` on, or to a commit SHA.
 - Install your dependencies before the action. It runs `npx --no-install smokejumper` from `working-directory`, so it resolves to your project's install; a CLI that is not installed is never downloaded: the run step checks `npx --no-install smokejumper --version` first, prints an error that names the missing install (`npm i -D smokejumper`) and ends the job with exit code 2. Chromium is installed with `npx playwright@1.64.1 install chromium`, the version the CLI uses, so a pnpm or Yarn project needs no `playwright` of its own. The browser folder `~/.cache/ms-playwright` is cached under a key made of the runner OS, the runner CPU architecture and that version. The install passes no `--with-deps`, so Chromium's system libraries must already be on the runner (see [action/README.md](../action/README.md#notes)).
 - The action's outputs are `exit-code`, `run-id`, `artifact-name` and `report`; give the step an `id` to read them in a later step.
 - `base-ref` is a branch name (`main`) in the usual case and the action diffs against `origin/<base-ref>`. A value that already starts with `origin/`, or a full commit SHA, is used as given.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.yaml`; the workflow file itself must live in the repository root's `.github/workflows/`.
 - Set `runs-dir` and `specs-dir` when the config's `runsDir` or `specsDir` differ from the defaults: `runs-dir` is where the run step reads `latest.txt` and what the artifact upload collects, `specs-dir` is part of the cache key. The cache folder is still `.smokejumper/cache` under `working-directory`.
-- `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. It is read from `model.apiKeyEnv` (default `SMOKEJUMPER_API_KEY`); without it flows replay from the committed action cache and the judge is skipped.
+- `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. The model reads the variable that `model.apiKeyEnv` names (default `SMOKEJUMPER_API_KEY`), and only when `ci.ai` is `on`. With `ci.ai: on` and no key, the run says so and does not fail for the flows that need a model: a pull request from a fork gets no secret, and still gets a full run of the code checks and a result.
 
 ## Testing a preview deploy
 
 Pass the preview's URL as `base-url` instead of starting a server, and drop the build and start steps. The action polls the URL every 5 seconds until it answers 2xx or 3xx, for at most `wait-timeout` seconds (default 300), so the job can start before the deploy finishes. Chromium is installed before the wait, so the install overlaps the deploy.
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@<release-tag>
+      - uses: abhijitbansal/smokejumper/action@v0.7.0
         with:
           base-url: https://deploy-preview-${{ github.event.pull_request.number }}--my-site.netlify.app
           wait-timeout: '600'
@@ -86,7 +85,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@<release-tag>
+      - uses: abhijitbansal/smokejumper/action@v0.7.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
@@ -94,7 +93,7 @@ jobs:
 
 Pass the URL through `with:` as shown: the action hands it to its scripts as an environment variable, and it must never be written into a `run:` script.
 
-A `deployment_status` event carries no pull request base ref and no pull request number. So `github.base_ref` is empty: use `mode: all` as above, or leave the default `changed` and the action prints a warning and runs every spec. The comment step runs only on `pull_request` events, so it is skipped here; the run directory is still uploaded and the exit code still fails the job. To get a comment and changed-only runs, run on `pull_request` and pass the preview URL your host gives a pull request (the Netlify pattern below).
+A `deployment_status` event carries no pull request base ref and no pull request number. So `github.base_ref` is empty: use `mode: all` as above (or `ci.scope: all`), else the action prints a warning and runs every spec. The comment step runs only on `pull_request` events, so it is skipped here; the run directory is still uploaded and the exit code still fails the job. To get a comment and changed-only runs, run on `pull_request` and pass the preview URL your host gives a pull request (the Netlify pattern below).
 
 The example above uses Netlify's deploy-preview URL pattern; use the pattern your host gives a pull request's preview.
 
@@ -107,7 +106,7 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 A preview behind Vercel's Deployment Protection answers 401 until a request carries the project's Protection Bypass for Automation secret in the `x-vercel-protection-bypass` header. Create the secret in the Vercel project's settings, store it as the repository secret `VERCEL_AUTOMATION_BYPASS_SECRET`, and pass it in the `headers` input:
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@<release-tag>
+      - uses: abhijitbansal/smokejumper/action@v0.7.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all

@@ -27,9 +27,9 @@ describe('action.yml shape', () => {
       'base-url': undefined,
       'start-command': '',
       'base-ref': '${{ github.base_ref }}',
-      mode: 'changed',
+      mode: '',
       'api-key': undefined,
-      judge: 'false',
+      judge: '',
       'github-token': '${{ github.token }}',
       headers: undefined,
       'working-directory': '.',
@@ -180,17 +180,16 @@ describe('pull_request_target warning', () => {
   });
 });
 
-// docs/releasing.md tags each release before publish (v0.1.0, then v0.2.0), and those tags hold the untested action/
-// folder (D196): an example that pinned the Action to one would point users at code that never ran on a runner.
+// The release tags v0.1.0 to v0.6.0 hold an action/ folder that never ran on a runner and knows no `run --ci` (D196, D613):
+// an example that pinned the Action to one of them would point users at it.
 describe('Action examples', () => {
   it.each([
     ['docs/action.md', join(root, 'docs', 'action.md')],
     ['action/README.md', join(root, 'action', 'README.md')],
-  ])('%s pins no example to the v0.1.0 or v0.2.0 release tag and says a later tag will carry the tested Action', (_name, file) => {
-    const text = readFileSync(file, 'utf8');
-    expect(text).not.toMatch(/smokejumper\/action@v0\.[12]\.0/);
-    expect(text).toContain('smokejumper/action@<release-tag>');
-    expect(text).toMatch(/first tested Action will ship under a later tag/);
+  ])('%s pins every example to v0.7.0 or a later release', (_name, file) => {
+    const refs = [...readFileSync(file, 'utf8').matchAll(/smokejumper\/action@([^\s`)"']+)/g)].map((m) => m[1] as string);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.filter((ref) => !/^v(?:[1-9]\d*\.\d+|0\.(?:[7-9]|[1-9]\d+))\.\d+$/.test(ref))).toEqual([]);
   });
 });
 
