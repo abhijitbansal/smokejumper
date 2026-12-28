@@ -13,6 +13,11 @@ const RESULT: Record<StoredReviewInstruction['result'], { label: string; counted
   unanswered: { label: 'Not checked', counted: 'not checked' },
 };
 const ORDER = ['broken', 'holds', 'unsure', 'unanswered'] as const;
+/** The listed ones: what asks for a look comes first, since a long list is cut. */
+const URGENCY: Record<StoredReviewInstruction['result'], number> = { broken: 0, unanswered: 1, unsure: 2, holds: 3 };
+/** The block is kept whole with the review line, so it stays small enough for a pull request comment. */
+const LISTED = 20;
+const NAMED = 3;
 
 const text = (value: string): string => escapeMarkdown(visible(oneLine(value)));
 /** The empty lines let the list inside be read as Markdown. */
@@ -25,11 +30,13 @@ function instructionBlock(review: NonNullable<Report['review']>): string[] {
     const n = list.filter((i) => i.result === result).length;
     return n === 0 ? [] : [`${n} ${RESULT[result].counted}`];
   });
-  const items = list.map((i) => {
+  const items = [...list].sort((a, b) => URGENCY[a.result] - URGENCY[b.result]).slice(0, LISTED).map((i) => {
     const where = i.route === undefined ? '' : ` (only ${text(i.route)})`;
     const by = review.findings.filter((f) => f.instruction === i.id).map((f) => `${text(f.title)} (${text(f.route)})`);
-    return `- **${RESULT[i.result].label}**: “${text(i.text)}”${where}${by.length === 0 ? '' : `: ${by.join(', ')}`}`;
+    const more = by.length > NAMED ? ` and ${by.length - NAMED} more` : '';
+    return `- **${RESULT[i.result].label}**: “${text(i.text)}”${where}${by.length === 0 ? '' : `: ${by.slice(0, NAMED).join(', ')}${more}`}`;
   });
+  if (list.length > LISTED) items.push(`- and ${list.length - LISTED} more in report.json`);
   return closed(`Your instructions: ${counts.join(', ')}`, items);
 }
 

@@ -101,8 +101,8 @@ describe('summary.md with instructions and ideas', () => {
 
   it('keeps each in a closed block after the review line', () => {
     const text = block();
-    expect(text).toContain('<details><summary>Your instructions: 1 broken, 1 holds, 1 could not be judged, 1 not checked</summary>\n\n- **Broken**: “Prices always show the currency”: No currency (/pricing)\n- **Holds**: “Never address the reader informally”\n');
-    expect(text).toContain('- **Not checked**: “One total for the cart” (only /cart)\n\n</details>');
+    expect(text).toContain('<details><summary>Your instructions: 1 broken, 1 holds, 1 could not be judged, 1 not checked</summary>\n\n- **Broken**: “Prices always show the currency”: No currency (/pricing)\n- **Not checked**: “One total for the cart” (only /cart)\n');
+    expect(text).toContain('- **Holds**: “Never address the reader informally”\n\n</details>');
     expect(text).toContain('<details><summary>Usability ideas (2), not problems</summary>\n\n- Three buttons weigh the same (/pricing): Fill only "Buy".\n');
     expect(text.indexOf('AI review (advisory)')).toBeLessThan(text.indexOf('<details>'));
     expect(text).not.toContain('<details open');
@@ -117,6 +117,18 @@ describe('summary.md with instructions and ideas', () => {
   it('adds no block for a review that says nothing of them, nor for an empty list of ideas', () => {
     expect(block({ findings: [made('Typo')] })).not.toContain('<details');
     expect(block({ ideas: [] })).not.toContain('<details');
+  });
+
+  it('lists at most 20 instructions, the broken and the unchecked ones first, and counts all, so the block stays small in a comment', () => {
+    const many: NonNullable<Review['instructions']> = Array.from({ length: 30 }, (_, i) => ({ id: `s${i + 1}`, text: `wish ${i + 1}`, result: i === 28 ? 'broken' : i === 29 ? 'unanswered' : 'holds' }));
+    const text = block({ findings: Array.from({ length: 5 }, (_, i) => made(`Fault ${i + 1}`, { instruction: 's29' })), instructions: many });
+    const items = text.split('\n').filter((line) => line.startsWith('- '));
+    expect(text).toContain('<summary>Your instructions: 1 broken, 28 holds, 1 not checked</summary>');
+    expect(items).toHaveLength(21);
+    expect(items[0]).toBe('- **Broken**: “wish 29”: Fault 1 (/pricing), Fault 2 (/pricing), Fault 3 (/pricing) and 2 more');
+    expect(items[1]).toBe('- **Not checked**: “wish 30”');
+    expect(items[2]).toBe('- **Holds**: “wish 1”');
+    expect(items[20]).toBe('- and 10 more in report.json');
   });
 
   it('is in the whole summary of a run, and marks a verdict of an instruction there', () => {
