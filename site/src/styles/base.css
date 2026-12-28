@@ -390,13 +390,14 @@ code {
   color: inherit;
   text-underline-offset: 0.3em;
 }
-/* the Changelog link needs room: under 96 rem it is in the Sections menu, the install part and the version of the hero */
+/* the Changelog link stays in the bar from 40 rem on; under that it is in the Sections menu and beside the version of the hero */
 .nav__log,
 .nav__log + .nav__ext {
   margin-left: 0;
 }
+/* under 96 rem npm makes room for it: the install part links npm too */
 @media (max-width: 95.99rem) {
-  .nav__ext.nav__log {
+  .nav__ext.nav__npm {
     display: none;
   }
 }
@@ -433,11 +434,11 @@ code {
   background: var(--accent-soft);
   border-color: rgb(255 127 97 / 0.5);
 }
-/* the second page link needs room: under 48 rem it lives in the Sections menu */
+/* the second page link needs room: under 50 rem it lives in the Sections menu */
 .nav__how {
   display: none;
 }
-@media (min-width: 48rem) {
+@media (min-width: 50rem) {
   .nav__how {
     display: inline-flex;
   }
@@ -471,9 +472,16 @@ code {
 @media (min-width: 76rem) {
   .nav__links {
     display: flex;
+    /* narrower steps until there is room for the full ones, so that no label breaks into two lines */
+    gap: clamp(0.7rem, 5vw - 3.1rem, 1.6rem);
   }
 }
 @media (min-width: 40rem) {
+  .nav__log {
+    display: inline;
+  }
+}
+@media (min-width: 48rem) {
   .nav__ext {
     display: inline;
   }
