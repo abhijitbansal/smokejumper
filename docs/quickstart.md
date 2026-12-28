@@ -16,7 +16,7 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 - **Signed in**: `auth from-chrome` or `auth login` saves a sign-in, and `crawl --auth <name>` crawls with it; a run that signs in never requests a logout or delete path ([docs/cli.md](cli.md#signed-in-safety)).
 - **Logs**: `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` write a private run log in `~/.smokejumper/logs`; `logs` lists them and shows the slowest passes ([docs/cli.md](cli.md#logs)).
 - **Compare runs**: see what is new, fixed, slower and faster since an earlier run, in the terminal, in the Compare tab of `report.html`, or with `compare` and `history` ([docs/analyze.md](analyze.md#comparing-runs)).
-- **Next steps**: a command ends with `next:` lines that say what you may do next ([docs/cli.md](cli.md#next-steps)).
+- **Next steps**: a command ends with a `next:` line that says what you may do next ([docs/cli.md](cli.md#next-steps)).
 - A **Claude Code skill**, six slash commands such as `/smokejumper-qa`, and an `init` command. The whole tool on one page: [docs/guide.md](guide.md).
 
 How it fits together: [docs/architecture.md](architecture.md) (with an [interactive diagram](diagrams/architecture.html)). Every doc: [docs/README.md](README.md).
