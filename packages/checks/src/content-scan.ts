@@ -123,6 +123,22 @@ export function turns(e: Element): boolean {
   return e.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity);
 }
 
+/** Whether a reader can see `e`: some of it is left by the boxes that cut it off, and nothing lies over all of that. */
+export function isUncovered(e: Element): boolean {
+  let { left, top, right, bottom } = e.getBoundingClientRect();
+  for (let p = e.parentElement; p !== null && p !== document.body; p = p.parentElement) {
+    if (getComputedStyle(p).overflow === 'visible') continue;
+    const box = p.getBoundingClientRect();
+    [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom)];
+  }
+  [left, top, right, bottom] = [Math.max(left, 0), Math.max(top, 0), Math.min(right, window.innerWidth), Math.min(bottom, window.innerHeight)];
+  if (right - left < 2 || bottom - top < 2) return false;
+  // the page gives what lies in front only for what takes the pointer
+  if (getComputedStyle(e).pointerEvents === 'none') return true;
+  const at = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]] as const;
+  return at.some(([x, y]) => e.contains(document.elementFromPoint(left + (right - left) * x, top + (bottom - top) * y)));
+}
+
 export function isLoader(e: Element): boolean {
   const box = e.getBoundingClientRect();
   if (box.width < 4 || box.height < 4 || box.top >= window.innerHeight || box.bottom <= 0 || box.left >= window.innerWidth || box.right <= 0) return false;
@@ -131,7 +147,7 @@ export function isLoader(e: Element): boolean {
   const named = Array.from(e.classList).some((c) => /(?:^|[-_])(?:spinner|loading|loader)(?:$|[-_])/i.test(c) && !/loaded|done|complete/i.test(c));
   const declared = e.matches('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow]), progress:not([value])');
   if (!declared && !named && !words.test(own)) return false;
-  if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+  if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !isUncovered(e)) return false;
   if (declared || words.test(own)) return true;
   // a class alone says little: what it names must be small in words, and turn or say that it loads
   const text = (e.textContent ?? '').trim();
@@ -149,4 +165,4 @@ export function scanLoaders(arg: Pick<ContentArg, 'ignore' | 'cap' | 'excluded'>
 
 /** What the two scans call, in the page, by name. */
 export const TEXT_HELPERS = [ignoredBy, isReadText, isInLine, lineOf, writesOfCode];
-export const LOADER_HELPERS = [ignoredBy, turns, isLoader];
+export const LOADER_HELPERS = [ignoredBy, turns, isUncovered, isLoader];

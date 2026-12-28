@@ -62,6 +62,7 @@ describe('content check', () => {
       ['stuck-loading', '#bar'],
       ['stuck-loading', 'div.spinner:nth-of-type(3)'],
       ['stuck-loading', '#words'],
+      ['stuck-loading', '#over'],
     ]);
   });
 
