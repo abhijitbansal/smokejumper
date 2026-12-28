@@ -28,6 +28,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
 | `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
 | `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
+| `review` | a text or a list of texts | none | Your own wishes for the AI review and the judge of this page, at most 10 of at most 300 characters (see [`review`](#review)). Never gates. |
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
 | `budgets` | mapping | none | Per-route performance limits: `lcpMs`, `cls`, `transferKb`, `requests` (see [`budgets`](#budgets)). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
@@ -104,6 +105,18 @@ A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, st
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
+### `review`
+
+Your own wishes for this page, in plain words, as one text or a list:
+
+```yaml
+review:
+  - Prices always show the currency
+  - Never address the reader informally
+```
+
+The AI review reads them beside the config's [`review.instructions`](config.md#review), which hold for every page, and the judge reads them when it judges this spec. A finding that rests on one names it, and the report shows your words beside it. An instruction that holds is listed as checked, and one that could not be judged says so. It never fails a run. A model reads these words, so write no secret in them. A refresh never changes this key. Without an AI review or a model, they are not used. More: [review.md](review.md#your-own-instructions).
+
 ### `budgets`
 
 Limits for one route. Each key is optional, and a key you leave out is not checked:
@@ -141,7 +154,7 @@ Each error names the file (relative to the config's directory) and the line of t
 
 ```text
 error: 1 spec file(s) are invalid:
-  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, checks, budgets, status, reviewed
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, review, checks, budgets, status, reviewed
 ```
 
 - Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`, `reviewed`), and the message lists the accepted keys at that level.
@@ -178,7 +191,7 @@ products-id:
 
 - **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
 - **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
-- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, checks, budgets, status, reviewed, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, review, checks, budgets, status, reviewed, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
 - **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
 - **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
 
@@ -227,6 +240,7 @@ Every spec file the tool writes or refreshes carries a legend, a block of commen
 # sources: code globs for the impact map. Filled by plan. A refresh never changes it.
 # flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.
 # invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
+# review: your own wishes for the AI review and the judge. Yours; no refresh changes it.
 # checks: suppressions of findings for this page. Yours; no refresh changes it.
 # budgets: performance limits for this page. Yours; no refresh changes it.
 # status: draft or approved; only approved specs gate. Filled by plan. A refresh never changes it.
@@ -259,7 +273,7 @@ home:
 
 A one-line value (text, number, `[ a, b ]`, `{}`) keeps the mark on its own line. A block list or block map keeps it as the first line under the key, also when a person typed it on the key's line. Your words and the mark share one comment: the mark is the last ` # from: ...` part of its last line, and every word before it is yours and is never changed. In a block value the mark is a whole line of its own. A `# from:` text with another word after `from:` (`# from: the old wiki`) is your comment, not a mark, and so is a mark-looking text in the comment above a key or inside a quoted value. Two marks on one value that name different sources read as `you`.
 
-Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality`, `tags`, `sources`, `flows`, `invariants`, `status`. `reviewed` is the stamp itself, and `auth`, `redirectsTo`, `viewports`, `colorSchemes`, `checks` and `budgets` are never filled by a tool, so none of them has one.
+Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality`, `tags`, `sources`, `flows`, `invariants`, `status`. `reviewed` is the stamp itself, and `auth`, `redirectsTo`, `viewports`, `colorSchemes`, `review`, `checks` and `budgets` are never filled by a tool, so none of them has one.
 
 ### Who owns a field
 
@@ -280,7 +294,7 @@ A spec describes a page, and the page changes. The AI review (D332, [review.md](
 
 **On demand: `plan --refresh`.** The review refreshes the specs of the routes it looked at. `smokejumper plan --refresh [route...]` (D333, [cli.md](cli.md#plan)) does the same for specs that no review covered: it makes its own browser run, packs the page of each spec (every spec, or the ones that cover the routes you name; `--tag <tag>` keeps only the specs that carry a tag) and writes no spec. The agent answers with `specUpdates` and `smokejumper plan --ingest` applies them by the rules below and writes the proposals to `spec-proposals.json` in the run folder of the pack, where `smokejumper spec proposals` reads them. The skill asks its own question before it runs `plan --refresh` (one browser run; the page text and screenshots go to your agent's model; draft fields are rewritten in place), because the review's yes does not cover a browser visit of its own, as D316 says of drafting. The pages are read with the config's `http.headers`, `http.credentials` and `SMOKEJUMPER_HEADERS`, as a run reads them (they are not anonymous); when there is any, the question names the sign-in ("a header" or "basic auth"), says the page may show data of the account, and every update is a proposal, a draft included (D356). `pack.json` records it as `"access": true`, and `plan --ingest` also reads the config and `SMOKEJUMPER_HEADERS` as they are then, so run it with the same variable; a refresh pack has no run report, so a `pack.json` with its key removed, ingested with neither the config nor the variable, is not seen (D357). The `reviewed` day of an update is the day the pack was written. A spec that needs a sign-in (`auth`), whose page did not load or that is past `crawl.maxPages` is listed in the pack as not refreshable and left alone; the ingest never writes a new spec.
 
-**What a refresh may change.** Only `purpose`, `summary`, `flows`, `invariants`, `criticality`, `tags` and the `reviewed` stamp. Every other key (`route`, `url`, `sources`, `auth`, `redirectsTo`, `viewports`, `colorSchemes`, `checks`, `budgets`, `status`, the notes and the body) is never changed, by a refresh or by an accept: an approved spec stays approved and a draft stays a draft.
+**What a refresh may change.** Only `purpose`, `summary`, `flows`, `invariants`, `criticality`, `tags` and the `reviewed` stamp. Every other key (`route`, `url`, `sources`, `auth`, `redirectsTo`, `viewports`, `colorSchemes`, `review`, `checks`, `budgets`, `status`, the notes and the body) is never changed, by a refresh or by an accept: an approved spec stays approved and a draft stays a draft.
 
 **What changes in place, and what is a proposal.** A field changes in place only in a draft and only when a tool wrote it (a `# from: ai`, `# from: plan` or `# from: plan skeleton` mark, or a key the spec does not have yet). Everything else is a proposal that waits for your yes: any change to an approved spec, any change to a field that is yours (a `# from: you` mark, or a value with no mark), and any change to `flows`, in a draft too, because a flow is a step that a later run performs. Two more are proposals, never written in place (D355, D356, D357): any update of a spec that was read signed in (see above), because its text may quote the account, and an update that keeps a masked value (`sk_l…REDACTED`) beside a change, because the writer redacts every value and the mask would replace the real secret. One update is applied whole or proposed whole.
 

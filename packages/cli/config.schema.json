@@ -878,6 +878,33 @@
       },
       "additionalProperties": false
     },
+    "review": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "default": [],
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "maxItems": 10
+            }
+          ],
+          "description": "Your own wishes for the AI review and the judge, in plain words (up to 10). No secrets: a model reads them."
+        }
+      },
+      "additionalProperties": false
+    },
     "logs": {
       "default": {},
       "type": "object",

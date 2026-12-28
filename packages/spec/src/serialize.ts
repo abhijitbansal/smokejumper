@@ -41,6 +41,7 @@ function orderedKeys(frontmatter: SpecFrontmatter): Record<(typeof SPEC_KEY_ORDE
     sources: frontmatter.sources,
     flows: frontmatter.flows,
     invariants: frontmatter.invariants,
+    review: frontmatter.review,
     checks: plainChecks(frontmatter),
     budgets: frontmatter.budgets,
     status: frontmatter.status,

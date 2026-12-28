@@ -205,7 +205,7 @@ describe('parseSpec', () => {
     });
 
     it('SPEC_KEY_ORDER is the order the keys are written in', () => {
-      expect(SPEC_KEY_ORDER).toEqual(['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'auth', 'redirectsTo', 'viewports', 'colorSchemes', 'sources', 'flows', 'invariants', 'checks', 'budgets', 'status', 'reviewed']);
+      expect(SPEC_KEY_ORDER).toEqual(['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'auth', 'redirectsTo', 'viewports', 'colorSchemes', 'sources', 'flows', 'invariants', 'review', 'checks', 'budgets', 'status', 'reviewed']);
     });
 
     it('an unquoted date in reviewed.at is read as the text 2026-12-19, not as a Date', () => {
@@ -266,7 +266,7 @@ describe('parseSpec', () => {
 
     it('the unknown-key error lists the four new keys among the accepted ones', () => {
       expect(failure(minimal('bogus: 1\n')).message).toContain(
-        'route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, checks, budgets, status, reviewed',
+        'route, url, purpose, summary, criticality, tags, auth, redirectsTo, viewports, colorSchemes, sources, flows, invariants, review, checks, budgets, status, reviewed',
       );
     });
   });
