@@ -74,12 +74,15 @@ class BrokenLinksSession implements CheckSession {
       const suppression: Suppression | undefined = this.ctx.suppressions.find((s) =>
         matchesPathGlobs([s.pattern], new URL(c.url).pathname),
       );
+      // 429 is the site asking for fewer requests: the link was not checked, so it is no broken link, whatever else the run met
+      const limited = c.status === 429;
       const finding: RawFinding = {
         checkId: 'broken-links',
-        severity: 'medium',
-        gating: suppression === undefined,
-        message:
-          c.status === null
+        severity: limited ? 'low' : 'medium',
+        gating: suppression === undefined && !limited,
+        message: limited
+          ? `Link to ${c.path} not checked: it answered 429 (too many requests), which says nothing of the page behind it`
+          : c.status === null
             ? `Link to ${c.path} could not be reached (${c.error ?? 'network error'})`
             : `Link to ${c.path} returns ${c.status}`,
         target: `link:${c.path}`,

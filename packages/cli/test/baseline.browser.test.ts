@@ -14,7 +14,7 @@ describe('baseline command and baseline-aware runs', () => {
     server = await startServer({
       routes: {
         '/page': (req, res) => respond.html(page(UNLABELLED + (extraBug ? WIDE_TABLE : '')))(req, res),
-        '/other': respond.html(page(WIDE_TABLE)),
+        '/other': respond.html(page(WIDE_TABLE, '', 'Other')),
         '/members': respond.redirect('/login'),
         '/login': respond.html(page('<h1>Sign in</h1>')),
       },
@@ -314,10 +314,10 @@ describe('baseline command and baseline-aware runs', () => {
     let gated: TestServer;
     beforeAll(async () => {
       // every page needs the `sid=1` cookie; the others are sent to /login
-      const behindLogin = (body: string): RouteHandler => (req, res) =>
-        /(^|;\s*)sid=1(;|$)/.test(req.headers.cookie ?? '') ? respond.html(page(body))(req, res) : respond.redirect('/login')(req, res);
+      const behindLogin = (body: string, title: string): RouteHandler => (req, res) =>
+        /(^|;\s*)sid=1(;|$)/.test(req.headers.cookie ?? '') ? respond.html(page(body, '', title))(req, res) : respond.redirect('/login')(req, res);
       gated = await startServer({
-        routes: { '/': behindLogin('<a href="/inside">inside</a>'), '/inside': behindLogin(UNLABELLED), '/login': respond.html(page('<h1>Sign in</h1>')) },
+        routes: { '/': behindLogin('<a href="/inside">inside</a>', 'Home'), '/inside': behindLogin(UNLABELLED, 'Inside'), '/login': respond.html(page('<h1>Sign in</h1>')) },
       });
     });
     afterAll(() => gated.close());

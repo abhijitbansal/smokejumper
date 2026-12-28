@@ -1,4 +1,4 @@
-import { fingerprint, LOST_SIGN_IN, ranChecks, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { darkWords, fingerprint, LOST_SIGN_IN, ranChecks, redirectedAsExpected, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
 
@@ -17,6 +17,7 @@ const CRASH_SUITE = 'smokejumper';
 
 const SKIP_PAGE ='the time budget ran out before this page pass';
 const SKIP_REFUSED = 'the site refused this page, so this check did not run';
+const SKIP_REDIRECTED = 'this page redirects as its spec expects, so this check did not run';
 const SKIP_FLOW: Partial<Record<FlowResult['status'], string>> = {
   'skipped-budget': 'skipped-budget: the model or time budget ran out',
   'skipped-no-model': 'skipped-no-model: a step needs a model and none is configured',
@@ -73,7 +74,7 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function failureText(f: Finding): string {
   const lines = [f.message, `check: ${f.source}, severity: ${f.severity}, finding: ${f.id}`, `route: ${f.route}`, `url: ${f.url}`];
-  lines.push(`viewports: ${f.viewports.join(', ')}`);
+  lines.push(`viewports: ${f.viewports.join(', ')}${darkWords(f)}`);
   if (f.selector !== undefined) lines.push(`selector: ${f.selector}`);
   if (f.request !== undefined) {
     const r = f.request;
@@ -145,8 +146,10 @@ function addPageCases(book: CaseBook, report: Report): Map<string, number> {
     for (const check of checks) {
       const tc = book.checkCase(p.route, check, p.viewport);
       if (ranChecks(p)) tc.ran = true;
-      else tc.skip ??= p.skipped === undefined ? SKIP_REFUSED : SKIP_PAGE;
+      else tc.skip ??= p.skipped !== undefined ? SKIP_PAGE : redirectedAsExpected(p) ? SKIP_REDIRECTED : SKIP_REFUSED;
     }
+    // the redirect the spec asks for is what passed here (D571)
+    if (redirectedAsExpected(p)) book.checkCase(p.route, 'redirect', p.viewport).ran = true;
   }
   return suiteMs;
 }
@@ -188,7 +191,7 @@ function flowCaseOf(book: CaseBook, report: Report, finding: Finding): TestCase 
     if (f.route !== finding.route) continue;
     const indexes = new Set([...Array.from({ length: f.steps.length + 1 }, (_, i) => i), ...f.steps.map((s) => s.index)]);
     for (const i of indexes) {
-      if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`) === finding.fingerprint) {
+      if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`, finding.colorSchemes?.[0]) === finding.fingerprint) {
         return book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
       }
     }

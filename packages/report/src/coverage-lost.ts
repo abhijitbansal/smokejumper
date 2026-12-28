@@ -20,6 +20,7 @@ const BUCKET_OF: Record<LostReason, Bucket> = {
   flow: 'not-looked',
   spec: 'not-looked',
   'spec-auth': 'not-looked',
+  scheme: 'not-looked',
   auth: 'not-looked',
   'http-access': 'not-looked',
   draft: 'other',

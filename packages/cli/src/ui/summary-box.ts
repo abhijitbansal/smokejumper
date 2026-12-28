@@ -1,6 +1,6 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts } from '@smokejumper/report';
-import { anomalyLine, skippedStepLines } from '../commands/summary';
+import { anomalyLine, redirectLines, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -159,7 +159,7 @@ function addFixes(report: SummaryReport, add: Add, style: Style): void {
   if (fixes.length > 0) {
     add(['Fix first', 'bold']);
     fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
-      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
+      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}: ${plainLine(f.message)}`]);
     });
     // the list is of findings, not of the cards counted above it, so it says which of the two it counts
     const rest = fixes.length - SUMMARY_FIXES;
@@ -172,7 +172,7 @@ function addSlowest(report: SummaryReport, add: Add): void {
   const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
   if (slowest.length > 0) {
     add(['Slowest pages', 'bold']);
-    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
+    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}${p.colorScheme === undefined ? '' : ' dark'}  ${(p.durationMs / 1000).toFixed(1)}s`]);
   }
 }
 
@@ -192,6 +192,7 @@ function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
   for (const line of skippedStepLines(report)) add([line]);
+  for (const line of redirectLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {

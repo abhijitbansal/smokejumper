@@ -163,7 +163,7 @@ export function shareRankOf(report: Report): (path: string) => number {
 export function listedFiles(report: Report): ListedFiles[] {
   const passes = report.pages.map((p) => {
     const files: ReadonlyArray<readonly [string | undefined, string]> = [[p.screenshot, 'screen'], [p.screenshotFull, 'whole page'], [p.requestLog, 'requests'], [p.snapshot, 'page text']];
-    return { label: `${p.route} at ${p.viewport} px`, files: files.flatMap(([path, name]) => (path ? [{ path, name }] : [])) };
+    return { label: `${p.route} at ${p.viewport} px${p.colorScheme === undefined ? '' : ', dark'}`, files: files.flatMap(([path, name]) => (path ? [{ path, name }] : [])) };
   });
   return [{ label: 'The whole result', files: [{ path: 'report.json', name: 'report.json' }] }, ...passes.filter((p) => p.files.length > 0)];
 }

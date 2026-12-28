@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import type { PerfBudgets } from './perf';
 
 export type SpecStatus = 'draft' | 'approved';
@@ -44,6 +45,15 @@ export interface Flow {
   steps: string[];
   expect?: string;
 }
+export type RedirectsTo = string | Record<string, string>;
+/** The key of a `redirectsTo` map for a visit with no sign-in. */
+export const SIGNED_OUT = 'none';
+/** What `redirectsTo` expects of a visit with the sign-in `auth` (absent: signed out); undefined: nothing is expected. */
+export function redirectTargetFor(redirectsTo: RedirectsTo | undefined, auth: string | undefined): string | undefined {
+  if (redirectsTo === undefined || typeof redirectsTo === 'string') return redirectsTo;
+  const key = auth ?? SIGNED_OUT;
+  return Object.hasOwn(redirectsTo, key) ? redirectsTo[key] : undefined;
+}
 export interface SpecFrontmatter {
   route: string;
   url?: string;
@@ -55,7 +65,10 @@ export interface SpecFrontmatter {
   /** Free labels (at most 10, each `TAG_PATTERN`, none twice). */
   tags?: string[];
   auth?: string;
+  /** Where this route is expected to send the visitor (D571): a path, a route pattern, or one of these per sign-in (`none`: signed out). */
+  redirectsTo?: RedirectsTo;
   viewports?: number[];
+  colorSchemes?: ColorScheme[];
   sources: string[];
   flows: Flow[];
   invariants: string[];
@@ -102,7 +115,9 @@ export const SPEC_KEY_ORDER = [
   'criticality',
   'tags',
   'auth',
+  'redirectsTo',
   'viewports',
+  'colorSchemes',
   'sources',
   'flows',
   'invariants',
@@ -191,6 +206,26 @@ export const ReviewedSchema = z.object({
   harness: z.string().max(MAX_REVIEWED_HARNESS_CHARS, `at most ${MAX_REVIEWED_HARNESS_CHARS} characters`).optional(),
 });
 
+/** The query of an address is not compared, so a target that holds one would promise what is not checked. */
+const redirectTarget = pathString('redirectsTo')
+  .refine((v) => v.startsWith('/'), 'redirectsTo must start with "/"')
+  .refine((v) => !v.includes('?'), 'redirectsTo must not hold a query: it is not compared');
+
+/** A union would report every bad value as one vague problem, so a path and a map are told apart by hand. */
+const RedirectsToSchema = z.custom<RedirectsTo>().superRefine((value, ctx) => {
+  const map = typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'string' && !map) {
+    ctx.addIssue({ code: 'custom', message: 'must be a path, a route pattern, or a map from an auth name (or none) to one of these' });
+    return;
+  }
+  const targets: Array<[string[], unknown]> = map ? Object.entries(value).map(([key, to]) => [[key], to]) : [[[], value]];
+  if (targets.length === 0) ctx.addIssue({ code: 'custom', message: 'a map needs at least one sign-in (an auth name, or none)' });
+  for (const [path, target] of targets) {
+    const problem = redirectTarget.safeParse(target).error?.issues[0];
+    if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem.message, path });
+  }
+});
+
 export const FrontmatterSchema = z.object({
   route: pathString('route').refine((v) => v.startsWith('/'), 'route must start with "/"'),
   url: pathString('url').refine((v) => v.startsWith('/'), 'url must start with "/" (path and query, relative to the path of baseURL)').optional(),
@@ -199,7 +234,9 @@ export const FrontmatterSchema = z.object({
   criticality: z.enum(CRITICALITIES, { error: `must be one of ${CRITICALITIES.join(', ')}` }).optional(),
   tags: TagsSchema.optional(),
   auth: z.string().min(1).optional(),
+  redirectsTo: RedirectsToSchema.optional(),
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).optional(),
+  colorSchemes: colorSchemesSchema.optional(),
   sources: z.array(z.string().min(1)).default([]),
   flows: z.array(FlowSchema).default([]),
   invariants: z.array(z.string().min(1)).default([]),

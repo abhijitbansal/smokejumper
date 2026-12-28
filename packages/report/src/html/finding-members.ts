@@ -6,7 +6,7 @@
  * whole page); for a member past them the script writes its address and message as text into the one `[data-beyond]` block,
  * which holds no picture and no link, so it never shows the files of another page.
  */
-import { countRun, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { countRun, darkWords, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cutText, escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, proofOrder, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
@@ -113,7 +113,7 @@ export function urlsOf(members: readonly Finding[]): string[] {
 
 const field = (name: string, label: string, body: string): string => `<p data-field="${name}"><b>${e(label)}</b> ${body}</p>`;
 
-export const sizesOf = (ctx: PageCtx, m: Finding): string => COPY.widths(m.viewports, factsOf(ctx.report).widths, ctx.report.run.screens);
+export const sizesOf = (ctx: PageCtx, m: Finding): string => `${COPY.widths(m.viewports, factsOf(ctx.report).widths, ctx.report.run.screens)}${darkWords(m)}`;
 
 function whereOf(ctx: PageCtx, g: FindingGroup, m: Finding): string {
   const urls = urlsOf([m]).length;
@@ -154,8 +154,11 @@ function passOf(passes: readonly PageResult[], url: string): PageResult | undefi
   return passes.find((p) => p.url === url) ?? (passes.length === 1 ? passes[0] : undefined);
 }
 
-/** The screenshot of the member's own route at `width`: the pass of its own URL. */
-const passAt = (ctx: PageCtx, f: Finding, width: number): PageResult | undefined => passOf(factsOf(ctx.report).passes.get(`${width} ${f.route}`) ?? [], f.url);
+/** The screenshot of the member's own route at `width`: the pass of its own URL, a dark one for a finding of dark alone (D572). */
+const passAt = (ctx: PageCtx, f: Finding, width: number): PageResult | undefined => {
+  const passes = factsOf(ctx.report).passes.get(`${width} ${f.route}`) ?? [];
+  return passOf(passes.filter((p) => (p.colorScheme === undefined) === (f.colorSchemes === undefined)), f.url);
+};
 
 /**
  * The screenshot of the member's own route at its smallest width, else the one the finding names. The full page of the same

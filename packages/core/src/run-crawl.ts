@@ -1,4 +1,5 @@
-import { hasListedQuery, resolveSpecUrl, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { hasListedQuery, resolveSpecUrl, redirectTargetFor, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { passKey, screenPasses } from './color-scheme';
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
@@ -267,6 +268,8 @@ function startAnswer(res: LinkStatus, html: boolean): string {
  * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
  */
 function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  // a site that asked for fewer requests gets none that can be left out (D570)
+  if (res.status === 429) c.s.rateLimited = true;
   if (refusesSignIn(c, a, res)) return false;
   const html = isHtml(res);
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
@@ -302,7 +305,10 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   });
   // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
   // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
+  // So is a page whose spec expects a redirect (D571): its page pass is what holds the landing against the spec.
+  const expects = redirectTargetFor(a.spec?.frontmatter.redirectsTo, a.spec?.frontmatter.auth ?? c.crawl.auth) !== undefined;
   const keepRequested =
+    expects ||
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
@@ -482,14 +488,13 @@ function roundJobs(c: Crawler, frontier: string[], round: number, widest: number
     const own = routeOfUrl(new URL(url));
     const spec = specForRoute(s.plan.specs, own);
     const route = spec ? spec.frontmatter.route : own;
-    return crawl.viewports.map((width): Job => ({
+    return screenPasses(crawl.viewports, crawl.colorSchemes).map((pass): Job => ({
       route,
       url,
-      width,
+      ...pass,
       ...(spec ? { spec } : {}),
-      discover: width === widest,
-      widest: width === widest,
-      key: keyFor(s, route, url, width),
+      discover: pass.width === widest && !pass.beside,
+      key: passKey(keyFor(s, route, url, pass.width), pass),
     }));
   });
   // the first page job scheduled: the start URL at its first width

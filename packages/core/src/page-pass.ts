@@ -7,9 +7,10 @@ import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
 import { REFUSED } from './pass-warnings';
-import { isRefusal } from './refusal';
+import { isAnonymousCrawl, isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
-import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
+import { pageUrl } from './hash-page';
+import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { readPlaces, savePlaces } from './page-places';
 import { readSite, siteOf } from './site-mark';
@@ -53,6 +54,8 @@ export interface PagePassInput {
   /** The run's base address, which may hold a password that the address of a crawled page does not (`isAnonymous`). */
   baseURL?: string;
   width: number;
+  /** The browser's `prefers-color-scheme` (D572). Absent: light. */
+  colorScheme?: 'dark';
   /** The run's screens: the pass opens its page at the height of the one with `width` (`viewportFor`). */
   screens?: readonly Screen[];
   checks: CheckPlugin[];
@@ -76,6 +79,13 @@ export interface PagePassInput {
    * path of the origin a `redirected-elsewhere` finding. Absent means a saved sign-in (`storageState`) decides.
    */
   signedInBySpec?: boolean;
+  /**
+   * Where `redirectsTo` of the spec says this visit should be sent (D571). A page that ends there is not checked
+   * (`page.redirect.expected`); one that ends anywhere else is a finding. Absent: nothing is expected.
+   */
+  redirectsTo?: string;
+  /** Whether a 405 at `url` is the site turning the crawl away and not a fault of the page (D570). Absent: it never is. */
+  turnedAway?: (url: string) => Promise<boolean>;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
@@ -205,10 +215,18 @@ const classify = (st: PagePassState): LandingProblem | null =>
 /** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
 const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
 
+/** Where the page is, held against what the spec expects of this visit, when it expects a redirect (D571). */
+const judgeLanding = (st: PagePassState): LandingProblem | null =>
+  st.input.redirectsTo === undefined
+    ? classify(st)
+    : classifyExpectedLanding(st.input.url, st.page.url(), st.input.redirectsTo, { loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: signedInOf(st.input) });
+
 /** Waits for the page to go idle and settle, looks at where it is again, and notes a canonical redirect. */
 async function settleOnLanding(st: PagePassState): Promise<void> {
   const { input, warnings } = st;
-  st.landing = st.navigated ? classify(st) : null;
+  // an expected redirect may still be on its way right after load, so only a settled page is judged against it
+  const atLoad = st.navigated && input.redirectsTo === undefined;
+  st.landing = atLoad ? classify(st) : null;
   if (st.navigated && st.landing === null) {
     try {
       await st.page.waitForLoadState('networkidle', { timeout: st.networkIdleMs });
@@ -218,20 +236,46 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
     }
     await pause(st.page, st.settleMs);
     // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
-    st.landing = classify(st);
+    st.landing = judgeLanding(st);
   }
   // not a finding, but a reader should see it
-  const note = st.navigated && st.landing === null ? landedNote(input.url, st.page.url()) : undefined;
+  const note = st.navigated && st.landing === null && !endedAsExpected(st) ? landedNote(input.url, st.page.url()) : undefined;
   if (note !== undefined) warnings.push(note);
+}
+
+/** Whether the page is where its spec says it should be sent. An error page there is a page like any other, and is checked. */
+const endedAsExpected = (st: PagePassState): boolean =>
+  st.navigated && st.input.redirectsTo !== undefined && (st.status ?? 0) < 400 && isExpectedRedirect(st.input.url, st.page.url(), st.input.redirectsTo);
+
+/**
+ * The result of a page that ended where its spec says it should (D571): nothing on it is checked or measured, and its
+ * destination is the one link it gives, so that a crawl still reads that page.
+ */
+async function redirectedAsExpected(st: PagePassState): Promise<PagePassResult | undefined> {
+  const { input } = st;
+  if (!endedAsExpected(st)) return undefined;
+  const landed = st.page.url();
+  const appVersion = await readAppVersion(st);
+  const site = await siteOf(st, await readSite(st));
+  const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {}, redirect: { to: redirectPlace(landed), expected: true } };
+  return { page, findings: [], links: [pageUrl(landed)], ...(appVersion ? { appVersion } : {}), ...(site ? { site } : {}), warnings: st.warnings };
+}
+
+/** A 405 that the site answers to an automated visit only (D570). It is said on the page, because nothing else of it is kept. */
+async function turnedAway(st: PagePassState): Promise<boolean> {
+  const { input } = st;
+  if (st.status !== 405 || !isAnonymousCrawl(input) || (await input.turnedAway?.(st.page.url())) !== true) return false;
+  st.warnings.push('not checked: the site turned this automated visit away (status 405)');
+  return true;
 }
 
 /**
  * The result of a document that the site refused (D451). Its body is not the site's page: no check runs on it, and it
  * gives no finding, link, picture or metric. A refusal that sent the pass elsewhere stays the landing finding it is.
  */
-function refusedResult(st: PagePassState): PagePassResult | undefined {
+async function refusedResult(st: PagePassState): Promise<PagePassResult | undefined> {
   const { input } = st;
-  if (!st.navigated || !isRefusal(input, st.status) || classify(st) !== null) return undefined;
+  if (!st.navigated || classify(st) !== null || !(isRefusal(input, st.status) || (await turnedAway(st)))) return undefined;
   const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {}, incomplete: [REFUSED] };
   return { page, findings: [], links: [], linksUnread: true, warnings: st.warnings };
 }
@@ -280,8 +324,9 @@ async function collectChecks(st: PagePassState): Promise<void> {
 function pageFindings(st: PagePassState): Array<{ finding: RawFinding }> {
   const { input, refused, landing } = st;
   const raw: Array<{ finding: RawFinding }> = [];
+  const hints = { crawl: input.crawl === true, signInAgain: input.signInAgain, expected: input.redirectsTo };
   if (refused?.kind === 'redirected-offsite') {
-    raw.push({ finding: landingFinding('redirected-offsite', input.url, refused.landed, { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
+    raw.push({ finding: landingFinding('redirected-offsite', input.url, refused.landed, hints) });
   } else if (!st.navigated) {
     raw.push({
       finding: {
@@ -294,7 +339,7 @@ function pageFindings(st: PagePassState): Array<{ finding: RawFinding }> {
       },
     });
   }
-  if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, st.page.url(), { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
+  if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, st.page.url(), hints) });
   return raw;
 }
 
@@ -440,9 +485,11 @@ function movedToLeftOut(st: PagePassState): string | undefined {
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { input } = st;
   await navigate(st);
-  const refusal = refusedResult(st);
+  const refusal = await refusedResult(st);
   if (refusal !== undefined) return refusal;
   await settleOnLanding(st);
+  const redirected = await redirectedAsExpected(st);
+  if (redirected !== undefined) return redirected;
   const movedTo = movedToLeftOut(st);
   if (movedTo !== undefined) {
     const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
@@ -487,6 +534,9 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   if (st.capped.size > 0) result.capped = [...st.capped].sort();
   const skipped = st.skippedPaths.list();
   if (skipped) result.skippedPaths = skipped;
+  // the checks ran on another page than the one asked for: the report says so beside them (D571)
+  const moved = st.navigated && st.landing === null ? movedPlace(input.url, st.page.url()) : undefined;
+  if (moved !== undefined) result.redirect = { to: moved.to, expected: false };
   return {
     page: result,
     findings,

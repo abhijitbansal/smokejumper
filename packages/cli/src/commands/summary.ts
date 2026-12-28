@@ -1,5 +1,5 @@
-import { countPhrase, countRun, type Report } from '@smokejumper/core';
-import { anomalyCount } from '@smokejumper/report';
+import { countPhrase, countRun, darkWords, type Report } from '@smokejumper/core';
+import { anomalyCount, redirectsOf, redirectWords } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
 import type { Hint } from '../next-steps/types';
@@ -25,6 +25,15 @@ export function anomalyLine(report: Report): string | undefined {
 }
 
 /** The most skipped steps that the closing lines name; the report holds them all. */
+const SHOWN_REDIRECTS = 5;
+
+/** Each redirect with its destination (D571), the first of them: none passes unsaid. */
+export function redirectLines(report: Report): string[] {
+  const all = redirectsOf(report).map((r) => `${plainLine(r.route)} ${plainLine(redirectWords(r))}`);
+  if (all.length <= SHOWN_REDIRECTS) return all;
+  return [...all.slice(0, SHOWN_REDIRECTS), `... and ${all.length - SHOWN_REDIRECTS} more redirects`];
+}
+
 const SHOWN_SKIPPED_STEPS = 3;
 
 /** `skipped step: <route> <flow>, step 1 "Click x": <why>`, once per step however many screen sizes ran it (D437). */
@@ -66,10 +75,11 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);
     for (const f of gating.slice(0, 10)) {
-      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
+      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}: ${plainLine(f.message)}`);
     }
     if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
     lines.push(...skippedStepLines(report).map((line) => `  ${line}`));
+    lines.push(...redirectLines(report).map((line) => `  ${line}`));
     if (report.warnings.length > 0) {
       lines.push(`  ${report.warnings.length} warning(s)${opts.verbose ? ':' : ' (see the report, or use --verbose)'}`);
       if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);

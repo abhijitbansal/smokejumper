@@ -15,6 +15,14 @@ A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) 
 
 A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
 
+## Dark mode
+
+Pages are checked in light by default. With [`colorSchemes: [light, dark]`](config.md#colorschemes), or `colorSchemes` in a spec, each page is also loaded with the browser's `prefers-color-scheme` set to `dark`, at its narrowest and widest screen. Those passes run every check but `vitals` and `perf`, which measure time; `[dark]` alone runs everything, at every screen.
+
+A finding seen in both schemes is one finding, shown with what the light pass saw. A finding that only dark passes saw says `(dark only)`, carries `colorSchemes: ['dark']`, shows the dark pictures and has a fingerprint of its own: `sha256` of the check, the route, the target and `dark`. So a baseline or an ignore entry made from a light run is the same as before and does not cover it. A fault that light stops showing while dark still does therefore reads as one finding fixed and one new, dark only.
+
+**Not reached:** a site that switches its theme only by a class or by `localStorage`, without reading `prefers-color-scheme`, looks the same in both passes.
+
 ## Severity and gating
 
 | Check | Severity | Gates |
@@ -51,7 +59,7 @@ A finding gates when its check marks it as gating, it is `new` (not suppressed a
 
 ## Page findings
 
-Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high and gate like any finding (when new, on a spec that is not a draft), and take the route of the page:
+Four findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high and gate like any finding (when new, on a spec that is not a draft), and take the route of the page:
 
 | Message starts | When | Target |
 | --- | --- | --- |
@@ -59,6 +67,9 @@ Three findings are made by the page pass itself, not by a check. They have sourc
 | `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-sign-in-states)). When the state has no `setup` script, the message ends with `Run smokejumper auth from-chrome <name> to sign in again.` | `redirected-to-login` |
 | `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
 | `Page was redirected to another path` | A page of a spec with `auth` landed on another path of its origin that is not in `loginPaths`: most likely a sign-in page after the saved login expired. Not refreshed. Write the final path as the spec's `route` or `url` if the redirect is normal. | `redirected-elsewhere` |
+| `Page did not redirect as the spec expects` | The spec of the page has [`redirectsTo`](specs.md#redirectsto) and the page stayed where it is, or landed elsewhere on its own origin. An unexpected login page or another origin keeps its own message and adds what the spec expects. | `wrong-redirect` |
+
+A redirect that the spec asks for is no finding: the page passes, it is reported as `redirects as expected`, and no check measures it. Another path of the same origin, on a page with neither `auth` nor `redirectsTo`, is checked where it lands, and the report names the redirect.
 
 No check measures a page that landed somewhere else (`collect` and `evaluate` are skipped), and a page that never loaded has no page to scan (only what the listener checks saw is reported), so neither can pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
 
@@ -212,7 +223,7 @@ Limits: an element inside a shadow root can only be suppressed by a bare rule id
 
 ## broken-links
 
-Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. One finding per link path and query, with the first matching anchor as its element.
+Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. A 429 means the site asks for fewer requests, so the link is listed as `not checked`, with severity `low`, and never gates. One finding per link path and query, with the first matching anchor as its element.
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 

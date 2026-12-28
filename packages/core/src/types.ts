@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
+import type { ColorScheme, Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
 import type { RunApp } from './app-version';
 import type { PageShowed } from './coverage';
 import type { LighthouseSummary, PerfContext } from './perf';
@@ -109,6 +109,8 @@ export interface RawFinding {
    * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
    */
   alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
+  /** Set by the run, never by a check: the pass that saw it was a dark one (D572). */
+  colorScheme?: 'dark';
 }
 export interface CheckSession {
   setup(page: Page): Promise<void>;
@@ -234,6 +236,8 @@ export interface Finding {
   /** The distinct URLs of the group's raw findings, sorted, at most 20; written only when there are two or more (D311). */
   urls?: string[];
   viewports: number[];
+  /** Only for a finding that dark passes alone saw (D572); its fingerprint holds the scheme. */
+  colorSchemes?: Array<'dark'>;
   message: string;
   selector?: string;
   request?: RequestRef;
@@ -359,6 +363,8 @@ export interface SpecTarget {
   spec: Spec;
   url: string;
   viewports: number[];
+  /** Absent: light alone (D572). */
+  colorSchemes?: ColorScheme[];
   flowViewport: number | null;
 }
 export interface RunPlan {
@@ -366,7 +372,7 @@ export interface RunPlan {
   baseURL: string;
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string; obeyRobots?: boolean };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; colorSchemes?: ColorScheme[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
@@ -464,6 +470,13 @@ export interface PageResult {
   /** The Lighthouse run of this route (`--lighthouse`), on the narrowest page entry for mobile and the widest for desktop. Advisory. */
   lighthouse?: LighthouseSummary;
   skipped?: 'time';
+  /**
+   * The page was sent on to another place of its origin, `to` (a route, masked); `kind: 'page'` only (D571). With `expected`
+   * the spec's `redirectsTo` named that place and nothing on it was checked; without, the checks ran where it landed.
+   */
+  redirect?: { to: string; expected: boolean };
+  /** The pass ran in dark mode (D572). Absent for a light one. */
+  colorScheme?: 'dark';
   /**
    * Pathnames (no query, masked by `maskPath`, sorted, distinct) this pass did not request because it carries
    * credentials and they are logout or delete paths. Absent when none.
@@ -628,6 +641,7 @@ export interface AskedSpec {
   run: 'yes' | 'not-chosen' | 'excluded';
   status: 'draft' | 'approved';
   viewports?: number[];
+  colorSchemes?: ColorScheme[];
   flows: AskedFlow[];
   invariants: string[];
   /** the `ignore` and `allow` entries of the spec's `checks` */
