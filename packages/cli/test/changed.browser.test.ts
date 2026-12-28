@@ -416,8 +416,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md).not.toContain('<script>');
     // inside <pre> the page-controlled text is escaped but verbatim (D164), so the URL stays copyable
     expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example # from: plan skeleton\n');
-    // everywhere else a URL is still defused
-    expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
+    // everywhere else a URL is still defused, but for the last line: it is the tool's own and links its guide and source
+    expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '').replace(/\n<sub>smokejumper .*<\/sub>\n$/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
     expect(report.summary.gating).toBe(0);
   });
