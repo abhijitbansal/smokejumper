@@ -1,4 +1,4 @@
-import { countPhrase, countRun, type Report } from '@smokejumper/core';
+import { countPhrase, countRun, darkWords, type Report } from '@smokejumper/core';
 import { anomalyCount, redirectsOf, redirectWords } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
@@ -75,7 +75,7 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);
     for (const f of gating.slice(0, 10)) {
-      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
+      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}${darkWords(f)}: ${plainLine(f.message)}`);
     }
     if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
     lines.push(...skippedStepLines(report).map((line) => `  ${line}`));

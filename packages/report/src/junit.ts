@@ -1,4 +1,4 @@
-import { fingerprint, LOST_SIGN_IN, ranChecks, redirectedAsExpected, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { darkWords, fingerprint, LOST_SIGN_IN, ranChecks, redirectedAsExpected, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
 
@@ -74,7 +74,7 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function failureText(f: Finding): string {
   const lines = [f.message, `check: ${f.source}, severity: ${f.severity}, finding: ${f.id}`, `route: ${f.route}`, `url: ${f.url}`];
-  lines.push(`viewports: ${f.viewports.join(', ')}`);
+  lines.push(`viewports: ${f.viewports.join(', ')}${darkWords(f)}`);
   if (f.selector !== undefined) lines.push(`selector: ${f.selector}`);
   if (f.request !== undefined) {
     const r = f.request;
@@ -187,7 +187,7 @@ function flowCaseOf(book: CaseBook, report: Report, finding: Finding): TestCase 
     if (f.route !== finding.route) continue;
     const indexes = new Set([...Array.from({ length: f.steps.length + 1 }, (_, i) => i), ...f.steps.map((s) => s.index)]);
     for (const i of indexes) {
-      if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`) === finding.fingerprint) {
+      if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`, finding.colorSchemes?.[0]) === finding.fingerprint) {
         return book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
       }
     }

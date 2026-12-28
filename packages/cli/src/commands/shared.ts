@@ -65,7 +65,7 @@ import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type ColorScheme, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -405,6 +405,9 @@ export function logResult(session: Session, report: Report, runDir: string): voi
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The `colorSchemes` of a target or a crawl, only when dark is asked: a run of light alone is planned as it always was. */
+export const darkAsked = (schemes: ColorScheme[]): { colorSchemes?: ColorScheme[] } => (schemes.includes('dark') ? { colorSchemes: schemes } : {});
 
 /** What the banner says of the run's size: the specs of a `run`, the page limit and screen sizes of a `crawl`. */
 export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly unknown[]; crawl?: { maxPages: number; viewports: readonly number[] } }): string {

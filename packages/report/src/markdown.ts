@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, darkWords, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -462,7 +462,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), messageCell(g.first.message), rowTarget(g)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), `${sizes(g.viewports)}${darkWords(g.first)}`, messageCell(g.first.message), rowTarget(g)]),
         maxRows,
       ),
     );
@@ -483,7 +483,7 @@ function addIncompleteBlocks(sections: Sections, report: Report): void {
   if (incompletePages.length === 0) return;
   const { blocks, maxRows } = sections;
   blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, p.incomplete.join(', ')]), maxRows));
+  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.colorScheme === undefined ? p.viewport : `${p.viewport} dark`, p.incomplete.join(', ')]), maxRows));
   addMore(sections, incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
 }
 

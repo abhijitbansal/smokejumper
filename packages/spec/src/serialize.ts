@@ -37,6 +37,7 @@ function orderedKeys(frontmatter: SpecFrontmatter): Record<(typeof SPEC_KEY_ORDE
     auth: frontmatter.auth,
     redirectsTo: frontmatter.redirectsTo,
     viewports: frontmatter.viewports,
+    colorSchemes: frontmatter.colorSchemes,
     sources: frontmatter.sources,
     flows: frontmatter.flows,
     invariants: frontmatter.invariants,

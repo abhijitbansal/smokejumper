@@ -46,7 +46,7 @@ export function limitsFor(limit: number): ScanLimits {
 }
 
 /** A page pass that was measured: one skipped, refused by the site (D451) or redirected as expected (D571) has no measure to list. */
-const checked = (p: PageRec): boolean => p.kind === 'page' && !p.skipped && !p.refused && !p.redirected;
+const checked = (p: PageRec): boolean => p.kind === 'page' && !p.skipped && !p.refused && !p.redirected && !p.beside;
 const isOf = (route: string, p: PageRec): boolean => p.route === route || p.path === route;
 const plain = (route: string, rec: RunRec): boolean => rec.pages.some((p) => checked(p) && isOf(route, p));
 

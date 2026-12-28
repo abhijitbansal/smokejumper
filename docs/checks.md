@@ -15,6 +15,14 @@ A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) 
 
 A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
 
+## Dark mode
+
+Pages are checked in light by default. With [`colorSchemes: [light, dark]`](config.md#colorschemes), or `colorSchemes` in a spec, each page is also loaded with the browser's `prefers-color-scheme` set to `dark`, at its narrowest and widest screen. Those passes run every check but `vitals` and `perf`, which measure time; `[dark]` alone runs everything, at every screen.
+
+A finding seen in both schemes is one finding, shown with what the light pass saw. A finding that only dark passes saw says `(dark only)`, carries `colorSchemes: ['dark']`, shows the dark pictures and has a fingerprint of its own: `sha256` of the check, the route, the target and `dark`. So a baseline or an ignore entry made from a light run is the same as before and does not cover it. A fault that light stops showing while dark still does therefore reads as one finding fixed and one new, dark only.
+
+**Not reached:** a site that switches its theme only by a class or by `localStorage`, without reading `prefers-color-scheme`, looks the same in both passes.
+
 ## Severity and gating
 
 | Check | Severity | Gates |

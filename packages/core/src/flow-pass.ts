@@ -42,6 +42,8 @@ export interface FlowPassInput {
   spec: Spec;
   baseURL: string;
   width: number;
+  /** The browser's `prefers-color-scheme` (D572). Absent: light. */
+  colorScheme?: 'dark';
   /** The run's screens, as `PagePassInput.screens`. */
   screens?: readonly Screen[];
   /** listener checks only: console, failed-requests, duplicate-requests */
@@ -183,6 +185,7 @@ async function openFlowPass(input: FlowPassInput): Promise<FlowPassEnv> {
     viewport: { width: viewport.width, height: viewport.height },
     isMobile: viewport.isMobile,
     hasTouch: viewport.isMobile,
+    ...(input.colorScheme ? { colorScheme: input.colorScheme } : {}),
     ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
     ...httpContextOptions(input.http),
   });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, redirectedAsExpected, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { besideLight, boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, redirectedAsExpected, wasRefused, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { cardCounts, levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -18,6 +18,8 @@ const COMMIT_SHOWN = 7;
 
 /** One finding of a run, reduced to what a comparison reads. Every text is redacted and cut. */
 export interface FindingRec {
+  /** seen by dark passes alone (D572) */
+  dark?: true;
   fingerprint: string;
   /** `groupKey`; the fingerprint for a report that has none (the finding is a problem of its own) */
   groupKey: string;
@@ -82,6 +84,10 @@ export interface FailedAt {
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
 export interface PageRec {
+  /** a dark pass (D572) */
+  dark?: true;
+  /** a dark pass beside a light one of the same page and width: checked, not measured */
+  beside?: true;
   route: string;
   path: string;
   viewport: number;
@@ -378,6 +384,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     paths,
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,
+    ...(f.colorSchemes === undefined ? {} : { dark: true as const }),
     severity: f.severity,
     status: f.status,
     gating: f.gating,
@@ -397,8 +404,10 @@ const metric = (page: PageResult, key: string): number | null => {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 };
 
-function pageRec(page: PageResult): PageRec {
+function pageRec(page: PageResult, beside: ReadonlySet<PageResult>): PageRec {
   return {
+    ...(page.colorScheme === undefined ? {} : { dark: true as const }),
+    ...(beside.has(page) ? { beside: true as const } : {}),
     route: safe(page.route),
     path: safe(pathOf(page.url, page.route)),
     viewport: page.viewport,
@@ -414,6 +423,11 @@ function pageRec(page: PageResult): PageRec {
     inpMs: metric(page, 'inpMs'),
     requestLog: page.requestLog === undefined ? null : page.requestLog,
   };
+}
+
+function pageRecs(pages: readonly PageResult[]): PageRec[] {
+  const beside = besideLight(pages);
+  return pages.map((page) => pageRec(page, beside));
 }
 
 const STEP_RAN = new Set(['passed', 'healed']);
@@ -501,7 +515,7 @@ export function recordOf(report: Report): RunRec {
     recorded,
     crawl: run.mode === 'crawl',
     looked,
-    pages: report.pages.map(pageRec),
+    pages: pageRecs(report.pages),
     flows: report.flows.map(flowRec),
     findings,
     pageCount: report.summary.pages,

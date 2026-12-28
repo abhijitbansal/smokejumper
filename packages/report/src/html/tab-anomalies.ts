@@ -4,7 +4,7 @@
  * AI item (`data-ai-item`) with its own words for importance and confidence, never a level chip (Fable F27); a flagged item of
  * the scan is not an AI item.
  */
-import { ranChecks, redirectedAsExpected, type AnalysisItem, type Report } from '@smokejumper/core';
+import { measuredPasses, ranChecks, redirectedAsExpected, type AnalysisItem, type Report } from '@smokejumper/core';
 import { analysisState, type AnalysisState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
@@ -94,7 +94,7 @@ function whyNotScanned({ report, extras }: PageCtx): string {
 /** Whether no screen width has the page visits that a comparison of pages needs. */
 function tooFewPages(report: Report): boolean {
   const visits = new Map<number, number>();
-  for (const page of report.pages) {
+  for (const page of measuredPasses(report.pages)) {
     if (page.kind !== 'page' || page.skipped !== undefined || page.requestLog === undefined) continue;
     visits.set(page.viewport, (visits.get(page.viewport) ?? 0) + 1);
   }

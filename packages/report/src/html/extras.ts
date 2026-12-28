@@ -256,7 +256,7 @@ export interface SpecDiff {
  */
 export type LostReason =
   | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
-  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'not-compared';
+  | 'exclude' | 'page' | 'width' | 'scheme' | 'check' | 'rule' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'not-compared';
 
 /** A failed earlier run that says what the chosen comparison does not: the line is `Run <ref> <what>.` (D423). */
 export interface FailedRun {

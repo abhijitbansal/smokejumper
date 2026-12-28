@@ -1,4 +1,5 @@
 import { hasListedQuery, resolveSpecUrl, redirectTargetFor, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { passKey, screenPasses } from './color-scheme';
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
@@ -487,14 +488,13 @@ function roundJobs(c: Crawler, frontier: string[], round: number, widest: number
     const own = routeOfUrl(new URL(url));
     const spec = specForRoute(s.plan.specs, own);
     const route = spec ? spec.frontmatter.route : own;
-    return crawl.viewports.map((width): Job => ({
+    return screenPasses(crawl.viewports, crawl.colorSchemes).map((pass): Job => ({
       route,
       url,
-      width,
+      ...pass,
       ...(spec ? { spec } : {}),
-      discover: width === widest,
-      widest: width === widest,
-      key: keyFor(s, route, url, width),
+      discover: pass.width === widest && !pass.beside,
+      key: passKey(keyFor(s, route, url, pass.width), pass),
     }));
   });
   // the first page job scheduled: the start URL at its first width

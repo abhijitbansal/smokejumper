@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import type { PerfBudgets } from './perf';
 
 export type SpecStatus = 'draft' | 'approved';
@@ -63,6 +64,7 @@ export interface SpecFrontmatter {
   /** Where this route is expected to send the visitor (D571): a path, a route pattern, or one of these per sign-in (`none`: signed out). */
   redirectsTo?: RedirectsTo;
   viewports?: number[];
+  colorSchemes?: ColorScheme[];
   sources: string[];
   flows: Flow[];
   invariants: string[];
@@ -109,6 +111,7 @@ export const SPEC_KEY_ORDER = [
   'auth',
   'redirectsTo',
   'viewports',
+  'colorSchemes',
   'sources',
   'flows',
   'invariants',
@@ -225,6 +228,7 @@ export const FrontmatterSchema = z.object({
   auth: z.string().min(1).optional(),
   redirectsTo: RedirectsToSchema.optional(),
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).optional(),
+  colorSchemes: colorSchemesSchema.optional(),
   sources: z.array(z.string().min(1)).default([]),
   flows: z.array(FlowSchema).default([]),
   invariants: z.array(z.string().min(1)).default([]),

@@ -132,7 +132,7 @@ auth:
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, colorSchemes, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
 error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.yaml: missing required config key "baseURL"
@@ -163,6 +163,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | (number, name or screen)[] | `['phone', 'tablet', 'windows-16', 'macbook-16']` | `run`, `crawl`, `baseline` |
+| `colorSchemes` | `('light' \| 'dark')[]` | `['light']` | `run`, `crawl`, `baseline`: check in dark mode too (see [`colorSchemes`](#colorschemes)) |
 | `exclude` | string[] | `[]` | `run`, `crawl`, `baseline`, `plan`, `impact`, `routes`: pages to leave out (see [`exclude`](#exclude)) |
 | `ignore` | `{ check, rule?, route?, match?, reason }[]` | `[]` | `run`, `crawl`, `baseline`: findings that are reported but never fail a run (see [`ignore`](#ignore)) |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
@@ -258,6 +259,20 @@ These are the sizes of the whole screen, not of a browser window with its toolba
 - Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
 - **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two different entries of one width are refused (the same width or name written twice counts once). A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
 - Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
+
+### `colorSchemes`
+
+The colour schemes every page is checked in: `[light]` (the default), `[dark]` or `[light, dark]`, each at most once. A spec may write its own [`colorSchemes`](specs.md#colorschemes); a crawl uses the config's.
+
+```yaml
+colorSchemes: [light, dark]
+```
+
+- A dark pass loads the page with the browser's `prefers-color-scheme` set to `dark`. **A site that switches its theme only by a class or by `localStorage`, without reading that preference, is not reached:** it shows its light theme again.
+- With `dark` beside `light`, the dark passes run at the narrowest and the widest screen of a page only, so a page with four screens gets two passes more. They run every check but those that measure time (`vitals`, `perf` and its budgets). Flows run in light.
+- With `[dark]` alone, every screen is checked in dark, measured and with flows, as light is by default.
+- A fault seen in both schemes is one finding. One that only dark passes saw says `(dark only)`, lists `colorSchemes: ['dark']` in `report.json` and has a fingerprint of its own, so it needs its own baseline entry. Baselines of light runs stay as they are.
+- `compare` reads a scheme that a run did not check as not looked at, so turning `dark` off never reads as fixing its findings.
 
 ### `exclude`
 
@@ -574,6 +589,7 @@ baseURL: ${PREVIEW_URL:-http://localhost:3000}
 framework: nextjs-app
 specsDir: smokejumper/specs
 viewports: [phone, tablet, windows-16, macbook-16]
+colorSchemes: [light]
 exclude: []
 ignore: []
 auth:

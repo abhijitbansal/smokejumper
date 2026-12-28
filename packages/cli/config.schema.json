@@ -109,6 +109,29 @@
       },
       "description": "The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio."
     },
+    "colorSchemes": {
+      "default": [
+        "light"
+      ],
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
+          {
+            "type": "string",
+            "pattern": "\\$\\{"
+          }
+        ]
+      },
+      "description": "The schemes every page is checked in: light, dark or both. Beside light, dark runs at the end screens only."
+    },
     "exclude": {
       "default": [],
       "type": "array",

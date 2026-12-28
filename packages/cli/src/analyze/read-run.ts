@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { redirectedAsExpected, routeSlug, wasRefused, type PageResult, type Report } from '@smokejumper/core';
+import { measuredPasses, redirectedAsExpected, routeSlug, wasRefused, type PageResult, type Report } from '@smokejumper/core';
 import { checkNamedPath, checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun, UNUSABLE_NAME } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
@@ -208,7 +208,7 @@ export async function readRunPages(
     warnings: [],
     pageStats: { problemCalls: options.problemCalls },
   };
-  for (const page of report.pages) {
+  for (const page of measuredPasses(report.pages)) {
     if (page.kind !== 'page') continue;
     const id = options.only === undefined ? null : passId(page);
     if (id !== null && !options.only?.has(id)) continue;

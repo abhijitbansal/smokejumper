@@ -363,6 +363,7 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   exclude: 'its page was left out',
   page: 'its page was not checked',
   width: 'its screen size was not used',
+  scheme: 'its colour scheme was not checked',
   check: 'its check did not run',
   rule: 'its rule was off',
   flow: 'its flow did not get as far',

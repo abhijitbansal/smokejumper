@@ -5,7 +5,7 @@
  * (the script opens it with the toggle); the controls, the Copy buttons and the data are inert text then (`hidden`
  * controls and buttons, a JSON block). A finding is listed once.
  */
-import type { Finding, Severity } from '@smokejumper/core';
+import { darkWords, type Finding, type Severity } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import type { FindingGroup } from '../groups';
@@ -114,7 +114,7 @@ export function urlList(urls: readonly string[]): string {
 
 /** The routes of a group, each with its widths and the id of its finding. */
 function routeList(g: FindingGroup): string {
-  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`);
+  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px${e(darkWords(m))}, id <code>${e(m.id)}</code></span></li>`);
   return `<ul>${items.join('')}</ul>`;
 }
 

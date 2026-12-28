@@ -22,7 +22,7 @@ import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { redirectsAuthProblem } from './redirects-auth';
 import { runNameFrom } from './run-name';
-import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
+import { darkAsked, executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 
 export interface RunOptions extends GlobalOptions {
@@ -303,6 +303,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     spec,
     url: spec.frontmatter.url ?? spec.frontmatter.route,
     viewports: spec.frontmatter.viewports ?? config.screens.map((s) => s.width),
+    ...darkAsked(spec.frontmatter.colorSchemes ?? config.colorSchemes),
     flowViewport: null,
   }));
   return {

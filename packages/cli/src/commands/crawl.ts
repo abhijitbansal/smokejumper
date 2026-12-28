@@ -13,7 +13,7 @@ import { redirectsAuthProblem } from './redirects-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { addConfigSecrets, withSession, type Session } from '../session';
 import { runNameFrom, runUser } from './run-name';
-import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
+import { darkAsked, executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
   maxPages?: string;
@@ -190,6 +190,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
       excludes: [...config.crawl.exclude, ...(exclusion?.globs ?? [])],
       viewports: (screens ?? config.screens).map((s) => s.width),
+      ...darkAsked(config.colorSchemes),
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
       ...(obeysRobots(config, options, found !== null && !foreign) ? { obeyRobots: true } : {}),
     },

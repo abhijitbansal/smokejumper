@@ -1,4 +1,5 @@
 export * from './schema';
+export * from './color-schemes';
 export * from './errors';
 export { parseSpec } from './parse';
 export { appendSpecEntries, changedYamlSpecIds, parseSpecsYaml, SPEC_ID_PATTERN } from './yaml-specs';

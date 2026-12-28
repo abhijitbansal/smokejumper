@@ -13,6 +13,7 @@ import { isExcludeGlob } from './patterns';
 import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
+import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
@@ -94,6 +95,8 @@ export interface ResolvedConfig {
   isSpecsDirFromEnv?: boolean;
   /** as the config writes them; `screens` is what they mean */
   viewports: ViewportEntry[];
+  /** the colour schemes every page is checked in; a spec may write its own (D572) */
+  colorSchemes: ColorScheme[];
   /** the screens of `viewports`, in its order: one for a width */
   screens: Screen[];
   exclude: string[];
@@ -139,6 +142,7 @@ export const TOP_KEYS = [
   'framework',
   'specsDir',
   'viewports',
+  'colorSchemes',
   'exclude',
   'ignore',
   'auth',
@@ -392,6 +396,7 @@ export const ConfigSchema = z.object({
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
   specsDir: pathText.default('smokejumper/specs'),
   viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
+  colorSchemes: colorSchemesSchema.default(['light']),
   exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
   auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
