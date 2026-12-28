@@ -384,6 +384,8 @@ export interface RunPlan {
   security?: SecurityContext;
   /** Config `checks.a11y`. Absent means accessibility findings do not gate. */
   a11y?: A11yContext;
+  /** The checks the config switches off, which `deps.checks` does not hold: the run only names them (`run.looked.off`). */
+  checksOff?: CheckId[];
 }
 /**
  * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
@@ -585,6 +587,8 @@ export interface RunGit {
 export interface RunLooked {
   checks: string[];
   rulesOff: string[];
+  /** The ids of the checks that `checks.<id>.enabled: false` switched off, sorted (D580). Absent when none. */
+  off?: string[];
 }
 
 /**

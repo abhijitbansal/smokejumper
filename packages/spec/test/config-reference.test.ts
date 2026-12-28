@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG_REFERENCE, configLeafPaths, NESTED_KEYS, resolveConfig, SECURITY_RULES } from '../src/index';
+import { CONFIG_CHECK_IDS, CONFIG_REFERENCE, configLeafPaths, NESTED_KEYS, resolveConfig, SECURITY_RULES } from '../src/index';
 
 const resolved = resolveConfig({ baseURL: 'http://x' }, '/r', null) as unknown as Record<string, unknown>;
 
@@ -31,12 +31,13 @@ describe('CONFIG_REFERENCE covers the accepted keys', () => {
     expect(paths).not.toContain('checks.security.rules');
     expect(paths).toContain('checks.a11y.gate');
     expect(paths).not.toContain('checks.a11y');
+    for (const id of CONFIG_CHECK_IDS) expect(paths).toContain(`checks.${id}.enabled`);
     expect(paths).not.toContain('http.credentials.password');
     expect(new Set(paths).size).toBe(paths.length);
   });
 
   it('has a row for every value of the resolved default config, so a key that resolveConfig adds cannot go without one', () => {
-    const sections = new Set([...Object.keys(NESTED_KEYS), 'checks.a11y', 'checks.security', 'checks.security.rules']);
+    const sections = new Set([...Object.keys(NESTED_KEYS), ...CONFIG_CHECK_IDS.map((id) => `checks.${id}`), 'checks.security.rules']);
     const leaves: string[] = [];
     const walk = (value: unknown, path: string): void => {
       const isSection = path === '' || sections.has(path);
@@ -151,6 +152,7 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
     ['impact.global', 'value', 'none'],
     ['checks.a11y.gate', 'value', 'same'],
     ['checks.security.enabled', 'value', 'same'],
+    ['checks.overflow.enabled', 'value', 'same'],
     ['checks.security.rules.open-cors', 'value', 'same'],
     ['perf.largeJsKb', 'value', 'same'],
     ['perf.longRequests', 'value', 'count'],

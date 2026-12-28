@@ -689,7 +689,7 @@ export const COPY = {
     label: {
       started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Command', widths: 'Screen sizes', signIn: 'Sign-in',
       commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
-      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed',
+      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed', checksOff: 'Checks switched off',
     },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),

@@ -536,14 +536,103 @@
       "default": {},
       "type": "object",
       "properties": {
+        "overflow": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the overflow check: a page that scrolls sideways, and clipped text."
+            }
+          },
+          "additionalProperties": false
+        },
+        "duplicate-requests": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the duplicate-requests check: the same request sent twice."
+            }
+          },
+          "additionalProperties": false
+        },
+        "console": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the console check: console errors and uncaught exceptions."
+            }
+          },
+          "additionalProperties": false
+        },
+        "failed-requests": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the failed-requests check: error statuses and network failures."
+            }
+          },
+          "additionalProperties": false
+        },
         "a11y": {
           "default": {},
           "type": "object",
           "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the accessibility check (axe)."
+            },
             "gate": {
               "default": false,
               "type": "boolean",
               "description": "A critical or serious accessibility violation fails the run."
+            }
+          },
+          "additionalProperties": false
+        },
+        "broken-links": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the broken-links check: a link of a page that answers an error."
+            }
+          },
+          "additionalProperties": false
+        },
+        "vitals": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Record the web vitals of each page."
+            }
+          },
+          "additionalProperties": false
+        },
+        "perf": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the perf check: speed tips, slow loads and requests, and the budgets of a spec."
             }
           },
           "additionalProperties": false
@@ -598,6 +687,18 @@
                 }
               },
               "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "layout": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the layout check: covered, spilling and empty content."
             }
           },
           "additionalProperties": false

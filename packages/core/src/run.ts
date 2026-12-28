@@ -198,7 +198,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string, brokeOf
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),
     ...(s.site ? { site: s.site } : {}),
-    looked: judged.looked,
+    looked: plan.checksOff?.length ? { ...judged.looked, off: [...plan.checksOff] } : judged.looked,
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted: s.budgetExhausted,
