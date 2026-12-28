@@ -217,9 +217,21 @@ function isSignInCookie({ name, tokenLike }: CookieFacts): boolean {
 /** Set by a load balancer or a CDN in front of the app, which cannot change their flags. */
 const INFRASTRUCTURE_COOKIE = /^(?:AWSALB(?:TG)?(?:CORS)?|AWSALBAPP-\d+|AWSELB(?:CORS)?|ARRAffinity(?:SameSite)?|ApplicationGatewayAffinity(?:CORS)?|GCLB|__cf_bm|_cfuvid|cf_clearance)$/;
 
-/** Whether the cookie a response sets says that someone is, or can be, signed in here. */
-export function isSignInSet(cookie: CookieFacts): boolean {
-  return !cookie.deletes && !INFRASTRUCTURE_COOKIE.test(cookie.name) && isSignInCookie(cookie);
+/** Set by a bot wall or a load balancer on any visitor, so it says nothing of an account. */
+const VISITOR_COOKIE = /^(?:ak_bmsc|bm_sv|bm_sz|__cflb|__cfruid|BIGipServer.*|SERVERID)$/;
+/** What a visitor prefers or has agreed to, by the words of its name: it signs nobody in, whatever it holds. */
+const PREFERENCE_WORDS = new Set(['theme', 'consent', 'gdpr', 'ccpa', 'lang', 'language', 'locale', 'i18n', 'currency', 'timezone', 'tz']);
+
+const isPreference = (name: string): boolean => /consent/i.test(name) || name.split(WORD_BREAK).some((word) => PREFERENCE_WORDS.has(word.toLowerCase()));
+
+/**
+ * Whether a cookie the site sets makes its headers worth having: a sign-in cookie, one that no script can read, a CSRF
+ * cookie (the site takes writes) or one named for a session. A preference, a consent and a visitor cookie do not.
+ */
+export function protectsHeaders(cookie: CookieFacts): boolean {
+  const { name } = cookie;
+  if (cookie.deletes || INFRASTRUCTURE_COOKIE.test(name) || VISITOR_COOKIE.test(name) || isPreference(name)) return false;
+  return cookie.httpOnly || CSRF_NAME.test(name) || name.split(WORD_BREAK).includes('sess') || isSignInCookie(cookie);
 }
 
 const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;

@@ -94,6 +94,9 @@ const routes: Record<string, RouteHandler> = {
   '/clean-mixed-upgraded-meta': served('clean-mixed-upgraded.html', HSTS),
   '/clean-mixed-upgraded-header': served('trigger-mixed-content.html', { ...HSTS, 'content-security-policy': "frame-ancestors 'none'; upgrade-insecure-requests" }),
   '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': ['theme=dark; Path=/https-plain-cookie', 'remember_me=1; Path=/https-plain-cookie'] }),
+  '/newsletter': html('<form method="post" action="/subscribe"><input type="email" name="email" aria-label="Email"><button>Subscribe</button></form>'),
+  '/lone-text': html('<input aria-label="Note"><textarea aria-label="Scratch"></textarea>'),
+  '/contact': html('<form><input name="who" aria-label="Who"><input type="email" aria-label="Email"><button type="button">Send</button></form>'),
   '/number-field': html('<input type="number" name="otp" aria-label="Code">'),
   '/date-field': html('<input type="date" name="dob" aria-label="Born">'),
   '/list-to-pick-from': html('<select name="country" aria-label="Country"><option>One</option></select>'),
@@ -316,6 +319,9 @@ describe('security: what a page shows of something to protect', () => {
 
   it.each<[string, string[] | undefined]>([
     ['/number-field', undefined],
+    ['/newsletter', clear],
+    ['/lone-text', clear],
+    ['/contact', undefined],
     ['/date-field', undefined],
     ['/list-to-pick-from', clear],
     ['/edited-in-place', clear],

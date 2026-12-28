@@ -17,9 +17,9 @@ import {
   disclosedHeaders,
   documentFacts,
   hasDirective,
-  isSignInSet,
   MAX_SHOWN_PATH_CHARS,
   parseSetCookie,
+  protectsHeaders,
   SAME_ORIGIN,
   type CookieFacts,
   type CorsFacts,
@@ -39,9 +39,9 @@ import {
 import { isDomRead, MAX_DOM_URL_CHARS, MAX_DOM_URLS, readSecurityDom, SECURITY_DOM_HELPERS, type SecurityDomRead } from './security-dom';
 import { shortenOpaque } from './url-credentials';
 
-/** A page of the run takes something from its visitor that is worth protecting: without one, no header is judged. */
+/** Said by a page that shows nothing the response headers would protect: a run of such pages judges no header. */
 const CLEAR_OF_SECRETS = 'nothing-to-protect';
-const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in';
+const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a field for personal or payment data, a form that posts more than a search or a newsletter sign-up, or a session or sign-in cookie, outside frames, or the address of a sign-in';
 /** A document answering 400 or more was not the page asked for. These two are how some apps answer their own routes. */
 const ANSWERS_ITS_ROUTE = new Set([404, 410]);
 
@@ -230,8 +230,8 @@ class SecuritySession implements CheckSession {
     try {
       const held = await page.context().cookies(this.pageUrl);
       return held.some((cookie) => {
-        const facts = cookie.httpOnly ? parseSetCookie(`${cookie.name}=${cookie.value}`) : null;
-        return facts !== null && isSignInSet(facts);
+        const facts = cookie.httpOnly ? parseSetCookie(`${cookie.name}=${cookie.value}; HttpOnly`) : null;
+        return facts !== null && protectsHeaders(facts);
       });
     } catch {
       return true; // the context is gone: it cannot tell
@@ -337,13 +337,13 @@ class SecuritySession implements CheckSession {
   }
 
   /**
-   * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no field or form
-   * that takes something, no sign-in cookie of its origin, and no address of a sign-in, whose page may hold links to
+   * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no password,
+   * personal or payment field and no form that sends, no session or sign-in cookie of its origin, and no address of a sign-in, whose page may hold links to
    * identity providers only. What could not be read says nothing, and neither does an error page: see `runRules`.
    */
   runFacts(): string[] {
     if (this.documentStatus >= 400 && !ANSWERS_ITS_ROUTE.has(this.documentStatus)) return [];
-    const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(isSignInSet));
+    const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(protectsHeaders));
     const loginPaths = this.ctx.loginPaths ?? DEFAULT_LOGIN_PATHS;
     // asked last: the page that was read has an address, one that was not may have none
     return clear && ![this.ctx.url, this.pageUrl].some((address) => isSignInAddress(address, loginPaths)) ? [CLEAR_OF_SECRETS] : [];
