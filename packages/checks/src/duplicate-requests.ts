@@ -77,26 +77,44 @@ function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
   });
 }
 
-/** How many calls, and which share of all of them, must be on time before the others may be late. */
+/** How many calls must be on time before the others may be late; always more than half of them. */
 const MIN_ON_TIME = 4;
-const ON_TIME_SHARE = 0.6;
+/** How far from its turn a call on time may be, as a share of the interval. */
+const ON_TIME = 0.1;
+/** How early a call may be, as a share of the interval: a timer never fires early, but the call taken as on time may itself be a little late. */
+const EARLY = 0.05;
+/** Of how many calls at the start and at the end of the log each pair is asked for the interval. */
+const PAIRED_CALLS = 6;
 
 /**
- * Whether the calls stand on one schedule with exactly one for each turn, most of them on time and the rest late (D547). A page
- * that is busy sends a poll late and the next one on time again, so the two gaps around it are uneven and even close together. A
- * second call of the same turn is a duplicate, however regular the others are.
+ * The intervals the calls may stand on: what each pair of calls gives when every turn between them has one call. The median gap
+ * is not among them for certain: late calls move it off the interval (322 ms for a poll of 300 ms, measured).
+ */
+function possibleIntervals(times: readonly number[]): number[] {
+  const last = times.length - 1;
+  const asked = times.map((_, i) => i).filter((i) => i < PAIRED_CALLS || i > last - PAIRED_CALLS);
+  const intervals = asked.flatMap((from) => asked.filter((to) => to > from).map((to) => ((times[to] as number) - (times[from] as number)) / (to - from)));
+  return [...new Set(intervals)].filter((interval) => interval >= 200);
+}
+
+/**
+ * Whether the calls stand on one schedule with exactly one for each turn, more than half of them on time and the rest late (D547,
+ * D552). A page that is busy sends a poll late and the next one on time again, so the two gaps around it are uneven and even close
+ * together. A timer never fires early, and a second call of one turn makes the calls after it early, however regular they are.
  */
 function isOnSchedule(entries: readonly DuplicateLogEntry[]): boolean {
   if (entries.length <= MIN_ON_TIME) return false;
-  const interval = median(entries.slice(1).map((e, i) => e.t - (entries[i] as DuplicateLogEntry).t));
-  if (interval < 200) return false;
-  // any of the first calls may be the late one, so each is tried as the one that is on time
-  return entries.slice(0, 5).some((anchor, at) => {
-    const late = entries.map((e, i) => (e.t - anchor.t) / interval - (i - at));
-    const onTime = entries.filter((e, i) => e.heardOnly !== true && Math.abs(late[i] as number) <= 0.1).length;
+  const enough = Math.max(MIN_ON_TIME, Math.floor(entries.length / 2) + 1);
+  const holds = (interval: number, start: number): boolean => {
+    const late = entries.map((e, i) => (e.t - start) / interval - i);
     // the first call is not excused: a page that asks twice as it opens, and polls from then on, looks the same
-    return late.every((share, i) => share >= -0.2 && share < (i === 0 ? 0.2 : 0.9)) && onTime >= Math.max(MIN_ON_TIME, entries.length * ON_TIME_SHARE);
-  });
+    if (!late.every((share, i) => share >= -EARLY && share < (i === 0 ? 0.2 : 0.9))) return false;
+    return entries.filter((e, i) => e.heardOnly !== true && Math.abs(late[i] as number) <= ON_TIME).length >= enough;
+  };
+  // any of the first calls may be a late one, so each is tried as the one that is on time
+  return possibleIntervals(entries.map((e) => e.t)).some((interval) =>
+    entries.slice(0, PAIRED_CALLS).some((anchor, at) => holds(interval, anchor.t - at * interval)),
+  );
 }
 
 /**
