@@ -16,10 +16,17 @@ export const REFUSAL_LIMIT = 3;
 /** How the run's warning about refusals begins: the CLI finds the reason of an incomplete run by it. */
 export const REFUSAL_PREFIX = 'the site refused ';
 
-/** Whether the document of a page pass is a refusal. A password in its address or in the run's is access, as `http` is (D455). */
-export function isRefusal(input: Pick<PagePassInput, 'crawl' | 'storageState' | 'http' | 'baseURL'> & { url?: string }, status: number | null): boolean {
+type Visit = Pick<PagePassInput, 'crawl' | 'storageState' | 'http' | 'baseURL'> & { url?: string };
+
+/** Whether a page pass is a crawl's visit with no access at all. A password in its address or in the run's is access, as `http` is (D455). */
+export function isAnonymousCrawl(input: Visit): boolean {
   const open = input.storageState === undefined && !hasHttpAccess(input.http) && !addressHasUserInfo(input.url) && !addressHasUserInfo(input.baseURL);
-  return input.crawl === true && open && status !== null && REFUSAL_STATUSES.has(status);
+  return input.crawl === true && open;
+}
+
+/** Whether the document of a page pass is a refusal. A 405 is one only on further evidence (`turned-away.ts`). */
+export function isRefusal(input: Visit, status: number | null): boolean {
+  return isAnonymousCrawl(input) && status !== null && REFUSAL_STATUSES.has(status);
 }
 
 /** What a run knows of the refusals it got. */

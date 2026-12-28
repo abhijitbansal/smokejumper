@@ -7,7 +7,7 @@ import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
 import { REFUSED } from './pass-warnings';
-import { isRefusal } from './refusal';
+import { isAnonymousCrawl, isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landedNote, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
@@ -76,6 +76,8 @@ export interface PagePassInput {
    * path of the origin a `redirected-elsewhere` finding. Absent means a saved sign-in (`storageState`) decides.
    */
   signedInBySpec?: boolean;
+  /** Whether a 405 at `url` is the site turning the crawl away and not a fault of the page (D570). Absent: it never is. */
+  turnedAway?: (url: string) => Promise<boolean>;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
@@ -225,13 +227,21 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
   if (note !== undefined) warnings.push(note);
 }
 
+/** A 405 that the site answers to an automated visit only (D570). It is said on the page, because nothing else of it is kept. */
+async function turnedAway(st: PagePassState): Promise<boolean> {
+  const { input } = st;
+  if (st.status !== 405 || !isAnonymousCrawl(input) || (await input.turnedAway?.(st.page.url())) !== true) return false;
+  st.warnings.push('not checked: the site turned this automated visit away (status 405)');
+  return true;
+}
+
 /**
  * The result of a document that the site refused (D451). Its body is not the site's page: no check runs on it, and it
  * gives no finding, link, picture or metric. A refusal that sent the pass elsewhere stays the landing finding it is.
  */
-function refusedResult(st: PagePassState): PagePassResult | undefined {
+async function refusedResult(st: PagePassState): Promise<PagePassResult | undefined> {
   const { input } = st;
-  if (!st.navigated || !isRefusal(input, st.status) || classify(st) !== null) return undefined;
+  if (!st.navigated || classify(st) !== null || !(isRefusal(input, st.status) || (await turnedAway(st)))) return undefined;
   const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {}, incomplete: [REFUSED] };
   return { page, findings: [], links: [], linksUnread: true, warnings: st.warnings };
 }
@@ -440,7 +450,7 @@ function movedToLeftOut(st: PagePassState): string | undefined {
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { input } = st;
   await navigate(st);
-  const refusal = refusedResult(st);
+  const refusal = await refusedResult(st);
   if (refusal !== undefined) return refusal;
   await settleOnLanding(st);
   const movedTo = movedToLeftOut(st);

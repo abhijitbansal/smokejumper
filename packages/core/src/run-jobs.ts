@@ -7,6 +7,7 @@ import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
 import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
+import { turnedAway } from './turned-away';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { addressWithPassword, httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -77,6 +78,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
     ...(s.movedFrom.size > 0 ? { linkOrigins: [...s.movedFrom] } : {}),
     crawl: plan.mode === 'crawl',
+    turnedAway: (url) => turnedAway(s, url),
     // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
     ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
     fullPage: plan.capture?.fullPage === true,

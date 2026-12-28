@@ -184,7 +184,7 @@ Limits: an element inside a shadow root can only be suppressed by a bare rule id
 
 ## broken-links
 
-Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. One finding per link path and query, with the first matching anchor as its element.
+Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. A 429 means the site asks for fewer requests, so the link is listed as `not checked`, with severity `low`, and never gates. One finding per link path and query, with the first matching anchor as its element.
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 

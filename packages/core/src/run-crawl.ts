@@ -267,6 +267,8 @@ function startAnswer(res: LinkStatus, html: boolean): string {
  * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
  */
 function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  // a site that asked for fewer requests gets none that can be left out (D570)
+  if (res.status === 429) c.s.rateLimited = true;
   if (refusesSignIn(c, a, res)) return false;
   const html = isHtml(res);
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
