@@ -153,9 +153,25 @@ type Gone = ReadonlyArray<{ route: string; title: string }>;
 
 const isGoneEntry = (known: StoredReviewKnown, entry: Gone[number]): boolean => names(entry.route, known.route) && names(entry.title, known.title);
 
+/** The known finding an answer means by its route and title. */
+export const knownNamed = (entry: Gone[number], known: readonly StoredReviewKnown[]): StoredReviewKnown | undefined => known.find((k) => isGoneEntry(k, entry));
+
+/** How many known findings an error names, those of the page in question first. */
+const MAX_KNOWN_NAMED = 5;
+
+/** Why `entry` names no known finding, with what the pack does list; `or` is what to do when it is none of them. */
+export function unknownKnown(entry: Gone[number], known: readonly StoredReviewKnown[], or: string): string {
+  const what = `the pack lists no known finding "${entry.title}" on ${entry.route}`;
+  if (known.length === 0) return `${what}; it lists none at all: ${or}`;
+  const near = [...known.filter((k) => names(entry.route, k.route)), ...known.filter((k) => !names(entry.route, k.route))];
+  const more = near.length - MAX_KNOWN_NAMED;
+  const listed = near.slice(0, MAX_KNOWN_NAMED).map((k) => `"${k.title}" on ${k.route}`).join(', ');
+  return `${what}; write the route and the title as the pack prints them (it lists ${listed}${more > 0 ? `, and ${more} more` : ''}), or ${or}`;
+}
+
 /** One error for each `gone` entry of an answer that names no finding the pack lists as known. */
 export function unknownGone(gone: Gone | undefined, known: readonly StoredReviewKnown[]): string[] {
-  return (gone ?? []).flatMap((entry, i) => (known.some((k) => isGoneEntry(k, entry)) ? [] : [`gone[${i}]: the pack lists no known finding "${entry.title}" on ${entry.route}`]));
+  return (gone ?? []).flatMap((entry, i) => (knownNamed(entry, known) !== undefined ? [] : [`gone[${i}]: ${unknownKnown(entry, known, 'leave the entry out')}`]));
 }
 
 /** `known` with those the answer calls gone marked so: they are not "not checked", the reviewer says what became of them. */

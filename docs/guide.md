@@ -241,6 +241,17 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - Small findings stay in. `leaveOut` of an answer needs a `kind`: the finding is wrong, or it repeats another.
 - A summary that names a page that is not there is refused, and a failing problem it does not mention is listed beside it.
 
+**New in 0.8.0.**
+
+- A code finding that several routes have stands once in the pack, with its routes.
+- `--check` pairs two findings only where one fix would settle both, and names the findings without a box in one line.
+- `same` keeps what each finding adds, in a short form when the whole does not fit, and says which it shortened.
+- `leaveOut` can say that a finding repeats one of an earlier run.
+- A picture job gives full paths, and the whole page first where one picture of it can be read.
+- A usability idea is dropped as a repeat only when it asks for what a finding asks for.
+- `plan --pack` shows each page at the widest and the narrowest width of your config, the widths a run uses.
+- `analyze` flags only what costs time or data, never a page that is lighter than the others, and leaves the set-up of a connection out of a call's time.
+
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 
 ## 10. The terminal and the run log
@@ -249,7 +260,7 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
-**New in 0.4.0.** A command ends with up to three suggestions for what to do next, most with a command to paste: inside the closing box on a terminal, as `next:` lines otherwise. They go to stderr, never appear with `--json`, `--quiet` or in CI, and are for a person: an agent follows the steps of the skill.
+**New in 0.4.0.** A command ends with a suggestion for what to do next (one since 0.8.0, up to three before), most with a command to paste as it stands: inside the closing box on a terminal, as a `next:` line otherwise. It goes to stderr, never appears with `--json`, `--quiet` or in CI, and is for a person: an agent follows the steps of the skill.
 
 Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
 

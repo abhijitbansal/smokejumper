@@ -110,14 +110,12 @@ type Baselined = OutcomeOf<'baseline'>;
 
 export const BASELINE_RULES: readonly Rule<'baseline'>[] = [
   {
-    id: 'baseline-commit',
-    when: (o: Baselined) => o.code === 0 && (o.entries ?? 0) > 0,
-    reason: (o: Baselined) => `${plural(o.entries ?? 0, 'finding is', 'findings are')} out of the gate now; commit the baseline file`,
-  },
-  {
     id: 'baseline-check',
     when: (o: Baselined) => o.code === 0 && o.entries !== null,
-    reason: () => 'check that only new findings fail now',
+    reason: (o: Baselined) => {
+      const entries = o.entries ?? 0;
+      return entries === 0 ? 'check that only new findings fail now' : `${plural(entries, 'finding is', 'findings are')} out of the gate now; commit the baseline file, then check that only new findings fail`;
+    },
     // a crawl of another address reads the baseline only with `--project`, which the person gave to `baseline` and so is repeated here
     command: (o: Baselined) => (o.via === 'crawl' ? words('crawl', ext(o.url ?? '', 'url'), ...(o.crawledOrigin === null ? [] : ['--project'])) : words('run')),
   },

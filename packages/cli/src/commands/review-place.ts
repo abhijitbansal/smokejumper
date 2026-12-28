@@ -129,15 +129,26 @@ function cureOf(whyNot: string): string {
   return '';
 }
 
-/** What `--check` says of each `at` that gives no box, and what would give one. A finding that is left out gets no line. */
-export async function unplacedLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, placeOf: (f: ReviewFinding) => Promise<Placed | undefined>, gone: ReadonlyArray<{ file: string; index: number }> = []): Promise<string[]> {
+/**
+ * What `--check` says of the findings whose `at` gives no box: one line with their number and names, for nobody has to act on
+ * it, and with `verbose` a line for each with the reason and what would give a box. A finding that is left out is not named.
+ */
+export async function unplacedLines(
+  files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>,
+  placeOf: (f: ReviewFinding) => Promise<Placed | undefined>,
+  gone: ReadonlyArray<{ file: string; index: number }> = [],
+  verbose = false,
+): Promise<string[]> {
   const out = new Set(gone.map(({ file, index }) => `${file}#${index}`));
   const all = files.flatMap(({ file, findings }) => findings.map((finding, index) => ({ ref: `${file}#${index}`, finding }))).filter(({ ref }) => !out.has(ref));
-  const lines = (await Promise.all(all.map(async ({ ref, finding }) => {
+  const none = (await Promise.all(all.map(async ({ ref, finding }) => {
     const placed = await placeOf(finding);
     if (placed === undefined || !('whyNot' in placed)) return [];
     const cure = cureOf(placed.whyNot);
-    return [plainLine(`no box for ${ref} at ${JSON.stringify(finding.at)}: ${placed.whyNot}${cure === '' ? '' : `. For a box, ${cure}`}`)];
+    return [{ ref, line: `no box for ${ref} at ${JSON.stringify(finding.at)}: ${placed.whyNot}${cure === '' ? '' : `. For a box, ${cure}`}` }];
   }))).flat();
-  return lines.length === 0 ? [] : [...lines, 'a box is optional: a finding without one is attached all the same'];
+  if (none.length === 0) return [];
+  const [count, they] = none.length === 1 ? ['1 finding', 'it is'] : [`${none.length} findings`, 'they are'];
+  const said = `no box for ${count}: ${none.map(({ ref }) => ref).join(', ')} (a box is optional: ${they} attached all the same${verbose ? '' : '; --verbose says why'})`;
+  return [said, ...(verbose ? none.map(({ line }) => line) : [])].map(plainLine);
 }

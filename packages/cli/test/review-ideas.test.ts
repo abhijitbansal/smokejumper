@@ -40,7 +40,6 @@ describe('keptIdeas', () => {
   it.each([
     ['the same title, whatever its case and articles', idea('The three plan buttons compete')],
     ['a title whose words are all in the finding title', idea('Plan buttons compete')],
-    ['the text the finding quotes, under a title that shares a word', idea('Too many buttons', '/pricing', { evidence: '"Buy now" stands beside two more' })],
   ])('drops an idea that says again %s', (_name, repeat) => {
     const kept = keptIdeas([repeat], [finding()], []);
     expect(kept.ideas).toEqual([]);
@@ -53,6 +52,26 @@ describe('keptIdeas', () => {
     ['that quotes the same text under a title with no shared word', idea('Show a price first', '/pricing', { evidence: '"Buy now"' })],
   ])('keeps an idea %s', (_name, other) => {
     expect(keptIdeas([other], [finding()], []).ideas).toEqual([other]);
+  });
+
+  describe('an idea that quotes a text the finding quotes', () => {
+    const named = finding({ title: 'The heading is misspelled', evidence: 'heading "Pricng"', suggestion: 'Correct the spelling of the heading "Pricng" to "Pricing".' });
+    const outlined = finding({ suggestion: 'Keep the filled style for "Buy now" and outline the other two buttons.' });
+
+    it.each([
+      ['asks for what it asks for, in other words', idea('One main button', '/pricing', { evidence: '"Buy now" stands beside two more', suggestion: 'Outline the other buttons and keep "Buy now" filled.' }), outlined],
+      ['asks for the same correction', idea('A heading that reads right', '/pricing', { evidence: '"Pricng"', suggestion: 'Correct the spelling of "Pricng".' }), named],
+    ])('is dropped when it %s', (_name, repeat, of) => {
+      expect(keptIdeas([repeat], [of], []).lines).toEqual([`dropped the usability idea ${JSON.stringify(repeat.title)} (\`/pricing\`): it repeats the finding ${JSON.stringify(of.title)}`]);
+    });
+
+    it.each([
+      ['asks for another change of the same heading', idea('A heading that says what the plans cost', '/pricing', { evidence: 'the heading "Pricng"', suggestion: 'Say the lowest price in the heading "Pricng".' }), named],
+      ['shares a word of the title, and the finding asks for nothing', idea('Too many buttons', '/pricing', { evidence: '"Buy now" stands beside two more' }), finding()],
+      ['shares only words any change is told with', idea('A shorter heading', '/pricing', { evidence: '"Pricng"', suggestion: 'Change the heading to one line.' }), finding({ title: 'The heading is cut', evidence: '"Pricng"', suggestion: 'Change the heading to a smaller size.' })],
+    ])('is kept when it %s', (_name, other, of) => {
+      expect(keptIdeas([other], [of], [])).toEqual({ ideas: [other], lines: [] });
+    });
   });
 
   it('drops an idea that says again a finding of a page the finding names in alsoOn', () => {

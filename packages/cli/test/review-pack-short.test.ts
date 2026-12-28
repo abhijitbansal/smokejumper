@@ -30,10 +30,10 @@ describe('two messages that are alike only once shortened', () => {
 });
 
 describe('the "already reported" list of a pack (D441)', () => {
-  it('has one line for a check and rule of a route, with the count, two messages and what differs in the rest (D592)', () => {
+  it('has one line for a check and rule of a route, with the count, one message and what differs in the rest (D592)', () => {
     const pack = packOf(contrastFindings(3));
     expect(reported(renderPackMarkdown(pack))).toEqual([
-      "  - [high] a11y `color-contrast`: 3 findings, for example `Elements must meet minimum color contrast ratio thresholds (color-contrast) at p.n0` and `Elements must meet minimum color contrast ratio thresholds (color-contrast) at p.n1`; also `p.n2`",
+      "  - [high] a11y `color-contrast`: 3 findings, for example `Elements must meet minimum color contrast ratio thresholds (color-contrast) at p.n0`; also `p.n1`, `p.n2`",
     ]);
     expect(pack.routes[0]?.codeFindings).toEqual([
       {
@@ -42,20 +42,19 @@ describe('the "already reported" list of a pack (D441)', () => {
         rule: 'color-contrast',
         count: 3,
         message: 'Elements must meet minimum color contrast ratio thresholds (color-contrast) at p.n0',
-        also: 'Elements must meet minimum color contrast ratio thresholds (color-contrast) at p.n1',
-        others: ['p.n2'],
+        others: ['p.n1', 'p.n2'],
       },
     ]);
   });
 
-  it('names what differs in eight more and counts the others', () => {
+  it('names what differs in six more and counts the others', () => {
     const [line] = reported(renderPackMarkdown(packOf(contrastFindings(13))));
-    expect(line).toContain('at p.n1`; also `p.n2`, `p.n3`, `p.n4`, `p.n5`, `p.n6`, `p.n7`, `p.n8`, `p.n9` and 3 more');
+    expect(line).toContain('at p.n0`; also `p.n1`, `p.n2`, `p.n3`, `p.n4`, `p.n5`, `p.n6` and 6 more');
   });
 
   it('takes the words two messages share at both ends off the names', () => {
     const failed = ['a', 'b', 'c', 'd'].map((name, i) => fnd(i, '/pricing', { source: 'console', severity: 'medium', message: `Cross-origin image https://cdn.example/${name}.png failed`, details: {} }));
-    expect(reported(renderPackMarkdown(packOf(failed)))[0]).toContain('; also `https://cdn.example/c.png`, `https://cdn.example/d.png`');
+    expect(reported(renderPackMarkdown(packOf(failed)))[0]).toContain('; also `https://cdn.example/b.png`, `https://cdn.example/c.png`, `https://cdn.example/d.png`');
   });
 
   it('names the element alone where the measured contrast differs too, and says no element twice', () => {

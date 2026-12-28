@@ -156,7 +156,7 @@ export const packMd = (fx: Fixture) => read(join(fx.dir, 'review', 'pack.md'));
 
 export const proposalsOf = async (fx: Fixture) => (await readJson(join(fx.dir, 'spec-proposals.json'))) as { stamp: unknown; proposals: Array<Record<string, unknown>> };
 
-export const showWith = (fx: Fixture): string => `show it with: smokejumper spec proposals ${shellQuote(fx.dir)}`;
+export const showWith = (fx: Fixture): string => `show it with: npx smokejumper spec proposals ${shellQuote(fx.dir)}`;
 
 /** A pack for the fixture's run, built by the command, so every test starts from what a real `review` writes. */
 export async function withPack(opts: FixtureOptions = {}, args: string[] = []): Promise<Fixture> {

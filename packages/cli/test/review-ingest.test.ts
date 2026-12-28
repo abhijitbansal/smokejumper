@@ -457,7 +457,7 @@ describe('review --ingest', () => {
       const { r, dir, unchanged } = await rejected('SECRET=abc\nTOKEN=hunter2');
       expect(r.code).toBe(2);
       // the whole line: the file, and that it is not JSON; the run directory's own name holds "abc" (RUN_ID), so no substring check on it
-      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON; write one JSON object (a quote inside a text is \\")\n`);
       expect(r.stderr).not.toContain('SECRET');
       expect(r.stderr).not.toContain('hunter2');
       expect(await unchanged()).toBe(true);
@@ -466,7 +466,7 @@ describe('review --ingest', () => {
     // V8 quotes the start of the file in its message: a file that holds the words of a position message must not be read as one
     it('does not take the position from the quoted snippet: a file that says "JSON at position 2" gets no line and column', async () => {
       const { r, dir } = await rejected('x JSON at position 2');
-      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON; write one JSON object (a quote inside a text is \\")\n`);
     });
 
     it.each([
@@ -476,7 +476,7 @@ describe('review --ingest', () => {
     ])('says where a file that is not JSON goes wrong, by line and column only: %s', async (_name, text, place) => {
       const { r } = await rejected(text);
       expect(r.code).toBe(2);
-      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\)\\n$`));
+      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\); write one JSON object`));
     });
 
     it.each([['an array', '[]'], ['null', 'null'], ['a string', '"fine"']])('rejects %s as the answer', async (_name, text) => {

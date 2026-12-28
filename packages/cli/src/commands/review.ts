@@ -19,7 +19,7 @@ import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '.
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, judgedPictures, readPackedJudge, type PackedJudge } from './review-judge';
-import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
+import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths, shellQuote } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { withShareCopies } from './share-copy';
@@ -36,7 +36,6 @@ import { mergeAnswers } from './review-merge';
 import { settledOwn } from './review-own-ingest';
 import { placer, unplacedLines, withPlaces } from './review-place';
 import { countedSummary, storedReview } from './review-stored';
-import { splitShared } from './review-findings';
 import { isVisualAnswerName, isVisualFile, jobRecord, pagePictures, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
 
 export interface ReviewOptions extends GlobalOptions {
@@ -87,7 +86,7 @@ async function readAnswerFile(answerFile: string, io: Io): Promise<Loaded<unknow
   try {
     return { value: JSON.parse(text) };
   } catch (e) {
-    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}; write one JSON object (a quote inside a text is \\")`);
   }
 }
 
@@ -101,7 +100,7 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
     return usageError(io, `cannot read ${plainLine(join(dir, 'review', 'pack.json'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (packed === undefined && hasJudgments(answer)) {
-    return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
+    return usageError(io, `${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge; write one with: ${await startedAs(io)} review ${shellQuote(dir)}`);
   }
   return { value: packed };
 }
@@ -168,7 +167,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   if (options.check === true) {
     for (const line of [...warnings.map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged), ...ideaLines]) io.err(`${line}\n`);
     const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
-    for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])])) io.err(`${line}\n`);
+    for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])], options.verbose === true)) io.err(`${line}\n`);
     for (const line of unseen) io.err(`${line}\n`);
     for (const line of checkLines(files, merged, packed?.judgeOnly === true ? undefined : report.findings)) io.out(`${line}\n`);
     return 0;
@@ -369,7 +368,7 @@ async function writeReport(
 function reportUnstored(io: Io, changed: readonly string[]): void {
   if (changed.length === 0) return;
   const count = `${changed.length} spec ${changed.length === 1 ? 'file' : 'files'}`;
-  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n`);
+  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same command again to store it (its specs then say "already up to date")\n`);
 }
 
 /**
@@ -613,9 +612,8 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
   const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
   const whole = jobs.length > 0 ? { ...checked, visualJobs: jobs.map(jobRecord) } : checked;
-  const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
   const told = { siteWide: plan.linked.report.siteWide, routes: pack.routes };
-  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared, told, pack.instructions)] as const);
+  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, pack, told, pack.instructions)] as const);
   const schema = askedSchema(answerJsonSchema(), { instructions: pack.instructions !== undefined, ideas: !pack.judgeOnly });
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)

@@ -265,7 +265,7 @@ describe('renderAnalysisPackMarkdown', () => {
   });
 
   const flagLinesOf = (md: string): string[] => md.split('\n').filter((line) => /^- F\d/.test(line));
-  const lcpOutlier = (pageKey: string, viewport: number, value: number, median = 1000): Outlier => ({ metric: 'lcp', page: pageKey, route: '/p/[id]', viewport, value, median, mad: 1, samples: 6, direction: value > median ? 'high' : 'low' });
+  const lcpOutlier = (pageKey: string, viewport: number, value: number, median = 1000): Outlier => ({ metric: 'lcp', page: pageKey, route: '/p/[id]', viewport, value, median, mad: 1, samples: 6, direction: 'high' });
   const lcpFlag = (id: string, pageKey: string, viewport: number, ms: number): Flag => flag(id, '/p/[id]', { kind: 'outlier-lcp', viewport, page: pageKey, message: `LCP is ${ms} ms` });
   const onPath = (path: string, viewport: number): PageStats => page({ route: '/p/[id]', path: `/p/${path}`, viewport, key: `${path}@${viewport}` });
 

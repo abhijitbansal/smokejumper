@@ -36,12 +36,11 @@ describe('a failing crawl of the project, plain (stderr is a pipe)', () => {
   const hints = nextSteps(failingCrawl, ctxOf({ terminal: false }));
   const out = lines(summary(failingReport(), REPORT_PATH, { next: hints }));
 
-  it('names the baseline for a first run with many findings, then points to the report named last, and ends with report:', () => {
-    expect(hints.map((h) => h.command)).toEqual([`npx smokejumper baseline --crawl ${URL}`, null]);
+  it('names the baseline for a first run with many findings, in one next: line, and ends with report:', () => {
+    expect(hints.map((h) => h.command)).toEqual([`npx smokejumper baseline --crawl ${URL}`]);
     const next = out.filter((l) => l.startsWith('next:'));
     expect(next).toEqual([
       `next: 6 findings fail a first run; baseline them, so only new ones fail: npx smokejumper baseline --crawl ${URL}`,
-      'next: 6 findings fail the run; the report named last has the fix for each',
     ]);
     expect(out.at(-2)).toBe(`report: ${REPORT_PATH}`);
     expect(out.at(-1)).toBe('');
@@ -69,7 +68,6 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
         '  [high] a11y /page-5@375: Problem 5',
         '  [high] a11y /page-6@375: Problem 6',
         'next: 6 findings fail a first run; baseline them, so only new ones fail: npx smokejumper baseline --crawl http://localhost:3000',
-        'next: 6 findings fail the run; the report named last has the fix for each',
         `report: ${REPORT_PATH}`,
         '',
       ].join('\n'),
@@ -91,8 +89,6 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
       '│ Next                                                                         │',
       '│   6 findings fail a first run; baseline them, so only new ones fail          │',
       '│     npx smokejumper baseline --crawl http://localhost:3000                   │',
-      '│   6 findings fail the run; the report has the fix for each                   │',
-      '│     npx smokejumper report 20261221-100000-a1b2                              │',
       `│ open ${REPORT_PATH}                 │`,
       '╰──────────────────────────────────────────────────────────────────────────────╯',
       `report: ${REPORT_PATH}`,
@@ -139,15 +135,13 @@ describe('a failing crawl of the project, boxed (stderr is a terminal)', () => {
     const inner = out.map((l) => l.replace(/^│ | *│$/g, ''));
     const at = inner.indexOf('Next');
 
-    expect(inner.slice(at, at + 5)).toEqual([
+    expect(inner.slice(at, at + 3)).toEqual([
       'Next',
       '  6 findings fail a first run; baseline them, so only new ones fail',
       `    npx smokejumper baseline --crawl ${URL}`,
-      '  6 findings fail the run; the report has the fix for each',
-      '    npx smokejumper report 20261221-100000-a1b2',
     ]);
     // the Next section is the last of the body: the open line follows it, inside the box
-    expect(inner[at + 5]).toBe(`open ${REPORT_PATH}`);
+    expect(inner[at + 3]).toBe(`open ${REPORT_PATH}`);
     expect(out.at(-1)).toBe(`report: ${REPORT_PATH}`);
     expect(out.every((l) => visibleWidth(l) <= 80)).toBe(true);
   });

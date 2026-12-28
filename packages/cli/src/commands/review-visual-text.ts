@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 /** What one job's text depends on. */
 export interface VisualText {
   /** 1 to `of` */
@@ -6,7 +8,7 @@ export interface VisualText {
   /** how many pages the job holds */
   pages: number;
   widths: readonly number[];
-  /** the name of the answer file of the job, in `review/` */
+  /** the answer file of the job: its full path, or its name in `review/` */
   answer: string;
 }
 
@@ -16,6 +18,7 @@ export interface VisualText {
  * of one and leaves out question 10, which compares two.
  */
 export function visualPassText({ job, of, pages, widths, answer }: VisualText): string {
+  const beside = isAbsolute(answer) ? '' : ' in the folder that holds this file (`review` of the run)';
   const [narrow, wide] = [widths[0], widths.at(-1)];
   const two = narrow !== wide;
   const has = two ? `for a phone (${narrow}) and a laptop (${wide})` : `at one width (${narrow})`;
@@ -53,7 +56,7 @@ Code checks look for these on every page, and what they found is listed below: a
 
 ## The answer file
 
-Write it to the file \`${answer}\` in the folder that holds this file (\`review\` of the run), wherever your own working folder is. It is one JSON object of this shape:
+Write it to the file \`${answer}\`${beside}, wherever your own working folder is. Write the file with your file-writing tool; leave any scratch file where it is. It is one JSON object of this shape:
 
 \`\`\`json
 {

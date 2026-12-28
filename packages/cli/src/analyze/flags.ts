@@ -33,7 +33,7 @@ function outlierMessage(outlier: Outlier): string {
     case 'lcp':
       return `LCP is ${outlier.value} ms; ${pool} ${outlier.median} ms`;
     case 'latency':
-      return `${outlier.endpoint ?? ''} took ${outlier.value} ms; its median over ${outlier.samples} page passes is ${outlier.median} ms`;
+      return `${outlier.endpoint ?? ''} took ${outlier.value} ms once connected; its median over ${outlier.samples} page passes is ${outlier.median} ms`;
   }
 }
 

@@ -3,9 +3,11 @@ import { basename, join, resolve } from 'node:path';
 import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
+import { NPX_PREFIX } from '../next-steps/launcher';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
-import { codeFindingLines, DARK_NOTE, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
+import { DARK_NOTE, renderCodeFinding, type CodeFindingLine } from './review-findings';
+import { sharedLines, splitCodeFindings, type SharedCodeFinding } from './review-shared-findings';
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
@@ -22,7 +24,7 @@ export interface ReviewRoute {
   screenshots: Record<string, string>;
   /** the page text, relative to the run directory; absent when no width of the route saved one */
   snapshot?: string;
-  /** what the code checks reported on the route, one line per check and rule (D441) */
+  /** what the code checks reported on the route and on no other of the pack, one line per check and rule (D441); the rest is in `sharedCodeFindings` */
   codeFindings: CodeFindingLine[];
   /** what the review of an earlier run reported on the page, in the pack of a spec run; absent when there is nothing */
   known?: KnownFindings;
@@ -53,6 +55,8 @@ export interface ReviewPack {
   /** every width the run's page passes were made at: what an answer's `viewport` may name */
   runWidths: number[];
   routes: ReviewRoute[];
+  /** what the code checks reported on two or more of `routes`, each line once with its routes. Additive in `pack.json`, absent with none. */
+  sharedCodeFindings?: SharedCodeFinding[];
   notReviewable: Array<{ route: string; reason: string }>;
   /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
@@ -117,7 +121,7 @@ export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): b
 
 export interface PackOptions {
   maxPages: number;
-  /** the first words of a command, as the tool was started (`startedAs`); `smokejumper` without it */
+  /** the first words of a command, as the tool was started (`startedAs`); `npx smokejumper` without it */
   startedAs?: string;
   widths?: number[];
   /** the specs of the project; null (the default) when the config could not be loaded */
@@ -366,7 +370,8 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
   return {
     route,
     ...(first as ReviewVariant),
-    codeFindings: codeFindingLines(report.findings.filter((f) => f.route === route)),
+    // filled when the routes of the pack are known: what several of them have is written once
+    codeFindings: [],
     ...(others.length > 0 ? { variants: others } : {}),
     ...(unusable ? { unusableName: true as const } : {}),
     ...(journeys.length > 0 ? { journeys } : {}),
@@ -429,6 +434,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const { reviewable, notReviewable, leftOutByTag } = sortRoutes(report, pages, widths, opts, taggedRoutes);
 
   const kept = withStartPage(reviewable, opts.maxPages, report.run.startRoute);
+  const { shared, own } = splitCodeFindings(kept.map((r) => r.route), report.findings);
   const leftOut = [...reviewable.filter((r) => !kept.includes(r)).map((r) => r.route), ...leftOutByTag];
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null, opts.judgeOnly ? (opts.instructions ?? []) : undefined);
   const answerPath = join(absDir, 'review', 'answer.json');
@@ -443,7 +449,8 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     run: { id: report.run.id, mode: report.run.mode, baseURL: report.run.baseURL },
     widths,
     runWidths: all,
-    routes: kept,
+    routes: kept.map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
+    ...(shared.length === 0 ? {} : { sharedCodeFindings: shared }),
     notReviewable,
     leftOutRoutes: leftOut,
     omittedRoutes: leftOut.length,
@@ -456,7 +463,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
     ...(signedIn ? { access: true as const } : {}),
     answerPath,
-    ingestCommand: `${opts.startedAs ?? 'smokejumper'} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${opts.startedAs ?? NPX_PREFIX} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
 
@@ -572,7 +579,7 @@ function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualP
   ];
 }
 
-function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly CodeFindingLine[], cut: ReadonlySet<string>, pictures: VisualPage | undefined): string {
+function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<string>, pictures: VisualPage | undefined): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const textFile = (rel: string): string => (cut.has(rel) ? `${abs(rel)} ${CUT_NOTE}` : abs(rel));
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, ...screenshotLines(pack, route, pictures)];
@@ -597,8 +604,8 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
     lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
     lines.push('  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.');
   }
-  if (ownLines.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...ownLines.map(renderCodeFinding));
-  else lines.push(`- Already reported by the code checks: ${route.codeFindings.length > 0 ? 'only the lines for every route above' : 'none'}.`);
+  if (route.codeFindings.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...route.codeFindings.map(renderCodeFinding));
+  else lines.push(`- Already reported by the code checks: ${pack.sharedCodeFindings?.some((line) => line.routes.includes(route.route)) ? 'only the lines above' : 'none'}.`);
   lines.push(...knownLines(route.known));
   return lines.join('\n');
 }
@@ -621,14 +628,13 @@ function attachLines(pack: ReviewPack): string[] {
     '## Attach the answer',
     '',
     ...(!pack.judgeOnly
-      ? attachSteps(jobs.length > 0)
+      ? attachSteps(jobs.length > 0, pack.routes.some((r) => r.known !== undefined))
       : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
     '',
     '```sh',
     `${pack.ingestCommand}${second}`,
     '```',
     '',
-    ...(pack.ingestCommand.startsWith('smokejumper ') ? ['Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.', ''] : []),
   ];
 }
 
@@ -757,9 +763,8 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
     for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);
     out.push('');
   }
-  const { shared, own } = splitShared(pack.routes.map((r) => r.codeFindings));
-  if (shared.length > 0) out.push('Reported by the code checks on every route (do not repeat):', '', ...shared.map((line) => renderCodeFinding(line).slice(2)), '');
-  pack.routes.forEach((route, i) => out.push(routeSection(pack, route, own[i] ?? [], cut, pictures.find((page) => page.route === route.route)), ''));
+  out.push(...sharedLines(pack.sharedCodeFindings ?? [], pack.routes.map((r) => r.route)));
+  for (const route of pack.routes) out.push(routeSection(pack, route, cut, pictures.find((page) => page.route === route.route)), '');
   out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
   out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote), { cut: absoluteOf(pack, cut) }));
   return out;

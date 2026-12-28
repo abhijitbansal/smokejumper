@@ -5,7 +5,7 @@ import { ciIsSet } from '../env';
 import type { Io } from '../io';
 import type { Outcome } from '../outcome';
 import { nextSteps } from './index';
-import { launcherPrefix } from './launcher';
+import { startedAs } from './launcher';
 import type { Given, Hint, HintContext } from './types';
 
 /**
@@ -31,10 +31,7 @@ async function configIsThere(cwd: string, named: string | undefined, io: Io): Pr
 export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise<HintContext> {
   const cwd = resolve(io.cwd, given.cwd ?? '.');
   const there = outcome.hasConfig === true ? { found: true, stopped: false } : await configIsThere(cwd, given.config, io);
-  const [git, prefix] = await Promise.all([
-    findGitRoot(cwd),
-    launcherPrefix({ env: io.env, cwd: io.cwd, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),
-  ]);
+  const [git, prefix] = await Promise.all([findGitRoot(cwd), startedAs(io)]);
   return {
     prefix,
     platform: io.platform,

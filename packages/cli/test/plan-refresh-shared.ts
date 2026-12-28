@@ -133,4 +133,4 @@ export const specIds = async (f: Fixture): Promise<string[]> => (await loadSpecs
 
 export const proposalsOf = async (f: Fixture) => JSON.parse(await read(join(f.runDir, 'spec-proposals.json'))) as { source: string; stamp: unknown; proposals: Array<Record<string, unknown>> };
 
-export const showWith = (f: Fixture): string => `show it with: smokejumper spec proposals ${shellQuote(f.runDir)}`;
+export const showWith = (f: Fixture): string => `show it with: npx smokejumper spec proposals ${shellQuote(f.runDir)}`;

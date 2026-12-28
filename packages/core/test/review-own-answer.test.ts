@@ -31,13 +31,13 @@ describe('validateReviewAnswer with the instructions of the user', () => {
 
   it('refuses a finding that names an instruction when the pack has none', () => {
     const { instructions: _none, ...without } = ctx;
-    expect(errors({ findings: [{ ...finding, instruction: 'c1' }] }, without)).toEqual(['findings[0].instruction: this pack has no instructions']);
+    expect(errors({ findings: [{ ...finding, instruction: 'c1' }] }, without)).toEqual(['findings[0].instruction: this pack has no instructions; leave the key out']);
   });
 
   it('refuses a result for an unknown id, and a second result for one id', () => {
     expect(errors({ instructions: [{ id: 'x9', result: 'holds' }, { id: 'c1', result: 'holds' }, { id: 'c1', result: 'broken' }] })).toEqual([
       'instructions[0].id: "x9" is not an instruction of this pack (it has: c1, s1)',
-      'instructions[2]: a second result for c1',
+      'instructions[2]: a second result for c1; leave one',
     ]);
   });
 
@@ -60,14 +60,14 @@ describe('validateReviewAnswer with usability ideas', () => {
   });
 
   it.each([
-    ['a page the run does not have', '/nowhere', 'ideas[0].page: "/nowhere" is not a route of this run'],
-    ['a route the pack did not show', '/cart', 'ideas[0].page: "/cart" is not a route of the pack'],
+    ['a page the run does not have', '/nowhere', 'ideas[0].page: "/nowhere" is not a route of this run; write one of /, /pricing'],
+    ['a route the pack did not show', '/cart', 'ideas[0].page: "/cart" is not a route of the pack; write one of /, /pricing'],
   ])('refuses %s', (_name, page, line) => {
     expect(errors({ ideas: [{ ...idea, page }] })).toContain(line);
   });
 
   it('refuses an unknown key of an idea', () => {
-    expect(errors({ ideas: [{ ...idea, severity: 'high' }] })).toEqual(['ideas[0].severity: unknown key']);
+    expect(errors({ ideas: [{ ...idea, severity: 'high' }] })).toEqual(['ideas[0].severity: unknown key; take it out (accepted: title, page, evidence, suggestion)']);
   });
 });
 

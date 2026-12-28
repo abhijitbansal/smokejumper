@@ -37,9 +37,9 @@ describe('validateSpecUpdates: the error lines', () => {
   it.each([
     ['not a list', { specId: 'home' }, TWO, 'specUpdates: must be a list'],
     ['a list that is a string', 'home', TWO, 'specUpdates: must be a list'],
-    ['a list when the pack offers no spec', [{ specId: 'home', summary: 's' }], [], 'specUpdates: this pack offers no specs to refresh'],
-    ['a spec the pack did not offer', [{ specId: 'a', summary: 's' }, { specId: 'b', summary: 's' }, { specId: 'x', summary: 's' }], ['a', 'b'], 'specUpdates[2].specId: "x" is not a spec this pack offers'],
-    ['a second update for one spec', [{ specId: 'a', summary: 's' }, { specId: 'b', summary: 's' }, { specId: 'c', summary: 's' }, { specId: 'a', summary: 't' }], ['a', 'b', 'c'], 'specUpdates[3]: a second update for spec "a"'],
+    ['a list when the pack offers no spec', [{ specId: 'home', summary: 's' }], [], 'specUpdates: this pack offers no specs to refresh; leave the key out'],
+    ['a spec the pack did not offer', [{ specId: 'a', summary: 's' }, { specId: 'b', summary: 's' }, { specId: 'x', summary: 's' }], ['a', 'b'], 'specUpdates[2].specId: "x" is not a spec this pack offers (it offers: a, b)'],
+    ['a second update for one spec', [{ specId: 'a', summary: 's' }, { specId: 'b', summary: 's' }, { specId: 'c', summary: 's' }, { specId: 'a', summary: 't' }], ['a', 'b', 'c'], 'specUpdates[3]: a second update for spec "a"; leave one'],
     ['an update that names nothing to set', [{ specId: 'home' }], TWO, 'specUpdates[0]: an update needs at least one of purpose, summary, flows, invariants, criticality, tags'],
     ['a bad tag', [{ specId: 'home', summary: 's' }, { specId: 'cart', tags: ['ok', 'Bad Tag'] }], TWO, 'specUpdates[1].tags[1]: a tag is lowercase letters, digits and "-", 1 to 32 characters, starting with a letter or digit (/^[a-z0-9][a-z0-9-]{0,31}$/)'],
     ['a key an update may not set', [{ specId: 'home', status: 'approved', summary: 's' }], TWO, 'specUpdates[0].status: unknown key; an update may set purpose, summary, flows, invariants, criticality, tags'],
@@ -51,7 +51,7 @@ describe('validateSpecUpdates: the error lines', () => {
   });
 
   it('a spec id with a newline is shown on one line, the newline escaped', () => {
-    expect(errorsOf([{ specId: 'a\n::error::pwned', summary: 's' }], 'a')).toEqual(['specUpdates[0].specId: "a\\n::error::pwned" is not a spec this pack offers']);
+    expect(errorsOf([{ specId: 'a\n::error::pwned', summary: 's' }], 'a')).toEqual(['specUpdates[0].specId: "a\\n::error::pwned" is not a spec this pack offers (it offers: a)']);
   });
 
   it('an unknown key the model wrote is one line of plain text of at most 303 characters', () => {
@@ -88,7 +88,7 @@ describe('validateSpecUpdates: the error lines', () => {
     expect(errorsOf(raw, 'home', 'cart')).toEqual([
       'specUpdates[0]: an update needs at least one of purpose, summary, flows, invariants, criticality, tags',
       expect.stringMatching(/^specUpdates\[1\]\.tags\[0\]: /),
-      'specUpdates[2].specId: "nope" is not a spec this pack offers',
+      'specUpdates[2].specId: "nope" is not a spec this pack offers (it offers: home, cart)',
     ]);
   });
 

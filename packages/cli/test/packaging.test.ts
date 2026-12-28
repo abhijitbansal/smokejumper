@@ -255,7 +255,7 @@ describe('files the build copies into the package', () => {
     const person = await run(process.execPath, [cli, 'skills', 'install'], at(''));
     expect(person.code).toBe(0);
     expect(person.stdout).not.toContain('next:');
-    expect(person.stderr).toMatch(/^next: start your agent again so that it loads the skills\nnext: this folder has no smokejumper config yet: (npx )?smokejumper init\n$/);
+    expect(person.stderr).toBe('next: start your agent again so that it loads the skills\n');
 
     // each of these leaves the same install with no hint; the person's run above is the control that hints exist
     const runner = await run(process.execPath, [cli, 'skills', 'install'], at('true'));

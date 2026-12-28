@@ -38,11 +38,11 @@ describe('`same` of an answer', () => {
     ]);
   });
 
-  it('keeps the first with every page when the texts do not fit in one', () => {
+  it('keeps the page and the title of the others when the texts do not fit in one', () => {
     const long = (route: string) => finding({ route, title: `Title of ${route}`, detail: `${route} ${'x'.repeat(600)}` });
     const result = merge(part('answer.json', { findings: [long('/a'), long('/b')], same: [['answer.json#0', 'answer.json#1']] }));
-    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'Title of /a', alsoOn: ['/b'], detail: `/a ${'x'.repeat(600)}. Also on: /b.` })]);
-    expect(result.ok && result.decided?.joins.map((j) => [j.into.title, j.members.length, j.isShortened])).toEqual([['Title of /a', 2, true]]);
+    expect(findingsOf(result)).toEqual([expect.objectContaining({ title: 'Title of /a', alsoOn: ['/b'], detail: `/a ${'x'.repeat(600)}. On /b: Title of /b` })]);
+    expect(result.ok && result.decided?.joins.map((j) => [j.into.title, j.members.length, j.shortened.map((s) => [s.index, s.kept])])).toEqual([['Title of /a', 2, [[1, ['page', 'title', 'evidence']]]]]);
   });
 });
 
@@ -141,7 +141,7 @@ describe('`leaveOut` of a finding that repeats another', () => {
 
 describe('a `leaveOut` entry that is neither kind refuses the answer and shows both forms', () => {
   const FORM =
-    'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
+    'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; for a finding the pack lists as already reported by an earlier run, "of" is {"route": "<route>", "title": "<title>"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
   const one = part('one.json', { findings: [PRICE, TOTAL] });
 
   it.each<[string, Record<string, unknown>]>([
@@ -166,7 +166,7 @@ describe('a `repeat` must point at a finding that stays', () => {
 
   it.each<[string, unknown[], string]>([
     ['a place no file has', [repeat('one.json#0', 'one.json#9')], `"one.json#9" is no finding of these files ${sizes}`],
-    ['an id the run has not', [repeat('one.json#0', '0123456789ab')], '"0123456789ab" is no finding of the code checks in this run'],
+    ['an id the run has not', [repeat('one.json#0', '0123456789ab')], '"0123456789ab" is no finding of the code checks in this run; without this entry, `--check` prints their ids'],
     ['itself', [repeat('one.json#0', 'one.json#0')], '"one.json#0" is left out too; name a finding that stays'],
     ['one that repeats it', [repeat('one.json#0', 'one.json#1'), repeat('one.json#1', 'one.json#0')], '"one.json#1" is left out too; name a finding that stays'],
     ['one that is left out as wrong', [repeat('one.json#0', 'one.json#1'), wrong('one.json#1')], '"one.json#1" is left out too; name a finding that stays'],
@@ -258,14 +258,14 @@ describe('review --ingest --check', () => {
     expect(stdout.includes('may be one problem: answer.json#0, answer.json#1')).toBe(isPair);
   });
 
-  it('says whose words a join keeps when the words of all do not fit (D592)', async () => {
+  it('says which findings of a join were shortened when the words of all do not fit', async () => {
     const r = await run();
     const file = await r.write('answer.json', {
       findings: [on('/pricing', 'One', 'a'.repeat(700)), on('/about', 'Two', 'b'.repeat(700))],
       same: [['answer.json#0', 'answer.json#1']],
     });
     const { stderr } = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
-    expect(stderr).toContain('; its detail has no room for the words of the others: it keeps those of answer.json#0, with every page, and the answer files keep all\n');
+    expect(stderr).toContain('; shortened to fit: answer.json#1 (its page, title and evidence are kept); the answer files hold the rest\n');
   });
 
   it('says for each repeat what it repeats', async () => {

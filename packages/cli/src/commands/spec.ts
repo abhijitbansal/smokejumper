@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { firstLine, jsonText, plainLine } from '../text';
@@ -32,7 +33,8 @@ export interface SpecOptions extends GlobalOptions {
 type State = 'accepted' | 'pending' | 'stale';
 
 const NONE = '(none)';
-const RESHOW = (dir: string): string => `run smokejumper spec proposals ${shellQuote(dir)} again`;
+/** The command that lists the proposals of a run, as the tool was started. */
+const showCommand = async (io: Io, dir: string): Promise<string> => `${await startedAs(io)} spec proposals ${shellQuote(dir)}`;
 
 /** JSON-clean copy, so a flow with `expect: undefined` equals one without it. */
 const plain = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
@@ -110,7 +112,7 @@ function shownChanges(proposal: SpecProposal, spec: Spec | undefined, state: Sta
   }) as RefreshChange[];
 }
 
-async function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>): Promise<Listed[]> {
+async function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>, started: string): Promise<Listed[]> {
   const marks = await readSpecMarks(file.proposals.flatMap((proposal) => specs.get(proposal.specId) ?? []));
   return file.proposals.map((proposal) => {
     const spec = specs.get(proposal.specId);
@@ -128,7 +130,7 @@ async function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<s
       ...(spec === undefined ? {} : { status: spec.frontmatter.status }),
       ...(facts === undefined ? {} : { facts }),
       problems,
-      ...(state === 'pending' && problems.length === 0 ? { acceptCommand: `smokejumper spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
+      ...(state === 'pending' && problems.length === 0 ? { acceptCommand: `${started} spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
     };
   });
 }
@@ -217,7 +219,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
     if (file.proposals.length > 0) {
       const project = await loadProject(io, options);
       if (!project.ok) return usageError(io, project.message);
-      items = await listed(dir, file, project.specs);
+      items = await listed(dir, file, project.specs, await startedAs(io));
     }
     if (options.json === true) {
       io.out(`${jsonText({ source: file.source, stamp: file.stamp, proposals: items.map(jsonOf) })}\n`);
@@ -242,7 +244,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     const { dir, file } = opened;
     setOutcome(io, 'spec', { proposals: file.proposals.length });
     if (options.proposal === undefined) {
-      return usageError(io, `--proposal <digest> is required: it is the digest on the accept line of \`smokejumper spec proposals ${shellQuote(dir)}\` (also the digest key of --json)`);
+      return usageError(io, `--proposal <digest> is required: it is the digest on the accept line of \`${await showCommand(io, dir)}\` (also the digest key of --json)`);
     }
     const proposal = file.proposals.find((p) => p.specId === specId);
     if (proposal === undefined) {
@@ -250,7 +252,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
       return usageError(io, `no proposal for spec ${plainLine(specId)} in this run; specs with a proposal: ${ids.join(', ') || 'none'}`);
     }
     if (options.proposal !== proposalDigest(file, proposal)) {
-      return usageError(io, `the proposal changed since it was shown; ${RESHOW(dir)}`);
+      return usageError(io, `the proposal changed since it was shown; run ${await showCommand(io, dir)} again`);
     }
     const project = await loadProject(io, options, true);
     if (!project.ok) return usageError(io, project.message);

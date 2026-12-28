@@ -48,9 +48,10 @@ function resolver(files: readonly AnswerFile[], merging: Merging): (ref: string)
     if (at === undefined || files[at]?.answer.findings[index] === undefined) return { problem: `is no finding of these files (${sizes}; the first finding of a file is #0)` };
     const isIt = (p: { file: string; index: number }): boolean => p.file === name && p.index === index;
     const left = settled.decided.leftOut.find(isIt);
-    if (left?.kind === 'wrong') return { problem: `was left out as wrong: ${left.checked}` };
+    if (left?.kind === 'wrong') return { problem: `was left out as wrong: ${left.checked}; name another finding` };
     if (left !== undefined) {
       // a repeat means the finding it repeats, as a drop of the tool's own does
+      if (typeof left.of !== 'string') return { problem: 'repeats a finding of an earlier run, which a summary cannot name; name a finding of this run' };
       const cut = left.of.lastIndexOf('#');
       return cut === -1 ? { problem: `repeats a code check; name ${left.of}` } : ofFile(left.of.slice(0, cut), Number(left.of.slice(cut + 1)));
     }
@@ -62,14 +63,14 @@ function resolver(files: readonly AnswerFile[], merging: Merging): (ref: string)
     if (drop !== undefined) return { problem: `repeats a code check; name ${drop.check}` };
     const finding = kept[at]?.[keptAt[at]?.indexOf(index) ?? -1];
     const place = finding === undefined ? undefined : placeOf.get(finding);
-    return place === undefined ? { problem: 'is not in the review' } : { review: place };
+    return place === undefined ? { problem: 'is not in the review; name one that `--check` lists' } : { review: place };
   };
   return (ref) => {
     const cut = ref.lastIndexOf('#');
     if (cut !== -1) return ofFile(ref.slice(0, cut), Number(ref.slice(cut + 1)));
     const code = codeFindings.find((f) => f.id === ref);
-    if (code === undefined) return { problem: 'is no finding of the code checks in this run' };
-    return code.status === 'suppressed' ? { problem: 'is ignored in this report' } : { code };
+    if (code === undefined) return { problem: 'is no finding of the code checks in this run; without the summary, `--check` prints their ids' };
+    return code.status === 'suppressed' ? { problem: 'is ignored in this report; name another finding' } : { code };
   };
 }
 

@@ -72,10 +72,10 @@ Never report a problem that is "not checked in this run" or "not compared" as fi
 
 Every flag is a place to look, not a defect. Open the request log of the page before you say what it means.
 
-- `outlier-transfer`: the page moves far more (or far less) data than the other pages at its width. Check the largest calls of the page first.
-- `outlier-requests`: the page makes far more (or far fewer) calls than the other pages at its width. Check the duplicates and near-duplicates first.
+- `outlier-transfer`: the page moves far more data than the other pages at its width. Check the largest calls of the page first.
+- `outlier-requests`: the page makes far more calls than the other pages at its width. Check the duplicates and near-duplicates first.
 - `outlier-lcp`: the page's LCP is far above the other pages at its width. Check the slowest calls and what the page waits for before it paints.
-- `outlier-latency`: one call of an endpoint took far longer than the same endpoint on other pages. Check which page and which query the slow call had.
+- `outlier-latency`: one call of an endpoint took far longer than the same endpoint on other pages, with the time to open the connection left out. Check which page and which query the slow call had.
 - `regression-transfer`: the page moves more data than in the compare run. Check which calls are new or larger than before.
 - `regression-lcp`: the page's LCP is above the compare run's. Check the slowest calls of both runs, and whether the run was noisy.
 - `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it. One flag about "other sites" covers all of theirs: it is often an advertisement or a challenge, and worth an anomaly only when a new host is one the project does not know.

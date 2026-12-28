@@ -2,10 +2,10 @@
 // leave in that state, and reads the hints the real rules make of it. The harness that runs the hinted commands for real is
 // `next-steps-works.test.ts`.
 import { describe, expect, it } from 'vitest';
-import { hintText, nextSteps } from '../src/next-steps';
+import { firedRules, hintText, nextSteps } from '../src/next-steps';
 import { ctxOf, OPTIONS, outcomeOf } from './next-steps-scenarios';
 
-const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => nextSteps(outcome, ctx).map(hintText);
+const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => firedRules(outcome, ctx).map(({ hint }) => hintText(hint));
 const PASS = { verdict: 'PASS' as const, specs: 3, url: 'http://localhost:3000' };
 
 describe('a new route with a parameter is no page to draft from (M8)', () => {
@@ -74,8 +74,8 @@ describe('a hint for the report or the proposals names the run that was worked o
 
   it('review names the run it reviewed, for the report and for the proposals', () => {
     expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER, specUpdates: 1 }))).toEqual([
-      `the review is in the report: npx smokejumper report ${OLDER}`,
       `the review may propose spec edits: npx smokejumper spec proposals ${OLDER}`,
+      `the review is in the report: npx smokejumper report ${OLDER}`,
     ]);
     // an answer with no specUpdates proposed nothing (D441)
     expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER }))).toEqual([`the review is in the report: npx smokejumper report ${OLDER}`]);
@@ -99,7 +99,6 @@ describe('a hint for the report or the proposals names the run that was worked o
 
   it('gives the reason and no command when the run has no reference the commands find it by', () => {
     expect(nextSteps(outcomeOf('review', { mode: 'ingest', runRef: null, specUpdates: 1 }), ctxOf())).toEqual([
-      { reason: 'the review is in the report', command: null },
       { reason: 'the review may propose spec edits', command: null },
     ]);
     expect(nextSteps(outcomeOf('analyze', { mode: 'print', runRef: null }), ctxOf())).toEqual([{ reason: 'the findings are in the report', command: null }]);
@@ -135,10 +134,9 @@ describe('compare is offered after runs only when the latest run has an earlier 
 describe('run is offered after a saved sign-in only when there is a spec (M10 b)', () => {
   const saved = { saved: true, name: 'admin' };
 
-  it('offers run, then the crawl, when the project has a spec', () => {
+  it('offers run when the project has a spec', () => {
     expect(lines(outcomeOf('auth', { ...saved, specs: 2 }))).toEqual([
       'the sign-in is saved; run your specs (2 of them use it): npx smokejumper run',
-      'or crawl the app signed in with it: npx smokejumper crawl <url> --auth admin',
     ]);
   });
 
@@ -204,7 +202,7 @@ describe('skills status counts what install can do and names what it cannot (L2,
     ]);
   });
 
-  it('offers the install for the old copies and names --force for the edited ones, in a mixed state', () => {
+  it('offers the install for the old copies first, and names --force for the edited ones after it, in a mixed state', () => {
     expect(lines(status({ changed: 3, outdated: 1, edited: 2, installed: 3 }))).toEqual([
       '1 installed copy is older than this version: npx smokejumper skills install',
       '2 installed copies were edited; skills install leaves them, and --force replaces your edits',

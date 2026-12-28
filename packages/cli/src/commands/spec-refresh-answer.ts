@@ -145,7 +145,7 @@ export function validateSpecUpdates(raw: unknown, offered: readonly OfferedSpec[
   if (raw === undefined) return { ok: true, updates: [] };
   if (!Array.isArray(raw)) return { ok: false, errors: ['specUpdates: must be a list'] };
   if (raw.length > MAX_SPEC_UPDATES) return { ok: false, errors: [`specUpdates: at most ${MAX_SPEC_UPDATES} updates`] };
-  if (raw.length > 0 && offered.length === 0) return { ok: false, errors: ['specUpdates: this pack offers no specs to refresh'] };
+  if (raw.length > 0 && offered.length === 0) return { ok: false, errors: ['specUpdates: this pack offers no specs to refresh; leave the key out'] };
   const offeredIds = new Set(offered.map((o) => o.specId));
   const first = new Set<string>();
   const errors: string[] = [];
@@ -165,8 +165,8 @@ export function validateSpecUpdates(raw: unknown, offered: readonly OfferedSpec[
     }
     const specId = idOf(entry);
     if (specId !== undefined) {
-      if (!offeredIds.has(specId)) errors.push(errorLine(`${at(['specId'])}: ${JSON.stringify(specId)} is not a spec this pack offers`));
-      else if (first.has(specId)) errors.push(errorLine(`${at()}: a second update for spec ${JSON.stringify(specId)}`));
+      if (!offeredIds.has(specId)) errors.push(errorLine(`${at(['specId'])}: ${JSON.stringify(specId)} is not a spec this pack offers (it offers: ${[...offeredIds].join(', ')})`));
+      else if (first.has(specId)) errors.push(errorLine(`${at()}: a second update for spec ${JSON.stringify(specId)}; leave one`));
       else first.add(specId);
     }
     if (parsed.success && errors.length === before) updates.push(parsed.data);

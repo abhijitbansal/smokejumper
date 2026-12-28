@@ -20,7 +20,7 @@ import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
-import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled } from './page-data';
+import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled, type PlanScreens } from './page-data';
 import { specsYamlProblem } from './plan-write';
 import type { GlobalOptions } from './shared';
 
@@ -29,8 +29,12 @@ import type { GlobalOptions } from './shared';
 
 const CONCURRENCY = 4;
 
-/** The width a pack's links are also read at; a visit without a screenshot, such as for the planner model, reads none. */
-const narrowWidthOf = (entries: readonly ViewportEntry[], withScreenshot: boolean): number | undefined => (withScreenshot ? Math.min(...screensOf(entries).map((screen) => screen.width)) : undefined);
+/** The widest and the narrowest screen of the config, for a visit that takes pictures; a visit without them, such as the crawl of `routes`, needs none. */
+function planScreensOf(entries: readonly ViewportEntry[], withScreenshot: boolean): PlanScreens | undefined {
+  if (!withScreenshot) return undefined;
+  const [narrow, ...others] = screensOf(entries).sort((a, b) => a.width - b.width);
+  return narrow === undefined ? undefined : { wide: others.at(-1) ?? narrow, narrow };
+}
 
 const OFF_ORIGIN_HINT = '; set baseURL in the config (or pass --base-url) to that origin and plan again';
 
@@ -134,7 +138,7 @@ async function visitFrontier(
   const worker = async (): Promise<void> => {
     for (let i = next++; i < frontier.length; i = next++) {
       const url = frontier[i] as string;
-      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude, undefined, undefined, state.excludeQuery, narrowWidthOf(config.viewports, withScreenshot));
+      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude, undefined, undefined, state.excludeQuery, planScreensOf(config.viewports, withScreenshot));
       const refused = 'title' in visited ? refusal(state.prefix, state.excludes, routeOf(visited)) : null;
       const r = refused === null ? visited : { status: null, error: refused };
       if ('title' in r) results[i] = r;
@@ -435,7 +439,7 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
     const list = excludeListOf(config, glob);
     return { error: excludedMessage(url.pathname, glob, list), why: `it matches the exclude glob ${glob} (${list}), so it is not visited` };
   }
-  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude, undefined, undefined, config.crawl.excludeQuery, narrowWidthOf(config.viewports, withScreenshot));
+  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude, undefined, undefined, config.crawl.excludeQuery, planScreensOf(config.viewports, withScreenshot));
   const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
   if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
   if (!('title' in visited)) {

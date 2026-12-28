@@ -178,6 +178,14 @@ function nearDuplicates(calls: readonly Call[]): PageStats['nearDuplicates'] {
     .slice(0, ANALYZE.topCalls);
 }
 
+/**
+ * How long a call took once its connection was open. The first call to a host pays for the lookup and the handshake, and the
+ * later ones do not: held against them it would read as a slow endpoint. A phase that was not measured counts as none.
+ */
+function answerMs({ ms, timing }: Entry): number | undefined {
+  return ms === undefined ? undefined : Math.max(0, ms - (timing?.dnsMs ?? 0) - (timing?.connectMs ?? 0));
+}
+
 function endpoints(calls: readonly Call[]): PageStats['endpoints'] {
   const groups = new Map<string, { calls: number; maxMs: number | null }>();
   for (const c of calls) {
@@ -186,7 +194,7 @@ function endpoints(calls: readonly Call[]): PageStats['endpoints'] {
     const g = groups.get(id) ?? { calls: 0, maxMs: null };
     g.calls++;
     // a cancelled request, such as a prefetch the browser dropped, took no time that anyone waited for
-    const ms = requestOutcome(c.entry) === 'cancelled' ? undefined : c.entry.ms;
+    const ms = requestOutcome(c.entry) === 'cancelled' ? undefined : answerMs(c.entry);
     if (ms !== undefined && (g.maxMs === null || ms > g.maxMs)) g.maxMs = ms;
     groups.set(id, g);
   }

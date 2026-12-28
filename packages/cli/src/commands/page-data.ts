@@ -19,7 +19,7 @@ import {
   routeOfUrl,
   sendAccessTo,
 } from '@smokejumper/core';
-import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
+import { matchesExcludeGlobs, type HttpOptions, type Screen } from '@smokejumper/spec';
 import type { Browser, BrowserContext, Page, Request } from 'playwright';
 
 export interface Crawled {
@@ -29,9 +29,11 @@ export interface Crawled {
   ariaSnapshot: string;
   links: string[];
   screenshot?: Buffer;
-  /** those of `links` that open a new tab; read with `narrowWidth` */
+  /** the page at the narrow screen, when that is another width */
+  narrowScreenshot?: Buffer;
+  /** those of `links` that open a new tab; read with `screens` */
   newTabLinks?: string[];
-  /** those of `links` that the wide page shows and the page at `narrowWidth` does not */
+  /** those of `links` that the wide page shows and the page at the narrow screen does not */
   narrowHiddenLinks?: string[];
 }
 
@@ -125,17 +127,37 @@ const shownLinks = (page: Page): Promise<string[]> =>
       .map((a) => (a as HTMLAnchorElement).href),
   );
 
+/** The screens of a config that a planner needs a page at: flows are played at the widest, and an invariant is judged at both. */
+export interface PlanScreens {
+  wide: Screen;
+  narrow: Screen;
+}
+
+/** The picture of a page that was made narrow; none when the page went elsewhere at that size, or will not be read. */
+async function narrowPicture(page: Page, address: string, read: Read): Promise<Pick<Crawled, 'narrowScreenshot'>> {
+  try {
+    // the new layout is drawn first, and a page that scrolled as it was made narrow shows its top again
+    await read(page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => (window.scrollTo(0, 0), done()))))));
+    const narrowScreenshot = await read(page.screenshot({ type: 'png', animations: 'disabled' }));
+    return page.url() === address ? { narrowScreenshot } : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
- * What a pack says of the links of a page beyond their addresses. It narrows the page, so it is read last, after the text
- * and the picture. A page that will not say costs the marks, never the page.
+ * What a pack says of a page beyond its text and its links' addresses: the marks of the links, and the picture at the narrow
+ * screen. It narrows the page, so it is read last. A page that will not say costs these, never the page.
  */
-async function linkMarks(page: Page, narrowWidth: number, read: Read): Promise<Pick<Crawled, 'newTabLinks' | 'narrowHiddenLinks'>> {
+async function narrowed(page: Page, { wide: { width }, narrow: size }: PlanScreens, read: Read): Promise<Pick<Crawled, 'newTabLinks' | 'narrowHiddenLinks' | 'narrowScreenshot'>> {
+  const address = page.url();
   try {
     const newTabLinks = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href][target="_blank"]')).map((a) => (a as HTMLAnchorElement).href)));
     const wide = await read(shownLinks(page));
-    await read(page.setViewportSize({ width: narrowWidth, height: 900 }));
+    await read(page.setViewportSize({ width: size.width, height: size.height }));
     const narrow = new Set(await read(shownLinks(page)));
-    return { newTabLinks, narrowHiddenLinks: wide.filter((link) => !narrow.has(link)) };
+    const picture = size.width === width ? {} : await narrowPicture(page, address, read);
+    return { newTabLinks, narrowHiddenLinks: wide.filter((link) => !narrow.has(link)), ...picture };
   } catch {
     return {};
   }
@@ -209,8 +231,8 @@ export async function visit(
   readMs: number = READ_TIMEOUT_MS,
   /** `crawl.excludeQuery`: a visit with http access follows no redirect to a hash whose query holds one of these */
   excludeQuery: readonly string[] = [],
-  /** the narrowest width of the config, for a plan pack: the links are then marked (`linkMarks`) */
-  narrowWidth?: number,
+  /** the screens of the config, for a planner: the page is read at the wide one, then narrowed (`narrowed`) */
+  screens?: PlanScreens,
 ): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
@@ -224,7 +246,7 @@ export async function visit(
     if (to !== undefined) return { status: null, error: redirectsIntoExcluded(to) };
   }
   // no service worker: its requests pass the guards below, and it may answer one address with another page (D427)
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', ...httpContextOptions(http) });
+  const context = await browser.newContext({ viewport: { width: screens?.wide.width ?? 1440, height: screens?.wide.height ?? 900 }, serviceWorkers: 'block', ...httpContextOptions(http) });
   try {
     // the protected preview's headers and credentials go to the visited page's origin only (D154)
     await sendAccessTo(context, http, new URL(url).origin);
@@ -265,7 +287,7 @@ export async function visit(
         const hidden = excluded();
         if (hidden !== undefined) return hidden;
         const crawled = await readCrawled(page, final, links, withScreenshot, read);
-        const marks = narrowWidth === undefined ? {} : await linkMarks(page, narrowWidth, read);
+        const marks = screens === undefined ? {} : await narrowed(page, screens, read);
         // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
         return excluded() ?? { ...crawled, ...marks };
       } catch (e) {

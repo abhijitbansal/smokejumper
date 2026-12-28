@@ -100,8 +100,8 @@ describe('a name in a summary follows its finding', () => {
 
 describe('a summary that names what is not there is refused', () => {
   it.each<[string, string, string]>([
-    ['an id of no finding', 'bbbbbbbbbbb1', 'is no finding of the code checks in this run'],
-    ['an ignored finding', ID.ignored, 'is ignored in this report'],
+    ['an id of no finding', 'bbbbbbbbbbb1', 'is no finding of the code checks in this run; without the summary, `--check` prints their ids'],
+    ['an ignored finding', ID.ignored, 'is ignored in this report; name another finding'],
     ['a place past the end', 'answer.json#2', 'is no finding of these files (answer.json 2; the first finding of a file is #0)'],
     ['a file that was not given', 'other.json#0', 'is no finding of these files (answer.json 2; the first finding of a file is #0)'],
   ])('%s', (_name, ref, why) => {
@@ -122,7 +122,7 @@ describe('a summary that names what is not there is refused', () => {
   });
 
   it('a finding that was left out', () => {
-    expect(errorsOf([FIRST, bullet('The menu.', 'answer.json#0'), REST[1]!], { leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'opens on hover' }] })).toEqual(['answer.json: summary[1].findings[0]: "answer.json#0" was left out as wrong: opens on hover']);
+    expect(errorsOf([FIRST, bullet('The menu.', 'answer.json#0'), REST[1]!], { leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'opens on hover' }] })).toEqual(['answer.json: summary[1].findings[0]: "answer.json#0" was left out as wrong: opens on hover; name another finding']);
   });
 
   it('a finding that a code check already has, with the name of that one', () => {

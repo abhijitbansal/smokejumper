@@ -77,6 +77,35 @@ describe('the rules of a plan pack', () => {
   });
 });
 
+describe('the pictures of a plan pack', () => {
+  const png = (text: string): Buffer => Buffer.from(text);
+  const both = { screenshot: png('wide'), narrowScreenshot: png('narrow') };
+
+  it('are the ones a flow is played at and an invariant is judged at: the widest and the narrowest width, each named', async () => {
+    const { runDir, routes, lines } = await packOf([planned('/a', both)], { widths: [768, 1920, 390] });
+
+    expect(routes[0]).toMatchObject({ screenshot: join('plan', '1.png'), narrowScreenshot: join('plan', '1-narrow.png') });
+    expect(await readFile(join(runDir, 'plan', '1.png'), 'utf8')).toBe('wide');
+    expect(await readFile(join(runDir, 'plan', '1-narrow.png'), 'utf8')).toBe('narrow');
+    expect(lines).toContain(`- Screenshot at 1920 px (first viewport only): ${join(runDir, 'plan', '1.png')}`);
+    expect(lines).toContain(`- Screenshot at 390 px (first viewport only): ${join(runDir, 'plan', '1-narrow.png')}`);
+  });
+
+  it('are one when the config has one width', async () => {
+    const { md, routes, lines, runDir } = await packOf([planned('/a', { screenshot: png('wide') })], { widths: [1280] });
+
+    expect(routes[0]).not.toHaveProperty('narrowScreenshot');
+    expect(lines).toContain(`- Screenshot at 1280 px (first viewport only): ${join(runDir, 'plan', '1.png')}`);
+    expect(md.match(/^- Screenshot/gm)).toHaveLength(1);
+  });
+
+  it('are none when the page gave none', async () => {
+    const { lines } = await packOf([planned('/a')]);
+
+    expect(lines).toContain('- Screenshot: none was saved for this route; draft from the page text only.');
+  });
+});
+
 describe('the links of a plan pack', () => {
   const nav = [at('/home'), at('/pricing'), at('/docs')];
 

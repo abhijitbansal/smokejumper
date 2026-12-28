@@ -27,19 +27,17 @@ interface Sample {
 interface Rule {
   metric: Metric;
   floor: number;
-  /** a metric that flags the low side too */
-  bothSides: boolean;
 }
 
 const FLOORS = ANALYZE.outlier.floors;
 const RULES: Record<Metric, Rule> = {
-  transfer: { metric: 'transfer', floor: FLOORS.transferBytes, bothSides: true },
-  // a page that makes fewer requests costs a visitor nothing
-  requests: { metric: 'requests', floor: FLOORS.requests, bothSides: false },
-  lcp: { metric: 'lcp', floor: FLOORS.lcpMs, bothSides: false },
-  latency: { metric: 'latency', floor: FLOORS.latencyMs, bothSides: false },
+  transfer: { metric: 'transfer', floor: FLOORS.transferBytes },
+  requests: { metric: 'requests', floor: FLOORS.requests },
+  lcp: { metric: 'lcp', floor: FLOORS.lcpMs },
+  latency: { metric: 'latency', floor: FLOORS.latencyMs },
 };
 
+/** The samples far above their median. One far below it is lighter or faster than the others: it costs a visitor nothing. */
 function judge(pool: readonly Sample[], rule: Rule): Outlier[] {
   if (pool.length < ANALYZE.outlier.minSamples) return [];
   const values = pool.map((sample) => sample.value);
@@ -47,10 +45,8 @@ function judge(pool: readonly Sample[], rule: Rule): Outlier[] {
   const spread = mad(values, center);
   const found: Outlier[] = [];
   for (const sample of pool) {
-    const distance = Math.abs(sample.value - center);
+    const distance = sample.value - center;
     if (!(distance > ANALYZE.outlier.mads * spread && distance > rule.floor)) continue;
-    const direction = sample.value > center ? 'high' : 'low';
-    if (direction === 'low' && !rule.bothSides) continue;
     found.push({
       metric: rule.metric,
       page: sample.page.key,
@@ -60,7 +56,7 @@ function judge(pool: readonly Sample[], rule: Rule): Outlier[] {
       median: center,
       mad: spread,
       samples: pool.length,
-      direction,
+      direction: 'high',
       ...(sample.endpoint === undefined ? {} : { endpoint: sample.endpoint }),
     });
   }
@@ -102,7 +98,7 @@ function compareOutliers(a: Outlier, b: Outlier): number {
   );
 }
 
-/** Pages that lie far from the run's median: more than 3 MADs and more than the metric's floor (D269 part 3). */
+/** Pages that lie far above the run's median: more than 3 MADs and more than the metric's floor (D269 part 3). */
 export function findOutliers(pages: readonly PageStats[]): Outlier[] {
   const found: Outlier[] = [];
   const pools: Array<[Rule, Sample[][]]> = [

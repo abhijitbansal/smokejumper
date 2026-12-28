@@ -155,7 +155,7 @@ describe.skipIf(process.platform === 'win32')('spec accept beside a specs.yaml t
     expect(await read(fx.mdPath)).toBe(before);
   });
 });
-const acceptLine = (fx: Fixture, id: string): string => `  accept: smokejumper spec accept ${shellQuote(fx.dir)} ${shellQuote(id)} --proposal `;
+const acceptLine = (fx: Fixture, id: string): string => `  accept: npx smokejumper spec accept ${shellQuote(fx.dir)} ${shellQuote(id)} --proposal `;
 
 describe('spec proposals', () => {
   it('shows each change as now and proposed, with the accept command, for the latest run', async () => {
@@ -233,7 +233,7 @@ describe('spec proposals', () => {
     // a spec that is gone has no status on disk, and the one in the proposal file is not repeated
     const label = when === 'the spec file is gone' ? '' : ' \\(approved spec\\)';
     expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state}${label}$`));
-    expect(r.stdout.includes('accept: smokejumper')).toBe(hasAcceptLine);
+    expect(r.stdout.includes('accept: npx smokejumper')).toBe(hasAcceptLine);
     expect(r.stdout.includes('the spec changed since this proposal; review again')).toBe(saysReviewAgain);
     expect((await listJson(fx)).proposals.map((p) => [p.specId, p.state, p.acceptCommand !== undefined])).toEqual([['contact', state, hasAcceptLine]]);
   });
@@ -298,7 +298,7 @@ describe('spec proposals', () => {
         state: 'pending',
         digest,
         changes: [{ field: 'purpose', before: 'How to reach us', after: 'How to reach the support team' }],
-        acceptCommand: `smokejumper spec accept ${shellQuote(fx.dir)} 'contact' --proposal ${digest}`,
+        acceptCommand: `npx smokejumper spec accept ${shellQuote(fx.dir)} 'contact' --proposal ${digest}`,
       },
     ]);
     expect(proposal?.digest).toMatch(new RegExp(`^${HEX64}$`));
@@ -472,7 +472,7 @@ describe('the label of a proposal comes from the spec, not from spec-proposals.j
     expect(listed.code, listed.stderr).toBe(0);
     expect(listed.stdout.split('\n')[0]).toBe(`spec ${update.specId} (${YAML_REL}): ${head}`);
     expect(listed.stdout).toContain(`  not offered for accept: spec-proposals.json does not match the spec (${problem}). Review again.\n`);
-    expect(listed.stdout).not.toContain('accept: smokejumper');
+    expect(listed.stdout).not.toContain('accept: npx smokejumper');
     expect(accepted).toEqual({ code: 2, stdout: '', stderr: `error: spec ${update.specId}: nothing was written: spec-proposals.json does not match the spec (${problem}). Review again.\n` });
     expect(await read(fx.yamlPath)).toBe(before);
   });
@@ -601,7 +601,7 @@ describe('spec accept', () => {
     const r = await accept(fx, 'contact', shown);
 
     expect(r.code).toBe(2);
-    expect(r.stderr).toBe(`error: the proposal changed since it was shown; run smokejumper spec proposals ${shellQuote(fx.dir)} again\n`);
+    expect(r.stderr).toBe(`error: the proposal changed since it was shown; run npx smokejumper spec proposals ${shellQuote(fx.dir)} again\n`);
     expect(await read(fx.mdPath)).toBe(before);
   });
 
@@ -631,7 +631,7 @@ describe('spec accept', () => {
 
     expect(r.code).toBe(2);
     expect(r.stdout).toBe('');
-    expect(r.stderr).toBe(`error: --proposal <digest> is required: it is the digest on the accept line of \`smokejumper spec proposals ${shellQuote(fx.dir)}\` (also the digest key of --json)\n`);
+    expect(r.stderr).toBe(`error: --proposal <digest> is required: it is the digest on the accept line of \`npx smokejumper spec proposals ${shellQuote(fx.dir)}\` (also the digest key of --json)\n`);
     expect(await read(fx.mdPath)).toBe(before);
   });
 

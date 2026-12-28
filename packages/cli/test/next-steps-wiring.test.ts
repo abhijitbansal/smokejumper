@@ -22,7 +22,6 @@ async function cli(cwd: string, argv: string[], env: Record<string, string | und
 }
 
 const HISTORY_HINTS = [
-  'next: LCP, CLS and transfer of one route, run by run: npx smokejumper history --route <route>',
   'next: see what changed between two of these runs: npx smokejumper compare',
   '',
 ].join('\n');
@@ -107,10 +106,10 @@ describe('the next steps of a command run through runCli', () => {
     const r = await cli(parent, ['history', '--cwd', odd]);
 
     const commands = r.stderr.split('\n').filter((l) => l !== '').map((l) => l.slice(l.indexOf(': npx ') + 2));
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(1);
     for (const command of commands) {
       // read back by a real shell: the folder comes out as the one argument that was typed
-      const words = shWords(command.replace(/^npx smokejumper /, '').replace('<route>', 'ROUTE'));
+      const words = shWords(command.replace(/^npx smokejumper /, ''));
       expect(words.at(-1)).toBe(odd);
       expect(words.at(-2)).toBe('--cwd');
     }

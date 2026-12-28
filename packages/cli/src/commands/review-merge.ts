@@ -6,6 +6,7 @@ import { unknownGone } from './review-known';
 import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
 import { dropRepeats, type Dropped } from './review-repeats';
+import { namesRoute } from './review-paths';
 import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
@@ -35,9 +36,9 @@ export interface MergeContext {
 function judgeOnlyProblems(answer: ReviewAnswer): string[] {
   const problems: string[] = [];
   if (answer.findings.length > 0) problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
-  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack');
+  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack; leave the key out');
   if ((answer.summary?.length ?? 0) > 0) problems.push('summary: a judge-only pack holds no findings to sum up; leave the key out');
-  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass');
+  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass; leave the key out');
   if ((answer.instructions?.length ?? 0) > 0) problems.push('instructions: a judge-only pack asks for a verdict on each instruction, under "judgments"; leave the key out');
   if ((answer.ideas?.length ?? 0) > 0) problems.push('ideas: a judge-only pack has no routes to review; leave the key out');
   return problems;
@@ -102,13 +103,6 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
-/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
-function namesRoute(text: string, route: string): boolean {
-  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // the host of a written address is no part of a route
-  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
-}
-
 /**
  * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
  * not write it down. A finding names a page by its route or `alsoOn`, or in its detail when it is one fault on two pages.
@@ -135,7 +129,7 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
   const problems: string[] = [];
   if (total > MAX_REVIEW_FINDINGS) {
     const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
-    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each})`);
+    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each}); join those that are one problem with "same" in answer.json`);
   }
   const answered = new Map<string, string[]>();
   for (const { file, answers } of found) {
@@ -186,7 +180,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
-  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings);
+  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings, ctx.known);
   if (!settled.ok) return settled;
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);

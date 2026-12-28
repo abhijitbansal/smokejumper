@@ -101,10 +101,9 @@ describe('findOutliers', () => {
     expect(findOutliers([...narrow, ...wide])).toEqual([]);
   });
 
-  it('a page that transfers far less is flagged on the low side', () => {
-    expect(summary(findOutliers(pages(1440, 'transfer', [512_000, 512_000, 512_000, 512_000, 102_400])))).toEqual([
-      ['transfer', 'p4@1440', 'low'],
-    ]);
+  it('a page that transfers far less costs a visitor nothing and is not flagged, one that transfers as much more is', () => {
+    expect(findOutliers(pages(1440, 'transfer', [512_000, 512_000, 512_000, 512_000, 102_400]))).toEqual([]);
+    expect(summary(findOutliers(pages(1440, 'transfer', [512_000, 512_000, 512_000, 512_000, 921_600])))).toEqual([['transfer', 'p4@1440', 'high']]);
   });
 
   it('a fast LCP is not flagged, a slow one is', () => {
