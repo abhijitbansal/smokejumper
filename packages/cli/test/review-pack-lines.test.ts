@@ -169,7 +169,10 @@ describe('pack.md ends the job with a last step of sorting', () => {
   // D555: no wording invites a reader to drop what is small
   it('invites no one to drop a small finding', async () => {
     const { md } = await packed(routes(['/a']));
-    expect(md).not.toMatch(/taste|drop what|is not empty/i);
+    // the step that sorts the small ones names matters of taste, to put them into one line: it drops none (D650)
+    const sort = /^\d+\. Sort the findings[^]*?(?=^\d+\. )/m.exec(md)![0];
+    expect(sort).toContain('with every place kept');
+    expect(md.replace(sort, '')).not.toMatch(/taste|drop what|is not empty/i);
     // the control: the rules are there to be read
     expect(md).toContain('## Before you write the answer');
   });

@@ -31,8 +31,25 @@ function repeated(of: Extract<LeftOut, { kind: 'repeat' }>['of'], { severity, al
   return `the known finding ${JSON.stringify(of.title)} (${of.route}) of the review of ${of.run}, which this report lists as not checked again${higher}${also}`;
 }
 
+/** The lines of the report that hold several small findings (D650), with the names of what is in each. */
+function smallJoins({ answer, decided }: Merged): string[] {
+  return answer.findings.flatMap(({ title, small }) => {
+    if (small === undefined) return [];
+    const names = (decided?.small ?? []).filter(({ finding }) => small.some((f) => f.title === finding.title && [f.route, ...(f.alsoOn ?? [])].includes(finding.route))).map(refOf);
+    return [`put ${counted(small.length, 'small finding')} into one line, ${JSON.stringify(title)}: ${names.join(', ')}`];
+  });
+}
+
+/** Whether the low findings still have to be sorted (D650). */
+function smallNote({ answer, decided }: Merged): string[] {
+  const low = answer.findings.filter((f) => f.severity === 'low').length;
+  if (decided?.small !== undefined || low < 2) return [];
+  return [`${low} findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json, as pack.md says, or write "small": []`];
+}
+
 /** What the answers say is one problem or none, a line each. */
-export function decisionLines({ decided }: Merged): string[] {
+export function decisionLines(merged: Merged): string[] {
+  const { decided } = merged;
   const joins = (decided?.joins ?? []).flatMap(({ into, members, by, shortened }) => {
     const pages = into.alsoOn === undefined ? '' : `: also on ${pagesSaid(into.alsoOn)}`;
     const each = members.map((m) => `${refOf(m)} ${JSON.stringify(m.finding.title)}`).join(', ');
@@ -44,7 +61,7 @@ export function decisionLines({ decided }: Merged): string[] {
     const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${repeated(out.of, out.finding)}`;
     return `left out ${out.file} findings[${out.index}] ${named(out.finding)}: ${why}`;
   });
-  return [...joins, ...left].map(plainLine);
+  return [...joins, ...left, ...smallJoins(merged)].map(plainLine);
 }
 
 /** The repeats the tool dropped by itself, a line each. */
@@ -134,7 +151,7 @@ export function checkLines(files: ReadonlyArray<{ file: string; findings: readon
     ...(likely.length === 0 ? [] : [...likely, '']),
     ...codeLines(cards),
     ...files.map(({ file, findings }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}`),
-    ...(codeFindings === undefined ? [] : [...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
+    ...(codeFindings === undefined ? [] : [...smallNote(merged), ...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];
   return lines.map(plainLine);

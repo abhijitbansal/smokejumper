@@ -2,7 +2,7 @@
  * What an ingest keeps of the two parts of an answer that are not findings: what became of each instruction of the pack
  * (D595), so that one nobody answered is never read as passed, and the usability ideas (D596). Pure.
  */
-import type { Report, ReviewAnswer, ReviewFinding, ReviewInstructionResult, StoredReviewIdea, StoredReviewInstruction } from '@smokejumper/core';
+import { eachReviewFinding, type Report, type ReviewAnswer, type ReviewFinding, type ReviewInstructionResult, type StoredReviewIdea, type StoredReviewInstruction } from '@smokejumper/core';
 import { keptIdeas } from './review-ideas';
 
 /** Where two files answer one id, the worse result counts. */
@@ -50,10 +50,10 @@ export interface Own {
  * `asked` is what the pack gave; `repeats` are the findings an ingest dropped because they are reported elsewhere, which
  * still say that their instruction is broken.
  */
-export function settledOwn(asked: readonly Asked[], answer: ReviewAnswer, repeats: readonly ReviewFinding[], code: Report['findings']): Own {
+export function settledOwn(asked: readonly Asked[], answer: Pick<ReviewAnswer, 'findings' | 'ideas' | 'instructions'>, repeats: readonly ReviewFinding[], code: Report['findings']): Own {
   const naming = new Set([...answer.findings, ...repeats].flatMap((f) => (f.instruction === undefined ? [] : [f.instruction])));
   const judged = asked.length === 0 ? undefined : outcomes(asked, answer.instructions ?? [], naming);
-  const ideas = answer.ideas === undefined ? undefined : keptIdeas(answer.ideas, answer.findings, code);
+  const ideas = answer.ideas === undefined ? undefined : keptIdeas(answer.ideas, eachReviewFinding(answer.findings), code);
   return {
     ...(judged === undefined ? {} : { instructions: judged.stored }),
     ...(ideas === undefined ? {} : { ideas: ideas.ideas }),

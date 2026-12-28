@@ -28,6 +28,8 @@ export type LeftOut = Placed & ({ kind: 'wrong'; checked: string } | { kind: 're
 export interface Decided {
   joins: DecidedJoin[];
   leftOut: LeftOut[];
+  /** the findings the answer calls small, as it names them; undefined when it sorts none */
+  small?: Placed[];
 }
 
 /** The findings of one file that are left, each with its place in the file as written; `leads` stand for a group. */
@@ -36,6 +38,8 @@ export interface DecidedFile {
   findings: ReviewFinding[];
   places: number[];
   leads: ReadonlySet<number>;
+  /** the places of those that only look less tidy (D650) */
+  small: ReadonlySet<number>;
 }
 
 type CodeFinding = Report['findings'][number];
@@ -265,22 +269,46 @@ function applyRepeats(files: readonly AnswerFile[], widths: readonly number[], n
   return errors;
 }
 
+/** The findings `small` of the answers names, by `keyOf` of the one that stands for each (D650). One that is left out stays out. */
+function readSmall(files: readonly AnswerFile[], { leadOf }: Named, find: ReturnType<typeof lookUp>['find']): { keys: Set<string>; placed?: Placed[]; errors: string[] } {
+  const errors: string[] = [];
+  const keys = new Set<string>();
+  const seen = new Set<string>();
+  const placed: Placed[] = [];
+  for (const { file: by, answer } of files.filter(({ file }) => !isVisualAnswerName(file))) {
+    for (const [i, ref] of (answer.small ?? []).entries()) {
+      const say = (text: string): void => void errors.push(`${by}: small[${i}]: ${JSON.stringify(ref)} ${text}`);
+      const target = find(ref);
+      if (typeof target === 'string') { say(target); continue; }
+      const finding = files[target.at]?.answer.findings[target.index] as ReviewFinding;
+      if (seen.has(keyOf(target))) say('is named a second time; name a finding once');
+      else if (finding.severity !== 'low') say(`is of severity ${finding.severity}, and only a finding of severity low is a small one`);
+      seen.add(keyOf(target));
+      keys.add(keyOf(leadOf.get(keyOf(target)) ?? target));
+      placed.push({ file: files[target.at]?.file as string, index: target.index, finding });
+    }
+  }
+  return { keys, errors, ...(files.some(({ answer }) => answer.small !== undefined) ? { placed } : {}) };
+}
+
 /** The findings of the files with the decisions of every answer carried out, or what is wrong with the decisions. */
 export function applyDecisions(files: readonly AnswerFile[], widths: readonly number[], codeFindings: Report['findings'], known: readonly StoredReviewKnown[] = []): { ok: true; files: DecidedFile[]; decided: Decided } | { ok: false; errors: string[] } {
   const { find, targetOf, errors } = lookUp(files);
   const named: Named = { joins: [], leftOut: [], leads: new Map(), leadOf: new Map(), gone: new Set(), repeats: new Map() };
   for (const file of files) {
     // a picture job sees its own pages only, and their words are not to be trusted with the findings of others
-    const refused = isVisualAnswerName(file.file) ? (['same', 'leaveOut'] as const).filter((key) => file.answer[key] !== undefined) : [];
+    const refused = isVisualAnswerName(file.file) ? (['same', 'leaveOut', 'small'] as const).filter((key) => file.answer[key] !== undefined) : [];
     errors.push(...refused.map((key) => `${file.file}: ${key}: only the file of the whole review may decide about findings; put it into answer.json`));
     if (refused.length === 0) readDecisions(file, { files, widths, known, targetOf, errors }, named);
   }
   errors.push(...applyRepeats(files, widths, named, find, new Map(codeFindings.map((f) => [f.id, f]))));
+  const small = readSmall(files, named, find);
+  errors.push(...small.errors);
   if (errors.length > 0) return { ok: false, errors };
   const left = files.map(({ file, answer }, at): DecidedFile => {
     const places = answer.findings.flatMap((_, index) => (named.gone.has(keyOf({ at, index })) ? [] : [index]));
     const findings = places.map((index) => named.leads.get(keyOf({ at, index })) ?? (answer.findings[index] as ReviewFinding));
-    return { name: file, places, findings, leads: new Set(places.filter((index) => named.leads.has(keyOf({ at, index })))) };
+    return { name: file, places, findings, leads: new Set(places.filter((index) => named.leads.has(keyOf({ at, index })))), small: new Set(places.filter((index) => small.keys.has(keyOf({ at, index })))) };
   });
-  return { ok: true, files: left, decided: { joins: named.joins, leftOut: named.leftOut } };
+  return { ok: true, files: left, decided: { joins: named.joins, leftOut: named.leftOut, ...(small.placed === undefined ? {} : { small: small.placed }) } };
 }

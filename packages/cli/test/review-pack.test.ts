@@ -379,7 +379,7 @@ describe('renderPackMarkdown', () => {
     expect(md).toContain('## Routes to review (1 of 2 routes)');
     const all = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
     expect(renderPackMarkdown(all)).toContain('## Routes to review (2 of 2 routes)');
-    expect(renderPackMarkdown(all)).not.toContain('left out');
+    expect(renderPackMarkdown(all).split('## Attach the answer')[0]).not.toContain('left out');
     const two = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375), pg('/c', 375)]), RUN_DIR, { maxPages: 1 });
     expect(renderPackMarkdown(two)).toContain('## Routes to review (1 of 3 routes)');
   });

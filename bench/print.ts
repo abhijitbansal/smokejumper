@@ -84,6 +84,7 @@ export function printed(figures: Figures, goneCount: number, smallCheck = false)
     ...PARTS.map((name, i) => row(name, cells((b) => fixed(b.every.parts[i]!, 1)))),
     row('**every row counts**', bold(cells((b) => b.every.total))),
     row('**a repeat counts as trivial**', bold(cells((b) => b.once.total))),
+    ...(COLUMNS.some(({ who, role }) => figures.reviewers[who][role].apart !== undefined) ? [row('every joined finding by itself (D650): total', cells((b) => b.apart?.every ?? b.every.total)), row('part 3, every joined finding by itself', cells((b) => fixed(b.apart?.partThree ?? b.every.parts[2]!, 1)))] : []),
     row('part 1, a repeat counts as trivial', cells((b) => fixed(b.once.parts[0]!, 1))),
     row('part 3, a repeat counts as trivial', cells((b) => fixed(b.once.parts[2]!, 1))),
     '',

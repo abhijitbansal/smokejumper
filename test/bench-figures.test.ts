@@ -77,6 +77,19 @@ describe('figuresOf', () => {
     expect(before.every.withGone).toEqual({ partTwo: 15, total: '67.3' });
   });
 
+  it('counts a joined line once, and gives part 3 and the total with each of its findings counted beside', () => {
+    const d = data();
+    expect(figuresOf(d).reviewers.A.after.apart).toBeUndefined();
+    d.key.findings.alpha!.R3 = ['after'];
+    d.key.lines = { alpha: { R2: 'crawl layout', R3: 'crawl layout' } };
+    for (const who of ['A', 'B'] as const) d.reviewers[who].sites.alpha!.pool.push({ id: 'R3', label: 'real', defect: 7, code: false });
+    const { before, after } = figuresOf(d).reviewers.A;
+    // joined: 2 of 4; each by itself: 3 of 5
+    expect(after.every.parts[2]).toBe(10);
+    expect(after.apart).toEqual({ partThree: 11, every: '93.5', ai: [3, 5] });
+    expect(before.apart).toBeUndefined();
+  });
+
   it('refuses a fixed problem that no list holds', () => {
     const d = data();
     d.gone = [{ site: 'alpha', list: 'B', item: 'B9', why: 'x' }];

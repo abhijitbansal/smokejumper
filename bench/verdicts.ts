@@ -7,7 +7,7 @@ import { nextLedger } from './figures.ts';
 import type { Hider } from './hide.ts';
 import type { Label } from './labels.ts';
 import { hiderFor, runsOfSite } from './layout.ts';
-import { problemsIn, type AgentRow, type Finding, type Report } from './report.ts';
+import { aiFindingsOf, problemsIn, type AgentRow, type Finding, type Report } from './report.ts';
 
 /** What is known of a finding by its words (D639): the labels of a sealed sitting, and those a reader of the loop added. */
 
@@ -34,7 +34,7 @@ export const keyOfProblem = (groupKey: string): string => `P ${groupKey}`;
 /** A build may give the same problem a new group key: then its message says that it is known. */
 export const keyOfMessage = (finding: Finding, hider: Hider): string => `M ${digest([finding.source, hider.hide(finding.message.replace(/ \(not gating: .*\)$/, ''))])}`;
 
-export const rowsIn = (kind: 'R' | 'N', report: Report): AgentRow[] => (kind === 'R' ? report.review?.findings : report.analysis?.anomalies) ?? [];
+export const rowsIn = (kind: 'R' | 'N', report: Report): AgentRow[] => (kind === 'R' ? aiFindingsOf(report) : (report.analysis?.anomalies ?? []));
 export const at = (site: string, key: string): string => `${site} ${key}`;
 
 interface PoolFile {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { join, sep } from 'node:path';
 import type { Role, Variant } from './config.ts';
 import type { Known } from './figures.ts';
-import { problemsIn, crawlOf, ideasOf, type AgentRow, type Finding, type Report } from './report.ts';
+import { aiFindingsOf, problemsIn, crawlOf, ideasOf, type AgentRow, type Finding, type Report } from './report.ts';
 
 /** Mixes what several runs report into lists that do not say which build a line comes from. Nothing here reads a file. */
 
@@ -44,25 +44,27 @@ function commonKeys(rows: ReadonlyArray<{ role: Role; row: object }>): Set<strin
 
 const only = (row: object, keys: ReadonlySet<string>): Record<string, unknown> => Object.fromEntries(Object.entries(row).filter(([key]) => keys.has(key)));
 
-function mixed(runs: readonly Run[], prefix: string, take: (report: Report) => AgentRow[] | undefined, random: Random): { rows: Shown[]; key: KeyPart } {
-  const all = runs.flatMap(({ variant, report }) => (take(report) ?? []).map((row) => ({ variant, role: roleOf(variant), row })));
+function mixed(runs: readonly Run[], prefix: string, take: (report: Report) => AgentRow[] | undefined, random: Random): { rows: Shown[]; key: KeyPart; lines: Record<string, string> } {
+  const all = runs.flatMap(({ variant, run, report }) => (take(report) ?? []).map((row) => ({ variant, run, role: roleOf(variant), row })));
   const keys = commonKeys(all);
-  // `cites` holds the lines of one run's own pack; the id of a finding is its place in the report
-  for (const key of ['cites', 'id']) keys.delete(key);
+  // `cites` holds the lines of one run's own pack; the id of a finding is its place in the report; `line` says it was joined
+  for (const key of ['cites', 'id', 'line']) keys.delete(key);
   const key: KeyPart = {};
-  const rows = shuffled(all, random).map(({ variant, row }, i) => {
+  const lines: Record<string, string> = {};
+  const rows = shuffled(all, random).map(({ variant, run, row }, i) => {
     const id = numbered(prefix, i);
     key[id] = [variant];
+    if (typeof row.line === 'string') lines[id] = `${run} ${row.line}`;
     return { id, ...only(row, keys) };
   });
-  return { rows, key };
+  return { rows, key, lines };
 }
 
 /** Every finding of the AI review (R...) and every anomaly (N...) of all runs of a site. */
-export function aiPool(runs: readonly Run[], random: Random): { ai: Shown[]; anomaly: Shown[]; key: KeyPart } {
-  const ai = mixed(runs, 'R', (report) => report.review?.findings, random);
+export function aiPool(runs: readonly Run[], random: Random): { ai: Shown[]; anomaly: Shown[]; key: KeyPart; lines: Record<string, string> } {
+  const ai = mixed(runs, 'R', aiFindingsOf, random);
   const anomaly = mixed(runs, 'N', (report) => report.analysis?.anomalies, random);
-  return { ai: ai.rows, anomaly: anomaly.rows, key: { ...ai.key, ...anomaly.key } };
+  return { ai: ai.rows, anomaly: anomaly.rows, key: { ...ai.key, ...anomaly.key }, lines: ai.lines };
 }
 
 /** The usability ideas of all runs of a site (I...), a list of their own: never a row of the findings. */

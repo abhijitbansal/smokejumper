@@ -10,6 +10,8 @@ export interface Key {
   letters: Record<string, Record<string, Role>>;
   /** per site, the builds that report a finding (rows, AI findings, anomalies, code problems) */
   findings: Record<string, Record<string, Variant[]>>;
+  /** per site, the line of the report behind the id of each AI finding that was joined with others (D650) */
+  lines?: Record<string, Record<string, string>>;
   /** per site, the group key behind the id of a row */
   rows: Record<string, Record<string, string>>;
   notes: Record<string, { site: string; variant: Variant }>;
@@ -134,7 +136,17 @@ export class Judged {
 
   /** The labelled findings of the AI review (`R`) or the anomalies (`N`) of a build. */
   pooled(prefix: 'R' | 'N', variant: Variant, sites: readonly string[]): Array<Row & { id: string }> {
-    return sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => ({ site, ...l })));
+    return sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => {
+      const line = this.data.key.lines?.[site]?.[l.id];
+      return { site, ...l, ...(line === undefined ? {} : { line }) };
+    }));
+  }
+
+  /** Part 3 with every finding of a joined line counted by itself (D650); absent when nothing was joined. */
+  apart(role: Role, sites: readonly string[]): { points: number; ai: Share } | undefined {
+    const ai = this.pooled('R', role, sites);
+    if (!ai.some((row) => row.line !== undefined)) return undefined;
+    return value(ai.map(({ line: _, ...row }) => row), this.pooled('N', role, sites), false);
   }
 
   four(role: Role, sites: readonly string[], shown = false): ReturnType<typeof clarity> | undefined {
@@ -185,6 +197,8 @@ export interface BuildFigures {
   shown?: { partFour: number; total: string };
   /** part 6 of rubric 2 in the place of that of rubric 1, and the total with it; absent while its evidence is missing */
   rubric2?: { points: number; every: string; once: string };
+  /** part 3 with every finding of a joined line counted by itself, and the total with it: beside the score, never in it (D650) */
+  apart?: { partThree: number; every: string; ai: Share };
   /** usability ideas: real, of how many. Beside the score, in no part of it */
   ideas?: Share;
 }
@@ -219,6 +233,7 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     return { parts: parts(two.points), total: totalOf(parts(two.points)), withGone: { partTwo: twoWithGone.points, total: totalOf(parts(twoWithGone.points)) } };
   };
   const [every, once] = [counting('every'), counting('once')];
+  const apart = judged.apart(role, sites);
   const [shown, ideas] = [judged.four(role, sites, true), judged.ideas(role, sites)];
   const withSteps = (counting: Counting): string => totalOf(counting.parts.with(5, steps!));
   return {
@@ -231,6 +246,7 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     five,
     ...(shown === undefined ? {} : { shown: { partFour: shown.points, total: totalOf(every.parts.with(3, shown.points)) } }),
     ...(steps === undefined ? {} : { rubric2: { points: steps, every: withSteps(every), once: withSteps(once) } }),
+    ...(apart === undefined ? {} : { apart: { partThree: apart.points, every: totalOf(every.parts.with(2, apart.points)), ai: apart.ai } }),
     ...(ideas === undefined ? {} : { ideas }),
   };
 }

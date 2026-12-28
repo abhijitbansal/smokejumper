@@ -66,19 +66,21 @@ const hasLabel = (ledger: readonly Known[], { site, key }: Entry): boolean => le
 const isKnown = (known: KnownWords, entry: Entry): boolean => (entry.kind === 'P' && hasLabel(known.ledger.A, entry)) || (entry.counted !== true && verdictOf(known, 'A', entry) !== undefined);
 
 /** The labels of a site as a reviewer would have written them, from what is known. */
-function siteLabels(entries: readonly Entry[], known: KnownWords, who: Reviewer, sealed: SiteLabels, clarity: SiteLabels['clarity']): { labels: SiteLabels; findings: Record<string, Variant[]> } {
+function siteLabels(entries: readonly Entry[], known: KnownWords, who: Reviewer, sealed: SiteLabels, clarity: SiteLabels['clarity']): { labels: SiteLabels; findings: Record<string, Variant[]>; lines: Record<string, string> } {
   const findings: Record<string, Variant[]> = {};
+  const lines: Record<string, string> = {};
   const pool: FindingLabel[] = [];
   const byItem = new Map<string, string[]>();
   for (const [i, entry] of entries.entries()) {
     const id = `${entry.kind}${i}`;
     findings[id] = [entry.variant];
+    if (typeof entry.row.line === 'string') lines[id] = `${entry.run} ${entry.row.line}`;
     const verdict = verdictOf(known, who, entry);
     for (const item of verdict?.items ?? []) byItem.set(item, [...(byItem.get(item) ?? []), id]);
     if (entry.kind !== 'P') pool.push({ id, label: verdict?.label ?? 'unverified', defect: verdict?.defect ?? -1, code: verdict?.code ?? false, explained: verdict?.explained ?? false });
   }
   const blind = sealed.blind.map((b) => ({ ...b, ids: byItem.get(`${b.list} ${b.item}`) ?? [] }));
-  return { labels: { rows: [], pool, blind, clarity: clarity! }, findings };
+  return { labels: { rows: [], pool, blind, clarity: clarity! }, findings, lines };
 }
 
 /** `clarity.json`: per site, what two readers said of the report of the new build. Without it the answers on the build before stand in. */
@@ -104,6 +106,8 @@ export interface PartsOf {
   parts: number[];
   /** of 90; absent while a finding has no label */
   total?: string;
+  /** part 3 with every finding of a joined line counted by itself (D650) */
+  apart?: number;
 }
 export interface LoopFigures {
   reviewers: Record<Reviewer, Record<Role, PartsOf>>;
@@ -137,6 +141,7 @@ export function loopOf(loop: Scoring, { write = false }: { write?: boolean } = {
         const before = labels.clarity![letter]!;
         const made = siteLabels(entries, known, who, labels, { X: before, Y: clarity[site]?.[who] ?? before });
         key.findings[site] = made.findings;
+        key.lines = { ...key.lines, [site]: made.lines };
         return [site, made.labels];
       }),
     ),
@@ -148,7 +153,8 @@ export function loopOf(loop: Scoring, { write = false }: { write?: boolean } = {
   const judged = { A: new Judged(data, 'A'), B: new Judged(data, 'B') };
   const partsOf = (who: Reviewer, role: Role): PartsOf => {
     const parts = judged[who].siteParts(role, ...sites);
-    return { parts, ...(asked.some((e) => e.variant === role) ? {} : { total: totalOf(parts) }) };
+    const apart = judged[who].apart(role, sites);
+    return { parts, ...(apart === undefined ? {} : { apart: apart.points }), ...(asked.some((e) => e.variant === role) ? {} : { total: totalOf(parts) }) };
   };
   const mean = (role: Role, site: string): number[] => judged.A.siteParts(role, site).map((points, i) => (points + judged.B.siteParts(role, site)[i]!) / 2);
   if (write) for (const { site, runs, hider, entries } of found) writeAsk(loop, { site, runs, hider, entries, asked: entries.filter((e) => counted.has(at(e.site, e.key))), known, listed: sealed.scoring });

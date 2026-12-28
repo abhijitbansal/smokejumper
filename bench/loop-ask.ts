@@ -63,7 +63,7 @@ export function writeAsk(loop: Scoring, asking: Asking): void {
     const id = `${entry.kind}${String(i + 1).padStart(3, '0')}`;
     const control = controls.includes(entry) ? sealed(entry) : undefined;
     key.findings[id] = { key: entry.key, ...(control === undefined ? {} : { control }) };
-    const { id: _, cites: __, ...row } = entry.row;
+    const { id: _, cites: __, line: ___, ...row } = entry.row;
     return { id, kind: NAMES[entry.kind], pictures: `runs/${folders.indexOf(entry.folder) + 1}`, ...(hider.hideIn(row) as object) };
   });
   const next = Math.max(FIRST_NEW_DEFECT, ...[...known.verdicts.A].filter(([name]) => name.startsWith(`${site} `)).map(([, verdict]) => verdict.defect + 1));

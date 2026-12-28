@@ -1,7 +1,7 @@
 import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer } from '@smokejumper/core';
+import { checkAppVersion, eachReviewFinding, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer } from '@smokejumper/core';
 import { renderFixBlock, renderReviewBlock, spliceFixes, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { renderHtml } from '../report-page';
@@ -206,7 +206,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     io.err(`${plainLine(`raised ${JSON.stringify(finding.title)} (${finding.route}) to severity ${finding.severity}: the review of ${siteValue(run)} reported it so`)}\n`);
   }
   for (const line of [...decisionLines(merged), ...droppedLines(merged), ...ideaLines]) io.err(`${line}\n`);
-  for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(findings, packed?.known ?? [])) {
+  for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(eachReviewFinding(findings), packed?.known ?? [])) {
     io.err(`${plainLine(`${JSON.stringify(finding.title)} (${finding.route}): the review of ${siteValue(entry.run)} reported this title on ${entry.route}`)}\n`);
   }
   for (const line of joinedLines(merged)) io.err(`${line}\n`);
@@ -215,8 +215,8 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     const counts = {
       leftOut: merged.decided?.leftOut.length ?? 0,
       dropped: merged.dropped?.length ?? 0,
-      joinedAway: (merged.joins ?? []).reduce((sum, j) => sum + j.joined - 1, 0) + (merged.decided?.joins ?? []).reduce((sum, j) => sum + j.members.length - 1, 0),
-      again: judgeOnly ? 0 : alreadyKnown(findings, packed?.known ?? []) };
+      joinedAway: (merged.joins ?? []).reduce((sum, j) => sum + j.joined - 1, 0) + (merged.decided?.joins ?? []).reduce((sum, j) => sum + j.members.length - 1, 0) + eachReviewFinding(findings).length - findings.length,
+      again: judgeOnly ? 0 : alreadyKnown(eachReviewFinding(findings), packed?.known ?? []) };
     io.err(`${attachedLine(judgeOnly, findings, packed, review, counts)}\n`);
     for (const line of attachedSummary(merged.summary === undefined ? undefined : (ReportSchema.parse(next) as Report))) io.err(`${line}\n`);
   }

@@ -14,8 +14,8 @@ const stepsOf = (part: string): string[] => part.split('\n').filter((line) => /^
 
 describe('the steps of a pack that end in a summary (D541)', () => {
   it.each([
-    ['with picture jobs', [], ['1. Run the line below with ` --check`', '2. Read the findings', '3. Write the summary last', '4. Run the line.']],
-    ['without them', ['--no-visual'], ['1. Run the line below with ` --check`', '2. Write the summary last', '3. Run the line.']],
+    ['with picture jobs', [], ['1. Run the line below with ` --check`', '2. Read the findings', '3. Sort the findings of severity `low`', '4. Write the summary last', '5. Run the line.']],
+    ['without them', ['--no-visual'], ['1. Run the line below with ` --check`', '2. Sort the findings of severity `low`', '3. Write the summary last', '4. Run the line.']],
   ])('%s', async (_name, args, starts) => {
     const part = await attachPart(...args);
     const steps = stepsOf(part);

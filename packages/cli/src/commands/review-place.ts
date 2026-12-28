@@ -115,6 +115,8 @@ export function placer(runDir: string, report: Report): (f: ReviewFinding) => Pr
 /** The findings with the place of each that has one. */
 export async function withPlaces<F extends ReviewFinding>(findings: readonly F[], placeOf: (f: ReviewFinding) => Promise<Placed | undefined>): Promise<Array<F & { place?: StoredReviewPlace }>> {
   return Promise.all(findings.map(async (f) => {
+    // a line of several small findings is at no one place: each of them has its own
+    if ('small' in f && Array.isArray(f.small)) return { ...f, small: await withPlaces(f.small as ReviewFinding[], placeOf) };
     const placed = await placeOf(f);
     return placed !== undefined && 'place' in placed ? { ...f, place: placed.place } : f;
   }));

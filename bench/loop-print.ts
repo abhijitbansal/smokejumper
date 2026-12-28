@@ -25,6 +25,7 @@ export function printedLoop({ reviewers, sites, asked, lost, notRead }: LoopFigu
     '|---|---|---|---|---|',
     ...PARTS.map((name, i) => row([name, ...COLUMNS.map(({ who, role }) => fixed(reviewers[who][role].parts[i]!, 1))])),
     row(['**total**', ...COLUMNS.map(({ who, role }) => (reviewers[who][role].total === undefined ? `none: ${unlabelled(role)} without a label` : `**${reviewers[who][role].total}**`))]),
+    ...(COLUMNS.some(({ who, role }) => reviewers[who][role].apart !== undefined) ? [row(['part 3, every joined finding by itself (D650)', ...COLUMNS.map(({ who, role }) => fixed(reviewers[who][role].apart ?? reviewers[who][role].parts[2]!, 1))])] : []),
     '',
     ...(notRead.length === 0 ? [] : [`Part 4 is still that of the build before on: ${notRead.join(', ')}.`, '']),
     '| Site, mean of both | before | after |',

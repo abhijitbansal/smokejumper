@@ -5,7 +5,11 @@ import { fixed, mean, sum } from './numbers.ts';
 /** Rubric 1 (`RUBRIC.md`) as arithmetic. Nothing here reads a file. `once`: a repeat of a defect counts as trivial. */
 
 /** A labelled finding on one site. */
-export type Row = Pick<FindingLabel, 'label' | 'defect' | 'code' | 'explained'> & { site: string };
+export type Row = Pick<FindingLabel, 'label' | 'defect' | 'code' | 'explained'> & {
+  site: string;
+  /** the line of the report that holds it with other small findings (D650) */
+  line?: string;
+};
 export interface Crawl {
   mustFix: Row[];
   advice: Row[];
@@ -74,9 +78,21 @@ function added(rows: readonly Row[], once: boolean, counts: (row: Row) => boolea
 
 const ratio = ([good, of]: Share): number => (of === 0 ? 0 : good / of);
 
+/** Each line of joined small findings as one row that adds nothing, whatever its findings are; a false one of them stands by itself (D650). */
+export function linesAsOne<T extends Row>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row): T[] => {
+    if (row.line === undefined || row.label === 'false' || row.label === 'unverified') return [row];
+    const line = `${row.site} ${row.line}`;
+    if (seen.has(line)) return [];
+    seen.add(line);
+    return [{ ...row, label: 'trivial', defect: -1 }];
+  });
+}
+
 /** Part 3, the AI review and the anomalies add value (10 and 5). The order of the rows counts: they come as the reviewer wrote them. */
 export function value(ai: readonly Row[], anomalies: readonly Row[], once: boolean): { points: number; ai: Share; anomalies: Share; codeSaid: number } {
-  const aiShare = added(ai, once, (row) => row.code !== true);
+  const aiShare = added(linesAsOne(ai), once, (row) => row.code !== true);
   const anomalyShare = added(anomalies, once, (row) => row.code !== true && row.explained === true);
   return { points: 10 * ratio(aiShare) + 5 * ratio(anomalyShare), ai: aiShare, anomalies: anomalyShare, codeSaid: ai.filter((row) => row.code === true).length };
 }
