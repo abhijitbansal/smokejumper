@@ -111,6 +111,8 @@ Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
   --print-config      print the starter config to stdout and write nothing
+  --ci                also write a GitHub workflow for pull requests, from the
+                      package manager and the scripts of the project
   -h, --help          display help for command
 ```
 

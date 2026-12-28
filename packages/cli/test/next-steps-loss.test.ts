@@ -117,6 +117,7 @@ const LOSSES: Readonly<Record<string, string>> = {
   '--ai baseline': 'baseline turns the model off itself (recordBaseline), so the hinted command calls none either',
   '--ai plan': 'only `--ai off` limits a model, and then the hint has no command (lacksNoModel); `on` is consent that plan needs no flag for',
   '--checks plan': NO_CHECKS,
+  '--ci crawl': 'on init it asks for the workflow file too, which is an act of that command; the hinted crawl has no such mode',
   '--ci plan': NO_CI,
   '--scope plan': NO_FILTER,
   '--no-judge baseline': 'baseline turns the model off before it runs, so there is no judge for the hinted command to turn off',

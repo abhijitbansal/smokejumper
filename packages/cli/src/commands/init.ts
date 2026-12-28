@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
@@ -16,34 +16,21 @@ import {
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
+import { ciPlace, ciRefusal, workflowThere, writeCiWorkflow, type CiPlace } from '../init/ci';
+import { create, errno, InitFileError, reason } from '../init/files';
 import { refusedTarget } from '../init/targets';
+import { WORKFLOW_FILE } from '../init/workflow';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
 export interface InitOptions extends GlobalOptions {
   framework?: string;
   printConfig?: boolean;
+  ci?: boolean;
 }
 
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
 const SPECS_YAML_FILE = 'smokejumper/specs/specs.yaml';
-
-/** A file init could not read or write; the message names it. */
-class InitFileError extends Error {}
-
-const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
-const reason = (e: unknown): string => errno(e) ?? (e as Error).message;
-
-/** True when anything is at the path, a dangling symlink included. */
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch (e) {
-    if (errno(e) === 'ENOENT' || errno(e) === 'ENOTDIR') return false;
-    throw e;
-  }
-}
 
 async function isDirectory(path: string): Promise<boolean> {
   try {
@@ -121,19 +108,6 @@ async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection
     if (await isDirectory(join(cwd, dir))) return { framework: 'nextjs-app', why: `next is a dependency and ${dir}/ exists` };
   }
   return { framework: 'generic', why: 'next is a dependency, but there is no app/ or src/app/ directory' };
-}
-
-/** Writes the file only when nothing is at its path. The exclusive flag means a race can never overwrite. */
-async function create(cwd: string, rel: string, content: string): Promise<boolean> {
-  const file = join(cwd, rel);
-  try {
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, content, { flag: 'wx' });
-    return true;
-  } catch (e) {
-    if (errno(e) === 'EEXIST' && (await exists(file))) return false;
-    throw new InitFileError(`cannot write ${rel}: ${reason(e)}`);
-  }
 }
 
 /** Appends the missing ignore lines under a `# smokejumper` header, in the file's own line ending. */
@@ -265,12 +239,18 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
   say(await updateGitignore(cwd));
 }
 
+/** With `--ci`, the workflow; without it, one line that names the flag, unless the repository has the workflow. */
+async function finishCi(place: CiPlace, request: Parameters<typeof writeCiWorkflow>[1], asked: boolean, io: Io, say: (line: string) => void): Promise<void> {
+  if (asked) await writeCiWorkflow(place, request, io, say);
+  else if ((await workflowThere(place)) === null) say('no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions');
+}
+
 /**
  * `smokejumper init`: writes smokejumper.config.yaml (framework detected, or --framework),
  * smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the legend of the spec keys and no entry, D351) and
  * smokejumper/auth.setup.mts (`.ts` in a "type": "module" package), and appends the run-directory and auth-state lines to
- * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
- * a file, and writes no config when a YAML one exists; each file it leaves alone is listed as
+ * .gitignore. With `--ci` it also writes the GitHub workflow of the project, at the root of the repository (D612). It never
+ * overwrites a file, and writes no config when a YAML one exists; each file it leaves alone is listed as
  * skipped. A leftover code config is left, with a warning (D428). Exit 0, or 2 on bad input or a file error.
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
@@ -281,6 +261,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
   if (options.config !== undefined) {
     return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
   }
+  if (options.ci === true && options.printConfig === true) return fail('--ci and --print-config do not go together: --print-config writes nothing');
   const framework = chosenFramework(options, fail);
   if (typeof framework === 'number') return framework;
   const { chosen } = framework;
@@ -301,6 +282,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     }
     const existing = await existingConfigName(cwd);
     if (existing === null && options.cwd === undefined && (await configAbove(cwd, io, say))) {
+      if (options.ci === true) say(`skipped ${WORKFLOW_FILE} (run init --ci in the folder of the config)`);
       setOutcome(io, 'init', { configExisted: true, configAbove: true });
       return 0;
     }
@@ -309,7 +291,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       return fail(`${CONFIG_FILE} is a folder, so init cannot write the config there: move or remove it. Nothing was written.`);
     }
     // every path the scaffold reads or writes, before the first write
-    const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);
+    const place = await ciPlace(cwd);
+    const target =
+      (await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore'])) ??
+      (options.ci === true ? await ciRefusal(cwd, place) : null);
     if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) await sayExistingConfig(options, io, say, existing);
@@ -318,6 +303,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       await warnLeftovers(cwd, io);
     }
     await createScaffold(cwd, say, authSetupFile);
+    await finishCi(place, { cwd, cwdOption: options.cwd, configName: existing ?? CONFIG_FILE }, options.ci === true, io, say);
     return 0;
   } catch (e) {
     return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
@@ -330,6 +316,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
     .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
     .option('--print-config', 'print the starter config to stdout and write nothing')
+    .option('--ci', 'also write a GitHub workflow for pull requests, from the package manager and the scripts of the project')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
     });
