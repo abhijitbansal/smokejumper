@@ -60,6 +60,9 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 - **Part 4.** A summary that a release shows on top of the report is **hidden** for the score, because the build before has none. The reviewers then answer the five questions again with it shown; that figure stands beside the score and never in it. The first answers are sealed before anyone sees the summary. The files packed in a copy for sharing are taken out of every page, for `report.json` holds the summary too: a link to one of them leads nowhere, which says nothing about a build.
 - **Part 5.** A page the tool marks as not checked, and a page that answered 403 or 429, count as incomplete.
 - **Part 6.** Each distinct obstacle once, at the weight 1 (a message of the tool solved it), 2 (it needed the docs) or 3 (no setting solves it). The sum times 5/9, taken from 10, not below 0. Because about eleven agents write down every obstacle, this part has been 0 for every build. So two figures stand beside it: the sum without the floor, and how many obstacles that the build before met were not met again by any run of the new one.
+- **Part 6 of rubric 2 (from 0.7 on, D554).** Printed beside, with its own total; the headline is rubric 1. Ten steps, one point each, times the share of site agents (repeats included) that did the step without trouble: crawl, spec pack, review pack, review attached, analysis pack, analysis attached, drafts taken in, journeys run, review pack of the journeys, review of the journeys attached. Without trouble means that the first command of the step in `commands.log` ended without an error (exit 0, for a crawl and a run also 1; `--check` is not counted) and that no reviewer names an obstacle of weight 3 at that step.
+- **Usability ideas** name no listed problem and are no AI item. They are labelled apart, and their share that is real stands beside the score (D554).
+- **The site-wide group of a report** is a view. Each problem in it is one row, as before (D554).
 - **A listed problem that its site has fixed** leaves part 2 for both builds. The total with it still counted is given beside. A fresh reader who knows no label decides this from the pictures and page texts of the new crawls, before the labels are opened, and the list is sealed. The problem stays when the place was not reached.
 
 ## When a release is better
@@ -70,6 +73,11 @@ Fixed on 2026-12-24, before any figure of the build it will judge first.
 - The same test on parts 2, 3 and 4 explains where a difference comes from. Four tests find something by chance more often than one, so none of these three is announced as a gain of the release alone.
 - Part 6 is no part of the test, because it has no figure per site.
 - Target: 80 of 100. One scoring at the end of a release, then the numbers go out as they come, both ways of counting.
+
+## Small check before the full scoring
+
+- The nine crawls of the new build, without agents: how much of the new advice is trivial. Then three sites, at most 30 agent runs, with the build before from its frozen answers (D554 names how the three are chosen).
+- Its labels never enter the ledger, and its reviewers do not sit in the full scoring. It may stop or narrow a change. It proves no gain: two runs of one build differed by up to 6 points on a site.
 
 ## Unseen sites
 
