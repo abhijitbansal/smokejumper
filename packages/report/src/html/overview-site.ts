@@ -6,8 +6,8 @@ import { darkWords } from '@smokejumper/core';
 import { levelOf } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { SITE_ROUTES, siteRows, type SiteProblem, type SiteRow } from '../site-wide';
-import { COPY, whatToDo } from './copy';
-import { cardDetails } from './copy-a11y';
+import { COPY } from './copy';
+import { todoFor } from './todo';
 import { ruleOf } from './fix-cards';
 import { leadPicture } from './finding-picture';
 import { levelChip } from './parts';
@@ -40,7 +40,7 @@ function reachOf({ problems, routes }: SiteRow): string {
 export function siteItem(row: SiteRow, asFix: boolean): string {
   const { led, entry } = row.problems[0] as SiteProblem;
   const f = led.first;
-  const todo = `<p class="todo">${e(whatToDo(f.source, ruleOf(led), cardDetails(led.members, f)))}</p>`;
+  const todo = `<p class="todo">${e(todoFor(f, ruleOf(led), led.members))}</p>`;
   const picture = leadPicture(f);
   const said = `<div class="chips">${levelChip(levelOf(led))}</div><h3><a href="#finding-${e(f.id)}">${e(entry.title)}</a>${darkWords(f)}</h3>${reachOf(row)}${problemLinks(row)}${todo}`;
   return `<li data-site="${entry.kind}"${asFix ? ` data-fix="${e(f.id)}"` : ''}${picture === '' ? '' : ' class="pictured"'}><div>${said}</div>${picture}</li>`;

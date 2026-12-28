@@ -5,13 +5,13 @@
 import { darkWords, type Report, type StoredReviewFinding } from '@smokejumper/core';
 import { firstFixes, type FirstFix } from './first-fixes';
 import { groupFindings, type FindingGroup } from './groups';
-import { COPY, whatToDo } from './html/copy';
-import { cardDetails } from './html/copy-a11y';
+import { COPY } from './html/copy';
+import { todoFor } from './html/todo';
 import { groupLevel, ruleOf, titleFor } from './html/fix-cards';
 import { todoOf } from './html/overview-ai';
 import { shownReport } from './html/shown';
 import { thingOf } from './html/thing';
-import { cutText } from './escape';
+import { cutText, cutWords } from './escape';
 import { codeSpan, escapeMarkdown, oneLine } from './markdown-text';
 
 export const FIXES_START = '<!-- smokejumper:fixes:start -->';
@@ -21,7 +21,7 @@ export const FIXES_END = '<!-- smokejumper:fixes:end -->';
 const NAME_MAX = 80;
 const TODO_MAX = 240;
 
-const said = (text: string, max: number): string => escapeMarkdown(cutText(oneLine(text), max));
+const said = (text: string, max: number): string => escapeMarkdown(cutWords(oneLine(text), max));
 const pageOf = (route: string): string => codeSpan(cutText(oneLine(route), NAME_MAX));
 
 function codeLine(group: FindingGroup): string {
@@ -29,7 +29,7 @@ function codeLine(group: FindingGroup): string {
   const thing = thingOf(f);
   const more = group.routes.length > 1 ? ` ${COPY.overview.andMorePages(group.routes.length - 1)}` : '';
   const where = `${pageOf(f.route)}${more}${thing === null ? '' : `, ${said(thing.shown, NAME_MAX)}`}`;
-  return `**${said(titleFor(group), NAME_MAX)}**${darkWords(f)} (${COPY.level[groupLevel(group)]}) on ${where}. ${said(whatToDo(f.source, ruleOf(group), cardDetails(group.members, f)), TODO_MAX)}`;
+  return `**${said(titleFor(group), NAME_MAX)}**${darkWords(f)} (${COPY.level[groupLevel(group)]}) on ${where}. ${said(todoFor(f, ruleOf(group), group.members), TODO_MAX)}`;
 }
 
 function aiLine(f: StoredReviewFinding): string {

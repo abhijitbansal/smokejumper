@@ -3,13 +3,14 @@
  * that it is a suggestion, and has no level chip (Fable F27).
  */
 import type { Report, ReviewFinding, StoredReviewFinding } from '@smokejumper/core';
-import { cutText, escapeHtml as e } from '../escape';
+import { cutText, cutWords, escapeHtml as e } from '../escape';
 import { COPY } from './copy';
 import { instructionLine } from './review-own';
 import { leadReviewPicture, pagePicturesByName } from './review-picture';
 
-/** The most characters of the title and of the route of a suggestion. */
+/** The most characters of the route of a suggestion, and of its title, which an answer keeps to 120. */
 const LINE_MAX = 80;
+const TITLE_MAX = 120;
 /** The most characters of what the visitor loses. */
 const LOSS_MAX = 200;
 /** The most characters of what to do. */
@@ -22,11 +23,11 @@ const TODO_MAX = 240;
 export function lossLine(f: ReviewFinding): string {
   const { loss } = f as { loss?: unknown };
   const text = typeof loss === 'string' ? loss.replace(/\s+/g, ' ').trim() : '';
-  return text === '' ? '' : `<p data-field="loss"><b>${e(COPY.review.loss)}</b> ${e(cutText(text, LOSS_MAX))}</p>`;
+  return text === '' ? '' : `<p data-field="loss"><b>${e(COPY.review.loss)}</b> ${e(cutWords(text, LOSS_MAX))}</p>`;
 }
 
 /** What to do: the finding's suggestion, or what it says when it gives none. */
-export const todoOf = (f: ReviewFinding): string => cutText(f.suggestion ?? f.detail, TODO_MAX);
+export const todoOf = (f: ReviewFinding): string => cutWords(f.suggestion ?? f.detail, TODO_MAX);
 
 function whereOf(f: StoredReviewFinding): string {
   const more = f.alsoOn?.length ?? 0;
@@ -40,7 +41,7 @@ export function aiItems(report: Report): (f: StoredReviewFinding) => string {
   return (f) => {
     const picture = leadReviewPicture(f, byName);
     const instruction = review === undefined ? '' : instructionLine(review, f);
-    const said = `<div class="chips muted"><span><b>${e(COPY.ai.badge)}</b> · ${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</span></div><h3><a href="#review">${e(cutText(f.title, LINE_MAX))}</a></h3>${whereOf(f)}${lossLine(f)}${instruction}<p class="todo">${e(todoOf(f))}</p>`;
+    const said = `<div class="chips muted"><span><b>${e(COPY.ai.badge)}</b> · ${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</span></div><h3><a href="#review">${e(cutWords(f.title, TITLE_MAX))}</a></h3>${whereOf(f)}${lossLine(f)}${instruction}<p class="todo">${e(todoOf(f))}</p>`;
     return `<li data-ai-item="finding"${picture === '' ? '' : ' class="pictured"'}><div>${said}</div>${picture}</li>`;
   };
 }

@@ -3,7 +3,7 @@
  * beside what costs a visitor something they are in the way. The Review tab says each in full.
  */
 import type { StoredReviewFinding } from '@smokejumper/core';
-import { cutText, escapeHtml as e } from '../escape';
+import { cutText, cutWords, escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 
@@ -14,8 +14,8 @@ const TODO_MAX = 160;
 const isEverywhere = (f: StoredReviewFinding): boolean => (f.alsoOn?.length ?? 0) > 0;
 
 function itemOf(f: StoredReviewFinding): string {
-  const todo = f.suggestion === undefined ? '' : `: ${e(cutText(f.suggestion, TODO_MAX))}`;
-  return `<li>${e(cutText(f.title, TITLE_MAX))}${todo}</li>`;
+  const todo = f.suggestion === undefined ? '' : `: ${e(cutWords(f.suggestion, TODO_MAX))}`;
+  return `<li>${e(cutWords(f.title, TITLE_MAX))}${todo}</li>`;
 }
 
 const section = (heading: string, found: readonly StoredReviewFinding[]): string => (found.length === 0 ? '' : `<h3>${heading}</h3><ul>${found.map(itemOf).join('')}</ul>`);

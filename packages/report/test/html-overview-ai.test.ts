@@ -80,7 +80,7 @@ describe('the AI findings in the list of fixes', () => {
     const html = blockOf([item(`<img src=x> ${'t'.repeat(200)}`, 'high', 'high', `/<script>${'r'.repeat(200)}`)]);
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<script');
-    expect([...titles(html)[0]!]).toHaveLength(80);
+    expect([...titles(html)[0]!]).toHaveLength(120);
     expect(textOf(html)).not.toContain('r'.repeat(80));
   });
 });

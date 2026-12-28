@@ -492,8 +492,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['verdict.uncheckedOnly', () => COPY.verdict.uncheckedOnly(1), '1 route could not be checked'],
   ['verdict.uncheckedOnly', () => COPY.verdict.uncheckedOnly(2), '2 routes could not be checked'],
   ['verdict.uncheckedOnly', () => COPY.verdict.uncheckedOnly(2, 'URL'), '2 URLs could not be checked'],
-  ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(19, 15), 'Nothing must be fixed. 19 suggestions on 15 routes.'],
-  ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(1, 1), 'Nothing must be fixed. 1 suggestion on 1 route.'],
+  ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(19, 15), 'Nothing must be fixed. 19 smaller problems on 15 routes.'],
+  ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(1, 1), 'Nothing must be fixed. 1 smaller problem on 1 route.'],
 
   ['verdict.passClean', () => COPY.verdict.passClean(35), 'Nothing to fix: every check passed on all 35 routes.'],
   ['verdict.passClean', () => COPY.verdict.passClean(1), 'Nothing to fix: every check passed on all 1 route.'],

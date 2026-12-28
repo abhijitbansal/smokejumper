@@ -176,7 +176,7 @@ export const COPY = {
     mustFixOnly: (problems: number) => `${plural(problems, 'problem')} must be fixed`,
     uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
     passWithSuggestions: (suggestions: number, routes: number) =>
-      `Nothing must be fixed. ${plural(suggestions, 'suggestion')} on ${plural(routes, 'route')}.`,
+      `Nothing must be fixed. ${plural(suggestions, 'smaller problem')} on ${plural(routes, 'route')}.`,
     /** The first sentence of a run that passed though journeys of its draft specs failed. */
     draftJourneys: (journeys: number) =>
       journeys === 1

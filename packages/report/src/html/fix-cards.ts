@@ -81,14 +81,24 @@ function sameHost(g: FindingGroup): string | null {
 }
 
 /**
- * The groups as cards, in their order: a later group that reads like the first of an earlier card, or failed like it, joins
- * that card (D447). Only the first group of a card is compared with, so a card never grows through its later ones.
+ * Boxes of one kind that push the page to the same width are most often one style: a note and a warning that share a side margin.
+ * Null for any other group, and where the finding does not say what the box is or where it ends.
+ */
+function sameEdge(g: FindingGroup): string | null {
+  const { kind, tag, viewportWidth, rightEdge } = g.first.details ?? {};
+  if (g.first.source !== 'overflow' || kind !== 'page-scroll' || typeof tag !== 'string' || typeof viewportWidth !== 'number' || typeof rightEdge !== 'number') return null;
+  return ['edge', tag, viewportWidth, rightEdge].join('\u0000');
+}
+
+/**
+ * The groups as cards, in their order: a later group that reads like the first of an earlier card, failed like it or ends at the
+ * same edge, joins that card (D447). Only the first group of a card is compared with, so a card never grows through its later ones.
  */
 export function cardsOf(sorted: readonly FindingGroup[]): Card[] {
   const cards: Card[] = [];
   const byKey = new Map<string, Card>();
   for (const g of sorted) {
-    const keys = [sameAs(g), sameHost(g)].filter((key): key is string => key !== null);
+    const keys = [sameAs(g), sameHost(g), sameEdge(g)].filter((key): key is string => key !== null);
     const card = keys.map((key) => byKey.get(key)).find((found) => found !== undefined);
     if (card === undefined) {
       const own = { group: g, groups: [g] };

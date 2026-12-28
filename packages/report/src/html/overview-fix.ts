@@ -7,8 +7,8 @@ import type { Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
-import { COPY, whatToDo } from './copy';
-import { cardDetails } from './copy-a11y';
+import { COPY } from './copy';
+import { todoFor } from './todo';
 import { leadPicture } from './finding-picture';
 import { groupCriticality, groupLevel, ruleOf, titleFor, type Card } from './fix-cards';
 import { aiItems } from './overview-ai';
@@ -39,7 +39,7 @@ function fixItem(ctx: PageCtx, card: Card): string {
   const f = g.first;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
   const picture = leadPicture(f);
-  const said = `<div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g), cardDetails(g.members, f)))}</p>`;
+  const said = `<div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(todoFor(f, ruleOf(g), g.members))}</p>`;
   return `<li data-fix="${e(f.id)}"${picture === '' ? '' : ' class="pictured"'}><div>${said}</div>${picture}</li>`;
 }
 
