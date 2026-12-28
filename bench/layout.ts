@@ -34,11 +34,22 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const reportOf = (folder: string): Report => readJson<Report>(join(folder, 'report.json'));
 
-/** The last run of a kind that the site agent reviewed. */
-export function reviewedRun(scoring: Scoring, site: string, variant: Variant, { kind, run }: Kind): FoundRun {
-  const found = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined);
-  const last = found.at(-1);
-  if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${run}`);
+function lastReviewed(scoring: Scoring, site: string, variant: Variant, { kind, run }: Kind): FoundRun | undefined {
+  const last = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined).at(-1);
+  const stored = last?.report.review?.storedAnswers ?? [];
+  if (stored.length > 0) throw new Error(`${site}: a picture job of the reviewed ${run} of the build ${variant} has a stored answer (${stored.map(({ job }) => job).join(', ')}): every reading of the benchmark is a new one (review --fresh)`);
+  return last;
+}
+
+/** Before a build is frozen: afterwards nothing can be read anew. */
+export function refuseStoredAnswers(scoring: Scoring, role: Role): void {
+  for (const { id } of scoring.sites) for (const variant of variantsOf(scoring, id)) if (variant.startsWith(role)) for (const kind of KINDS) lastReviewed(scoring, id, variant, kind);
+}
+
+/** The last run of a kind that the site agent reviewed. A review with a stored answer is no reading of its own (D650). */
+export function reviewedRun(scoring: Scoring, site: string, variant: Variant, kind: Kind): FoundRun {
+  const last = lastReviewed(scoring, site, variant, kind);
+  if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${kind.run}`);
   return last;
 }
 

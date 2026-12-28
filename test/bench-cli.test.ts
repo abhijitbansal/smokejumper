@@ -155,6 +155,17 @@ describe('bench', () => {
     expect(await bench('freeze', folder, 'before')).toMatchObject({ code: 0, out: expect.stringContaining('builds.before.frozen is not set, so nothing says that these runs are still those of the earlier scoring') });
   });
 
+  it('freezes no build with a stored answer, which could not be read anew afterwards', async () => {
+    const folder = sitting();
+    const run = 'runs/beta/b990/.smokejumper/runs/full/20270102-000000-bbbb/report.json';
+    const report = (storedAnswers: object[]) => ({ findings: [], pages: [{}], summary: { exitCode: 0 }, review: { findings: [], storedAnswers } });
+    put(folder, run, report([{ job: 'review/visual-2.md' }]));
+    expect(await bench('freeze', folder, 'after')).toMatchObject({ code: 1, err: expect.stringContaining('beta: a picture job of the reviewed crawl of the build after has a stored answer (review/visual-2.md)') });
+    expect(existsSync(join(folder, 'frozen-after.sha256'))).toBe(false);
+    put(folder, run, report([]));
+    expect(await bench('freeze', folder, 'after')).toMatchObject({ code: 0 });
+  });
+
   it('freezes no build that the scoring lacks', async () => {
     const folder = sitting();
     const { builds, ...rest } = JSON.parse(readFileSync(join(folder, 'scoring.json'), 'utf8'));
