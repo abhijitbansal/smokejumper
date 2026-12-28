@@ -17,7 +17,7 @@ import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
-import { settleUnreached, type PassLinks } from './run-unreached';
+import { settleLinks, settleUnreached, type PassLinks } from './run-unreached';
 import { emit } from './run-progress';
 import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
@@ -531,6 +531,7 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
   try {
     await pool(jobs, s.plan.concurrency, async (job) => note(await runJob(s, job)));
     for (const found of await settleUnreached(s, true)) note(found);
+    await settleLinks(s);
   } finally {
     // a crawl that broke off records what the first try said
     await settleUnreached(s, false);

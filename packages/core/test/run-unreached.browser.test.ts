@@ -43,9 +43,9 @@ const linkCheck: CheckPlugin = {
 
 const site = (routes: Record<string, RouteHandler>) => startServer({ routes: { '/': page('Home', Object.keys(routes).map((path) => `<a href="${path}">${path}</a>`).join(' ')), ...routes } });
 
-async function crawl(url: string, over: Partial<RunPlan> = {}) {
+async function crawl(url: string, over: Partial<RunPlan> = {}, checks: CheckPlugin[] = []) {
   const plan = basePlanOf({ url } as Parameters<typeof basePlanOf>[0], await freshRunDir(), { mode: 'crawl', crawl: { startURL: `${url}/`, maxPages: 10, excludes: [], viewports: [1440] }, ...over });
-  return executeRun(plan, { checks: [], log: silentLogger, browser });
+  return executeRun(plan, { checks, log: silentLogger, browser });
 }
 const found = (outcome: Awaited<ReturnType<typeof executeRun>>) => outcome.findings.map((f) => [f.route, f.checkId, f.gating]);
 const statuses = (outcome: Awaited<ReturnType<typeof executeRun>>) => outcome.pages.map((p) => [p.route, p.viewport, p.status]);
@@ -58,7 +58,7 @@ describe('a page whose connection broke', () => {
       const outcome = await crawl(server.url);
       expect(found(outcome)).toEqual([]);
       expect(statuses(outcome)).toContainEqual(['/lost', 1440, 200]);
-      expect(outcome.warnings.join('\n')).toMatch(/\/lost@1440: did not load at first, and loaded when it was asked for again: .*net::ERR_/);
+      expect(outcome.warnings.join('\n')).toMatch(/\/lost@1440: did not load at first, and answered when it was asked for again: .*net::ERR_/);
       // its link was followed: the crawl asked for the page behind it
       expect(server.requests.some((r) => r.url === '/behind')).toBe(true);
     } finally {
@@ -161,6 +161,23 @@ describe('a link whose connection broke', () => {
       const outcome = await executeRun(basePlanOf(server, root, { specs: [spec], targets: [{ spec, url: '/', viewports: [1440], flowViewport: null }] }), { checks: [linkCheck], log: silentLogger, browser });
       expect(found(outcome)).toEqual(expected);
       expect(outcome.warnings.some((w) => w.startsWith('1 link was not reached at first'))).toBe(expected.length === 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('is visited by a crawl all the same', async () => {
+    let asked = 0;
+    const server = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/shaky">shaky</a>'),
+        '/shaky': (req, res) => (++asked <= 2 ? void req.socket.destroy() : page('Shaky')(req, res)),
+      },
+    });
+    try {
+      const outcome = await crawl(server.url, {}, [linkCheck]);
+      expect(statuses(outcome)).toEqual([['/', 1440, 200], ['/shaky', 1440, 200]]);
+      expect(found(outcome)).toEqual([]);
     } finally {
       await server.close();
     }

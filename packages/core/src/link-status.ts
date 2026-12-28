@@ -1,5 +1,5 @@
 import type { APIRequestContext } from 'playwright';
-import type { LinkStatus, LinkStatusCache } from './types';
+import type { LinkStatus, LinkStatusCache, RawFinding } from './types';
 
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -66,4 +66,20 @@ export function createLinkStatusCache(request: APIRequestContext, opts: ProbeOpt
       return p;
     },
   };
+}
+
+/**
+ * What `broken-links` says of the answer of a link, or null when it is no problem: 401 means that the page exists and wants
+ * credentials, and a probe that stopped before a logout or delete path did not check the link. Here and not in the check,
+ * because the run judges the second answer of a link that was lost by the same words (D633).
+ */
+export function linkProblem(url: string, { status, error, skipped }: Pick<LinkStatus, 'status' | 'error' | 'skipped'>): Pick<RawFinding, 'severity' | 'gating' | 'message' | 'details'> | null {
+  if (skipped || (status !== null && (status < 400 || status === 401))) return null;
+  const { pathname, search } = new URL(url);
+  const path = pathname + search;
+  const details = { url, status, ...(error ? { error } : {}) };
+  // 429 is the site asking for fewer requests: the link was not checked, so it is no broken link, whatever else the run met
+  if (status === 429) return { severity: 'low', gating: false, message: `Link to ${path} not checked: it answered 429 (too many requests), which says nothing of the page behind it`, details };
+  const said = status === null ? `could not be reached (${error ?? 'network error'})` : `returns ${status}`;
+  return { severity: 'medium', gating: true, message: `Link to ${path} ${said}`, details };
 }

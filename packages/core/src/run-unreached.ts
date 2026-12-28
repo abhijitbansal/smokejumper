@@ -1,3 +1,4 @@
+import { linkProblem } from './link-status';
 import { redactText } from './redact';
 import { PoolFailure } from './run-pool';
 import { stoppedByRefusals } from './refusal';
@@ -25,8 +26,8 @@ export interface Unreached {
   error: string;
   /** when it was lost */
   at: number;
-  /** runs the pass again; whether its page loaded this time, and how to record it */
-  again(): Promise<{ loaded: boolean; record(note?: string): PassLinks }>;
+  /** runs the pass again; the status of its page, null when it was not reached this time either, and how to record it */
+  again(): Promise<{ status: number | null; record(note?: string): PassLinks }>;
   /** records the pass as it was */
   record(): PassLinks;
 }
@@ -38,7 +39,7 @@ const MAX_LOST = 3;
 const LOST_WAIT_MS = 30_000;
 
 /** An answer that never came, or a connection that broke: not a certificate, a download or a loop of redirects. */
-const LOST = /net::ERR_(?:CONNECTION_|TIMED_OUT|NETWORK_|INTERNET_DISCONNECTED|NAME_|DNS_|ADDRESS_UNREACHABLE|EMPTY_RESPONSE|SOCKET_|HTTP2_P|QUIC_|PROXY_CONNECTION_|TUNNEL_CONNECTION_)|\bTimeout \d+ms exceeded|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|socket hang up/;
+const LOST = /net::ERR_(?:CONNECTION_|TIMED_OUT|NETWORK_|INTERNET_DISCONNECTED|NAME_|DNS_|ADDRESS_UNREACHABLE|EMPTY_RESPONSE|SOCKET_|HTTP2_P|QUIC_|PROXY_CONNECTION_|TUNNEL_CONNECTION_)|\bTimeout \d+ms exceeded|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|socket hang up|fetch: aborted/;
 
 /** The error of a page that was not reached, or null. */
 export function lostPage(result: PassOutcome): string | null {
@@ -46,18 +47,20 @@ export function lostPage(result: PassOutcome): string | null {
   return message !== undefined && LOST.test(message) ? message.replace(/^Page did not load: /, '') : null;
 }
 
-/** Whether the pass has a page to speak of: no error of the browser, and no refusal of the site. */
-export const hasLoaded = (result: PassOutcome & { page: { status: number | null } }): boolean =>
-  result.page.status !== null && !(result.page.status >= 400) && !result.findings.some((f) => f.checkId === 'page' && f.target === 'unreachable');
+/** Whether the site answered the pass, with whatever page. */
+export const hasAnswered = (result: PassOutcome & { page: { status: number | null } }): boolean =>
+  result.page.status !== null && !result.findings.some((f) => f.checkId === 'page' && f.target === 'unreachable');
 
 /** The result of a second try, with the one line that says it was needed. */
 export function withNote<R extends PassOutcome>(result: R, note: string | undefined): R {
   return note === undefined ? result : { ...result, warnings: [note, ...result.warnings] };
 }
 
-/** Rests until `at` is `LOST_WAIT_MS` ago, never past the deadline. */
+const waitOf = (s: RunSession): number => s.plan.lostWaitMs ?? LOST_WAIT_MS;
+
+/** Rests until `at` is `lostWaitMs` ago. */
 async function rest(s: RunSession, at: number): Promise<void> {
-  const left = Math.min(at + (s.plan.lostWaitMs ?? LOST_WAIT_MS), s.plan.deadline) - Date.now();
+  const left = at + waitOf(s) - Date.now();
   if (left > 0) await new Promise((done) => setTimeout(done, left));
 }
 
@@ -77,12 +80,14 @@ export async function settleUnreached(s: RunSession, again: boolean): Promise<Pa
   const waiting = s.unreached.splice(0);
   const read: PassLinks[] = [];
   if (waiting.length === 0) return read;
-  if (again && isUp(s) && mayAsk(s)) {
+  // with no time left for the rest, the first results count and the run goes on
+  const hasTime = Date.now() + waitOf(s) < s.plan.deadline;
+  if (again && hasTime && isUp(s) && mayAsk(s)) {
     s.deps.log.info(`asking again for ${waiting.length === 1 ? '1 page that was' : `${waiting.length} pages that were`} not reached`);
     await rest(s, Math.max(...waiting.map((pass) => pass.at)));
   }
   for (const pass of waiting) {
-    if (!(again && isUp(s) && mayAsk(s)) || s.stayedLost.has(pass.url)) {
+    if (!(again && hasTime && isUp(s) && mayAsk(s)) || s.stayedLost.has(pass.url)) {
       read.push(pass.record());
       continue;
     }
@@ -94,8 +99,9 @@ export async function settleUnreached(s: RunSession, again: boolean): Promise<Pa
       for (const left of waiting.slice(waiting.indexOf(pass))) left.record();
       throw e instanceof PoolFailure ? e : new PoolFailure(e);
     }
-    if (!second.loaded) s.stayedLost.add(pass.url);
-    read.push(second.record(second.loaded ? `did not load at first, and loaded when it was asked for again: ${redactText(pass.error)}` : undefined));
+    if (second.status === null) s.stayedLost.add(pass.url);
+    if (second.status === 429) s.rateLimited = true;
+    read.push(second.record(second.status !== null ? `did not load at first, and answered when it was asked for again: ${redactText(pass.error)}` : undefined));
   }
   return read;
 }
@@ -106,28 +112,49 @@ function lostLink(finding: RunOutcome['findings'][number]): string | undefined {
   return finding.checkId === 'broken-links' && status === null && typeof url === 'string' && typeof error === 'string' && LOST.test(error) ? url : undefined;
 }
 
-/**
- * Asks once more for each link that gave no answer, at the end of the run: one that answers now is no broken link. A crawl
- * did not visit the page behind it, and a warning says so. The links of a page keep the sign-in they were asked with.
- */
-export async function settleLinks(s: RunSession): Promise<void> {
-  const links = new Map<string, string | undefined>();
+interface LostLink {
+  url: string;
+  auth: string | undefined;
+  findings: Set<RunOutcome['findings'][number]>;
+}
+
+/** The lost links of the findings so far, one for each address and sign-in: what one visitor is shown says nothing of another. */
+function lostLinks(s: RunSession): LostLink[] {
+  const links = new Map<string, LostLink>();
   for (const f of s.findings) {
     const url = lostLink(f);
-    if (url !== undefined && f.suppressedBy === undefined) links.set(url, s.plan.specs.find((spec) => spec.id === f.specId)?.frontmatter.auth ?? s.plan.crawl?.auth);
+    if (url === undefined || f.suppressedBy !== undefined || s.stayedLost.has(url)) continue;
+    const auth = s.plan.specs.find((spec) => spec.id === f.specId)?.frontmatter.auth ?? s.plan.crawl?.auth;
+    const key = `${auth ?? ''}\n${url}`;
+    const link = links.get(key) ?? { url, auth, findings: new Set() };
+    link.findings.add(f);
+    links.set(key, link);
   }
-  if (links.size === 0 || !isUp(s) || !mayAsk(s)) return;
-  s.deps.log.info(`asking again for ${links.size === 1 ? '1 link that was' : `${links.size} links that were`} not reached`);
+  return [...links.values()];
+}
+
+/**
+ * Asks once more for each link that gave no answer, with the sign-in it was asked with, and judges the new answer as the check
+ * does: one that answers is no broken link, one that answers 404 is one with that status. A crawl calls this before it
+ * chooses its next pages, so that a link it lost is visited after all.
+ */
+export async function settleLinks(s: RunSession): Promise<void> {
+  const links = lostLinks(s);
+  if (links.length === 0 || Date.now() + waitOf(s) >= s.plan.deadline || !isUp(s) || !mayAsk(s)) return;
+  s.deps.log.info(`asking again for ${links.length === 1 ? '1 link that was' : `${links.length} links that were`} not reached`);
   await rest(s, Date.now());
-  const answered = new Set<string>();
-  for (const [url, auth] of links) {
+  let answered = 0;
+  for (const { url, auth, findings } of links) {
     if (!mayAsk(s)) break;
-    const { status } = await (await authFor(s, auth, s.plan.crawl?.auth !== undefined)).links.check(url, true);
-    if (status === null) s.stayedLost.add(url);
-    else if (status < 400) answered.add(url);
+    const answer = await (await authFor(s, auth)).links.check(url, true);
+    if (answer.status === null && answer.skipped !== true) {
+      s.stayedLost.add(url);
+      continue;
+    }
+    answered++;
+    if (answer.status === 429) s.rateLimited = true;
+    const problem = linkProblem(url, answer);
+    s.findings = s.findings.flatMap((f) => (!findings.has(f) ? [f] : problem === null ? [] : [{ ...f, ...problem }]));
   }
-  if (answered.size === 0) return;
-  s.findings = s.findings.filter((f) => !answered.has(lostLink(f) ?? ''));
-  const unvisited = s.plan.mode === 'crawl' ? '; a page behind such a link may not have been visited' : '';
-  s.warnings.push(`${answered.size === 1 ? '1 link was' : `${answered.size} links were`} not reached at first, and answered when asked again${unvisited}`);
+  if (answered > 0) s.warnings.push(`${answered === 1 ? '1 link was' : `${answered} links were`} not reached at first, and answered when asked again`);
 }

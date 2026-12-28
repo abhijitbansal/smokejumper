@@ -2,7 +2,7 @@ import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, redirectTargetFor, type Check
 import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
-import { hasLoaded, lostPage, withNote, type PassLinks } from './run-unreached';
+import { hasAnswered, lostPage, withNote, type PassLinks } from './run-unreached';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
@@ -275,7 +275,7 @@ async function recordOrWait<R extends PagePassResult | FlowPassResult>(s: RunSes
     record: () => record(first.result, first.tookMs),
     again: async () => {
       const { result, tookMs } = await timed();
-      return { loaded: hasLoaded(result), record: (note) => record(withNote(result, note), first.tookMs + tookMs) };
+      return { status: hasAnswered(result) ? result.page.status : null, record: (note) => record(withNote(result, note), first.tookMs + tookMs) };
     },
   });
   return { links: [], guarded: false };

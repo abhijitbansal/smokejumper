@@ -155,6 +155,7 @@ async function runSpecs(s: RunSession): Promise<void> {
   try {
     await pool(work, plan.concurrency, (w) => w());
     await settleUnreached(s, true);
+    await settleLinks(s);
   } finally {
     // a run that broke off records what the first try said
     await settleUnreached(s, false);
@@ -224,7 +225,6 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   try {
     if (plan.mode === 'run') await runSpecs(s);
     else await runCrawl(s);
-    await settleLinks(s);
   } catch (e) {
     if (!(e instanceof PoolFailure)) throw e;
     crash = e;

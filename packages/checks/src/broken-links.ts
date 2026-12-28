@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
+import { linkProblem, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { matchesPathGlobs, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
@@ -69,25 +69,17 @@ class BrokenLinksSession implements CheckSession {
   async evaluate(): Promise<RawFinding[]> {
     const out: RawFinding[] = [];
     for (const c of this.checked) {
-      // 401 means the page exists and wants credentials (a basic-auth demo, a members area); it is not broken
-      if (c.status !== null && (c.status < 400 || c.status === 401)) continue;
+      const problem = linkProblem(c.url, c);
+      if (problem === null) continue;
       const suppression: Suppression | undefined = this.ctx.suppressions.find((s) =>
         matchesPathGlobs([s.pattern], new URL(c.url).pathname),
       );
-      // 429 is the site asking for fewer requests: the link was not checked, so it is no broken link, whatever else the run met
-      const limited = c.status === 429;
       const finding: RawFinding = {
         checkId: 'broken-links',
-        severity: limited ? 'low' : 'medium',
-        gating: suppression === undefined && !limited,
-        message: limited
-          ? `Link to ${c.path} not checked: it answered 429 (too many requests), which says nothing of the page behind it`
-          : c.status === null
-            ? `Link to ${c.path} could not be reached (${c.error ?? 'network error'})`
-            : `Link to ${c.path} returns ${c.status}`,
+        ...problem,
+        gating: problem.gating && suppression === undefined,
         target: `link:${c.path}`,
         selector: c.selector,
-        details: { url: c.url, status: c.status, ...(c.error ? { error: c.error } : {}) },
       };
       if (suppression) finding.suppressedBy = suppression;
       out.push(finding);
