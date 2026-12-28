@@ -91,10 +91,10 @@ describe('review --ingest keeps what the pack listed as known', () => {
   });
 
   it('carries every one into the new report, also the ones pack.md only counts', async () => {
-    const titles = Array.from({ length: 23 }, (_, i) => `Fault number ${i + 1}`);
+    const titles = Array.from({ length: 43 }, (_, i) => `Fault number ${i + 1}`);
     const { cwd, dir } = await afterReview(titles);
     expect(await attach(cwd, dir, {})).toMatchObject({ code: 0 });
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('Fault number 23');
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('Fault number 43');
     expect((await stored(dir)).review?.known?.map((k) => k.title)).toEqual(titles);
   });
 

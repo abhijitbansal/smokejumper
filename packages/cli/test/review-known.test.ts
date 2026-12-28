@@ -136,11 +136,11 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(md.includes('Pricing is misspelled')).toBe(listed);
   });
 
-  it('prints at most 20 titles of a route and counts the rest, and keeps them all in pack.json', async () => {
-    const said = Array.from({ length: 23 }, (_, i) => ({ route: '/pricing', title: `Problem number ${i + 1}` }));
+  it('prints at most 40 titles of a route and counts the rest, and keeps them all in pack.json', async () => {
+    const said = Array.from({ length: 43 }, (_, i) => ({ route: '/pricing', title: `Problem number ${i + 1}` }));
     const { md, known } = await packedAfter(specRun(), [[runOf(EARLIER, 'crawl', ['/pricing']), said]]);
-    expect(md).toContain('`Problem number 20`\n  - and 3 more');
-    expect(md).not.toContain('`Problem number 21`');
+    expect(md).toContain('`Problem number 40`\n  - and 3 more');
+    expect(md).not.toContain('`Problem number 41`');
     expect((known[0]?.[1] as { findings: Array<{ title: string }> }).findings.map((f) => f.title)).toEqual(said.map((s) => s.title));
   });
 
@@ -162,9 +162,9 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     const pack = JSON.parse(await readFile(join(p.dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ known?: { findings: unknown[] } }> };
     expect(pack.routes.map((route) => route.known?.findings.length)).toEqual([1200, 800]);
     const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
-    expect(md).toContain('  - and 1180 more');
-    // the second page: 20 printed of the 800 that fit, and the 400 that did not are counted too
-    expect(md.match(/ {2}- and 1180 more/g)).toHaveLength(2);
+    expect(md).toContain('  - and 1160 more');
+    // the second page: 40 printed of the 800 that fit, and the 400 that did not are counted too
+    expect(md.match(/ {2}- and 1160 more/g)).toHaveLength(2);
   });
 
   it('quotes a title as data', async () => {

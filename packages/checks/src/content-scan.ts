@@ -123,6 +123,55 @@ export function turns(e: Element): boolean {
   return e.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity);
 }
 
+/** Whether the box of `p` holds a fixed element in it, as only a few styles make it do. */
+export function holdsFixed(style: CSSStyleDeclaration): boolean {
+  return style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none' || /paint|layout|strict|content/.test(style.contain) || /transform|filter|perspective/.test(style.willChange);
+}
+
+/** What is left of the box of `e`, once the boxes it lies in and the screen have cut it off. */
+export function seenBox(e: Element): { left: number; top: number; right: number; bottom: number } {
+  let { left, top, right, bottom } = e.getBoundingClientRect();
+  let position = getComputedStyle(e).position;
+  for (let inner = e, p = e.parentElement; p !== null && p !== document.body && !inner.matches(':modal, :popover-open'); inner = p, p = p.parentElement) {
+    const style = getComputedStyle(p);
+    // a box cuts off only what is placed in it: not a fixed element, nor an absolute one when the box itself has no position
+    const holds = position === 'fixed' ? holdsFixed(style) : position !== 'absolute' || style.position !== 'static' || holdsFixed(style);
+    if (!holds) continue;
+    position = style.position;
+    if (style.display === 'contents' || style.display === 'inline') continue;
+    const box = p.getBoundingClientRect();
+    if (style.overflowX !== 'visible') [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+    if (style.overflowY !== 'visible') [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+  }
+  return { left: Math.max(left, 0), top: Math.max(top, 0), right: Math.min(right, window.innerWidth), bottom: Math.min(bottom, window.innerHeight) };
+}
+
+/** Whether nothing can be seen through `e`: a picture, or a colour or an image behind it, that is not see-through. */
+export function isOpaque(e: Element): boolean {
+  let opacity = 1;
+  for (let p: Element | null = e; p !== null; p = p.parentElement) opacity *= Number(getComputedStyle(p).opacity);
+  if (opacity < 0.95) return false;
+  const style = getComputedStyle(e);
+  if (e.matches('img, video, iframe') || style.backgroundImage.includes('url(')) return true;
+  const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? /\/\s*([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1';
+  return Number(alpha) >= 0.95;
+}
+
+/** Whether a reader can see `e`: some of it is left by the boxes that cut it off, and nothing opaque lies over all of that. */
+export function isInSight(e: Element): boolean {
+  if (e.closest('[inert][aria-hidden="true"]') !== null) return false;
+  const { left, top, right, bottom } = seenBox(e);
+  if (right - left < 2 || bottom - top < 2) return false;
+  // the page gives what lies in front only for what takes the pointer
+  if (getComputedStyle(e).pointerEvents === 'none' || e.closest('[inert]') !== null) return true;
+  const at = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]] as const;
+  return at.some(([x, y]) => {
+    const hits = document.elementsFromPoint(left + (right - left) * x, top + (bottom - top) * y);
+    const own = hits.findIndex((hit) => e.contains(hit) || (e instanceof SVGElement && hit === e.ownerSVGElement));
+    return own >= 0 && !hits.slice(0, own).some(isOpaque);
+  });
+}
+
 export function isLoader(e: Element): boolean {
   const box = e.getBoundingClientRect();
   if (box.width < 4 || box.height < 4 || box.top >= window.innerHeight || box.bottom <= 0 || box.left >= window.innerWidth || box.right <= 0) return false;
@@ -132,10 +181,10 @@ export function isLoader(e: Element): boolean {
   const declared = e.matches('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow]), progress:not([value])');
   if (!declared && !named && !words.test(own)) return false;
   if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-  if (declared || words.test(own)) return true;
+  if (declared || words.test(own)) return isInSight(e);
   // a class alone says little: what it names must be small in words, and turn or say that it loads
   const text = (e.textContent ?? '').trim();
-  return text.length <= 60 && (words.test(text) || turns(e));
+  return text.length <= 60 && (words.test(text) || turns(e)) && isInSight(e);
 }
 
 /** The loaders on the first screen, each once: what is below is often loaded only when the reader gets there. */
@@ -149,4 +198,4 @@ export function scanLoaders(arg: Pick<ContentArg, 'ignore' | 'cap' | 'excluded'>
 
 /** What the two scans call, in the page, by name. */
 export const TEXT_HELPERS = [ignoredBy, isReadText, isInLine, lineOf, writesOfCode];
-export const LOADER_HELPERS = [ignoredBy, turns, isLoader];
+export const LOADER_HELPERS = [ignoredBy, turns, holdsFixed, seenBox, isOpaque, isInSight, isLoader];

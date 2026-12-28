@@ -62,14 +62,19 @@ describe('content check', () => {
       ['stuck-loading', '#bar'],
       ['stuck-loading', 'div.spinner:nth-of-type(3)'],
       ['stuck-loading', '#words'],
+      ['stuck-loading', '#over'],
     ]);
+  });
+
+  it('reports a loader that a reader sees although a see-through layer, a link or a box it stands outside of is over or round it', async () => {
+    expect((await found('trigger-stuck-in-sight')).map(([, target]) => target)).toEqual(['#dimmed', '#under-link', '#fixed', '#absolute', '#inert', '#sideways', '#contents', '#partly']);
   });
 
   it('reports a loader once, not for each of its parts', async () => {
     expect(await found('trigger-stuck-nested')).toEqual([['stuck-loading', '#box']]);
   });
 
-  it.each(['clean-raw-value', 'clean-docs', 'clean-placeholder-text', 'clean-lorem-page', 'clean-translation-key', 'clean-stuck-loading'])('says nothing of %s', async (page) => {
+  it.each(['clean-raw-value', 'clean-docs', 'clean-placeholder-text', 'clean-lorem-page', 'clean-translation-key', 'clean-stuck-loading', 'clean-stuck-out-of-sight'])('says nothing of %s', async (page) => {
     expect(await found(page)).toEqual([]);
   });
 

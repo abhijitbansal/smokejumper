@@ -22,7 +22,8 @@ export function readHead(): HeadRead {
   const has = (selector: string): boolean => contents(selector).some((content) => content !== '');
   return {
     title: document.title.slice(0, 1000),
-    description: has('meta[name="description" i]'),
+    // the text a page gives for shared links describes it too: its owner did not forget it (D631)
+    description: has('meta[name="description" i], meta[property="og:description" i], meta[name="og:description" i]'),
     lang: (document.documentElement.getAttribute('lang') ?? '').trim() !== '',
     icon: document.querySelector('link[rel~="icon" i][href]:not([href=""]), link[rel="apple-touch-icon" i][href]:not([href=""])') !== null,
     ogTitle: has('meta[property="og:title" i], meta[name="og:title" i]'),

@@ -1,5 +1,51 @@
 # smokejumper
 
+## 0.7.0
+
+### Minor Changes
+
+- Fixed: a page that asks for the same data on a timer while it is busy is no longer reported as sending duplicate requests (rare cases remain on a page that is busy most of the time).
+- New: the report, the pull request comment and the npm page link the guide and the source.
+- New: the report starts with causes. Problems on most pages, or caused by your server, are grouped as "Site-wide and platform" with the likely owner and the pages.
+- New: beside the verdict, the report, `summary.md` and the terminal say how strong the gate was: pages checked, approved specs, journeys, judge, draft failures.
+- New: a missing header finding shows the headers your page did send, never a cookie or sign-in value.
+- Changed: "Fix these first" no longer repeats a site-wide problem; on a phone the Overview drops the line of route and check counts.
+- New: every check can be switched off with `checks.<check>.enabled: false`; the report says which were off.
+- New check `content`, for text that is visibly wrong: `undefined`, `NaN`, `[object Object]`, unfilled `{{marks}}`, lorem ipsum, translation keys, and loaders that never stop. It advises and never fails a run.
+- New check `page-basics`: missing or repeated titles, missing description, language, icon and link preview. It advises and never fails a run.
+- Fixed: the JUnit file no longer lists a passing test for a check that was switched off.
+- New: a spec can say where its page should redirect (`redirectsTo`, per sign-in if needed). An expected redirect passes, a wrong one fails, and every redirect is named in the report.
+- New: `colorSchemes: [light, dark]` checks pages in dark mode too; a fault seen only in dark says so (#16).
+- Fixed: a link that answers 429 (too many requests) is listed as not checked and no longer fails a run.
+- Fixed: a page that turns automated visits away with 405 reads "not checked" instead of failing, when robots.txt closes it or a plain request for it succeeds.
+- New: the AI review keeps small findings. It leaves one out only when it is wrong, with what was checked, or repeats another.
+- New: the picture review reports large blank areas and asks about header rows on phones, controls that look disabled and repeated button labels.
+- New: the AI summary can no longer name a page that is not there, and a failing problem it does not mention is listed beside it.
+- New: `review --ingest` says which pages were too long to be pictured to the end.
+- Fixed: `review --check` says what would give a finding its box, and suggests fewer wrong duplicates.
+- Fixed: a list of repeated code findings names the elements it covers, not two examples.
+- Fixed: `analyze` no longer reports a redirect as a repeated call, and says a fact of several pages once.
+- Changed: `leaveOut` in `answer.json` needs a `kind`; the old form with `why` is refused.
+- Changed: an AI summary that names an unknown page, or miscounts bugs or defects, is refused.
+- Changed: in dark mode the AI review reads the light pictures, and the dark ones only for pages checked in dark alone.
+- New: `smokejumper init --ci` writes the GitHub workflow that checks your pull requests.
+- New: a `ci` block in the config says what CI runs: which checks, only what changed or everything, AI off (default) or on.
+- New: a CI run says what it left out, and a pull request from a fork is not failed for having no model key.
+- New: the GitHub Action is ready to use.
+- New: your coding agent can set CI up for you through the skill.
+- Changed: `init` prints one more line that names `--ci`.
+- New: tell the AI review and the judge what matters to you, in plain words (`review.instructions` in the config, `review` in a spec). The report shows your words beside each finding that rests on them, and lists every instruction as broken, holds, could not be judged or not checked. It never fails a run.
+- New: the AI review can suggest usability ideas, a few concrete changes that would make a page easier. They are not problems and are never counted.
+- Changed: every full review now asks your agent for usability ideas.
+- New, advisory: smokejumper tells you about dead links to other sites (404, 410, or a domain that no longer exists), with the pages and link texts. It is off for signed-in runs and, unless you set `checks.outside-links.enabled: true`, for apps on your own machine or network.
+- New, advisory: a keyboard check finds controls the Tab key cannot reach, controls that show no focus, and places where Tab gets stuck.
+- Changed: a run of a public app now asks other sites about its links (one small request for each address, with no cookies or headers of yours). `checks.outside-links.enabled: false` stops it.
+- Changed: a page takes a little longer to check, as the Tab key is pressed on its widest screen. `checks.keyboard.enabled: false` stops it.
+- Fixed: `baseline` keeps the accepted findings of a check or a color scheme that is switched off, instead of dropping them.
+- Fixed: a page or a link whose connection breaks is asked for once more later in the run, before it counts as broken. The run says when it needed that.
+- Fixed: `analyze` no longer compares a page that did not load in one of the two runs.
+- Fixed: a broken link is no longer hidden behind a link to the same page that answered 429.
+
 ## 0.6.0
 
 ### Minor Changes

@@ -213,7 +213,7 @@ function evidenceOfGroup(first: Raw, group: RunOutcome['findings']): Evidence {
 
 /** What of a raw finding names its fix, for the checks where that is not the target itself. */
 function shapeOfRaw(raw: Raw): string | null {
-  if (raw.checkId === 'a11y') return a11yShape(raw);
+  if (raw.checkId === 'a11y' || raw.checkId === 'keyboard') return a11yShape(raw);
   if (raw.checkId === 'console') return ownPageShape(raw);
   return raw.checkId === 'layout' && ruleOf(raw) === 'covered' ? boxShape(raw.target) : null;
 }
@@ -248,7 +248,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const key = groupKey(first.checkId, shape, keyRule);
   // an earlier version keyed an a11y finding (D433), a page that scrolls sideways (D457) and a console message that names its
   // page (D527) by its own target: an `ignore` entry or a report of that time names that key
-  const oldKey = first.checkId === 'layout' ? key : groupKey(first.checkId, first.target, keyRule);
+  const oldKey = first.checkId === 'layout' || first.checkId === 'keyboard' ? key : groupKey(first.checkId, first.target, keyRule);
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,

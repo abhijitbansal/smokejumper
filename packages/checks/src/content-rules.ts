@@ -89,6 +89,9 @@ const UNDERSCORED = /^[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*){2,}$/;
 /** A word of a screen: a key of a translation names one, a column, a host or a package does not. */
 const SCREEN_WORDS = ['title', 'subtitle', 'label', 'button', 'btn', 'message', 'msg', 'description', 'heading', 'placeholder', 'tooltip', 'cta', 'error', 'errors'];
 const MORE_SCREEN_WORDS = ['header', 'footer', 'nav', 'menu', 'form', 'page', 'common', 'actions', 'action', 'link', 'text', 'submit', 'cancel', 'save', 'home', 'checkout', 'cart', 'settings', 'login', 'auth'];
+/** How the name of a part of a program ends, and what the settings and the answers of one are kept in: no text of a screen. */
+const PROGRAM_ENDS = ['handler', 'listener', 'callback', 'boundary', 'level', 'code', 'type', 'class', 'factory'];
+const PROGRAM_PARTS = ['config', 'err', 'response', 'logging'];
 /** The last part of a file or a host name. */
 const FILE_OR_HOST = /\.(?:js|jsx|ts|tsx|mjs|cjs|json|ya?ml|toml|xml|html?|css|scss|md|txt|csv|pdf|png|jpe?g|gif|svg|webp|ico|zip|exe|sh|py|rb|go|rs|java|log|lock|env|com|org|net|io|dev|app|ai|co|uk|de|fr|eu|us|in|local|internal|example|test)$/i;
 const PACKAGE = /^(?:com|org|net|io|java|javax|android)\./;
@@ -101,7 +104,15 @@ function translationKey(run: string): TextFault | null {
   const count = (known: readonly string[]): number => words.filter((word) => known.includes(word)).length;
   // an event (`checkout.session.completed`), a permission and a host hold one of the wider words too, so those count in
   // twos; a function (`my_error_handler`) holds a word of a screen, and a key ends with one
-  const isKey = dotted ? count(SCREEN_WORDS) > 0 || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
+  // in a dotted key a part begins or ends with that word: `heroTitle`, `title_long`; `errorHandler` is a part of a program
+  const isScreenPart = (part: string): boolean => {
+    const of = part.split(/_|(?<=[a-z0-9])(?=[A-Z])/).map((word) => word.toLowerCase());
+    return !PROGRAM_ENDS.includes(of.at(-1)!) && (SCREEN_WORDS.includes(of[0]!) || SCREEN_WORDS.includes(of.at(-1)!));
+  };
+  const parts = run.split('.');
+  // `admin.config.title` is a key, so the name must begin with that part
+  if (dotted && (PROGRAM_PARTS.includes(parts[0]!) || run.startsWith('app.config.'))) return null;
+  const isKey = dotted ? parts.some(isScreenPart) || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
   return isKey ? { rule: 'translation-key', token: run } : null;
 }
 

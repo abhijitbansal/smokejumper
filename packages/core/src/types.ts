@@ -54,7 +54,8 @@ export interface LinkStatus {
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
-  check(url: string): Promise<LinkStatus>;
+  /** `again`: asks once more, whatever an earlier answer was. */
+  check(url: string, again?: boolean): Promise<LinkStatus>;
 }
 export type CreateLinkStatusCache = (request: APIRequestContext) => LinkStatusCache;
 
@@ -413,6 +414,8 @@ export interface RunPlan {
   mode: 'crawl' | 'run';
   baseURL: string;
   targets: SpecTarget[];
+  /** How long a page or a link that could not be reached rests before it is asked for again (D633). Default 30 s. */
+  lostWaitMs?: number;
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; colorSchemes?: ColorScheme[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */

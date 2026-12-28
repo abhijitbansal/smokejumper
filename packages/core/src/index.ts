@@ -63,7 +63,7 @@ export { numberedInstructions, type Instruction } from './review-instructions';
 export { pagePlacesSchema, placesFileOf, type PagePlaces, type PlaceBox, type PlacedPicture, type PlacedText } from './page-places';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
-export { createLinkStatusCache } from './link-status';
+export { createLinkStatusCache, linkProblem } from './link-status';
 export { leftOutPaths, redirectIntoLeftOut } from './left-out';
 export {
   refuseBeforeLoad,

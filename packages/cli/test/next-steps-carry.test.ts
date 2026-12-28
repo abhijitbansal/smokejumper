@@ -89,9 +89,10 @@ describe('a hint repeats the flags of the run that the hinted command also has (
 
   // the last line of an ingest or a draft that wrote proposals: a run before they are accepted checks no flow of them
   it('run after plan with proposals says to accept them first', () => {
-    const [, hint] = lines(outcomeOf('plan', { mode: 'ingest', drafted: 2, proposals: 2 }), []);
-
-    expect(hint).toBe('accept the proposals first, then check the specs against the app: npx smokejumper run');
+    expect(lines(outcomeOf('plan', { mode: 'ingest', drafted: 2, proposals: 2 }), [])).toEqual([
+      '1. 2 specs were written; check the text, and accept the proposals you want',
+      '2. check the specs against the app, then set status to approved: npx smokejumper run',
+    ]);
   });
 
   it('run after auth login keeps its --base-url', () => {

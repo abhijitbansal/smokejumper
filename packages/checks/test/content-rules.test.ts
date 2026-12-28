@@ -127,6 +127,12 @@ describe('translation-key', () => {
     'account.settings.title',
     'checkout.cart.total',
     'nav.menu.home',
+    'pages.home.title_long',
+    'login.errorInvalid.password',
+    'signup.error_email_taken.long',
+    // a namespace of an admin page or a form, not a setting of a program
+    'admin.config.title',
+    'form.response.message',
   ])('%s', (text) => {
     expect(fault(text)).toEqual(['translation-key', text]);
   });
@@ -150,6 +156,13 @@ describe('translation-key', () => {
     'login.acme.nl',
     'auth.acme.cloud',
     'my_error_handler',
+    // a setting of a program: the word of a screen is a part of a longer name
+    'app.config.errorHandler',
+    'app.config.throwUnhandledErrorInProduction',
+    'app.config.errorMessage',
+    'err.response.data.message',
+    'logging.level.error',
+    'react.errorBoundary.fallback',
     'page_title_tag',
     'NODE_ENV',
     'process.env.NODE_ENV',

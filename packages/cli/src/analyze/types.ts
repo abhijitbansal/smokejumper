@@ -76,6 +76,8 @@ export interface PageStats {
   requestLog: string;
   screenshot?: string;
   screenshotFull?: string;
+  /** no document came: its numbers are those of a failed load, and are compared with nothing */
+  didNotLoad?: true;
   /** a file of the page has a name the tool does not write: it is not named here or in the pack */
   unusableName?: true;
   requests: number;
@@ -183,6 +185,8 @@ export interface CompareResult {
   /** `<path>@<viewport>` */
   onlyInCurrent: string[];
   onlyInCompare: string[];
+  /** pages of both runs that did not load in one of them; absent when there is none */
+  notLoaded?: string[];
 }
 
 export type FlagKind = 'outlier-transfer' | 'outlier-requests' | 'outlier-lcp' | 'outlier-latency' | CompareFlag | PagePattern['kind'];

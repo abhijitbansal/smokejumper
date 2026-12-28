@@ -58,6 +58,27 @@ describe('the "already reported" list of a pack (D441)', () => {
     expect(reported(renderPackMarkdown(packOf(failed)))[0]).toContain('; also `https://cdn.example/c.png`, `https://cdn.example/d.png`');
   });
 
+  it('names the element alone where the measured contrast differs too, and says no element twice', () => {
+    const measured = [['a.one', '4.21'], ['a.two', '4.21'], ['a.one', '2.2'], ['a.three', '3.8'], ['a.three', '3.9']] as const;
+    const findings = measured.map(([at, ratio], i) => contrast(i, { message: `Too little contrast at ${at} (${ratio}:1, needs 4.5:1)` }));
+    expect(reported(renderPackMarkdown(packOf(findings)))).toEqual([
+      '  - [high] a11y `color-contrast`: 5 findings, for example `Too little contrast at a.one (4.21:1, needs 4.5:1)` and `Too little contrast at a.two (4.21:1, needs 4.5:1)`; also `a.three`',
+    ]);
+  });
+
+  const measuredAt = (selectors: readonly string[]) => selectors.map((at, i) => contrast(i, { message: `Too little contrast at ${at} (${i + 2}.2:1, needs 4.5:1)` }));
+
+  it('names a further element with its whole selector, not with the part it does not share', () => {
+    const [line] = reported(renderPackMarkdown(packOf(measuredAt(['header > a.link', 'nav > a.link', 'footer > a.link', 'footer > p > a.link']))));
+    expect(line).toContain('; also `footer > a.link`, `footer > p > a.link`');
+  });
+
+  it('counts the elements that would read the same once their selectors are shortened', () => {
+    const plan = (n: number) => `section.pricing-area-of-the-page > div.plan-card-number-${n}-of-the-list > p.price-line > span.amount`;
+    const [line] = reported(renderPackMarkdown(packOf(measuredAt([1, 2, 3, 4].map(plan)))));
+    expect(line).toMatch(/plan-card-number-1.*plan-card-number-2.*; and 2 more$/);
+  });
+
   it('keeps one line each for two rules of a check and for the same rule of two checks', () => {
     const findings = [contrast(1), contrast(2, { details: { ruleId: 'image-alt' }, message: 'no alt' }), contrast(3, { source: 'perf', message: 'a perf one' })];
     expect(reported(renderPackMarkdown(packOf(findings)))).toEqual([

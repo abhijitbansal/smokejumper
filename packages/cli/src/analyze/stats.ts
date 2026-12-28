@@ -299,6 +299,7 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
     vitals,
     perfAudits: perfAudits(page, findings),
   };
+  if (page.status === null) stats.didNotLoad = true;
   const patterns = pagePatterns(calls, page.url, vitals.lcpMs);
   if (patterns.length > 0) stats.patterns = patterns;
   if (page.specId !== undefined) stats.specId = page.specId;
