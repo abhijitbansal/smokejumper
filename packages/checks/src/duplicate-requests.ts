@@ -47,7 +47,7 @@ function median(values: number[]): number {
   return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
 }
 
-/** Two calls closer than this are never two polls, whatever the other calls look like. */
+/** Two calls closer than this are no even poll. Only a schedule of five calls or more can show them as a late poll and the next one (D636). */
 const MIN_POLL_GAP_MS = 100;
 /** How much later than the browser sent it this process may hear of a poll, at most: one interval, and never more than this. */
 const LATE_MS = 1000;

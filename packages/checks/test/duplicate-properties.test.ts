@@ -28,13 +28,23 @@ describe('findDuplicateRequests properties', () => {
     },
   );
 
-  // No pattern of the other calls, and no missing answer, may hide two calls made at the same moment.
-  const calls = fc.array(fc.record({ t: fc.integer({ min: 0, max: 6000 }), heardOnly: fc.boolean() }), { maxLength: 8 });
-  test.prop([calls, fc.integer({ min: 0, max: 6000 }), fc.integer({ min: 0, max: 99 }), fc.boolean(), fc.boolean()], { numRuns: 1000 })(
-    'always flags two identical requests less than 100 ms apart, whatever else the page called',
+  // No pattern of the other calls, and no missing answer, may hide two calls made at the same moment. A busy page can send a late
+  // poll and the next one 49 ms apart (measured, D636), so further apart than this the other calls may show a schedule.
+  const call = fc.record({ t: fc.integer({ min: 0, max: 6000 }), heardOnly: fc.boolean() });
+  const pairAmong = (others: Array<{ t: number; heardOnly: boolean }>, at: number, gap: number, first: boolean, second: boolean): DuplicateLogEntry[] =>
+    [...others, { t: at, heardOnly: first }, { t: at + gap, heardOnly: second }].map(({ t, heardOnly }) => ({ ...entry(t), heardOnly }));
+
+  test.prop([fc.array(call, { maxLength: 8 }), fc.integer({ min: 0, max: 6000 }), fc.integer({ min: 0, max: 9 }), fc.boolean(), fc.boolean()], { numRuns: 1000 })(
+    'always flags two identical requests less than 10 ms apart, whatever else the page called',
     (others, at, gap, first, second) => {
-      const log = [...others, { t: at, heardOnly: first }, { t: at + gap, heardOnly: second }];
-      expect(findDuplicateRequests(log.map(({ t, heardOnly }) => ({ ...entry(t), heardOnly })), opts)).toHaveLength(1);
+      expect(findDuplicateRequests(pairAmong(others, at, gap, first, second), opts)).toHaveLength(1);
+    },
+  );
+
+  test.prop([fc.array(call, { maxLength: 2 }), fc.integer({ min: 0, max: 6000 }), fc.integer({ min: 0, max: 99 }), fc.boolean(), fc.boolean()], { numRuns: 1000 })(
+    'always flags two identical requests less than 100 ms apart when four calls or fewer show no schedule',
+    (others, at, gap, first, second) => {
+      expect(findDuplicateRequests(pairAmong(others, at, gap, first, second), opts)).toHaveLength(1);
     },
   );
 
