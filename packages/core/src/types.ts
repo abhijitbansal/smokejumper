@@ -557,7 +557,14 @@ export type ExecuteRun = (plan: RunPlan, deps: RunDeps) => Promise<RunOutcome>;
 export interface Baseline {
   version: 1;
   createdAt: string;
-  entries: Array<{ fingerprint: string; source: FindingSource; route: string; message: string }>;
+  entries: Array<{
+    fingerprint: string;
+    source: FindingSource;
+    route: string;
+    message: string;
+    /** of a finding that dark passes alone saw (D572): a run without dark cannot find it again (D621) */
+    colorSchemes?: Array<'dark'>;
+  }>;
 }
 
 export interface ChangedFile {

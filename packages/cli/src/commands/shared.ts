@@ -906,13 +906,15 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
   const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut, metByRedirect);
   const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
-  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut, report);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;
   setOutcome(args.io, 'baseline', { entries: n });
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
-  if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
+  const elsewhere = kept.filter((e) => !visited.has(e.route)).length;
+  if (elsewhere > 0) args.io.err(`baseline: kept ${entries(elsewhere)} of routes this run did not visit\n`);
+  if (kept.length > elsewhere) args.io.err(`baseline: kept ${entries(kept.length - elsewhere)} of a check or a color scheme that this run did not look at\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
   // baseline prints no summary, so the compare and anomalies lines are plain lines here, as in the summary of a run
   const compare = args.opts.quiet ? undefined : compareText(extras.compare);
