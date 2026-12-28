@@ -28,7 +28,8 @@ const SHAPES: readonly RegExp[] = [
   // the run is the value, or values only
   new RegExp(`^${LIST}`),
   // after a label; a label of documentation says what a thing can be, not what it is
-  new RegExp(String.raw`^(?!(?:default|returns?|return value|type|typeof)\b)[^:={}]{1,40}[:=]\s*${LIST}`, 'i'),
+  // (the letters of a value count, so the label is told in the ways it is written: `nan` and `Nan` are words)
+  new RegExp(String.raw`^(?!(?:[Dd]efault|DEFAULT|[Rr]eturns?|RETURNS?|[Rr]eturn [Vv]alue|RETURN VALUE|[Tt]ype|TYPE|[Tt]ype[Oo]f)\b)[^:={}]{1,40}[:=]\s*${LIST}`),
   // a greeting by name
   new RegExp(String.raw`^(?:[Hh]ello|[Hh]i|[Hh]ey|[Ww]elcome(?: back)?|[Tt]hank you|[Tt]hanks|[Dd]ear)[,!]?\s+${VALUE}(?:\s+${VALUE})?[!.,]?$`),
   new RegExp(String.raw`\b(?:on|at|by|since|until|from|to|for|of)\s+(?:Invalid Date|\[object Object\])[.!]?$`),

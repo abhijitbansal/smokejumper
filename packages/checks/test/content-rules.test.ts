@@ -153,6 +153,19 @@ describe('translation-key', () => {
   });
 });
 
+describe('a value after a label', () => {
+  // the letters of the value count: `nan` and `Null` are words, and a word that holds `null` is none
+  it.each(['nullable : nan', 'Nullable: NULL', 'Not NaN but null-safe: Nan'])('leaves %s alone', (text) => {
+    expect(fault(text)).toBeNull();
+  });
+  it.each(['Total: NaN', 'Name: undefined', 'Nullable: null'])('is a fault in %s', (text) => {
+    expect(fault(text)).toEqual(['raw-value', text.split(': ')[1]]);
+  });
+  it.each(['Default: null', 'returns: undefined', 'Type: null'])('leaves the documentation %s alone', (text) => {
+    expect(fault(text)).toBeNull();
+  });
+});
+
 describe('any text', () => {
   // words a person writes: none of them is one of the marks
   const words = fc.array(fc.constantFrom('the', 'order', 'total', 'is', 'ready', 'for', 'Ann', 'nan', 'nullable', '12', '€', '%', ':', '.', ',', '"'), { maxLength: 12 });
