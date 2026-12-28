@@ -112,7 +112,7 @@ export interface RawFinding {
    * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
    */
   alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
-  /** Set by the run, never by a check: the pass that saw it was a dark one (D572). */
+  /** Set by the run (or a judgement of the whole run), never by a page's check: a dark pass saw it (D572). */
   colorScheme?: 'dark';
 }
 export interface CheckSession {
@@ -596,7 +596,16 @@ export type ExecuteRun = (plan: RunPlan, deps: RunDeps) => Promise<RunOutcome>;
 export interface Baseline {
   version: 1;
   createdAt: string;
-  entries: Array<{ fingerprint: string; source: FindingSource; route: string; message: string }>;
+  entries: Array<{
+    fingerprint: string;
+    source: FindingSource;
+    route: string;
+    message: string;
+    /** of a finding that dark passes alone saw (D572): a run without dark cannot find it again (D621) */
+    colorSchemes?: Array<'dark'>;
+    /** of one accepted while light was not read: the fingerprint of the same fault in light, which the entry covers too (D620) */
+    lightFingerprint?: string;
+  }>;
 }
 
 export interface ChangedFile {

@@ -280,5 +280,29 @@ describe('a title that routes share is fixed only when every one of them was loo
     const unread = run({ checks: ['page-basics'], pages: [page('/a', 375), page('/b', 375, { unfinished: ['page-basics'] })] });
     expect(thenResult(earlier(), unread)).toEqual({ result: 'not-checked', why: 'page' });
   });
+
+  it('is not checked when the second route redirected as its spec expects, so no check read it', () => {
+    const sentOn = run({ checks: ['page-basics'], pages: [page('/a', 375), page('/b', 375, { redirected: true })] });
+    expect(thenResult(earlier(), sentOn)).toEqual({ result: 'not-checked', why: 'page' });
+  });
+
+  it('is not checked when the second route landed on the login page', () => {
+    const landed = finding({ id: 'p1', source: 'page', route: '/b', landing: true });
+    expect(thenResult(earlier(), run({ routes: ['/a', '/b'], checks: ['page-basics'], findings: [landed] }))).toEqual({ result: 'not-checked', why: 'page' });
+  });
+
+  it('of dark mode is not checked when the second route was read in light alone', () => {
+    const inDark = { ...shared, dark: true as const };
+    const then = run({ checks: ['page-basics'], findings: [inDark], pages: [page('/a', 375, { dark: true }), page('/b', 375, { dark: true })] });
+    const now = run({ checks: ['page-basics'], pages: [page('/a', 375, { dark: true }), page('/b', 375)] });
+    expect(thenResult(then, now)).toEqual({ result: 'not-checked', why: 'page' });
+    expect(thenResult(then, run({ checks: ['page-basics'], pages: then.pages }))).toEqual({ result: 'fixed' });
+  });
+
+  it('is fixed when the second route landed somewhere else at one width and was read at another', () => {
+    const landed = finding({ id: 'p1', source: 'page', route: '/b', landing: true });
+    const now = run({ checks: ['page-basics'], findings: [landed], pages: [page('/a', 375), page('/b', 375), page('/b', 1440)] });
+    expect(thenResult(earlier(), now)).toEqual({ result: 'fixed' });
+  });
 });
 

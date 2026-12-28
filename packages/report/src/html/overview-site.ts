@@ -2,6 +2,7 @@
  * The "Site-wide and platform" group of the Overview (D562): the causes of many pages, ahead of the fix list. A row that fails the
  * run stands open, as a fix; when none does, the group is one closed line, so that the first fix keeps its place.
  */
+import { darkWords } from '@smokejumper/core';
 import { levelOf } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { SITE_ROUTES, siteRows, type SiteProblem, type SiteRow } from '../site-wide';
@@ -37,7 +38,7 @@ function item(row: SiteRow): string {
   const f = led.first;
   const fix = entry.gating ? ` data-fix="${e(f.id)}"` : '';
   const todo = `<p class="todo">${e(whatToDo(f.source, ruleOf(led), cardDetails(led.members, f)))}</p>`;
-  return `<li data-site="${entry.kind}"${fix}><div class="chips">${levelChip(levelOf(led))}</div><h3><a href="#finding-${e(f.id)}">${e(entry.title)}</a></h3>${reachOf(row)}${problemLinks(row)}${todo}</li>`;
+  return `<li data-site="${entry.kind}"${fix}><div class="chips">${levelChip(levelOf(led))}</div><h3><a href="#finding-${e(f.id)}">${e(entry.title)}</a>${darkWords(f)}</h3>${reachOf(row)}${problemLinks(row)}${todo}</li>`;
 }
 
 const listOf = (rows: readonly SiteRow[]): string => `<ol class="fixes">${rows.map(item).join('')}</ol>`;

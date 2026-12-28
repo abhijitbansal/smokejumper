@@ -81,6 +81,15 @@ describe('colorSchemes', () => {
     expect(contrastOf(report).map((f) => [f.route, f.colorSchemes, f.viewports])).toEqual([['/dim', ['dark'], [375, 768, 1440]]]);
   });
 
+  it('says a title that routes share is of dark, in a run of dark alone', async () => {
+    const cwd = await project({ dim: specText('/dim'), clean: specText('/clean') }, { colorSchemes: ['dark'] });
+    await runCli(['run'], { cwd });
+    const { report } = await latestRun(cwd);
+    const shared = report.findings.filter((f: any) => f.details?.ruleId === 'repeated-title');
+
+    expect(shared.map((f: any) => [f.details.routes, f.colorSchemes])).toEqual([[['/clean', '/dim'], ['dark']]]);
+  });
+
   it('crawls in both schemes and finds each page once', async () => {
     routes['/'] = respond.html(themed('', '<a href="/dim">dim</a>'));
     const cwd = await project({}, { colorSchemes: ['light', 'dark'] });

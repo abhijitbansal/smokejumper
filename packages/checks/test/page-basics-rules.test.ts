@@ -85,6 +85,27 @@ describe('judgeBasics: repeated-title', () => {
   });
 });
 
+describe('judgeBasics: the colour scheme of a repeated title (D572)', () => {
+  /** A title that `/a` and `/b` share, one pass for each `[route, scheme]`, all at one width. */
+  const seenIn = (passes: Array<[route: string, scheme?: 'dark']>) =>
+    judgeBasics([], passes.map(([route, colorScheme]) => ({
+      facts: [titleFact({ route, url: `http://app.example${route}`, width: 375, title: 'Shop' })],
+      ...(colorScheme ? { colorScheme } : {}),
+    }))).map((f) => f.colorScheme);
+
+  it('is dark when only dark passes saw the title', () => {
+    expect(seenIn([['/a', 'dark'], ['/b', 'dark']])).toEqual(['dark']);
+  });
+
+  it('is not dark when light saw it too, whichever pass of the width is told last', () => {
+    expect(seenIn([['/a'], ['/a', 'dark'], ['/b'], ['/b', 'dark']])).toEqual([undefined]);
+  });
+
+  it('is not dark when one of the routes was seen in light alone', () => {
+    expect(seenIn([['/a', 'dark'], ['/b']])).toEqual([undefined]);
+  });
+});
+
 describe('judgeBasics: a missing language that axe reports', () => {
   const at = (checkId: PlacedFinding['checkId'], ruleId: string, route: string): PlacedFinding => ({ checkId, severity: 'low', gating: false, message: ruleId, target: ruleId, details: { ruleId }, route, url: `http://app.example${route}`, viewport: 375, evidence: {} });
 

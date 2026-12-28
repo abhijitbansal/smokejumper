@@ -277,7 +277,8 @@ colorSchemes: [light, dark]
 - With `dark` beside `light`, the dark passes run at the narrowest and the widest screen of a page only, so a page with four screens gets two passes more. They run every check but those that measure time (`vitals`, `perf` and its budgets). Flows run in light.
 - With `[dark]` alone, every screen is checked in dark, measured and with flows, as light is by default.
 - A fault seen in both schemes is one finding. One that only dark passes saw says `(dark only)`, lists `colorSchemes: ['dark']` in `report.json` and has a fingerprint of its own, so it needs its own baseline entry. Baselines of light runs stay as they are.
-- `compare` reads a scheme that a run did not check as not looked at, so turning `dark` off never reads as fixing its findings.
+- A baseline recorded with `[dark]` alone also covers the same fault in light, once light is checked. **The other way round it does not:** a baseline recorded with light covers no finding that says `(dark only)`, so after a change to `[dark]` alone a fault that both schemes show is new until you record a baseline again.
+- `compare` reads a scheme that a run did not check as not looked at, so turning `dark` off never reads as fixing its findings. A fault of dark from a run that did not check light is the same problem as that fault in light in the other run: still there, neither fixed nor new.
 - `smokejumper review` shows a reader the light pictures and page text of a page checked in both, and the dark ones, which its pack says are dark, of a page checked in dark alone.
 
 ### `exclude`

@@ -125,10 +125,16 @@ function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: 
   return index.routes.has(f.route) && atWidth.length === 0 ? 'width' : 'page';
 }
 
-/** Whether every route a finding of the whole run is about was loaded again, at some width, by a page that the check read. */
+/**
+ * Whether every route a finding of the whole run is about was read again, at some width, by a page that the check read: not one
+ * that redirected as its spec expects (no check ran), nor one with a `page` finding (it landed elsewhere or did not load). A
+ * finding of dark alone needs a dark pass of each.
+ */
 function sharedRoutesLoaded(run: RunRec, f: FindingRec): boolean {
-  const loaded = (route: string) => run.pages.some((p) => p.route === route && p.kind === 'page' && !p.skipped && p.ok && !p.unfinished.includes(f.source));
-  return (f.sharedRoutes ?? []).every(loaded);
+  const { pageFindings } = indexOf(run);
+  const read = (p: PageRec) =>
+    p.kind === 'page' && (f.dark === undefined || p.dark === true) && !p.skipped && p.ok && !p.redirected && !p.unfinished.includes(f.source) && !pageFindings.has(key(p.route, p.viewport));
+  return (f.sharedRoutes ?? []).every((route) => run.pages.some((p) => p.route === route && read(p)));
 }
 
 /**

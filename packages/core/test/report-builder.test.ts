@@ -266,6 +266,18 @@ describe('buildReport', () => {
 
 // D174 (final review A3, A10): the 10-node cap per a11y rule is applied here, after the baseline status is known,
 // and a `new` node is never dropped by it.
+describe('the raw that stands for a merged finding (D622)', () => {
+  const link = (id: number, status: number, severity: 'low' | 'medium', message: string): Raw =>
+    raw({ checkId: 'broken-links', target: `link:/p?id=${id}`, specId: 'd', severity, gating: status !== 429, message, details: { url: `http://localhost:3100/p?id=${id}`, status } });
+  const limited = link(1, 429, 'low', 'Link to /p?id=1 not checked: it answered 429 (too many requests), which says nothing of the page behind it');
+  const gone = link(2, 404, 'medium', 'Link to /p?id=2 returns 404');
+
+  it('is the worst one: a 404 is told, not the 429 link of the same fingerprint before it, under a draft spec', () => {
+    const r = build([limited, gone], [spec('d', 'draft')]);
+    expect(r.findings.map((f) => [f.message, f.severity, f.details?.['status']])).toEqual([['Link to /p?id=2 returns 404', 'medium', 404]]);
+  });
+});
+
 describe('a11y node cap per route and rule', () => {
   const node = (i: number, over: Partial<Raw> = {}): Raw =>
     raw({
