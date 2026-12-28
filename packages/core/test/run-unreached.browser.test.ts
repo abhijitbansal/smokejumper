@@ -2,7 +2,7 @@
 // the computer that runs the tool is no fault of the site.
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { executeRun, silentLogger, type RunPlan } from '../src/index';
+import { executeRun, silentLogger, type CheckPlugin, type RunPlan } from '../src/index';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type RouteHandler } from '../../../test/helpers/static-server';
 import { basePlanOf, freshRunDir, mkSpecIn, page } from './run-harness';
@@ -26,6 +26,21 @@ function breaks(times: number, then: RouteHandler) {
   return { route, asked: () => asked };
 }
 
+/** What `broken-links` reports of a link with no answer: `core` may not import the check. */
+const linkCheck: CheckPlugin = {
+  id: 'broken-links',
+  listener: false,
+  create: (ctx) => ({
+    async setup() {},
+    async collect() {},
+    async evaluate() {
+      const url = `${ctx.origin}/shaky`;
+      const { status, error } = await ctx.links.check(url);
+      return status === null ? [{ checkId: 'broken-links', target: 'link:/shaky', severity: 'medium', gating: true, message: 'lost', details: { url, status, error } }] : [];
+    },
+  }),
+};
+
 const site = (routes: Record<string, RouteHandler>) => startServer({ routes: { '/': page('Home', Object.keys(routes).map((path) => `<a href="${path}">${path}</a>`).join(' ')), ...routes } });
 
 async function crawl(url: string, over: Partial<RunPlan> = {}) {
@@ -43,7 +58,7 @@ describe('a page whose connection broke', () => {
       const outcome = await crawl(server.url);
       expect(found(outcome)).toEqual([]);
       expect(statuses(outcome)).toContainEqual(['/lost', 1440, 200]);
-      expect(outcome.warnings.join('\n')).toMatch(/\/lost@1440: did not load at first, and loaded when it was asked for again after the other pages: .*net::ERR_/);
+      expect(outcome.warnings.join('\n')).toMatch(/\/lost@1440: did not load at first, and loaded when it was asked for again: .*net::ERR_/);
       // its link was followed: the crawl asked for the page behind it
       expect(server.requests.some((r) => r.url === '/behind')).toBe(true);
     } finally {
@@ -99,6 +114,53 @@ describe('a page whose connection broke', () => {
       const outcome = await executeRun(basePlanOf(server, root, { specs, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }), { checks: [], log: silentLogger, browser });
       expect(found(outcome)).toEqual([]);
       expect(statuses(outcome)).toEqual([['/a', 1440, 200], ['/lost', 1440, 200]]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('is asked for again when it carries credentials, which ask for it by hand first', async () => {
+    let asked = 0;
+    const guarded: RouteHandler = (req, res) => {
+      asked++;
+      // the HEAD and the GET of the request by hand
+      if (asked <= 2) return void req.socket.destroy();
+      return page('Guarded')(req, res);
+    };
+    const server = await site({ '/a': page('A'), '/guarded': guarded });
+    try {
+      const root = await freshRunDir();
+      const specs = ['/a', '/guarded'].map((route, i) => mkSpecIn(root, `s${i}`, `route: ${route}\npurpose: p\nstatus: approved`));
+      const outcome = await executeRun(
+        basePlanOf(server, root, { specs, http: { headers: { 'x-preview': 'yes' } }, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(found(outcome)).toEqual([]);
+      expect(statuses(outcome)).toContainEqual(['/guarded', 1440, 200]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('a link whose connection broke', () => {
+  it.each([
+    ['is no broken link when it answers at the end of the run', 2, []],
+    ['is reported when it stays lost', Number.POSITIVE_INFINITY, [['/', 'broken-links', true]]],
+  ])('%s', async (_name, times, expected) => {
+    let asked = 0;
+    const server = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/shaky">shaky</a>'),
+        '/shaky': (req, res) => (++asked <= times ? void req.socket.destroy() : page('Shaky')(req, res)),
+      },
+    });
+    try {
+      const root = await freshRunDir();
+      const spec = mkSpecIn(root, 'home', 'route: /\npurpose: p\nstatus: approved');
+      const outcome = await executeRun(basePlanOf(server, root, { specs: [spec], targets: [{ spec, url: '/', viewports: [1440], flowViewport: null }] }), { checks: [linkCheck], log: silentLogger, browser });
+      expect(found(outcome)).toEqual(expected);
+      expect(outcome.warnings.some((w) => w.startsWith('1 link was not reached at first'))).toBe(expected.length === 0);
     } finally {
       await server.close();
     }

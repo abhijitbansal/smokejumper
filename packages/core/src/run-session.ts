@@ -75,6 +75,8 @@ export interface RunSession {
   budgetExhausted: boolean;
   /** The passes whose page was not reached: each is asked for once more when the other pages are done (D633). */
   unreached: Unreached[];
+  /** The addresses that were asked for again and stayed lost. */
+  stayedLost: Set<string>;
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
   site: RunOutcome['site'];
@@ -120,6 +122,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     robotsLinks: new Set(),
     budgetExhausted: false,
     unreached: [],
+    stayedLost: new Set(),
     appVersion: undefined,
     site: undefined,
     keyOwners: new Map(),

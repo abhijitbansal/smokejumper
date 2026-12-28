@@ -130,6 +130,9 @@ describe('translation-key', () => {
     'pages.home.title_long',
     'login.errorInvalid.password',
     'signup.error_email_taken.long',
+    // a namespace of an admin page or a form, not a setting of a program
+    'admin.config.title',
+    'form.response.message',
   ])('%s', (text) => {
     expect(fault(text)).toEqual(['translation-key', text]);
   });

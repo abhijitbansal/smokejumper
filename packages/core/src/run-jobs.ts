@@ -2,7 +2,7 @@ import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, redirectTargetFor, type Check
 import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
-import { lostPage, withNote, type PassLinks } from './run-unreached';
+import { hasLoaded, lostPage, withNote, type PassLinks } from './run-unreached';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
@@ -232,19 +232,20 @@ export async function runJob(s: RunSession, job: Job): Promise<PassLinks> {
     return { links: [], guarded: false };
   }
   startPass(s, id);
-  const startedAt = Date.now();
+  const openedAt = Date.now();
   const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
   const { links: cache } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
   const attempt = (): Promise<PagePassResult> => passWithRefresh(s, authName, job.route, storageState, (state) => pageAttempt(s, job, cache, signInAgain, state));
+  const setupMs = Date.now() - openedAt;
   const guarded = storageState !== undefined || sendsAccessTo(s, job.url);
-  const record = (result: PagePassResult): PassLinks => {
+  const record = (result: PagePassResult, tookMs: number): PassLinks => {
     recordPagePass(s, job, result);
-    reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
+    reportProgress(s, id, { findings: result.findings, warnings: result.warnings, elapsedMs: setupMs + tookMs });
     return { links: job.discover ? result.links : [], guarded };
   };
-  return recordOrWait(s, job.url, await attempt(), attempt, record);
+  return recordOrWait(s, job.url, attempt, record);
 }
 
 /** What a page pass gives the run: whether the site refused it, what it found, and the paths a crawl left out on it. */
@@ -257,17 +258,24 @@ function recordPagePass(s: RunSession, job: Job, result: PagePassResult): void {
   if (job.discover && result.longLinks === true) warnOnce(s, 'links of more than 8,000 characters were not followed');
 }
 
-/** Records a pass, or keeps it for `settleUnreached` when its page was not reached; it has no links until then. */
-function recordOrWait<R extends PagePassResult | FlowPassResult>(s: RunSession, url: string, first: R, attempt: () => Promise<R>, record: (result: R) => PassLinks): PassLinks {
-  const error = lostPage(first);
-  if (error === null) return record(first);
+/** Runs a pass and records it, or keeps it for `settleUnreached` when its page was not reached; it has no links until then. */
+async function recordOrWait<R extends PagePassResult | FlowPassResult>(s: RunSession, url: string, attempt: () => Promise<R>, record: (result: R, tookMs: number) => PassLinks): Promise<PassLinks> {
+  const timed = async (): Promise<{ result: R; tookMs: number }> => {
+    const from = Date.now();
+    const result = await attempt();
+    return { result, tookMs: Date.now() - from };
+  };
+  const first = await timed();
+  const error = lostPage(first.result);
+  if (error === null) return record(first.result, first.tookMs);
   s.unreached.push({
     url,
     error,
-    record: () => record(first),
+    at: Date.now(),
+    record: () => record(first.result, first.tookMs),
     again: async () => {
-      const second = await attempt();
-      return { error: lostPage(second), record: (note) => record(withNote(second, note)) };
+      const { result, tookMs } = await timed();
+      return { loaded: hasLoaded(result), record: (note) => record(withNote(result, note), first.tookMs + tookMs) };
     },
   });
   return { links: [], guarded: false };
@@ -344,7 +352,7 @@ export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: 
     return;
   }
   startPass(s, id);
-  const startedAt = Date.now();
+  const openedAt = Date.now();
   const authName = spec.frontmatter.auth;
   const { links } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
@@ -352,9 +360,10 @@ export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: 
   const attempt = (): Promise<FlowPassResult> => passWithRefresh(s, authName, route, storageState, (state) =>
     runFlowPass({ ...flowPassInput(s, spec, width, key, url, links, signInAgain, state), ...expectedOf(spec, authName), ...(narrowWidth !== undefined ? { narrowWidth } : {}), ...(colorScheme ? { colorScheme } : {}) }),
   );
-  recordOrWait(s, url, await attempt(), attempt, (result) => {
+  const setupMs = Date.now() - openedAt;
+  await recordOrWait(s, url, attempt, (result, tookMs) => {
     recordFlows(s, spec, width, result, colorScheme);
-    reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
+    reportProgress(s, id, { findings: result.findings, warnings: result.warnings, elapsedMs: setupMs + tookMs });
     return { links: [], guarded: false };
   });
 }

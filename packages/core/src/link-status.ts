@@ -57,8 +57,8 @@ async function resolve(request: APIRequestContext, opts: ProbeOptions, url: stri
 export function createLinkStatusCache(request: APIRequestContext, opts: ProbeOptions = {}): LinkStatusCache {
   const inFlight = new Map<string, Promise<LinkStatus>>();
   return {
-    check(url: string): Promise<LinkStatus> {
-      let p = inFlight.get(url);
+    check(url: string, again = false): Promise<LinkStatus> {
+      let p = again ? undefined : inFlight.get(url);
       if (!p) {
         p = resolve(request, opts, url);
         inFlight.set(url, p);

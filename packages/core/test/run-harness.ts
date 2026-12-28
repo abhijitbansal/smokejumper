@@ -181,6 +181,7 @@ export const basePlanOf = (server: TestServer, root: string, over: Partial<RunPl
   devServer: false,
   runDir: root,
   deadline: Date.now() + 120_000,
+  lostWaitMs: 0,
   ...over,
 });
 

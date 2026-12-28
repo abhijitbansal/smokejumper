@@ -102,8 +102,8 @@ function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
   // cut at the longest length, two long messages can still read the same: it is then said once
   if (second !== undefined && shown(second) !== line.message) line.also = shown(second);
   // an element is told apart by its full message, less what was measured on it; `unnamed` counts those no name is left for
-  const said = new Set([full(first), full(second ?? first)]);
-  const left = [...new Set(further.map(full))].filter((message) => !said.has(message));
+  const said = new Set([full(first), full(line.also === undefined ? first : (second ?? first))]);
+  const left = [...new Set([...(second === undefined ? [] : [second]), ...further].map(full))].filter((message) => !said.has(message));
   const isMeasured = MEASURED.test(first);
   const taken = new Set([line.message, line.also ?? ''].map((message) => differing(full(message), full(shortened(first)), isMeasured)));
   const names = [...new Set(left.map((message) => differing(shortened(full(message)), full(shortened(first)), isMeasured)))].filter((name) => name !== '' && !taken.has(name)).slice(0, MAX_NAMES);

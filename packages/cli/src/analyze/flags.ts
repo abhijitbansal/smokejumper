@@ -205,7 +205,8 @@ export function buildStats(input: {
 }): AnalysisStats {
   const { report } = input;
   const pages = [...input.pages].sort(byPage);
-  const outliers = findOutliers(pages.filter((page) => page.didNotLoad !== true));
+  const loaded = pages.filter((page) => page.didNotLoad !== true);
+  const outliers = findOutliers(loaded);
   const compare: CompareResult | null = input.compare === null ? null : { run: input.compare.run, how: input.compare.how, ...comparePages(pages, input.compare.pages) };
   return {
     schemaVersion: 1,
@@ -221,7 +222,7 @@ export function buildStats(input: {
     pages,
     notAnalyzed: input.notAnalyzed,
     outliers,
-    endpointSpread: endpointSpread(pages),
+    endpointSpread: endpointSpread(loaded),
     compare,
     ...(compare === null && input.compareNote !== undefined ? { compareNote: input.compareNote } : {}),
     flags: buildFlags(outliers, compare?.pages ?? [], ANALYST_WORDS, pages),

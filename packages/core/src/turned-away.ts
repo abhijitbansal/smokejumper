@@ -8,7 +8,7 @@ import type { RunSession } from './run-session';
 const PLAIN_GET_TIMEOUT_MS = 10_000;
 
 /** After a 429 anywhere in the run, no request is added to it. */
-const rateLimited = (s: RunSession): boolean =>
+export const rateLimited = (s: RunSession): boolean =>
   s.rateLimited || s.refusals.statuses.has(429) || s.findings.some((f) => f.checkId === 'broken-links' && f.details?.['status'] === 429);
 
 /** Whether a GET without the browser is answered with 2xx or 3xx. No redirect is followed and no sign-in is sent. */

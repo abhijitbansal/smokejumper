@@ -41,7 +41,7 @@ async function openSecuredCache(s: RunSession, plain: APIRequestContext, storage
   }
   const without = createLinkStatusCache(plain, guardOptions);
   const links: LinkStatusCache = {
-    check: async (url) => {
+    check: async (url, again) => {
       // a URL that does not parse goes to the plain probe, which answers it as a failed request (F19)
       let origin: string | undefined;
       try {
@@ -49,8 +49,8 @@ async function openSecuredCache(s: RunSession, plain: APIRequestContext, storage
       } catch {
         origin = undefined;
       }
-      if (origin === undefined || !s.trustedOrigins.has(origin)) return without.check(url);
-      return (await securedFor(origin)).cache.check(url);
+      if (origin === undefined || !s.trustedOrigins.has(origin)) return without.check(url, again);
+      return (await securedFor(origin)).cache.check(url, again);
     },
   };
   return {

@@ -11,7 +11,7 @@ import { redirectIntoLeftOut } from './left-out';
 import { mergePassWarnings } from './pass-warnings';
 import { runJob, runFlowJob, type Job } from './run-jobs';
 import { runCrawl } from './run-crawl';
-import { settleUnreached } from './run-unreached';
+import { settleLinks, settleUnreached } from './run-unreached';
 import { pool, PoolFailure } from './run-pool';
 import { disposeProbes } from './run-probes';
 import { createSession, httpFor, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
@@ -224,6 +224,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   try {
     if (plan.mode === 'run') await runSpecs(s);
     else await runCrawl(s);
+    await settleLinks(s);
   } catch (e) {
     if (!(e instanceof PoolFailure)) throw e;
     crash = e;

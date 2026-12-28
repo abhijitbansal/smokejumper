@@ -110,7 +110,8 @@ function translationKey(run: string): TextFault | null {
     return !PROGRAM_ENDS.includes(of.at(-1)!) && (SCREEN_WORDS.includes(of[0]!) || SCREEN_WORDS.includes(of.at(-1)!));
   };
   const parts = run.split('.');
-  if (dotted && parts.some((part) => PROGRAM_PARTS.includes(part))) return null;
+  // `admin.config.title` is a key, so the name must begin with that part
+  if (dotted && (PROGRAM_PARTS.includes(parts[0]!) || run.startsWith('app.config.'))) return null;
   const isKey = dotted ? parts.some(isScreenPart) || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
   return isKey ? { rule: 'translation-key', token: run } : null;
 }
