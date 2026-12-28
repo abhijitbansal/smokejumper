@@ -53,8 +53,7 @@ describe('the picture jobs of review', () => {
       expect(md, `job ${n}`).toContain(`# Visual pass, job ${n} of 3`);
       expect(md, `job ${n}`).toContain('1. Covered:');
       expect(md, `job ${n}`).toContain('10. Phone against laptop:');
-      expect(md, `job ${n}`).toContain(`Write it to the file \`visual-answer-${n}.json\` in the folder that holds this file (\`review\` of the run), wherever your own working folder is`);
-      expect(md, `job ${n}`).not.toContain(dir);
+      expect(md, `job ${n}`).toContain(`Write it to the file \`${join(dir, 'review', `visual-answer-${n}.json`)}\`, wherever your own working folder is`);
     }
   });
 
@@ -200,13 +199,13 @@ describe('the picture jobs of review', () => {
       { route: '/terms', known: { findings: [known('The menu covers the title')] } },
     ];
     const job = { job: 1, of: 2, pages: [{ route: '/about', widths: [width], codeFindings: [], known: own }] };
-    const md = renderJobMarkdown(job, {}, { siteWide: [], routes });
+    const md = renderJobMarkdown(job, { runDir: '/r' }, { siteWide: [], routes });
     expect(md).toContain(
       'An earlier review also reported these on other pages. Leave one out when your page has it in its header, footer, menu, a notice or another part that the pages share:\n- `The menu covers the title`\n\n',
     );
     expect(md.split('The total is wrong')).toHaveLength(2);
     // the control: with no other page there is nothing to name
-    expect(renderJobMarkdown(job, {}, { siteWide: [], routes: routes.slice(0, 1) })).not.toContain('on other pages');
+    expect(renderJobMarkdown(job, { runDir: '/r' }, { siteWide: [], routes: routes.slice(0, 1) })).not.toContain('on other pages');
   });
 
   // the two examples are what an agent copies: they must be what the ingest takes
@@ -352,7 +351,7 @@ describe('a picture job says how much of a page its pictures do not show', () =>
     await writeFile(join(p.dir, `${stem}.png`), png(812));
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const md = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
-    expect(md).not.toContain('9000');
+    expect(md).not.toContain('9000 px');
     expect(md).toContain('  - There may be more of the page below the screen.\n');
   });
 });
@@ -371,14 +370,32 @@ describe('a picture job names every picture of a long page', () => {
     const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
     return { ...p, job: await read('visual-1.md'), pack: await read('pack.md') };
   }
-  const pictures = (md: string): string[] => md.split('\n').filter((line) => /^ {2}- (screen|part\d+|whole page): /.test(line));
+  const pictures = (md: string): string[] => md.split('\n').filter((line) => /^ {2}- (whole|screen|part\d+): /.test(line));
 
-  // one picture of a long page is too small to read once scaled: the slices show the order and the spacing
-  it('lists ten slices in order, and no picture of the whole page', async () => {
-    const { job } = await long(10);
-    expect(pictures(job)).toEqual([`  - screen: ${stem}.png`, ...partsOf(10).map((file, i) => `  - part${i + 1}: ${file}`)]);
-    expect(job).not.toContain('whole page`');
+  // one picture of a page this long is too small to read once scaled: the slices show the order and the spacing
+  it.each([12_000, 8001])('lists ten slices in order, and no picture of a whole page %i px high', async (height) => {
+    const { dir, job } = await long(10, {}, height);
+    expect(pictures(job)).toEqual([`  - screen: ${join(dir, `${stem}.png`)}`, ...partsOf(10).map((file, i) => `  - part${i + 1}: ${join(dir, file)}`)]);
+    expect(job).not.toContain('`whole`');
     expect(job).not.toContain('long@375-full.png');
+  });
+
+  // it shows the page at the cost of one picture, before up to ten slices
+  it('lists the picture of the whole page first when it can be read, and says what to take from it', async () => {
+    const { dir, job } = await long(3, {}, 3600);
+    expect(pictures(job)).toEqual([`  - whole: ${join(dir, `${stem}-full.png`)}`, `  - screen: ${join(dir, `${stem}.png`)}`, ...partsOf(3).map((file, i) => `  - part${i + 1}: ${join(dir, file)}`)]);
+    expect(job).toContain('Where a width lists `whole`, that is the page in one picture. Look at it first, for the order, the spacing and what is missing; read small text in `screen` and the parts.\n');
+    expect(pictures((await long(2, {}, 8000)).job)).toHaveLength(4);
+  });
+
+  it.each([
+    ['the screen again', 0, 812, {}],
+    ['its one slice again', 1, 1200, {}],
+    ['the first screen of a page that scrolls inside a box', 2, 3000, { innerScroller: true as const }],
+  ])('lists no whole page that is %s', async (_name, n, height, over) => {
+    const { job } = await long(n, over, height);
+    expect(pictures(job)).toHaveLength(n + 1);
+    expect(job).not.toContain('`whole`');
   });
 
   it('names no part that no page has', async () => {
@@ -432,13 +449,13 @@ describe('a picture job names every picture of a long page', () => {
     await rm(join(p.dir, 'snapshots/long@375.yml'), { force: true });
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const job = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
-    expect(job).toContain('  - screen: screenshots/long@375.png\n');
+    expect(job).toContain(`  - screen: ${join(p.dir, 'screenshots/long@375.png')}\n`);
     expect(job).not.toContain('long@375.yml');
   });
 
   it('asks to look in the page text for a blank area, and names that file', async () => {
-    const { job, pack } = await long(1, { snapshot: 'snapshots/long@375.yml' });
-    expect(job).toContain('  - page text, only to check an area you would call empty: snapshots/long@375.yml\n');
+    const { dir, job, pack } = await long(1, { snapshot: 'snapshots/long@375.yml' });
+    expect(job).toContain(`  - page text, only to check an area you would call empty: ${join(dir, 'snapshots/long@375.yml')}\n`);
     expect(job).toContain('- A large blank area is a finding: look for its words in the page text file of that page first.');
     expect(pack).toContain(
       '- A large blank area is a finding: look for its words in the page text file first. When they are there, report it still, with `confidence: "low"` and "blank in the picture" in the `title`. An embedded frame or video that shows nothing is not one. A spinner or a half-drawn part can mean that the picture was taken early: report it with `confidence: "low"`.\n',
@@ -468,6 +485,6 @@ describe('a picture job and a page text the run cut', () => {
     await writeFile(join(p.dir, 'snapshots/long@375.yml'), text);
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const job = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
-    expect(job).toContain(`  - page text, only to check an area you would call empty: snapshots/long@375.yml${isCut ? ` ${NOTE}` : ''}\n`);
+    expect(job).toContain(`  - page text, only to check an area you would call empty: ${join(p.dir, 'snapshots/long@375.yml')}${isCut ? ` ${NOTE}` : ''}\n`);
   });
 });

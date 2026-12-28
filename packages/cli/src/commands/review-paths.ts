@@ -150,6 +150,7 @@ export async function fileOfRun(runDir: string, realRunDir: string, file: string
 /** The full picture of a page pass and, when it is cut at the limit of such a picture, how much of the page it holds. */
 export interface WholePicture {
   file: string;
+  height: number;
   top?: number;
 }
 
@@ -158,7 +159,7 @@ export async function wholePicture(runDir: string, realRunDir: string, file: str
   const named = await fileOfRun(runDir, realRunDir, file, 'screenshot');
   const height = named === undefined ? undefined : await pngHeight(join(runDir, named));
   if (named === undefined || height === undefined) return undefined;
-  return height < FULL_PAGE_MAX_HEIGHT ? { file: named } : { file: named, top: FULL_PAGE_MAX_HEIGHT };
+  return height < FULL_PAGE_MAX_HEIGHT ? { file: named, height } : { file: named, height, top: FULL_PAGE_MAX_HEIGHT };
 }
 
 /** What the full picture is called: "whole page" only where it is one. */
