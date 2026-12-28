@@ -11,8 +11,24 @@ From 0.7.0 a release ships CI support: `init --ci` writes a workflow that refere
 Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0.1.0` has been on npm since 2026-12-13 (P2 in `docs/decisions-pending.md`).
 
 - **Timing.** The owner decides when a release goes out.
-- **npm account.** The account that publishes needs two-factor authentication. Log in on your own machine with `npm login`. An agent never logs in to npm and never publishes.
+- **npm account.** The account that publishes needs two-factor authentication. Log in on your own machine with `npm login`. An agent never logs in to npm, and never publishes or pushes a release tag on its own.
 - **The rest of P1** (the `@smokejumper` npm scope, the GitHub org, a domain, a trademark search) is still listed in `docs/decisions-pending.md`. None of it is needed to publish the unscoped `smokejumper`: the scope would hold the library names (P7), and those libraries are private and never published.
+
+## Publishing by a tag
+
+From 0.7.0, pushing the tag `v<version>` publishes that version to npm: `.github/workflows/release.yml` (D637). **So the tag is the release.** Only the owner pushes one, or an agent the owner has told to push this one.
+
+1. The job `package` stops unless the tag names the version of `packages/cli/package.json`, `main` holds the commit and no changeset is pending. It waits for the `ci` run of `main` for that commit, which must pass, packs with pnpm, and installs and starts the packed file.
+2. The job `publish` uploads that file with npm. It runs nothing else, because it alone may publish.
+
+**Once, before the first tag (the owner, on npmjs.com):** open `https://www.npmjs.com/package/smokejumper/access`, section "Trusted Publisher", GitHub Actions: user `abhijitbansal`, repository `smokejumper`, workflow filename `release.yml`, no environment, and allow `npm publish`. There is no token to make or to store. npm trusts the file by its name, so a renamed file cannot publish.
+
+**When it fails, nothing is on npm.** Read it with `gh run list --workflow release.yml`, then `gh run view <id> --log-failed`.
+
+- The `ci` run of `main` failed: look at why. When it was no fault of the code, run it again, then `gh run rerun <id> --failed` on the release.
+- `publish` says it is not authorized: the entry on npmjs.com is missing or differs. Correct it there, then rerun.
+- The tag was wrong: do not move it once the version is on npm. Before that, the owner deletes it and tags again.
+- Publishing by hand (steps 7 and 8 below) still works, and is the way out when GitHub is down.
 
 ## What the package contains
 
@@ -47,9 +63,9 @@ The skill pins the CLI version (D235), and the pins move only at release (step 3
 The version, the changelog and the pins of 0.7.0 are set in one pull request from the branch `feat/v0.7`, the way 0.3.0 to 0.6.0 did it (D383, D400). `<PR>` below is its number (`gh pr list --head feat/v0.7` prints it). The release commit `chore(release): smokejumper 0.7.0` ran `changeset version` and moved the other pins, and the gate, the build and the package check of steps 1 to 5 below passed on that branch. So steps 2 to 5 are done there, and the worked example below (0.2.0) is the pattern, not a to-do list. What is left for the owner is, in this order:
 
 1. Squash merge pull request `<PR>` (step 6 below: the `verify` check must be green, then `gh pr merge <PR> --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/feat/v0.7 main` exits 0), as step 6 says for `release/v0.2.0`. On any other exit code do not tag. Look at `git diff origin/feat/v0.7 main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. Do not rebase the branch, because `main` already holds it as one commit. The merge deploys the site, because the pull request changes `site/`.
-2. Tag the merge: `git tag v0.7.0`, then `git push origin v0.7.0` (step 6). Do this before the publish: the workflow that `init --ci` of 0.7.0 writes names the Action at this tag, so without the tag it fails in every project. This is the first tag projects may reference; CI ran the Action of this branch for real (the `action` job).
-3. Publish from `main` at `v0.7.0` with a clean tree, logged in to npm: `npx -y pnpm@12.23.0 changeset publish`, with `--otp <code>` when npm asks for a code (step 7). It creates the git tag `smokejumper@0.7.0`.
-4. Push that tag: `git push origin smokejumper@0.7.0` (step 8).
+2. Tag the merge: `git tag v0.7.0`, then `git push origin v0.7.0` (step 6). This also starts the publish. The tag comes first because the workflow that `init --ci` of 0.7.0 writes names the Action at this tag, so without the tag it fails in every project. This is the first tag projects may reference; CI ran the Action of this branch for real (the `action` job).
+3. The tag publishes the version ("Publishing by a tag" above; the entry on npmjs.com must be there first). Watch it: `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. It waits for the `ci` run of `main`, so it takes about 15 minutes after a merge (estimated).
+4. Push no second tag: earlier releases also had one named `smokejumper@<version>`, made by `changeset publish`, which is no longer run.
 5. Verify (step 9, with 0.7.0 for 0.2.0): `npm view smokejumper@0.7.0 version` prints `0.7.0`, `npm view smokejumper@0.7.0 maintainers` names only the owner, `npm view smokejumper@0.7.0 gitHead`, when it prints a commit, prints the one `v0.7.0` names, and in an empty directory `npx -y smokejumper@0.7.0 --version` prints `0.7.0`. A publish that says it skipped `smokejumper` is a failure, not a release (step 9). Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page, `try.html`: the pin on them is `0.7.0`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site: until then the Changelog page shows 0.7.0 without one.
 6. Create the GitHub release for the tag `v0.7.0` ("After the release" below).
 7. Try the released Action once in another repository: `npx smokejumper init --ci`, and one pull request there ("After the release" below).
@@ -141,6 +157,8 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    git tag v0.2.0
    git push origin v0.2.0
    ```
+
+   From 0.7.0 this push publishes ("Publishing by a tag" above), and steps 7 and 8 are only for a publish by hand.
 
 7. **Publish (the owner, logged in to npm), from `main` at `v0.2.0` with a clean tree** (`prepack` builds whatever is checked out). `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.2.0`. Add `--otp <code>` when npm asks for a one-time password.
 
