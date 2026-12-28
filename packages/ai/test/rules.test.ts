@@ -206,3 +206,20 @@ describe('parseExpectRule', () => {
     expect(parseExpectRule(text)).toBeNull();
   });
 });
+
+describe('a click that says which of several it means', () => {
+  it.each([
+    ['Click "Start" (nth 2)', 'Start', 2],
+    ['Click the Start button (nth 3).', 'Start', 3],
+    ['Tap Start (NTH 1)', 'Start', 1],
+  ])('reads %s', (step, name, nth) => {
+    const alternatives = parseStepRule(step) ?? [];
+    expect(alternatives.length).toBeGreaterThan(0);
+    expect(alternatives.map((alt) => ('target' in alt ? alt.target : undefined))).toEqual(alternatives.map(() => expect.objectContaining({ nth })));
+    expect(alternatives.at(-1)).toEqual({ kind: 'click', target: { text: name, nth } });
+  });
+
+  it('leaves a click without it as it was', () => {
+    expect(parseStepRule('Click "Start"')?.at(-1)).toEqual({ kind: 'click', target: { text: 'Start' } });
+  });
+});

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { colorSchemesSchema, type ColorScheme } from './color-schemes';
 import type { PerfBudgets } from './perf';
 import { InstructionsSchema } from './review-instructions';
+import { splitNth } from './nth';
 
 export type SpecStatus = 'draft' | 'approved';
 export const CRITICALITIES = ['high', 'normal', 'low'] as const;
@@ -158,7 +159,9 @@ const suppressionList = (kind: SuppressionKind) =>
 
 export const FlowSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'flow id must match /^[a-z0-9][a-z0-9-]*$/'),
-  steps: z.array(z.string().min(1)).min(1, 'a flow needs at least one step'),
+  steps: z
+    .array(z.string().min(1).refine((step) => splitNth(step) !== null, 'nth is a whole number from 1: end the step with (nth 2) for the second'))
+    .min(1, 'a flow needs at least one step'),
   expect: z.string().min(1).optional(),
 });
 

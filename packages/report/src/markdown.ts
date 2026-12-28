@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -288,7 +288,8 @@ function flowDetail(f: FlowResult): string {
       return 'the model or time budget ran out';
     case 'skipped-no-model': {
       const step = f.steps.find((s) => s.reason !== undefined);
-      return step ? `step ${step.index + 1} "${step.text}" needs a model: ${step.reason}` : 'a step needs a model and none is configured';
+      if (step === undefined) return 'a step needs a model and none is configured';
+      return `step ${step.index + 1} "${step.text}" ${step.cause === 'ambiguous' ? 'names more than one element' : 'needs a model'}: ${step.reason}`;
     }
     case 'healed': {
       const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
@@ -535,7 +536,7 @@ function addFlowBlocks(sections: Sections, report: Report): void {
   blocks.push(['### Flows'], [`${passed}, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
   const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
   if (notPassed.length > 0) {
-    blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));
+    blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, shownStatus(x), flowDetail(x)]), maxRows));
     addMore(sections, notPassed.length, 'more flow');
   }
 }

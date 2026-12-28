@@ -61,6 +61,13 @@ describe('ciNote', () => {
     expect(ciNote(report)).toContain('2 flows that need a model did not run');
   });
 
+  it('does not count a flow stopped by an ambiguous name among those that need a model', () => {
+    const steps = [{ index: 0, text: 'Click x', status: 'skipped-no-model' as const, cause: 'ambiguous' as const }];
+    const report = built({ ci: { ai: 'no-key' } }, { flows: [flowOf({ status: 'skipped-no-model', steps }), flowOf({ flowId: 'g', status: 'skipped-no-model' })], ...everyCheck });
+    expect(ciNote(report)).toContain('; 1 flow that needs a model did not run; 1 flow stopped by a name that several elements have did not run.');
+  });
+
+
   // exit 3 has its own line that says which flows need a model; saying it twice helps nobody
   it('leaves the flows to the verdict of an incomplete run', () => {
     expect(ciNote(built({ ci: { ai: 'off' } }, { ...needsModel, ...everyCheck }))).toBe('CI did not run everything: AI off, so no model was called.');

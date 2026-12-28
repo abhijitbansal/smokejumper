@@ -1,4 +1,5 @@
-import { ActionSchema, AssertionSchema, type Action, type Assertion } from './schemas';
+import { splitNth } from '@smokejumper/spec';
+import { ActionSchema, AssertionSchema, type Action, type Assertion, type LocatorRole } from './schemas';
 
 /**
  * Deterministic step and expect parsing (D33): plain steps resolve with no model call.
@@ -97,20 +98,22 @@ function keyRule(s: string): Action[] | null {
 }
 
 function clickRule(s: string): Action[] | null {
-  const m = /^(?:click|press|tap)\s+(?:on\s+)?(.+)$/i.exec(s);
+  const split = splitNth(s);
+  const m = split === null ? null : /^(?:click|press|tap)\s+(?:on\s+)?(.+)$/i.exec(split.text);
   const target = m ? named(m[1] as string, CLICK_SUFFIX) : null;
   if (!target) return null;
   const name = target.text;
-  const button: Action = { kind: 'click', target: { role: 'button', name } };
-  const link: Action = { kind: 'click', target: { role: 'link', name } };
+  const which = split?.nth === undefined ? {} : { nth: split.nth };
+  const click = (role: LocatorRole): Action => ({ kind: 'click', target: { role, name, ...which } });
+  const [button, link] = [click('button'), click('link')];
   return valid([
     ...(target.suffix === 'link' ? [link, button] : [button, link]),
-    { kind: 'click', target: { role: 'menuitem', name } },
-    { kind: 'click', target: { role: 'tab', name } },
-    { kind: 'click', target: { role: 'switch', name } },
-    { kind: 'click', target: { role: 'checkbox', name } },
-    { kind: 'click', target: { role: 'radio', name } },
-    { kind: 'click', target: { text: name } },
+    click('menuitem'),
+    click('tab'),
+    click('switch'),
+    click('checkbox'),
+    click('radio'),
+    { kind: 'click', target: { text: name, ...which } },
   ]);
 }
 

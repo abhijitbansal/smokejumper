@@ -476,6 +476,15 @@ describe('the Routes tab, the user journeys', () => {
     expect(html.indexOf('data-part="journeys"')).toBeGreaterThan(html.lastIndexOf('</article>')); // after the last row
   });
 
+  it('a journey stopped by an ambiguous name is not shown as one that lacks a model', () => {
+    const step = { index: 0, text: 'Click "api"', status: 'skipped-no-model' as const, cause: 'ambiguous' as const };
+    const panelHtml = routesOf(report([], { flows: [{ ...flow, status: 'skipped-no-model', steps: [step] }] }));
+    expect(panelHtml).toContain('<td>1440</td><td>skipped-ambiguous</td>');
+    expect(panelHtml).toContain(': skipped-ambiguous</li>');
+    expect(panelHtml).not.toContain('skipped-no-model</td>');
+  });
+
+
   it('a report with no journey has no journeys panel', () => {
     expect(dataValues(routesOf(report([], { flows: [] })), 'part')).not.toContain('journeys');
   });

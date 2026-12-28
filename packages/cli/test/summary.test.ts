@@ -221,7 +221,7 @@ describe('summary: the first line counts the run in one phrase (D310)', () => {
 
 describe('summary: why a run is INCOMPLETE (exit 3)', () => {
   /** A report that exits 3: nothing gates, and `over` says what was left unfinished. */
-  function incomplete(over: { skipped?: boolean; incomplete?: string[]; budgetExhausted?: boolean; needModel?: number }): Report {
+  function incomplete(over: { skipped?: boolean; incomplete?: string[]; budgetExhausted?: boolean; needModel?: number; ambiguous?: number }): Report {
     const base = richReport();
     const [first, second] = base.pages;
     return {
@@ -232,7 +232,7 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
         second as Page,
         { ...(first as Page), route: '/late', ...(over.skipped ? { skipped: 'time' as const } : {}) },
       ],
-      summary: { ...base.summary, exitCode: 3, gating: 0, budgetExhausted: over.budgetExhausted ?? false, flows: { ...base.summary.flows, needModel: over.needModel ?? 0 } },
+      summary: { ...base.summary, exitCode: 3, gating: 0, budgetExhausted: over.budgetExhausted ?? false, flows: { ...base.summary.flows, needModel: over.needModel ?? 0, ...(over.ambiguous === undefined ? {} : { ambiguous: over.ambiguous }) } },
     };
   }
   const reasonLine = (out: string): string | undefined => lines(out).find((l) => l.startsWith('INCOMPLETE:'));
@@ -289,6 +289,17 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
       'INCOMPLETE: 1 flow needs a model or a cached action (shop/buy step 2 "Open the menu": this sentence is not one of the step forms)',
     );
   });
+
+  it('says of a flow stopped by an ambiguous name that it is one, beside those that need a model', () => {
+    const report = incomplete({ needModel: 2, ambiguous: 1 });
+    const flow = (flowId: string, over: object) => ({ specId: 'shop', route: '/shop', flowId, viewport: 1440, status: 'skipped-no-model', attempts: 1, steps: [{ index: 0, text: `Step of ${flowId}`, status: 'skipped-no-model', ...over }], modelCalls: 0, durationMs: 1 });
+    report.flows = [flow('pick', { reason: 'two have it', cause: 'ambiguous' }), flow('type', { reason: 'no form' })] as unknown as typeof report.flows;
+    expect(lines(summary(report, '/r/report.html', {})).filter((l) => l.startsWith('INCOMPLETE:'))).toEqual([
+      'INCOMPLETE: 1 flow needs a model or a cached action (shop/type step 1 "Step of type": no form)',
+      'INCOMPLETE: 1 flow is stopped by a name that several elements have (shop/pick step 1 "Step of pick": two have it)',
+    ]);
+  });
+
 
   it('prints the reason with --quiet too, like the flow line', () => {
     expect(reasonLine(summary(incomplete({ skipped: true }), '/r/report.html', { quiet: true }))).toBe('INCOMPLETE: 1 page pass skipped for the time budget');

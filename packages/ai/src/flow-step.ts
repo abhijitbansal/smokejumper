@@ -127,8 +127,9 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
 /** A step that needs a model and has none: what the rules could not do with it (D437). */
 async function skippedWithReason(ctx: FlowRunCtx, o: Outcomes, text: string): Promise<StepResult> {
   const alternatives = parseStepRule(text);
-  const reason = alternatives ? await whyUnresolved(ctx, alternatives) : 'this sentence is not one of the step forms';
-  return { ...o.done('skipped-no-model'), ...(reason !== undefined ? { reason } : {}) };
+  const why = alternatives ? await whyUnresolved(ctx, alternatives) : { reason: 'this sentence is not one of the step forms' };
+  if (why === undefined) return o.done('skipped-no-model');
+  return { ...o.done('skipped-no-model'), reason: why.reason, ...('cause' in why ? { cause: why.cause } : {}) };
 }
 
 /** The model's actions for a step nothing else could resolve. */

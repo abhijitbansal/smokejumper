@@ -17,6 +17,19 @@ describe('flow counts in the summary', () => {
     expect(ReportSchema.safeParse(r).success).toBe(true);
   });
 
+  it('counts apart, among those, the flows stopped by a name that several elements have', () => {
+    const steps = [{ index: 0, text: 'Click x', status: 'skipped-no-model' as const, cause: 'ambiguous' as const }];
+    const flows = [
+      flowOf({ flowId: 'pick', status: 'skipped-no-model', steps }),
+      flowOf({ flowId: 'type', status: 'skipped-no-model' }),
+      flowOf({ flowId: 'draft', specId: 'd', status: 'skipped-no-model', steps }),
+    ];
+    const r = build([], [spec('a', 'approved'), spec('d', 'draft')], null, { flows });
+    expect(r.summary.flows).toMatchObject({ needModel: 2, ambiguous: 1 });
+    expect(ReportSchema.parse(r).flows[0]?.steps[0]?.cause).toBe('ambiguous');
+  });
+
+
   it('keeps the flaky flag on the report flow', () => {
     const r = build([], [spec('a', 'approved')], null, { flows: [flowOf({ attempts: 2, flaky: true })] });
     expect(r.flows[0]).toMatchObject({ status: 'passed', attempts: 2, flaky: true });

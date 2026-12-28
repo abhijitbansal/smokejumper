@@ -233,6 +233,15 @@ describe('renderJunit', () => {
     ]);
   });
 
+  it('does not say that a step needs a model when several elements have its name', () => {
+    const step = { index: 0, text: 'Click api', status: 'skipped-no-model' as const, reason: '"api" matches 2 visible elements', cause: 'ambiguous' as const };
+    const root = parse(renderJunit(report([], { pages: [], flows: [flow({ flowId: 'f', status: 'skipped-no-model', steps: [step] })] })));
+    expect(suite(root, '/checkout').children[0]?.children.map((x) => x.attrs.message)).toEqual([
+      'skipped-ambiguous: a step names more than one element: step 1 "Click api": "api" matches 2 visible elements',
+    ]);
+  });
+
+
   it('never writes a draft flow as a pass when it failed at one width and passed at another', () => {
     const run = (viewport: number, status: 'passed' | 'failed') => flow({ draft: true, flowId: 'two-widths', viewport, status, steps: [] });
     const flows = [run(375, 'failed'), run(1440, 'passed')];

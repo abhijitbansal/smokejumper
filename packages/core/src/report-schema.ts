@@ -169,6 +169,7 @@ const stepResult = z.object({
   resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
   error: z.string().optional(),
   reason: z.string().optional(),
+  cause: z.enum(['ambiguous']).optional(),
 });
 const flowResult = z.object({
   specId: reportName,
@@ -278,6 +279,7 @@ export const ReportSchema = z.object({
       skipped: z.number(),
       flaky: z.number().optional(),
       needModel: z.number().optional(),
+      ambiguous: z.number().optional(),
     }),
     judgments: z.object({ pass: z.number(), fail: z.number(), unsure: z.number(), skipped: z.number() }),
     modelCalls: z.number(),

@@ -7,6 +7,7 @@ import { isCheckId } from './pass-warnings';
 import { capDeep, capText, MAX_REPORT_STRING_CHARS, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedAsked, boundedConfig, boundedGit } from './run-record';
+import { shownStatus } from './run-counts';
 import { runScreensOf } from './viewport';
 import type { Baseline, Evidence, Finding, FindingPicture, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
@@ -326,14 +327,17 @@ function findingsOf(
 }
 
 function flowCounts(outcome: RunOutcome, specById: Map<string, Spec>): Report['summary']['flows'] {
+  // a draft spec never gates, so its flows that need a model do not make the run incomplete (D140)
+  const unrun = outcome.flows.filter((f) => f.status === 'skipped-no-model' && specById.get(f.specId)?.frontmatter.status !== 'draft');
+  const ambiguous = unrun.filter((f) => shownStatus(f) === 'skipped-ambiguous').length;
   return {
     passed: outcome.flows.filter((f) => f.status === 'passed').length,
     healed: outcome.flows.filter((f) => f.status === 'healed').length,
     failed: outcome.flows.filter((f) => f.status === 'failed' || f.status === 'error').length,
     skipped: outcome.flows.filter((f) => f.status === 'skipped-budget' || f.status === 'skipped-no-model').length,
     flaky: outcome.flows.filter((f) => f.flaky === true).length,
-    // a draft spec never gates, so its flows that need a model do not make the run incomplete (D140)
-    needModel: outcome.flows.filter((f) => f.status === 'skipped-no-model' && specById.get(f.specId)?.frontmatter.status !== 'draft').length,
+    needModel: unrun.length,
+    ...(ambiguous > 0 ? { ambiguous } : {}),
   };
 }
 

@@ -529,6 +529,15 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n| /checkout | b | skipped-no-model | step 2 "Click "api"" needs a model: "api" matches 2 visible elements (link "api", link "a\\|b") |\n');
   });
 
+  it('does not say that a step needs a model when several elements have its name', () => {
+    const reason = '"api" matches 2 visible elements (link "api", link "API")';
+    const md = renderMarkdown(
+      report([], { flows: [flow({ flowId: 'b', status: 'skipped-no-model', steps: [{ index: 0, text: 'Click "api"', status: 'skipped-no-model', reason, cause: 'ambiguous' }] })] }),
+    );
+    expect(md).toContain(`\n| /checkout | b | skipped-ambiguous | step 1 "Click "api"" names more than one element: ${reason} |\n`);
+  });
+
+
   it('links the CI run when runUrl is given, and not otherwise', () => {
     expect(renderMarkdown(report(), { runUrl: 'https://ghe.example.com/o/r/actions/runs/7' })).toContain(
       '\nFull report and screenshots: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',
