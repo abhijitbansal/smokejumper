@@ -1,12 +1,11 @@
 /**
  * The items of `analysisStats` in `report.json`: each flagged number as a sentence a person can read (F6). A sentence names no
- * screen size, so the report can say the same thing of several sizes once. A size or a request count far below the usual one
- * has a kind of its own (`-low`), so the report never calls a lighter page heavier (G2). `stats.json`, the AI pack and
- * `analyze --print` keep the words of `flags.ts`.
+ * screen size, so the report can say the same thing of several sizes once. `stats.json`, the AI pack
+ * and `analyze --print` keep the words of `flags.ts`.
  */
 import { capText, type AnalysisItem } from '@smokejumper/core';
 import { buildFlags, counted, otherSitesWords, percent, reasonWords, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
-import type { AnalysisStats, Flag, Outlier, PageDelta, PagePattern } from '../analyze/types';
+import type { AnalysisStats, Outlier, PageDelta, PagePattern } from '../analyze/types';
 
 const ENDPOINT_MAX = 300;
 const MESSAGE_MAX = 500;
@@ -35,7 +34,7 @@ function outlierSentence({ metric, value, median, samples, endpoint = '' }: Outl
     case 'lcp':
       return `Its main content shows after ${value} ms. On a typical page of this run it shows after ${median} ms.`;
     case 'latency':
-      return `${endpoint} took ${value} ms here. On the ${samples} page visits that made this request it usually takes ${median} ms.`;
+      return `${endpoint} took ${value} ms here once the connection was open. On the ${samples} page visits that made this request it usually takes ${median} ms.`;
   }
 }
 
@@ -87,21 +86,17 @@ function addressesToName(pages: AnalysisStats['pages']): ReadonlyMap<string, str
   return new Map(pages.filter((page) => (paths.get(page.route)?.size ?? 0) > 1).map((page) => [page.key, page.path]));
 }
 
-const isLow = (flag: Flag, outliers: readonly Outlier[]): boolean =>
-  outliers.some((o) => o.direction === 'low' && flag.kind === `outlier-${o.metric}` && flag.page === o.page && flag.endpoint === o.endpoint);
-
 /** The first `max` flags of `stats` as the report holds them. */
 export function reportItems(stats: AnalysisStats, max: number): AnalysisItem[] {
-  const outliers = stats.outliers;
-  const plain = new Map(buildFlags(outliers, stats.compare?.pages ?? [], PLAIN_WORDS, stats.pages).map((flag) => [flag.id, flag.message]));
+  const plain = new Map(buildFlags(stats.outliers, stats.compare?.pages ?? [], PLAIN_WORDS, stats.pages).map((flag) => [flag.id, flag.message]));
   const addresses = addressesToName(stats.pages);
   return stats.flags.slice(0, max).map((flag) => {
-    const { id, route, viewport, endpoint, page } = flag;
+    const { id, kind, route, viewport, endpoint, page } = flag;
     const address = addresses.get(page);
     const sentence = plain.get(id) ?? flag.message;
     return {
       id,
-      kind: isLow(flag, outliers) ? `${flag.kind}-low` : flag.kind,
+      kind,
       route,
       viewport,
       ...(endpoint === undefined ? {} : { endpoint: capText(endpoint, ENDPOINT_MAX) }),

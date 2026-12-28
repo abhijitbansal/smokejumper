@@ -250,6 +250,17 @@ describe('buildPageStats', () => {
     ]);
   });
 
+  // the first call to a host opens the connection that the later ones find open: that is no slow endpoint
+  it('counts no connection setup into the time of an endpoint, and all of a slow answer', () => {
+    const timed = (ms: number, dnsMs: number | null, connectMs: number | null) => ({ ms, timing: { dnsMs, connectMs, ttfbMs: 100, downloadMs: 5 } });
+    const maxOf = (...calls: Array<ReturnType<typeof timed>>) => buildPageStats(PAGE, calls.map((over) => e({ url: 'http://api.test/a', ...over })), []).endpoints.map((x) => x.maxMs);
+    expect(maxOf(timed(700, 200, 390))).toEqual([110]);
+    expect(maxOf(timed(700, 200, 390), timed(150, 0, 0))).toEqual([150]);
+    expect(maxOf(timed(700, null, null))).toEqual([700]);
+    // the phases are rounded one by one, so their sum can pass the whole
+    expect(maxOf(timed(10, 5, 6))).toEqual([0]);
+  });
+
   it('gives an endpoint with no timing a null maxMs', () => {
     const s = buildPageStats(PAGE, [e({ url: 'http://app.test/api/a' })], []);
     expect(s.endpoints).toEqual([{ endpoint: 'GET /api/a', calls: 1, maxMs: null }]);
