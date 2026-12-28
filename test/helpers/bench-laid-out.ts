@@ -10,7 +10,7 @@ const COMMITS = { b987: 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334', b990: 'ffeed
 const VERSIONS = { b987: '9.8.7', b990: '9.9.0' };
 
 /** One finished run of an invented site, with every trace of its build in the report, the summary and the notes. */
-export function putRun(folder: string, site: string, build: 'b987' | 'b990', kind: 'full' | 'specrun', day: string, reviewed: boolean, at: string = build, { summaryOf, packed = '' }: Made = {}): void {
+export function putRun(folder: string, site: string, build: 'b987' | 'b990', kind: 'full' | 'specrun', day: string, reviewed: boolean, at: string = build, { summaryOf, packed = '', ideasOf }: Made = {}): void {
   const id = `${day.replaceAll('-', '')}-030405-ab12`;
   const base = `runs/${site}/${at}/.smokejumper/runs/${kind}/${id}`;
   const finding = (groupKey: string) => ({ groupKey, source: 'links', message: `${groupKey} is broken`, status: 'new', gating: true, route: '/', viewports: [375], evidence: { screenshot: 'screenshots/p.png' } });
@@ -20,7 +20,7 @@ export function putRun(folder: string, site: string, build: 'b987' | 'b990', kin
     findings: [finding('shared'), finding(`only-${build === 'b987' ? 'one' : 'two'}`)],
     pages: [{}],
     summary: { exitCode: 1 },
-    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `line\nv${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }], }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
+    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `line\nv${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }], ...(ideasOf === build ? { ideas: [{ title: `idea of ${kind}`, page: '/', evidence: `seen on ${day}`, suggestion: 'name it' }] } : {}) }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
   });
   const top = summaryOf === build && reviewed ? '<!-- smokejumper:summary:start -->\nTHE SUMMARY\n<!-- smokejumper:summary:end -->\n' : '';
   put(folder, `${base}/summary.md`, `${top}# ${id}\nCommit \`${COMMITS[build].slice(0, 7)}\` on \`feat/branch-name\`.\nsmokejumper ${VERSIONS[build]} ${day}\n`);
@@ -34,6 +34,8 @@ export interface Made {
   summaryOf?: string;
   /** what the pages hold beside their text */
   packed?: string;
+  /** the build whose reviews give usability ideas */
+  ideasOf?: string;
 }
 
 export function prepared(made: Made = {}): string {
@@ -50,7 +52,7 @@ export function prepared(made: Made = {}): string {
     for (const who of ['A', 'B']) put(folder, `lists/${site}-${who}.md`, `# Blind list ${who}\n- ${who}1. one\n`);
   }
   for (const build of ['b987', 'b990'] as const) {
-    for (const kind of ['full', 'specrun'] as const) putRun(folder, 'alpha', build, kind, '2027-01-02', true, `${build}-repeat`);
+    for (const kind of ['full', 'specrun'] as const) putRun(folder, 'alpha', build, kind, '2027-01-02', true, `${build}-repeat`, made);
     put(folder, `runs/alpha/${build}-repeat/friction.md`, '- slow again\n');
   }
   const known = ['alpha', 'beta'].map((site) => ({ site, groupKey: 'shared', label: 'real', defect: 4 }));

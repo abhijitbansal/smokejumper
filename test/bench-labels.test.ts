@@ -54,6 +54,26 @@ describe('problemsOf a reviewer’s file', () => {
   });
 });
 
+describe('problemsOf the usability ideas', () => {
+  const material: SiteMaterial = { ...MATERIAL, ideas: ['I001', 'I002'] };
+  const labelled = (...ideas: NonNullable<SiteLabels['ideas']>): SiteLabels => ({ ...LABELS, ideas });
+  const two = [{ id: 'I001', label: 'real' as const }, { id: 'I002', label: 'false' as const }];
+
+  it('finds none when each idea is real, trivial or false', () => expect(problemsOf(labelled(two[0]!, { id: 'I002', label: 'trivial' }), material)).toEqual([]));
+
+  it.each<[string, SiteLabels, string[]]>([
+    ['a file without them', LABELS, ['ideas: I001 has no label', 'ideas: I002 has no label']],
+    ['an idea that was never shown', labelled(...two, { id: 'I009', label: 'real' }), ['ideas: I009 is not in the material']],
+    ['unverified, which an idea cannot be', labelled(two[0]!, { id: 'I002', label: 'unverified' as never }), ['ideas: I002 has the label "unverified"; accepted: real, trivial, false']],
+  ])('names %s', (_, labels, messages) => expect(problemsOf(labels, material)).toEqual(messages));
+
+  it('refuses a listed problem matched with an idea, which finds nothing for part 2', () => {
+    const labels = labelled(...two);
+    const blind = [{ ...labels.blind[0]!, ids: ['I001'] }, ...labels.blind.slice(1)];
+    expect(problemsOf({ ...labels, blind }, material)).toEqual(['blind A: A1 names I001, which is not in the material']);
+  });
+});
+
 describe('problemsOfSetup with the steps of rubric 2', () => {
   const setup = (step?: string) => ({ notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, ...(step === undefined ? {} : { step }) }] });
   const STEP_IDS = ['crawl', 'drafts'];

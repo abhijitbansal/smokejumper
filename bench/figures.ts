@@ -2,7 +2,7 @@ import type { Reviewer, Role, Variant } from './config.ts';
 import type { FindingLabel, Label, List, SetupLabels, SiteLabels } from './labels.ts';
 import { fixed, mean, signFlip, sum } from './numbers.ts';
 import type { CrawlFacts } from './report.ts';
-import { clarity, found, partFive, partOne, setup, totalOf, value, type Crawl, type Listed, type Row, type SetupScore } from './score.ts';
+import { clarity, found, partFive, partOne, setup, totalOf, value, type Crawl, type Listed, type Row, type SetupScore, type Share } from './score.ts';
 import { setupSteps, type Agent, type StepsScore } from './steps.ts';
 
 /** The lead's half of a lay-out: which build is behind each letter and each finding. No reviewer sees it. */
@@ -141,6 +141,12 @@ class Judged {
     return partFive(sites.map((site) => ({ site, crawls: this.data.crawls[role][site]!.map((c) => c.end) })));
   }
 
+  /** Of the usability ideas of a build, those that are real; none when it gave none. */
+  ideas(role: Role, sites: readonly string[]): Share | undefined {
+    const labels = sites.flatMap((site) => (this.site(site).ideas ?? []).filter(({ id }) => this.reports(site, id, role)));
+    return labels.length === 0 ? undefined : [labels.filter((idea) => idea.label === 'real').length, labels.length];
+  }
+
   /** Parts 1 to 5 by the rubric for one site alone: what the comparison of two builds rests on. */
   siteParts(role: Role, site: string): number[] {
     return [this.one(role, [site], false).points, this.two(role, [site]).points, this.three(role, [site], false).points, this.four(role, [site])!.points, this.five(role, [site]).points];
@@ -171,6 +177,8 @@ export interface BuildFigures {
   shown?: { partFour: number; total: string };
   /** part 6 of rubric 2 in the place of that of rubric 1, and the total with it; absent while its evidence is missing */
   rubric2?: { points: number; every: string; once: string };
+  /** usability ideas: real, of how many. Beside the score, in no part of it */
+  ideas?: Share;
 }
 export interface Spread {
   site: string;
@@ -203,7 +211,7 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     return { parts: parts(two.points), total: totalOf(parts(two.points)), withGone: { partTwo: twoWithGone.points, total: totalOf(parts(twoWithGone.points)) } };
   };
   const [every, once] = [counting('every'), counting('once')];
-  const shown = judged.four(role, sites, true);
+  const [shown, ideas] = [judged.four(role, sites, true), judged.ideas(role, sites)];
   const withSteps = (counting: Counting): string => totalOf(counting.parts.with(5, steps!));
   return {
     every,
@@ -215,6 +223,7 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     five,
     ...(shown === undefined ? {} : { shown: { partFour: shown.points, total: totalOf(every.parts.with(3, shown.points)) } }),
     ...(steps === undefined ? {} : { rubric2: { points: steps, every: withSteps(every), once: withSteps(once) } }),
+    ...(ideas === undefined ? {} : { ideas }),
   };
 }
 

@@ -255,11 +255,26 @@ describe('bench', () => {
     expect(await bench('seal', folder, 'A')).toMatchObject({ code: 1 });
   });
 
-  it('says nothing of rubric 2 for a sitting that asked for no steps', async () => {
+  it('says nothing of rubric 2 or of ideas for a sitting that has neither', async () => {
     const folder = sitting();
     await sealAll(folder);
     const { out } = await bench('score', folder);
-    expect(out).not.toMatch(/rubric 2|proves no gain/i);
+    expect(out).not.toMatch(/rubric 2|idea|proves no gain/i);
+  });
+
+  it('prints the share of the usability ideas that are real, beside the score', async () => {
+    const folder = sitting();
+    put(folder, 'review/alpha/pool.json', { site: 'alpha', ai: [{ id: 'R001' }], anomaly: [{ id: 'N001' }], code: [], idea: [{ id: 'I001' }, { id: 'I002' }] });
+    const key = JSON.parse(readFileSync(join(folder, 'lead/sealed/key.json'), 'utf8'));
+    Object.assign(key.findings.alpha, { I001: ['after'], I002: ['after'] });
+    put(folder, 'lead/sealed/key.json', key);
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/alpha.json`, { ...labels(true), ideas: [{ id: 'I001', label: 'real' }, { id: 'I002', label: who === 'A' ? 'trivial' : 'real' }] });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out).toContain('Usability ideas of the build after that are real, beside the score: A 1 of 2 (50 percent), B 2 of 2 (100 percent).');
+    expect(out).not.toContain('ideas of the build before');
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
   });
 
   it('runs a build on a site and gives back its exit code', async () => {

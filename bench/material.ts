@@ -41,6 +41,7 @@ interface Pool {
   ai: Array<{ id: string }>;
   anomaly: Array<{ id: string }>;
   code: Array<{ id: string }>;
+  idea?: Array<{ id: string }>;
 }
 const ids = (rows: ReadonlyArray<{ id: string }>): string[] => rows.map((row) => row.id);
 
@@ -54,6 +55,7 @@ export function materialOf(scoring: Scoring, site: string, who: Reviewer): SiteM
     rows: ids(readJson<Array<{ id: string }>>(join(folder, 'rows.json'))),
     pool: [...ids(pool.ai), ...ids(pool.anomaly)],
     code: ids(pool.code),
+    ...(pool.idea === undefined ? {} : { ideas: ids(pool.idea) }),
     blind: { A: list('A'), B: list('B') },
     letters: compared ? ['X', 'Y'] : [],
     ...(existsSync(defects) ? defectsIn(defects) : {}),

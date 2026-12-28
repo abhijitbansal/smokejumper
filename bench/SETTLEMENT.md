@@ -25,6 +25,7 @@ Part 6 is the only difference. Never give its total without that of rubric 1.
 <the table of part 6 and the totals of rubric 2, and the table of the ten steps, as `score` prints them>
 
 - Steps an agent did with trouble, and why (a command that failed, or an obstacle of weight 3): <list from `lead/figures.json`, `steps`, or none>.
+- Usability ideas that are real: <the line that `score` prints, or none reported>. Beside the score, in no part of it.
 
 ## Is it better
 

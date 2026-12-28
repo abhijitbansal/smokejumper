@@ -113,6 +113,33 @@ describe('figuresOf', () => {
   });
 });
 
+describe('figuresOf the usability ideas', () => {
+  const withIdeas = (): ScoringData => {
+    const d = data();
+    d.key.findings.alpha!.I001 = ['after'];
+    d.key.findings.alpha!.I002 = ['after'];
+    d.key.findings.beta!.I001 = ['after'];
+    d.key.findings.beta!.I002 = ['after2'];
+    for (const who of ['A', 'B'] as const) {
+      d.reviewers[who].sites.alpha!.ideas = [{ id: 'I001', label: 'real' }, { id: 'I002', label: who === 'A' ? 'false' : 'real' }];
+      d.reviewers[who].sites.beta!.ideas = [{ id: 'I001', label: 'trivial' }, { id: 'I002', label: 'real' }];
+    }
+    return d;
+  };
+
+  it('gives the share that is real for each build that has ideas, per reviewer, over all sites', () => {
+    const { A, B } = figuresOf(withIdeas()).reviewers;
+    // I002 of beta is of a repeat, which counts here no more than in parts 2 and 3
+    expect([A.after.ideas, B.after.ideas]).toEqual([[1, 3], [2, 3]]);
+    expect(A.before).not.toHaveProperty('ideas');
+  });
+
+  it('leaves every part of the score as it was', () => {
+    const [plain, ideas] = [figuresOf(data()), figuresOf(withIdeas())];
+    for (const role of ['before', 'after'] as const) expect(ideas.reviewers.A[role].every).toEqual(plain.reviewers.A[role].every);
+  });
+});
+
 describe('figuresOf rubric 2', () => {
   const STEPS_DONE = Object.fromEntries(STEPS.map((step) => [step.id, true]));
   const agents = (steps: Record<string, boolean | undefined>) => (['before', 'after'] as const).flatMap((variant) => ['alpha', 'beta'].map((site) => ({ site, variant, steps: variant === 'after' && site === 'beta' ? steps : STEPS_DONE })));

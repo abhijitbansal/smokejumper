@@ -37,6 +37,17 @@ function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildF
   ];
 }
 
+/** A line for each build that gave usability ideas, and none for one that gave none. */
+function ideaLines(figures: Figures): string[] {
+  return (['before', 'after'] as const).flatMap((role) => {
+    const shares = REVIEWERS.flatMap((who) => {
+      const ideas = figures.reviewers[who][role].ideas;
+      return ideas === undefined ? [] : [`${who} ${ideas[0]} of ${ideas[1]} (${fixed((100 * ideas[0]) / ideas[1], 0)} percent)`];
+    });
+    return shares.length === 0 ? [] : [`Usability ideas of the build ${role} that are real, beside the score: ${shares.join(', ')}.`, ''];
+  });
+}
+
 export function printed(figures: Figures, goneCount: number): string {
   const cells = (take: (build: BuildFigures) => string): string[] => COLUMNS.map(({ who, role }) => take(figures.reviewers[who][role]));
   const setupCells = (take: (who: (typeof COLUMNS)[number]) => string): string[] => COLUMNS.map(take);
@@ -54,6 +65,7 @@ export function printed(figures: Figures, goneCount: number): string {
     '',
     `${goneCount} listed problems are fixed by their site and left out above. With them, every row: ${cells((b) => b.every.withGone.total).join(', ')}; a repeat as trivial: ${cells((b) => b.once.withGone.total).join(', ')}.`,
     '',
+    ...ideaLines(figures),
     ...(figures.steps === undefined ? [] : rubricTwo(figures.steps, cells)),
     '## Better or not',
     '',

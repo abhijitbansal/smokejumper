@@ -7,7 +7,7 @@ import type { Key, Known } from './figures.ts';
 import { hiderOf, textsOf, type Hider, type RunFacts } from './hide.ts';
 import { FIRST_NEW_DEFECT } from './labels.ts';
 import { itemsOf, SEALED_SCORING } from './material.ts';
-import { aiPool, codePool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
+import { aiPool, codePool, ideaPool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
 import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
@@ -156,7 +156,8 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   const code = codePool(runs.reviewed);
   const isKnown = (groupKey: string): boolean => REVIEWERS.every((who) => ledger[who].some((k) => k.site === id && k.groupKey === groupKey));
   const rows = rowsToLabel({ site: id, crawls: runs.crawls, isKnown, reporting: runs.reviewed, details: sitting.details, random });
-  write(join(folder, 'pool.json'), hider.hideIn({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: code.code }));
+  const ideas = ideaPool(runs.reviewed, random);
+  write(join(folder, 'pool.json'), hider.hideIn({ site: id, ai: pool.ai, anomaly: pool.anomaly, code: code.code, ...(ideas.rows.length === 0 ? {} : { idea: ideas.rows }) }));
   write(join(folder, 'rows.json'), hider.hideIn(withPictures(rows.rows, folder)));
   for (const who of REVIEWERS) {
     const mine = ledger[who].filter((k) => k.site === id);
@@ -164,7 +165,7 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   }
   const [x, y] = shuffled(ROLES, random);
   key.letters[id] = { X: x!, Y: y! };
-  key.findings[id] = { ...pool.key, ...code.key, ...rows.key };
+  key.findings[id] = { ...pool.key, ...code.key, ...rows.key, ...ideas.key };
   key.rows[id] = rows.groupKeys;
   putLists(scoring, id, folder);
   const shown = join(sitting.shown.folder, id);
