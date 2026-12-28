@@ -21,6 +21,7 @@ export const kindLabel: Record<Kind, string> = {
 
 /** The day a release came to npm (`npm view smokejumper time`). A release without a day here shows none. */
 export const released: Readonly<Record<string, string>> = {
+  '0.6.0': '25 December 2026',
   '0.5.0': '24 December 2026',
   '0.4.0': '22 December 2026',
   '0.3.0': '21 December 2026',
