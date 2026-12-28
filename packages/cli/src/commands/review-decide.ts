@@ -4,8 +4,9 @@
  * findings mean one thing where a rule cannot, so the tool carries the decision out and says so; by itself it joins no
  * more than before. Pure.
  */
-import { reviewFindingSchema, type Report, type ReviewAnswer, type ReviewFinding } from '@smokejumper/core';
+import { reviewFindingSchema, type Report, type ReviewAnswer, type ReviewFinding, type StoredReviewKnown } from '@smokejumper/core';
 import { alone, otherPages, pagesSaid } from './review-join';
+import { knownNamed, unknownKnown } from './review-known';
 import { oneOf } from './review-same';
 import type { Placed } from './review-repeats';
 import { instructionOf, listed, MAX_DETAIL, sentence, SEVERITY_RANK } from './review-repeats';
@@ -21,8 +22,8 @@ export interface DecidedJoin {
   shortened: Array<Placed & { kept: string[] }>;
 }
 
-/** `of`: the name of a finding of the files, or the id of a finding of the code checks. */
-export type LeftOut = Placed & ({ kind: 'wrong'; checked: string } | { kind: 'repeat'; of: string });
+/** `of`: the name of a finding of the files, the id of a finding of the code checks, or a known finding of an earlier run. */
+export type LeftOut = Placed & ({ kind: 'wrong'; checked: string } | { kind: 'repeat'; of: string | StoredReviewKnown });
 
 export interface Decided {
   joins: DecidedJoin[];
@@ -128,7 +129,7 @@ function withRepeats(finding: ReviewFinding, repeats: readonly ReviewFinding[], 
 /** An entry of `leaveOut` that says a finding repeats another. */
 interface Repeat {
   target: Target;
-  of: string;
+  of: string | StoredReviewKnown;
   by: string;
   path: string;
 }
@@ -145,8 +146,27 @@ interface Named {
   repeats: Map<string, Repeat>;
 }
 
+type NamedKnown = NonNullable<ReviewAnswer['gone']>[number];
+
+/** The known finding `of` names, or why the finding may not be left out for it: the report has to list it as still open. */
+function knownOf(of: NamedKnown, files: readonly AnswerFile[], known: readonly StoredReviewKnown[]): StoredReviewKnown | string {
+  const entry = knownNamed(of, known);
+  if (entry === undefined) return unknownKnown(of, known, 'keep the finding');
+  const gone = files.some(({ answer }) => answer.gone?.some((g) => knownNamed(g, [entry]) !== undefined));
+  return gone ? `"${entry.title}" on ${entry.route} is in "gone" too, so the problem would be told nowhere; take it out of "gone", or keep the finding` : entry;
+}
+
+/** What the decisions of the answers are read against. */
+interface Reading {
+  files: readonly AnswerFile[];
+  widths: readonly number[];
+  known: readonly StoredReviewKnown[];
+  targetOf: ReturnType<typeof lookUp>['targetOf'];
+  errors: string[];
+}
+
 /** Reads the decisions of one file into `named`. */
-function readDecisions({ file: by, answer }: AnswerFile, files: readonly AnswerFile[], widths: readonly number[], targetOf: ReturnType<typeof lookUp>['targetOf'], named: Named): void {
+function readDecisions({ file: by, answer }: AnswerFile, { files, widths, known, targetOf, errors }: Reading, named: Named): void {
   const findingAt = ({ at, index }: Target): ReviewFinding => files[at]?.answer.findings[index] as ReviewFinding;
   const placed = (target: Target): Placed => ({ file: files[target.at]?.file as string, index: target.index, finding: findingAt(target) });
   for (const [g, refs] of (answer.same ?? []).entries()) {
@@ -169,21 +189,27 @@ function readDecisions({ file: by, answer }: AnswerFile, files: readonly AnswerF
     named.gone.add(keyOf(target));
     if (entry.kind === 'wrong') named.leftOut.push({ ...placed(target), kind: 'wrong', checked: entry.checked });
     else {
-      named.repeats.set(keyOf(target), { target, of: entry.of, by, path: `leaveOut[${i}].of` });
-      named.leftOut.push({ ...placed(target), kind: 'repeat', of: entry.of });
+      const path = `leaveOut[${i}].of`;
+      const of = typeof entry.of === 'string' ? entry.of : knownOf(entry.of, files, known);
+      if (typeof entry.of !== 'string' && typeof of === 'string') {
+        errors.push(`${by}: ${path}: ${of}`);
+        continue;
+      }
+      named.repeats.set(keyOf(target), { target, of, by, path });
+      named.leftOut.push({ ...placed(target), kind: 'repeat', of });
     }
   }
 }
 
 /**
- * The finding of the files a repeat stands for in the end, the one of the code checks, else what is wrong: it must
- * exist and stay. One that is itself a repeat is followed, and one of a `same` group means the finding that leads it.
+ * The finding of the files a repeat stands for in the end, the one of the code checks, null for a known one of an earlier
+ * run, which the report lists as it was, else what is wrong: it must exist and stay. One that is itself a repeat is followed, and one of a `same` group means the finding that leads it.
  */
-function followed(of: string, named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlyMap<string, CodeFinding>): Target | CodeFinding | string {
+function followed(of: Repeat['of'], named: Named, find: ReturnType<typeof lookUp>['find'], codeIds: ReadonlyMap<string, CodeFinding>): Target | CodeFinding | null | string {
   const stays = 'is left out too; name a finding that stays';
   const seen = new Set<string>();
   let ref = of;
-  while (ref.includes('#')) {
+  while (typeof ref === 'string' && ref.includes('#')) {
     const target = find(ref);
     if (typeof target === 'string') return target;
     if (seen.has(keyOf(target))) return stays;
@@ -196,6 +222,7 @@ function followed(of: string, named: Named, find: ReturnType<typeof lookUp>['fin
       return named.gone.has(keyOf(target)) ? stays : target;
     }
   }
+  if (typeof ref !== 'string') return null;
   return codeIds.get(ref) ?? 'is no finding of the code checks in this run';
 }
 
@@ -221,6 +248,7 @@ function applyRepeats(files: readonly AnswerFile[], widths: readonly number[], n
   const added = new Map<string, { target: Target; repeats: ReviewFinding[] }>();
   for (const { target, of, by, path } of named.repeats.values()) {
     const to = followed(of, named, find, codeIds);
+    if (to === null) continue;
     const wrong = typeof to === 'string' ? to : 'index' in to ? null : notToldBy(to, findingAt(target), codeIds.values());
     if (wrong !== null) errors.push(`${by}: ${path}: ${JSON.stringify(of)} ${wrong}`);
     else if (typeof to !== 'string' && 'index' in to) {
@@ -238,14 +266,14 @@ function applyRepeats(files: readonly AnswerFile[], widths: readonly number[], n
 }
 
 /** The findings of the files with the decisions of every answer carried out, or what is wrong with the decisions. */
-export function applyDecisions(files: readonly AnswerFile[], widths: readonly number[], codeFindings: Report['findings']): { ok: true; files: DecidedFile[]; decided: Decided } | { ok: false; errors: string[] } {
+export function applyDecisions(files: readonly AnswerFile[], widths: readonly number[], codeFindings: Report['findings'], known: readonly StoredReviewKnown[] = []): { ok: true; files: DecidedFile[]; decided: Decided } | { ok: false; errors: string[] } {
   const { find, targetOf, errors } = lookUp(files);
   const named: Named = { joins: [], leftOut: [], leads: new Map(), leadOf: new Map(), gone: new Set(), repeats: new Map() };
   for (const file of files) {
     // a picture job sees its own pages only, and their words are not to be trusted with the findings of others
     const refused = isVisualAnswerName(file.file) ? (['same', 'leaveOut'] as const).filter((key) => file.answer[key] !== undefined) : [];
     errors.push(...refused.map((key) => `${file.file}: ${key}: only the file of the whole review may decide about findings; put it into answer.json`));
-    if (refused.length === 0) readDecisions(file, files, widths, targetOf, named);
+    if (refused.length === 0) readDecisions(file, { files, widths, known, targetOf, errors }, named);
   }
   errors.push(...applyRepeats(files, widths, named, find, new Map(codeFindings.map((f) => [f.id, f]))));
   if (errors.length > 0) return { ok: false, errors };

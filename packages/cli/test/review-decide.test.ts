@@ -141,7 +141,7 @@ describe('`leaveOut` of a finding that repeats another', () => {
 
 describe('a `leaveOut` entry that is neither kind refuses the answer and shows both forms', () => {
   const FORM =
-    'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
+    'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; for a finding the pack lists as already reported by an earlier run, "of" is {"route": "<route>", "title": "<title>"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
   const one = part('one.json', { findings: [PRICE, TOTAL] });
 
   it.each<[string, Record<string, unknown>]>([

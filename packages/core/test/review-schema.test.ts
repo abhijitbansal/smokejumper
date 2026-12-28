@@ -40,12 +40,13 @@ const valid = { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
  * A validator for the few JSON Schema keywords the answer schema uses, written here so that the check does not
  * depend on how the schema was produced. A new keyword in the schema must fail loudly, not pass silently.
  */
-const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'oneOf','minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'items', 'minimum', 'maximum']);
+const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'oneOf', 'anyOf', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'items', 'minimum', 'maximum']);
 function jsonSchemaAccepts(schema: any, value: unknown): boolean {
   for (const key of Object.keys(schema)) if (!HANDLED.has(key)) throw new Error(`the test validator does not know the keyword "${key}"`);
   if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
   if (schema.const !== undefined && value !== schema.const) return false;
   if (schema.oneOf !== undefined) return schema.oneOf.filter((branch: unknown) => jsonSchemaAccepts(branch, value)).length === 1;
+  if (schema.anyOf !== undefined) return schema.anyOf.some((branch: unknown) => jsonSchemaAccepts(branch, value));
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') return false;
@@ -215,6 +216,8 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['`leaveOut`: wrong, with what was checked', withLeftOut({ kind: 'wrong', checked: 'the menu opens on hover' }), true],
   ['`leaveOut`: a repeat of a finding of a file', withLeftOut({ kind: 'repeat', of: 'visual-answer-1.json#0' }), true],
   ['`leaveOut`: a repeat of a code finding', withLeftOut({ kind: 'repeat', of: '3f9a1c0b2d4e' }), true],
+  ['`leaveOut`: a repeat of a known finding of an earlier run', withLeftOut({ kind: 'repeat', of: { route: '/a', title: 'The menu covers the title' } }), true],
+  ['`leaveOut`: a repeat of a known finding with no title', withLeftOut({ kind: 'repeat', of: { route: '/a' } }), false],
   ['`leaveOut`: the form of 0.6.0, a reason alone', withLeftOut({ why: 'taste' }), false],
   ['`leaveOut`: another kind', withLeftOut({ kind: 'taste', checked: 'x' }), false],
   ['`leaveOut`: wrong with nothing checked', withLeftOut({ kind: 'wrong' }), false],
@@ -247,8 +250,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, both kinds of `leaveOut`, a bullet of the summary, the result of an instruction and a usability idea
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(12);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry, an answered visual question, a `gone` entry, both kinds of `leaveOut`, the known finding one of them names, a bullet of the summary, the result of an instruction and a usability idea
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(13);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });

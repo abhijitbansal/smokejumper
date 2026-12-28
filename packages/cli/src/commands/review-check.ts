@@ -3,10 +3,11 @@ import { MAX_SUMMARY_BULLETS, measuredPasses, MIN_SUMMARY_BULLETS, REVIEW_LEVELS
 import { levelOf, SUMMARY_TITLE, summaryLines, unsaidLine, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
+import type { LeftOut } from './review-decide';
 import type { mergeAnswers } from './review-merge';
 import { liveMembers, problemCards } from './review-summary';
 import { mayBeOne } from './review-pairs';
-import { listed, type Placed } from './review-repeats';
+import { listed, SEVERITY_RANK, type Placed } from './review-repeats';
 import { narrowTitle } from './review-same';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
@@ -22,6 +23,14 @@ export const levelsOf = (findings: ReadonlyArray<{ severity: string }>): string 
 
 const named = ({ title, route }: ReviewFinding): string => `${JSON.stringify(title)} (${route})`;
 
+/** What a finding that is left out repeats. A known one of an earlier run keeps its own level and page, so what the finding adds is said. */
+function repeated(of: Extract<LeftOut, { kind: 'repeat' }>['of'], { severity, alsoOn }: ReviewFinding): string {
+  if (typeof of === 'string') return of.includes('#') ? of : `the code finding ${of}`;
+  const also = alsoOn === undefined ? '' : `; this one is also on ${pagesSaid(alsoOn)}`;
+  const higher = SEVERITY_RANK[severity] > SEVERITY_RANK[of.severity] ? `, at ${of.severity}; this one is ${severity}: keep the finding if that is right` : '';
+  return `the known finding ${JSON.stringify(of.title)} (${of.route}) of the review of ${of.run}, which this report lists as not checked again${higher}${also}`;
+}
+
 /** What the answers say is one problem or none, a line each. */
 export function decisionLines({ decided }: Merged): string[] {
   const joins = (decided?.joins ?? []).flatMap(({ into, members, by, shortened }) => {
@@ -32,7 +41,7 @@ export function decisionLines({ decided }: Merged): string[] {
     return [joined, ...narrowTitle(members)];
   });
   const left = (decided?.leftOut ?? []).map((out) => {
-    const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${out.of.includes('#') ? out.of : `the code finding ${out.of}`}`;
+    const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${repeated(out.of, out.finding)}`;
     return `left out ${out.file} findings[${out.index}] ${named(out.finding)}: ${why}`;
   });
   return [...joins, ...left].map(plainLine);

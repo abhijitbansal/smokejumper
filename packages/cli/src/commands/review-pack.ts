@@ -627,7 +627,7 @@ function attachLines(pack: ReviewPack): string[] {
     '## Attach the answer',
     '',
     ...(!pack.judgeOnly
-      ? attachSteps(jobs.length > 0)
+      ? attachSteps(jobs.length > 0, pack.routes.some((r) => r.known !== undefined))
       : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
     '',
     '```sh',

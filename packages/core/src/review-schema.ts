@@ -195,12 +195,13 @@ const reviewNameSchema = z.string().max(300).regex(/^(?:[0-9a-f]{12}|[^#\n]+#\d{
  */
 export const reviewLeaveOutSchema = z.discriminatedUnion('kind', [
   z.object({ finding: reviewRefSchema, kind: z.literal('wrong'), checked: z.string().trim().min(1).max(300) }).strict(),
-  z.object({ finding: reviewRefSchema, kind: z.literal('repeat'), of: reviewNameSchema }).strict(),
+  // a finding of an earlier run has no name: it is told by its route and title, as in `gone`
+  z.object({ finding: reviewRefSchema, kind: z.literal('repeat'), of: z.union([reviewNameSchema, reviewGoneSchema]) }).strict(),
 ]);
 
 /** Said for an entry of `leaveOut` that is neither kind, whatever is wrong with it. */
 const LEAVE_OUT_FORM =
-  'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
+  'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; for a finding the pack lists as already reported by an earlier run, "of" is {"route": "<route>", "title": "<title>"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
 
 /** The bullets of a summary, the characters of one, and the findings one may name (D541). */
 export const MAX_SUMMARY_BULLETS = 5;

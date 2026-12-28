@@ -51,6 +51,7 @@ function resolver(files: readonly AnswerFile[], merging: Merging): (ref: string)
     if (left?.kind === 'wrong') return { problem: `was left out as wrong: ${left.checked}` };
     if (left !== undefined) {
       // a repeat means the finding it repeats, as a drop of the tool's own does
+      if (typeof left.of !== 'string') return { problem: 'repeats a finding of an earlier run, which a summary cannot name; name a finding of this run' };
       const cut = left.of.lastIndexOf('#');
       return cut === -1 ? { problem: `repeats a code check; name ${left.of}` } : ofFile(left.of.slice(0, cut), Number(left.of.slice(cut + 1)));
     }
