@@ -127,6 +127,9 @@ describe('translation-key', () => {
     'account.settings.title',
     'checkout.cart.total',
     'nav.menu.home',
+    'pages.home.title_long',
+    'login.errorInvalid.password',
+    'signup.error_email_taken.long',
   ])('%s', (text) => {
     expect(fault(text)).toEqual(['translation-key', text]);
   });
@@ -153,6 +156,10 @@ describe('translation-key', () => {
     // a setting of a program: the word of a screen is a part of a longer name
     'app.config.errorHandler',
     'app.config.throwUnhandledErrorInProduction',
+    'app.config.errorMessage',
+    'err.response.data.message',
+    'logging.level.error',
+    'react.errorBoundary.fallback',
     'page_title_tag',
     'NODE_ENV',
     'process.env.NODE_ENV',
