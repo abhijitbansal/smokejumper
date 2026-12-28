@@ -10,6 +10,8 @@ For EVERY note:
 
 Also give each obstacle a name of at most 12 words.
 
-Write {{LABELS}}/<your letter>/setup.json: {"notes":[{id,kind,obstacle:[...]}], "obstacles":[{n,name,weight,why}]}. Check with a script that every id is there once and that every obstacle number is defined. Do not open the other reviewer's folder. Same rules as in BRIEF.md: report only, no git, no installs, no browser, no web requests, no subagents, no rm.
+And give each obstacle a `step`. S/steps.json lists the ten steps of a site agent's work, each with its `id` and what happens in it. `step` is the id of the step at which the agent met the obstacle, or "none" when it belongs to none of them. One step per obstacle: when the notes show that it was met at several, take the first of them in the list. Do not split an obstacle for this, and do not let the step move your weight.
+
+Write {{LABELS}}/<your letter>/setup.json: {"notes":[{id,kind,obstacle:[...]}], "obstacles":[{n,name,weight,step,why}]}. Check with a script that every id is there once, that every obstacle number is defined and that every obstacle has a step. Do not open the other reviewer's folder. Same rules as in BRIEF.md: report only, no git, no installs, no browser, no web requests, no subagents, no rm.
 
 Report every issue you find, including ones you are uncertain about or consider low-severity. Do not filter for importance or confidence at this stage: a separate verification step will do that.

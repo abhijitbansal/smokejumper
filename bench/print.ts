@@ -2,6 +2,7 @@ import { REVIEWERS, type Role } from './config.ts';
 import { verdictOf, type BuildFigures, type Figures } from './figures.ts';
 import { fixed } from './numbers.ts';
 import type { Share, Tally } from './score.ts';
+import { STEPS, type StepsScore } from './steps.ts';
 
 /** The figures as Markdown, ready for `SETTLEMENT.md`. */
 
@@ -13,6 +14,28 @@ const row = (name: string, cells: readonly string[]): string => `| ${name} | ${c
 const share = ([hits, of]: Share): string => `${hits}/${of}`;
 const tally = (t: Tally): string => `${t.real} real, ${t.trivial} trivial, ${t.false} false`;
 const list = (values: readonly number[]): string => values.map((v) => fixed(v, 1)).join(', ');
+
+/** Part 6 of rubric 2 and its totals, then the ten steps: how many site agents did each without trouble. */
+function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildFigures) => string) => string[]): string[] {
+  const figure = (take: (rubric2: NonNullable<BuildFigures['rubric2']>) => string): string[] => cells((b) => (b.rubric2 === undefined ? 'no figure' : take(b.rubric2)));
+  const share = (role: Role, i: number): string => `${steps[role].steps[i]!.passed}/${steps[role].steps[i]!.of}`;
+  return [
+    '## Rubric 2, beside the score',
+    '',
+    'Rubric 1 above is the headline. Rubric 2 has its parts 1 to 5 and another part 6: ten setup steps, one point each, times the share of the site agents that did the step without trouble.',
+    '',
+    '| | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    row('part 6 of rubric 2 (10)', figure((r) => fixed(r.points, 1))),
+    row('total of rubric 2, every row counts', figure((r) => r.every)),
+    row('total of rubric 2, a repeat counts as trivial', figure((r) => r.once)),
+    '',
+    '| Step, agents without trouble | before | after |',
+    '|---|---|---|',
+    ...STEPS.map(({ name }, i) => row(name, [share('before', i), share('after', i)])),
+    '',
+  ];
+}
 
 export function printed(figures: Figures, goneCount: number): string {
   const cells = (take: (build: BuildFigures) => string): string[] => COLUMNS.map(({ who, role }) => take(figures.reviewers[who][role]));
@@ -31,6 +54,7 @@ export function printed(figures: Figures, goneCount: number): string {
     '',
     `${goneCount} listed problems are fixed by their site and left out above. With them, every row: ${cells((b) => b.every.withGone.total).join(', ')}; a repeat as trivial: ${cells((b) => b.once.withGone.total).join(', ')}.`,
     '',
+    ...(figures.steps === undefined ? [] : rubricTwo(figures.steps, cells)),
     '## Better or not',
     '',
     'Exact sign-flip test over the sites, mean of both reviewers, two-sided, limit 0.05. The first line decides, the others explain.',

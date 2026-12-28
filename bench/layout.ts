@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REVIEWERS, folderOf, readJson, runsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
+import { REVIEWERS, folderOf, readJson, runsOf, variantsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Key, Known } from './figures.ts';
 import { hiderOf, textsOf, type Hider, type RunFacts } from './hide.ts';
 import { FIRST_NEW_DEFECT } from './labels.ts';
@@ -12,6 +12,7 @@ import type { Report } from './report.ts';
 import { refuseThawed } from './run.ts';
 import { filesUnder, refuseUnsealed, seal } from './seal.ts';
 import { hasSummary, withoutPacked, withoutSummary } from './shown.ts';
+import { STEPS } from './steps.ts';
 
 /** Lays out one sitting: `review/` for the two blind reviewers and `lead/` for the lead, both sealed. */
 
@@ -46,8 +47,6 @@ function crawlsOf(scoring: Scoring, site: string, role: Role): CrawlRun[] {
   if (runs.length !== 2) throw new Error(`${site}: the build ${role} has ${runs.length} finished crawl${runs.length === 1 ? '' : 's'}, two are needed`);
   return runs.map((folder) => ({ variant: role, folder, report: reportOf(folder) }));
 }
-
-const variantsOf = (scoring: Scoring, site: string): Variant[] => (scoring.repeats.includes(site) ? ['before', 'before2', 'after', 'after2'] : ['before', 'after']);
 
 const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
   id,
@@ -223,6 +222,8 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   const hiders = new Map(runs.map((site) => [site.id, hiderFor(scoring, site)]));
   for (const site of runs) putSite(sitting, site, hiders.get(site.id)!);
   putNotes(sitting, hiders);
+  // says that the obstacles of this sitting name a step (rubric 2)
+  write(join(sitting.review, 'steps.json'), STEPS);
   putBriefs(scoring, sitting.review, { 'BRIEF.md': 'reviewer.md', 'BRIEF-setup.md': 'reviewer-setup.md' });
   write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
   write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);

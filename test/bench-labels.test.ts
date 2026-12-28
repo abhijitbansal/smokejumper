@@ -54,6 +54,18 @@ describe('problemsOf a reviewer’s file', () => {
   });
 });
 
+describe('problemsOfSetup with the steps of rubric 2', () => {
+  const setup = (step?: string) => ({ notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, ...(step === undefined ? {} : { step }) }] });
+  const STEP_IDS = ['crawl', 'drafts'];
+
+  it.each(['crawl', 'drafts', 'none'])('takes the step %s', (step) => expect(problemsOfSetup(setup(step), ['S001'], STEP_IDS)).toEqual([]));
+  it.each<[string, string | undefined, string]>([
+    ['an obstacle without one', undefined, 'setup: the obstacle 1 has no step; accepted: crawl, drafts, none'],
+    ['a step that does not exist', 'login', 'setup: the obstacle 1 has the step "login"; accepted: crawl, drafts, none'],
+  ])('names %s', (_, step, message) => expect(problemsOfSetup(setup(step), ['S001'], STEP_IDS)).toEqual([message]));
+  it('asks for no step in a sitting that was laid out without them', () => expect(problemsOfSetup(setup(), ['S001'])).toEqual([]));
+});
+
 describe('problemsOfSetup', () => {
   const setup = { notes: [{ id: 'S001', kind: 'tool' as const, obstacle: [1] }, { id: 'S002', kind: 'none' as const, obstacle: [] }], obstacles: [{ n: 1, name: 'one', weight: 2 }] };
   it('finds none in a complete file', () => expect(problemsOfSetup(setup, ['S001', 'S002'])).toEqual([]));

@@ -182,7 +182,9 @@ const JUDGING: Record<string, Command> = {
       const figures = figuresOf(data);
       writeFileSync(join(scoring.folder, 'lead', 'figures.json'), `${JSON.stringify(figures, null, 1)}\n`);
       say(printed(figures, data.gone.length));
-      return 0;
+      const missing = ROLES.filter((role) => (figures.steps?.[role].missing.length ?? 0) > 0);
+      for (const role of missing) process.stderr.write(`rubric 2 has no figure for the build ${role}: commands.log holds no command for ${figures.steps![role].missing.join(', ')}\n`);
+      return missing.length === 0 ? 0 : 1;
     },
   },
 };

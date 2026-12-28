@@ -3,6 +3,7 @@ import type { FindingLabel, Label, List, SetupLabels, SiteLabels } from './label
 import { fixed, mean, signFlip, sum } from './numbers.ts';
 import type { CrawlFacts } from './report.ts';
 import { clarity, found, partFive, partOne, setup, totalOf, value, type Crawl, type Listed, type Row, type SetupScore } from './score.ts';
+import { setupSteps, type Agent, type StepsScore } from './steps.ts';
 
 /** The lead's half of a lay-out: which build is behind each letter and each finding. No reviewer sees it. */
 export interface Key {
@@ -39,6 +40,8 @@ export interface ScoringData {
   gone: Gone[];
   /** the two crawls of each build on each site */
   crawls: Record<Role, Record<string, CrawlFacts[]>>;
+  /** what each site agent did of the ten steps; only where the sitting asks for them (rubric 2) */
+  agents?: Agent[];
 }
 
 const ROLES: readonly Role[] = ['before', 'after'];
@@ -166,6 +169,8 @@ export interface BuildFigures {
   five: ReturnType<typeof partFive>;
   /** part 4 with the summary shown, and what the total would be with it: beside the score, never in it */
   shown?: { partFour: number; total: string };
+  /** part 6 of rubric 2 in the place of that of rubric 1, and the total with it; absent while its evidence is missing */
+  rubric2?: { points: number; every: string; once: string };
 }
 export interface Spread {
   site: string;
@@ -183,9 +188,11 @@ export type ReviewerFigures = Record<Role, BuildFigures> & { controls: [number, 
 export interface Figures {
   reviewers: Record<Reviewer, ReviewerFigures>;
   gains: Gain[];
+  /** the ten steps per build; only where the sitting asks for them (rubric 2) */
+  steps?: Record<Role, StepsScore>;
 }
 
-function buildFigures(judged: Judged, role: Role, sites: readonly string[]): BuildFigures {
+function buildFigures(judged: Judged, role: Role, sites: readonly string[], steps: number | undefined): BuildFigures {
   const one = { every: judged.one(role, sites, false), once: judged.one(role, sites, true) };
   const three = { every: judged.three(role, sites, false), once: judged.three(role, sites, true) };
   const [two, twoWithGone, four, five] = [judged.two(role, sites), judged.two(role, sites, true), judged.four(role, sites), judged.five(role, sites)];
@@ -197,7 +204,18 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[]): Bui
   };
   const [every, once] = [counting('every'), counting('once')];
   const shown = judged.four(role, sites, true);
-  return { every, once, one, two, three, four, five, ...(shown === undefined ? {} : { shown: { partFour: shown.points, total: totalOf(every.parts.with(3, shown.points)) } }) };
+  const withSteps = (counting: Counting): string => totalOf(counting.parts.with(5, steps!));
+  return {
+    every,
+    once,
+    one,
+    two,
+    three,
+    four,
+    five,
+    ...(shown === undefined ? {} : { shown: { partFour: shown.points, total: totalOf(every.parts.with(3, shown.points)) } }),
+    ...(steps === undefined ? {} : { rubric2: { points: steps, every: withSteps(every), once: withSteps(once) } }),
+  };
 }
 
 const differenceOf = (differences: number[]): Difference => ({ differences, mean: mean(differences), p: signFlip(differences) });
@@ -225,16 +243,18 @@ function refuseUnknownGone(data: ScoringData): void {
 export function figuresOf(data: ScoringData): Figures {
   refuseUnknownGone(data);
   const judged = { A: new Judged(data, 'A'), B: new Judged(data, 'B') };
+  // both reviewers speak against a step alike, so both are given the same part 6 of rubric 2
+  const steps = data.agents === undefined ? undefined : setupSteps(data.agents, [data.reviewers.A.setup, data.reviewers.B.setup], data.key.notes);
   const reviewer = (who: Reviewer): ReviewerFigures => ({
-    before: buildFigures(judged[who], 'before', data.sites),
-    after: buildFigures(judged[who], 'after', data.sites),
+    before: buildFigures(judged[who], 'before', data.sites, steps?.before.points),
+    after: buildFigures(judged[who], 'after', data.sites, steps?.after.points),
     controls: judged[who].controls,
     setup: judged[who].setup(),
     spread: data.repeats.flatMap((site) =>
       (['before', 'before2', 'after', 'after2'] as const).map((variant) => ({ site, variant, partTwo: judged[who].two(variant, [site]).points, partThree: judged[who].three(variant, [site], false).points })),
     ),
   });
-  return { reviewers: { A: reviewer('A'), B: reviewer('B') }, gains: gainsOf(judged, data.sites) };
+  return { reviewers: { A: reviewer('A'), B: reviewer('B') }, gains: gainsOf(judged, data.sites), ...(steps === undefined ? {} : { steps }) };
 }
 
 /** A gain is claimed for a mean above 0 with p below this, over the mean of both reviewers. */

@@ -121,6 +121,14 @@ describe('layOut', () => {
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
   });
 
+  it('tells the reviewers the ten steps of rubric 2', () => {
+    const folder = laidOut();
+    const steps = read<Array<{ id: string; what: string }>>(folder, 'review/steps.json');
+    expect(steps.map((step) => step.id)).toEqual(['crawl', 'spec-pack', 'review-pack', 'review-attached', 'analysis-pack', 'analysis-attached', 'drafts', 'journeys', 'journeys-review-pack', 'journeys-review-attached']);
+    expect(steps.every((step) => step.what.length > 0)).toBe(true);
+    expect(readFileSync(join(folder, 'review/BRIEF-setup.md'), 'utf8')).toContain('steps.json');
+  });
+
   it('never runs twice', () => {
     const folder = laidOut();
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow('review exists: a sitting is laid out once');

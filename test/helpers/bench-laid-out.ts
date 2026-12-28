@@ -20,7 +20,7 @@ export function putRun(folder: string, site: string, build: 'b987' | 'b990', kin
     findings: [finding('shared'), finding(`only-${build === 'b987' ? 'one' : 'two'}`)],
     pages: [{}],
     summary: { exitCode: 1 },
-    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `line\nv${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }] }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
+    ...(reviewed ? { review: { findings: [{ title: `seen ${kind}`, detail: `line\nv${VERSIONS[build]} on ${day}, file ${COMMITS[build].slice(0, 7)}` }], }, analysis: { anomalies: [{ title: 'odd', evidence: 'x' }] } } : {}),
   });
   const top = summaryOf === build && reviewed ? '<!-- smokejumper:summary:start -->\nTHE SUMMARY\n<!-- smokejumper:summary:end -->\n' : '';
   put(folder, `${base}/summary.md`, `${top}# ${id}\nCommit \`${COMMITS[build].slice(0, 7)}\` on \`feat/branch-name\`.\nsmokejumper ${VERSIONS[build]} ${day}\n`);

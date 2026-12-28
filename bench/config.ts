@@ -131,6 +131,12 @@ export function readScoring(folderArgument: string): Scoring {
   return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths };
 }
 
+/** The site agents of a site: one a build, and one more a build on a repeat site. */
+export const variantsOf = (scoring: Scoring, site: string): Variant[] => {
+  const roles = (['before', 'after'] as const).filter((role) => scoring.builds[role] !== undefined);
+  return roles.flatMap((role): Variant[] => (scoring.repeats.includes(site) ? [role, `${role}2`] : [role]));
+};
+
 /** The folder of one build on one site, or of its repeat. */
 export function folderOf(scoring: Scoring, site: string, variant: Variant): string {
   const role = variant.replace('2', '') as Role;

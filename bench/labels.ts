@@ -1,11 +1,11 @@
 /** The files the two blind reviewers write (`briefs/reviewer.md`, `briefs/reviewer-setup.md`), and what is wrong with one. */
+import { NO_STEP } from './steps.ts';
 
 export const LABELS = ['real', 'trivial', 'false', 'unverified'] as const;
 export type Label = (typeof LABELS)[number];
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export type List = 'A' | 'B';
-
 export interface FindingLabel {
   id: string;
   label: Label;
@@ -116,6 +116,8 @@ export interface Obstacle {
   name: string;
   /** 1: a message of the tool solved it; 2: it needed the docs; 3: no setting solves it */
   weight: number;
+  /** the step of rubric 2 at which it was met, or `none`; labels of earlier sittings have none */
+  step?: string;
 }
 
 export interface SetupLabels {
@@ -125,7 +127,15 @@ export interface SetupLabels {
 
 const KINDS = ['tool', 'harness', 'site', 'none'];
 
-export function problemsOfSetup(setup: SetupLabels, ids: readonly string[]): string[] {
+function stepProblems(obstacles: readonly Obstacle[], steps: readonly string[]): string[] {
+  const accepted = [...steps, NO_STEP];
+  return obstacles
+    .filter((o) => !isOneOf(o.step, accepted))
+    .map((o) => `setup: the obstacle ${o.n} has ${o.step === undefined ? 'no step' : `the step ${JSON.stringify(o.step)}`}; accepted: ${accepted.join(', ')}`);
+}
+
+/** `steps`: the step ids of a sitting that asks for them. Without them no step is asked, and earlier labels read as before. */
+export function problemsOfSetup(setup: SetupLabels, ids: readonly string[], steps?: readonly string[]): string[] {
   const defined = setup.obstacles.map((o) => o.n);
   return [
     ...idProblems('setup', setup.notes.map((n) => n.id), ids, 'has no label'),
@@ -134,5 +144,6 @@ export function problemsOfSetup(setup: SetupLabels, ids: readonly string[]): str
     ...setup.notes.filter((n) => n.kind === 'tool' && n.obstacle.length === 0).map((n) => `setup: ${n.id} is about the tool and names no obstacle`),
     ...defined.filter((n, i) => defined.indexOf(n) !== i).map((n) => `setup: the obstacle ${n} is defined twice`),
     ...setup.obstacles.filter((o) => ![1, 2, 3].includes(o.weight)).map((o) => `setup: the obstacle ${o.n} has the weight ${o.weight}; accepted: 1, 2, 3`),
+    ...(steps === undefined ? [] : stepProblems(setup.obstacles, steps)),
   ];
 }

@@ -6,7 +6,7 @@ Copy this page into the private folder of the scoring and fill it in there. What
 
 - New build: <version>, commit <40 characters>, packed as <file>, sha256 <hash>.
 - Build before: <version>, commit <40 characters>, from its frozen answers. Crawled on <days>, the new one on <days>.
-- Rubric 1. `bench/` at commit <40 characters>. Playwright <version>, Lighthouse <version>.
+- Rubric 1 is the headline; rubric 2 stands beside it (D554). `bench/` at commit <40 characters>. Playwright <version>, Lighthouse <version>.
 - Models, exact ids: site agents <id>, picture readers <id>, reviewers <id>, reader of fixed problems <id>. Agent runs: <n> of at most 135.
 - Sites with a result: <n> of 9. Refused: <site or none>. Set aside by the load rule: <crawls or none>.
 
@@ -17,6 +17,14 @@ Copy this page into the private folder of the scoring and fill it in there. What
 - With the problems that their sites have fixed still counted: <totals>. <n> problems are gone.
 - Part 4 with the summary shown: <points>, total <total>. Not in the score.
 - Part 6 without the floor: <points>. Obstacles of the build before that were not met again: <n of n>.
+
+## Rubric 2, beside the score
+
+Part 6 is the only difference. Never give its total without that of rubric 1.
+
+<the table of part 6 and the totals of rubric 2, and the table of the ten steps, as `score` prints them>
+
+- Steps an agent did with trouble, and why (a command that failed, or an obstacle of weight 3): <list from `lead/figures.json`, `steps`, or none>.
 
 ## Is it better
 
