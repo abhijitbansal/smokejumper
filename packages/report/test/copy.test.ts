@@ -84,6 +84,8 @@ const STRINGS: Record<string, string> = {
   'run.label.excluded': 'Routes left out',
   'run.label.ignored': 'Findings ignored',
   'run.label.changed': 'Settings changed',
+  'run.label.checksOff': 'Checks switched off',
+  'category.content': 'Content',
   'overview.secretTitle': 'A secret is exposed',
   'overview.secretLead':
     'Anyone who opens these pages can copy a secret. The run does not fail, but treat the key as leaked: remove it and replace it.',

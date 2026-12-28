@@ -38,7 +38,7 @@ const runConfig = z.object({
   flags: z.array(z.object({ name: reportName, value: z.string() })).max(MAX_CONFIG_FLAGS),
   env: z.array(reportName).max(MAX_CONFIG_ENV),
 });
-const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName) });
+const runLooked = z.object({ checks: z.array(reportName), rulesOff: z.array(reportName), off: z.array(reportName).optional() });
 const askedSpec = z.object({
   id: reportName,
   route: reportName,
@@ -77,6 +77,8 @@ const source = z.enum([
   'perf',
   'security',
   'layout',
+  'content',
+  'page-basics',
   'flow',
   'page',
 ]);

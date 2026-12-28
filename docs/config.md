@@ -191,8 +191,8 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.<check>.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: `false` leaves the check out of the run (see [`checks`](#checks)) |
 | `checks.a11y.gate` | boolean | `false` | `run`, `crawl`, `baseline`: a critical or serious accessibility violation fails the run (see [`checks`](#checks)) |
-| `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
 | `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this. A right-sized file must also save at least 100 KB by estimate, so a value under about 100 changes nothing |
@@ -305,8 +305,8 @@ ignore:
 
 | Field | Matches |
 | --- | --- |
-| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `flow` |
-| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout` |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `content`, `page-basics`, `flow` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout`, a rule of `content` or of `page-basics` |
 | `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
 | `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
 | `reason` | required: why, in one line of up to 200 characters |
@@ -468,7 +468,18 @@ The boxes are hidden in those pictures only. The first-screen screenshot, the pa
 
 ### `checks`
 
-Switches for the `a11y` and `security` checks.
+One switch for every check, and the settings of the `a11y` and `security` checks.
+
+```yaml
+checks:
+  layout:
+    enabled: false
+```
+
+- The checks are `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `content` and `page-basics`. Each is on by default.
+- A check that is off does not run. The report names it (`run.looked.off`, and "Checks switched off" in `report.html`), and a comparison with an earlier run says that what it found there was not looked for, never that it is fixed.
+- When every check that can fail a run is off (`overflow`, `duplicate-requests`, `console`, `failed-requests`, `broken-links`, `perf`, and `a11y` with `gate: true`), the run says so in one warning. A page that does not load or is redirected, and a journey, can still fail it.
+- To quiet one finding and keep looking, use [`ignore`](#ignore) or a spec's `checks.<check>` instead.
 
 #### `checks.a11y`
 
@@ -502,8 +513,8 @@ checks:
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "checks.perf"; accepted keys: security, a11y
-error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
+error: /app/smokejumper.config.yaml: unknown config key "checks.perfs"; accepted keys: overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout, content, page-basics
+error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: enabled, gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rule"; accepted keys: enabled, rules
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```

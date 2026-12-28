@@ -1,6 +1,6 @@
 # Checks
 
-Ten code checks run on every page at every viewport, with no model. Nine of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf`, `security` and `layout` are advisory: no `security` or `layout` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
+Twelve code checks run on every page at every viewport, with no model. Eleven of them produce findings; `vitals` records metrics only. Each can be switched off with [`checks.<check>.enabled`](config.md#checks). Which findings fail a run is decided by these checks alone, and `perf`, `security`, `layout`, `content` and `page-basics` are advisory: no `security`, `layout`, `content` or `page-basics` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set; a slow page load counts only when a second load is over the limit too ([perf](#perf)).
 
 ## How a page is checked
 
@@ -10,7 +10,7 @@ A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) 
 2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
 3. The pass waits for the network to go idle, for at most 10 s (a timeout is a warning, not a failure), then 500 ms more.
 4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).
-5. Each check measures the page. `overflow` and `layout` measure twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
+5. Each check measures the page. `overflow` and `layout` measure twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported. `content` looks for a loader a second time, 1 s later, and only on a page that shows one.
 6. Evidence is saved in the run directory: a screenshot of the viewport, a picture of the whole page and, at the narrowest and widest width, its slices from the top ([`capture.fullPage`](config.md#capture)), a picture of the element for each finding that names one, in its surroundings and with a box round it (a sideways scroll also has a dashed line at the right edge of the screen; at most 20 per pass, layout findings first, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
 
 A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
@@ -29,6 +29,8 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin, over the fail limit (10 s by default), and `slow-load` only when both loads are over it; a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
 | `security` | info to high, by rule ([security](#security)) | never |
 | `layout` | medium ([layout](#layout)) | never |
+| `content` | medium ([content](#content)) | never |
+| `page-basics` | medium for a page with no title, else low ([page-basics](#page-basics)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -102,6 +104,32 @@ Not reported:
 `covered` looks at the screen as the page loads: what a bar at the bottom hides at the very end of a long page is not seen.
 
 Suppress with CSS selectors in `checks.layout.ignore` ([specs.md](specs.md#layoutignore-css-selectors)); the selector names the covering box or the block that spills, or for `empty` the main part. At most 5000 elements are examined per page, and at most 50 fixed or sticky boxes are looked under. Each of the two scans of `layout` has 5 s in the page, each of `overflow` 10 s; a scan that runs out says `layout stopped after 5 s and examined part of the page only` (or `overflow`), and the page's `capped` lists the check, so a finding that is missing is not read as fixed. A selector over 1,000 characters is cut. A page the check cannot read is a warning, and the page's `capped` lists `layout`; it is never `incomplete`.
+
+## content
+
+Advisory: a `content` finding has severity `medium` and never gates. It reads the text a visitor sees, on the page only (not in a frame or a shadow root). Four rules (`details.ruleId`), at most 10 findings of each per page; alike elements (the same tag and classes, the same value) are one finding with `details.sameKind`:
+
+- `raw-value`: `undefined`, `null`, `NaN`, `[object Object]` or `Invalid Date` where a value belongs: the whole line, after a label (`Total: NaN`), after a currency sign or before a unit, or after a greeting (`Hello, undefined`). A sentence about the word is not reported, nor is one in quotes, nor a `Default:`, `Returns:` or `Type:` label.
+- `placeholder-text`: `lorem ipsum dolor` (or a line that is only `Lorem ipsum`), and a template mark that was never filled in, `{{name}}` or `${name}`. A page whose title or main heading is about lorem ipsum, a sentence about templates, and a mark in quotes or in capitals only (`${HOME}`) are not reported.
+- `translation-key`: a line that is nothing but a key, such as `checkout.button.submit` (three parts or more, one of them a word of a screen such as `button`, `title` or `page`) or `checkout_button_submit`. File names, host names, package names and version numbers are not reported.
+- `stuck-loading`: a loader on the first screen that is still there after the page settled and 1 s later, with no request to the page's own origin waiting for its answer. A loader is `aria-busy="true"`, a `progressbar` or `<progress>` with no value, text such as `Loading…`, or a small element with a class such as `spinner` or `loading` that turns or says so.
+
+Never read: what is in `code`, `pre`, `kbd`, `samp`, `var`, a field, an editor or hidden text, and every part of a page that holds a block of code (the `article` or `main` around it, else the page). Suppress with CSS selectors in `checks.content.ignore` ([specs.md](specs.md#contentignore-css-selectors)). At most 5000 text nodes and elements are read per page.
+
+## page-basics
+
+Advisory: a `page-basics` finding never gates. It reads the head of each page that answered with HTML and a status under 400 (an error page is left alone). Six rules (`details.ruleId`):
+
+- `missing-title`: the page has no title, or an empty one.
+- `repeated-title`: two or more routes of the run have the same title. It is judged once the run is over, as one finding that names the routes (`details.routes`, at most three in the message). The pages of one route pattern (`/products/[id]`) count only when all of them have that title, and `#/` routes of one document count once.
+- `missing-description`: no `<meta name="description">`, or an empty one.
+- `missing-lang`: no `lang` on `<html>`. It is left out on a page where `a11y` reports `html-has-lang`, so one fault is told once.
+- `missing-icon`: no `<link rel="icon">` or `apple-touch-icon`, and `/favicon.ico` of the page's origin does not answer with a file.
+- `missing-link-preview`: no `og:title` or no `og:image`.
+
+An internal page is asked for less: only `missing-title`, `repeated-title` and `missing-lang`. It is internal when the page asks not to be indexed (`noindex` in a robots tag or the `X-Robots-Tag` header), when the run is signed in, or when the host is this machine or a private network (`localhost`, a private IP address, a name with no dot, `.local`, `.internal`, `.lan`, `.test`, `.home.arpa`). So a run against a local development server never asks for a description, an icon or a link preview.
+
+A missing tag has the rule as its target, so the same lack on every page is one problem of the site. Suppress a rule with `checks.page-basics.ignore` ([specs.md](specs.md#page-basicsignore-rule-ids)). A comparison of two runs calls a `repeated-title` finding fixed only when the later run loaded every route it names.
 
 ## duplicate-requests
 
@@ -211,7 +239,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit (a `slow-request` to another site stays `medium` in the warn band: it never gates), and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit (a `slow-request` to another site stays `medium` in the warn band: it never gates), and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check runs on every page pass of `run`, `crawl` and `baseline`, unless `checks.perf.enabled` is `false`; suppress a single rule with `checks.perf.ignore`. Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
 
 Nine audits (the two time rules, [`slow-load` and `slow-request`](#slow-loads-and-slow-requests), come after them): six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 

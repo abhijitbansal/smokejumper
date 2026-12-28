@@ -1,4 +1,4 @@
-import { A11Y_KEYS, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, SECURITY_KEYS, TOP_KEYS } from './config';
+import { checkKeys, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, TOP_KEYS, type ConfigCheckId } from './config';
 import { DEFAULT_PERF } from './perf';
 import { DEFAULT_VIEWPORTS } from './screens';
 import { SECURITY_RULES, type SecurityRuleId } from './security';
@@ -43,6 +43,9 @@ function row(path: string, report: ConfigReportMode, elsewhere: ConfigElsewhereM
 const perfThreshold = (key: keyof typeof DEFAULT_PERF, doc: string): ConfigRow => row(`perf.${key}`, 'value', 'same', doc, { default: DEFAULT_PERF[key] });
 
 const securityRule = (rule: SecurityRuleId, doc: string): ConfigRow => row(`checks.security.rules.${rule}`, 'value', 'same', doc, { default: true });
+
+/** The switch of one check: `checks.<id>.enabled`. */
+const checkSwitch = (id: ConfigCheckId, doc: string): ConfigRow => row(`checks.${id}.enabled`, 'value', 'same', doc, { default: true });
 
 /**
  * One row for every setting a config accepts, in file order (the order of `TOP_KEYS` and `NESTED_KEYS`): the template of `init`,
@@ -95,7 +98,16 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('impact.global', 'value', 'none', 'Changed files that select every spec.', { default: [] }),
   row('capture.fullPage', 'value', 'same', 'Save a full-page screenshot with each page pass.', { default: true }),
   row('capture.hide', 'value', 'none', 'CSS selectors of boxes, such as a cookie notice, to leave out of the full-page pictures.', { default: [] }),
-  row('checks.security.enabled', 'value', 'same', 'Run the security check at all.', { default: true }),
+  checkSwitch('overflow', 'Run the overflow check: a page that scrolls sideways, and clipped text.'),
+  checkSwitch('duplicate-requests', 'Run the duplicate-requests check: the same request sent twice.'),
+  checkSwitch('console', 'Run the console check: console errors and uncaught exceptions.'),
+  checkSwitch('failed-requests', 'Run the failed-requests check: error statuses and network failures.'),
+  checkSwitch('a11y', 'Run the accessibility check (axe).'),
+  row('checks.a11y.gate', 'value', 'same', 'A critical or serious accessibility violation fails the run.', { default: false }),
+  checkSwitch('broken-links', 'Run the broken-links check: a link of a page that answers an error.'),
+  checkSwitch('vitals', 'Record the web vitals of each page.'),
+  checkSwitch('perf', 'Run the perf check: speed tips, slow loads and requests, and the budgets of a spec.'),
+  checkSwitch('security', 'Run the security check at all.'),
   securityRule('secret-in-url', 'A request URL that carries a secret.'),
   securityRule('secret-in-page', 'A secret in the page text or the console.'),
   securityRule('mixed-content', 'An https page that loads or posts to plain http.'),
@@ -103,7 +115,9 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   securityRule('missing-headers', 'A document response without a security header.'),
   securityRule('open-cors', 'An API that answers any origin, with credentials.'),
   securityRule('server-disclosure', 'A response header that names the server software.'),
-  row('checks.a11y.gate', 'value', 'same', 'A critical or serious accessibility violation fails the run.', { default: false }),
+  checkSwitch('layout', 'Run the layout check: covered, spilling and empty content.'),
+  checkSwitch('content', 'Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop.'),
+  checkSwitch('page-basics', 'Run the page-basics check: title, description, language, icon and link preview.'),
   perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
   perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
   perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),
@@ -128,7 +142,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
 
 /**
  * Every dotted path that takes a setting of its own, in file order, derived from the key lists the loader checks a config
- * with (`TOP_KEYS`, `NESTED_KEYS`, `SECURITY_KEYS`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
+ * with (`TOP_KEYS`, `NESTED_KEYS`, `checkKeys`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
  * with fixed keys (`auth`, `http.headers`, `http.credentials`, `model.pricing`) is one path; `checks.security.rules.<rule>` is
  * one path for each rule.
  */
@@ -138,8 +152,7 @@ export function configLeafPaths(): string[] {
     if (nested === undefined) return [top];
     return nested.flatMap((key) => {
       if (top !== 'checks') return [`${top}.${key}`];
-      if (key === 'a11y') return A11Y_KEYS.map((k) => `checks.a11y.${k}`);
-      return SECURITY_KEYS.flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.security.${k}`]));
+      return checkKeys(key as ConfigCheckId).flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.${key}.${k}`]));
     });
   });
 }

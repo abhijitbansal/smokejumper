@@ -94,6 +94,14 @@ describe('the facts that are always visible', () => {
     expect(factsOf({ ...base, run: { ...base.run, excluded } }).excluded).toBe(words);
   });
 
+  it('name the checks that the config switched off, and have no such fact when every check ran', () => {
+    const base = exampleReport();
+    const r: Report = { ...base, run: { ...base.run, looked: { checks: ['console'], rulesOff: [], off: ['layout', 'perf'] } } };
+    expect(ReportSchema.parse(r).run.looked?.off).toEqual(['layout', 'perf']);
+    expect(factsOf(r)['checks-off']).toBe('layout, perf');
+    expect(factsOf({ ...base, run: { ...base.run, looked: { checks: ['console'], rulesOff: [] } } })).not.toHaveProperty('checks-off');
+  });
+
   it('say nothing of routes left out when the report records none, since an older report cannot tell', () => {
     expect(factsOf(v03Report())).not.toHaveProperty('excluded');
     expect(factsOf(exampleReport())).not.toHaveProperty('excluded');

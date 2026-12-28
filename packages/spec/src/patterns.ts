@@ -2,6 +2,7 @@ import picomatch from 'picomatch';
 import { PERF_RULES } from './perf';
 import { matchTexts, REGEX_PATTERN } from './regex-limit';
 import { SECURITY_RULES } from './security';
+import { PAGE_BASICS_RULES } from './page-basics';
 
 export const BLANKET_REASON =
   'blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off';
@@ -171,6 +172,12 @@ export function parseSecurityPattern(pattern: string): { rule: string; glob?: st
 
 export function securityPatternProblem(pattern: string): string | null {
   return rulePatternProblem(pattern, 'security', SECURITY_RULES);
+}
+
+/** A `checks.page-basics.ignore` pattern is a rule id alone: a spec is one route already. */
+export function pageBasicsPatternProblem(pattern: string): string | null {
+  const rule = pattern.trim();
+  return (PAGE_BASICS_RULES as readonly string[]).includes(rule) ? null : `"${pattern}": unknown page-basics rule "${rule}"; accepted: ${PAGE_BASICS_RULES.join(', ')}`;
 }
 
 /**

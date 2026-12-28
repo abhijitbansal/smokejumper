@@ -1,6 +1,7 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
 import type { RunApp } from './app-version';
+import type { PageShowed } from './coverage';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
@@ -17,7 +18,9 @@ export type CheckId =
   | 'vitals'
   | 'perf'
   | 'security'
-  | 'layout';
+  | 'layout'
+  | 'content'
+  | 'page-basics';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -151,6 +154,12 @@ export interface CheckPlugin {
   /** The rules of this check that are judged once the last page is done (`RunRule`). */
   readonly runRules?: readonly RunRule[];
   /**
+   * What the check judges once the run is over, after `runRules`: it gets every finding of the run and what each page showed
+   * (`runFacts`; none for a run that broke off), and gives back the findings of the run: less what it takes back, and with
+   * what only the run as a whole can say (D582).
+   */
+  judgeRun?(findings: readonly PlacedFinding[], pages: readonly PageShowed[]): PlacedFinding[];
+  /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
    * could not finish. A check that sets `false` is advisory: it reads what it can, says in its own warnings what it could not
@@ -159,6 +168,9 @@ export interface CheckPlugin {
   readonly needsPage?: boolean;
   create(ctx: CheckContext): CheckSession;
 }
+
+/** A finding with the place it was found at, as the outcome of a run holds it. */
+export type PlacedFinding = RawFinding & { route: string; url: string; viewport: number; specId?: string; evidence: Evidence };
 
 export interface Evidence {
   screenshot?: string;
@@ -384,6 +396,8 @@ export interface RunPlan {
   security?: SecurityContext;
   /** Config `checks.a11y`. Absent means accessibility findings do not gate. */
   a11y?: A11yContext;
+  /** The checks the config switches off, which `deps.checks` does not hold: the run only names them (`run.looked.off`). */
+  checksOff?: CheckId[];
 }
 /**
  * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
@@ -479,15 +493,7 @@ export interface ReportDraft {
 
 export interface RunOutcome {
   pages: PageResult[];
-  findings: Array<
-    RawFinding & {
-      route: string;
-      url: string;
-      viewport: number;
-      specId?: string;
-      evidence: Evidence;
-    }
-  >;
+  findings: PlacedFinding[];
   flows: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
@@ -585,6 +591,8 @@ export interface RunGit {
 export interface RunLooked {
   checks: string[];
   rulesOff: string[];
+  /** The ids of the checks that `checks.<id>.enabled: false` switched off, sorted (D580). Absent when none. */
+  off?: string[];
 }
 
 /**

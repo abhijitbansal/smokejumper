@@ -130,6 +130,15 @@ describe('finding H3: a problem that can have been seen inside a flow is fixed o
   });
 });
 
+describe('a report that recorded nothing of what it looked at (before 0.4)', () => {
+  it('is not assumed to have run a check that came later, so a finding of one is never new against it (D581)', () => {
+    const report = reportOn({ day: 1 });
+    delete report.run.looked;
+    const { checks } = recordOf(report).looked;
+    expect([checks.has('overflow'), checks.has('content'), checks.has('page-basics')]).toEqual([true, false, false]);
+  });
+});
+
 describe('finding M5: a limit that differs between the runs hides a perf finding that is gone, so it is not fixed', () => {
   const perf = (rule: string, over: Parameters<typeof finding>[0] = {}) => F({ source: 'perf', rule, ...over });
   const settings = (entries: Array<[string, string]>) => ({ settings: new Map(entries) });
@@ -257,3 +266,19 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     expect(limits.filter((path) => !named.has(path))).toEqual([]);
   });
 });
+
+describe('a title that routes share is fixed only when every one of them was looked at again', () => {
+  const shared = F({ source: 'page-basics', rule: 'repeated-title', sharedRoutes: ['/a', '/b'] });
+  const earlier = () => run({ routes: ['/a', '/b'], checks: ['page-basics'], findings: [shared] });
+
+  it('is fixed when both routes were loaded and the finding is gone', () => {
+    expect(thenResult(earlier(), run({ routes: ['/a', '/b'], checks: ['page-basics'] }))).toEqual({ result: 'fixed' });
+  });
+
+  it('is not checked when the run did not load the second route, or could not read it', () => {
+    expect(thenResult(earlier(), run({ routes: ['/a'], checks: ['page-basics'] }))).toEqual({ result: 'not-checked', why: 'page' });
+    const unread = run({ checks: ['page-basics'], pages: [page('/a', 375), page('/b', 375, { unfinished: ['page-basics'] })] });
+    expect(thenResult(earlier(), unread)).toEqual({ result: 'not-checked', why: 'page' });
+  });
+});
+

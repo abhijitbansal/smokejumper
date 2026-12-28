@@ -39,4 +39,6 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
     'checks.security.enabled', 'lighthouse.enabled', 'lighthouse.formFactor', 'logs.keep', 'runsDir', 'runIdHost', 'concurrency',
   ),
   ...listed(...RULES.map((rule) => `checks.security.rules.${rule}`)),
+  // which checks ran is read from what each run recorded it did, as above
+  ...listed(...['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'layout', 'content', 'page-basics'].map((id) => `checks.${id}.enabled`)),
 ] as Array<[string, Direction]>);

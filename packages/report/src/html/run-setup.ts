@@ -57,6 +57,8 @@ function setupFacts(ctx: PageCtx): Fact[] {
   const list: Fact[] = [fact('config-file', label.configFile, configFileText(run.config)), fact('mode', label.mode, run.command ?? run.mode)];
   const screens = screensHtml(ctx.report);
   if (screens !== '') list.push({ name: 'widths', label: label.widths, value: screens });
+  const off = run.looked?.off ?? [];
+  if (off.length > 0) list.push(fact('checks-off', label.checksOff, off.join(', ')));
   // a block that only counts links left out by their query (D438) names no route, so it is no "Routes left out" fact
   const globs = run.excluded === undefined ? 0 : run.excluded.patterns.length + (run.excluded.patternCount ?? 0);
   const paths = run.excluded === undefined ? 0 : run.excluded.paths.length + run.excluded.more;

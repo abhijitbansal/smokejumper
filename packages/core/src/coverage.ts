@@ -3,7 +3,7 @@
  * check on one page whose list was cut or who answered from part of its data (`pages[].capped`). Pure, so the unit project proves
  * it; the page pass and `executeRun` call it.
  */
-import type { CheckPlugin, CheckSession, RawFinding, RunLooked, RunScope } from './types';
+import type { CheckPlugin, CheckSession, PlacedFinding, RawFinding, RunLooked, RunScope } from './types';
 
 /**
  * Whether the check cannot give its result without a live page (D292): a check that reads the page does, and a `listener` one,
@@ -48,6 +48,8 @@ export function applyRunRules<F extends Pick<RawFinding, 'checkId' | 'details'>>
       warnings.push(why);
     }
   }
+  // the findings are those of a run, so each has its place; this function reads only the check and the rule of one
+  for (const check of checks) if (check.judgeRun) kept = check.judgeRun(kept as unknown as PlacedFinding[], pages) as unknown as F[];
   return { findings: kept, looked: { ...looked, rulesOff: sortedDistinct(off) }, warnings };
 }
 

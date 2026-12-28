@@ -126,8 +126,12 @@ function createCaseBook(): CaseBook {
   return { suites, testcase, checkCase };
 }
 
+/** The checks with testcases in this run: one that the config switched off has none, so it never reads as passed (D580). */
+const checksWithCases = (report: Report): readonly string[] => PAGE_CHECKS.filter((check) => !report.run.looked?.off?.includes(check));
+
 /** The testcase of every check at every width a page pass ran at; returns the time of each suite. */
 function addPageCases(book: CaseBook, report: Report): Map<string, number> {
+  const checks = checksWithCases(report);
   const suiteMs = new Map<string, number>();
   for (const p of report.pages) {
     suiteMs.set(p.route, (suiteMs.get(p.route) ?? 0) + p.durationMs);
@@ -138,7 +142,7 @@ function addPageCases(book: CaseBook, report: Report): Map<string, number> {
       tc.incomplete = true;
     }
     if (p.kind !== 'page') continue;
-    for (const check of PAGE_CHECKS) {
+    for (const check of checks) {
       const tc = book.checkCase(p.route, check, p.viewport);
       if (ranChecks(p)) tc.ran = true;
       else tc.skip ??= p.skipped === undefined ? SKIP_REFUSED : SKIP_PAGE;
@@ -194,6 +198,7 @@ function flowCaseOf(book: CaseBook, report: Report, finding: Finding): TestCase 
 
 /** Every gating finding becomes a failure, or an error when its page never loaded, in the testcases it belongs to. */
 function addFindingCases(book: CaseBook, report: Report): void {
+  const checks = checksWithCases(report);
   for (const finding of report.findings) {
     if (!finding.gating) continue;
     const flowCase = finding.source === 'flow' ? flowCaseOf(book, report, finding) : null;
@@ -202,9 +207,10 @@ function addFindingCases(book: CaseBook, report: Report): void {
       continue;
     }
     const widths = finding.viewports.length > 0 ? [...new Set(finding.viewports)] : [null];
-    if (finding.source === 'page') {
+    // with no check to carry it, a page error has a testcase of its own
+    if (finding.source === 'page' && checks.length > 0) {
       for (const width of widths) {
-        for (const check of PAGE_CHECKS) {
+        for (const check of checks) {
           const tc = book.checkCase(finding.route, check, width);
           tc.errors.push(finding);
           tc.ran = true;
@@ -214,7 +220,7 @@ function addFindingCases(book: CaseBook, report: Report): void {
     }
     for (const width of widths) {
       const tc = book.checkCase(finding.route, finding.source, width);
-      tc.failures.push(finding);
+      (finding.source === 'page' ? tc.errors : tc.failures).push(finding);
       tc.ran = true;
     }
   }

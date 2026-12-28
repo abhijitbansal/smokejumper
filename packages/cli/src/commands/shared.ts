@@ -11,7 +11,6 @@ import {
   createOpenAICompatibleProvider,
   type ModelClient,
 } from '@smokejumper/ai';
-import { defaultChecks } from '@smokejumper/checks';
 import {
   apiContextOptions,
   buildReport,
@@ -61,6 +60,7 @@ import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
 import { excludedSentence, leftOutRoute, queryExcludedSentence, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
+import { checksOfRun } from './checks-on';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
@@ -563,8 +563,9 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
     } else {
       // one deadline for the page passes and for Lighthouse after them
       const deadline = Date.now() + config.budget.maxMinutes * 60_000;
-      outcome = await executeRun(runPlanOf(args, folder.runDir, deadline), {
-        checks: config.checks.security.enabled ? defaultChecks : defaultChecks.filter((c) => c.id !== 'security'),
+      const selected = checksOfRun(config, setup.cli.devServer === true);
+      outcome = await executeRun({ ...runPlanOf(args, folder.runDir, deadline), checksOff: selected.off }, {
+        checks: selected.checks,
         browser,
         ...(auth ? { auth } : {}),
         log: setup.log,
@@ -572,6 +573,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
         scrubSaved: savedTextScrubberOf(config, io.env),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       });
+      if (selected.warning !== null) outcome.warnings.push(selected.warning);
       // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
       if (setup.lighthouse && launched) {
         outcome = await addLighthouse({ args, run: setup.lighthouse, blockedByHttp: setup.blockedByHttp, cdpPort: launched.cdpPort, runDir: folder.runDir, deadline, log: setup.log, outcome });

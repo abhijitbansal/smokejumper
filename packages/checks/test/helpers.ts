@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import type { ChecksConfig, HttpOptions } from '@smokejumper/spec';
-import { createLinkStatusCache, isDestructivePath, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
+import { createLinkStatusCache, isDestructivePath, runPagePass, type CheckPlugin, type LinkStatusCache, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { frontHttps } from '../../../test/helpers/https-front';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
@@ -32,6 +32,12 @@ export interface RunOptions {
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
+  /**
+   * Open the page as `http://<publicHost>`, a public name that is never looked up: every request to it is answered from the
+   * loopback server. `links` then answers for its link probes, which leave the browser.
+   */
+  publicHost?: string;
+  links?: LinkStatusCache;
   /**
    * A name under `.localhost` that the page may load from: the browser finds it on this machine, and it is another site
    * than the page's own, which `localhost` and `127.0.0.1` are not.
@@ -66,12 +72,12 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
       const result = await runPagePass({
         browser,
         route: opts.path.split('?')[0] as string,
-        url: `${opts.https ? `https://localhost:${target.port}` : target.url}${opts.path}`,
+        url: `${opts.publicHost !== undefined ? `http://${opts.publicHost}` : opts.https ? `https://localhost:${target.port}` : target.url}${opts.path}`,
         width,
         checks: opts.checks,
         ...(opts.checksConfig ? { checksConfig: opts.checksConfig } : {}),
         devServer: opts.devServer ?? false,
-        links: opts.guardDestructive === true ? guardedLinks : links,
+        links: opts.links ?? (opts.guardDestructive === true ? guardedLinks : links),
         ...(opts.guardDestructive === true ? { guardDestructive: true } : {}),
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
@@ -89,6 +95,12 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
           // the route added last is asked first
           if (opts.otherSite !== undefined) await context.route(`http://${opts.otherSite}:*/**`, (route) => route.continue());
           if (opts.https) await frontHttps(context, target.port);
+          if (opts.publicHost !== undefined) {
+            await context.route(`http://${opts.publicHost}/**`, async (route) => {
+              const { pathname, search } = new URL(route.request().url());
+              await route.fulfill({ response: await route.fetch({ url: `${target.url}${pathname}${search}`, maxRedirects: 0 }) });
+            });
+          }
         },
       });
       return { ...result, runDir };
