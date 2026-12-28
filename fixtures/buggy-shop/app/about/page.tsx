@@ -12,6 +12,9 @@ export default function About() {
       <p>
         <Link href="/security">Security lab</Link>
       </p>
+      <p>
+        <Link href="/content">Content lab</Link>
+      </p>
       <ResizeDemo />
     </>
   );

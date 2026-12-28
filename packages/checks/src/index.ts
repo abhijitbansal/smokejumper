@@ -2,6 +2,7 @@ import type { CheckPlugin } from '@smokejumper/core';
 import { a11y } from './a11y';
 import { brokenLinks } from './broken-links';
 import { consoleCheck } from './console';
+import { content } from './content';
 import { duplicateRequests } from './duplicate-requests';
 import { failedRequests } from './failed-requests';
 import { layout } from './layout';
@@ -10,7 +11,7 @@ import { perf } from './perf';
 import { security } from './security';
 import { vitals } from './vitals';
 
-export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security, layout };
+export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security, layout, content };
 export { findDuplicateRequests, type DuplicateGroup, type DuplicateLogEntry } from './duplicate-requests';
 export const defaultChecks: CheckPlugin[] = [
   overflow,
@@ -23,4 +24,5 @@ export const defaultChecks: CheckPlugin[] = [
   perf,
   security,
   layout,
+  content,
 ];

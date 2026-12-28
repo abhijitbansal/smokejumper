@@ -104,7 +104,7 @@ export const COPY = {
   sizes: { cell: sizesCell, name: nameOfWidth, withSize: screenWithSize },
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
   category: {
-    a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',
+    a11y: 'Accessibility', layout: 'Layout', content: 'Content', errors: 'Errors', network: 'Network', links: 'Links',
     performance: 'Performance', security: 'Security', unchecked: 'Could not be checked',
   } satisfies Record<Category, string>,
 
@@ -868,6 +868,10 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     title: 'Something covers or runs into something else',
     todo: 'Open the page at that width and look. If a box hides a button or a text, or one block runs into the next, change its size or place. A tip does not fail the run.',
   },
+  content: {
+    title: 'Something is wrong with the text of the page',
+    todo: 'Open the page and read what the finding names, then fix the text or what fills it in. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
@@ -887,6 +891,10 @@ const RULES = new Map<string, RuleCopy>([
   ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
   ['layout/empty', { title: 'The page shows nothing for the data it got', todo: 'Check whether the empty answer is right. When it is, say so on the page, with a way on. When it is not, look at the call. A tip does not fail the run.' }],
   ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
+  ['content/raw-value', { title: 'A value is missing from the text', todo: 'Find where this text gets its value, and show a fallback or nothing when there is none. A tip does not fail the run.' }],
+  ['content/placeholder-text', { title: 'Placeholder text is still on the page', todo: 'Write the real text, or fill the template mark with its value. A tip does not fail the run.' }],
+  ['content/translation-key', { title: 'A translation key shows in place of its text', todo: 'Add the text for this key to the language files, and check that the page loads them. A tip does not fail the run.' }],
+  ['content/stuck-loading', { title: 'A loader never stops', todo: 'Check what the page waits for: show the result, an empty state or an error, and stop the loader. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],

@@ -448,9 +448,12 @@ function askedOf(report: Report): RunAsked | null {
   return { more, specs: specs.map((spec) => ({ ...spec, route: safe(spec.route) })) };
 }
 
-/** What a report that has no `run.looked` is assumed to have looked at: every default check, and the rules `--dev-server` leaves out. */
+/** The checks that came after `run.looked`: a report without it did not run them. */
+const SINCE_LOOKED: ReadonlySet<string> = new Set(['content']);
+
+/** What a report that has no `run.looked` is assumed to have looked at: every default check of its time, and the rules `--dev-server` leaves out. */
 function assumedLooked(report: Report): { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> } {
-  const looked = lookedOf(defaultChecks, { devServer: report.run.devServer });
+  const looked = lookedOf(defaultChecks.filter((c) => !SINCE_LOOKED.has(c.id)), { devServer: report.run.devServer });
   return { checks: new Set(looked.checks), rulesOff: new Set(looked.rulesOff) };
 }
 

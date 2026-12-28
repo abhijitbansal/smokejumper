@@ -130,6 +130,15 @@ describe('finding H3: a problem that can have been seen inside a flow is fixed o
   });
 });
 
+describe('a report that recorded nothing of what it looked at (before 0.4)', () => {
+  it('is not assumed to have run a check that came later, so a finding of one is never new against it (D581)', () => {
+    const report = reportOn({ day: 1 });
+    delete report.run.looked;
+    const { checks } = recordOf(report).looked;
+    expect([checks.has('overflow'), checks.has('content')]).toEqual([true, false]);
+  });
+});
+
 describe('finding M5: a limit that differs between the runs hides a perf finding that is gone, so it is not fixed', () => {
   const perf = (rule: string, over: Parameters<typeof finding>[0] = {}) => F({ source: 'perf', rule, ...over });
   const settings = (entries: Array<[string, string]>) => ({ settings: new Map(entries) });

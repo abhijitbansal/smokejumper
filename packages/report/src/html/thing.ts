@@ -132,11 +132,20 @@ function layoutThing(f: Finding): Parts {
   return after === undefined ? element : { ...element, after };
 }
 
+/** A content finding: the value, the mark or the key that is wrong, and where; a key names itself, and a loader its element. */
+function contentThing(f: Finding): Parts {
+  const token = textOf(f.details?.token);
+  if (token === '') return selectorOf(f);
+  if (f.details?.ruleId === 'translation-key') return { element: token };
+  return { before: `${token} in `, ...selectorOf(f) };
+}
+
 /** By source; a source with no entry is named by its element, else by what the check wrote. */
 const THINGS: Partial<Record<Finding['source'], (f: Finding) => Parts>> = {
   overflow: overflowThing,
   a11y: a11yThing,
   layout: layoutThing,
+  content: contentThing,
   'broken-links': brokenLinkThing,
   'failed-requests': failedRequestThing,
   'duplicate-requests': duplicateThing,

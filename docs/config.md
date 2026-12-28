@@ -305,8 +305,8 @@ ignore:
 
 | Field | Matches |
 | --- | --- |
-| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `flow` |
-| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout` |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `content`, `flow` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout`, a rule of `content` |
 | `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
 | `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
 | `reason` | required: why, in one line of up to 200 characters |
@@ -476,7 +476,7 @@ checks:
     enabled: false
 ```
 
-- The checks are `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security` and `layout`. Each is on by default.
+- The checks are `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout` and `content`. Each is on by default.
 - A check that is off does not run. The report names it (`run.looked.off`, and "Checks switched off" in `report.html`), and a comparison with an earlier run says that what it found there was not looked for, never that it is fixed.
 - When every check that can fail a run is off (`overflow`, `duplicate-requests`, `console`, `failed-requests`, `broken-links`, `perf`, and `a11y` with `gate: true`), the run says so in one warning. A page that does not load or is redirected, and a journey, can still fail it.
 - To quiet one finding and keep looking, use [`ignore`](#ignore) or a spec's `checks.<check>` instead.
@@ -513,7 +513,7 @@ checks:
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "checks.perfs"; accepted keys: overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout
+error: /app/smokejumper.config.yaml: unknown config key "checks.perfs"; accepted keys: overflow, duplicate-requests, console, failed-requests, a11y, broken-links, vitals, perf, security, layout, content
 error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: enabled, gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rule"; accepted keys: enabled, rules
 error: /app/smokejumper.config.yaml: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure

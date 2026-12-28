@@ -40,5 +40,5 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
   ),
   ...listed(...RULES.map((rule) => `checks.security.rules.${rule}`)),
   // which checks ran is read from what each run recorded it did, as above
-  ...listed(...['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'layout'].map((id) => `checks.${id}.enabled`)),
+  ...listed(...['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'layout', 'content'].map((id) => `checks.${id}.enabled`)),
 ] as Array<[string, Direction]>);

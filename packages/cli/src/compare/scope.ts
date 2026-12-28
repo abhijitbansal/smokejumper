@@ -71,6 +71,7 @@ const BY_SOURCE: Readonly<Record<FindingSource, (rule: string | null) => boolean
   security: (rule) => rule !== null && SECURITY[rule as SecurityRuleId] === true,
   overflow: NAMES_A_THING,
   layout: NAMES_A_THING,
+  content: NAMES_A_THING,
   'duplicate-requests': NAMES_A_THING,
   console: NAMES_A_THING,
   'failed-requests': NAMES_A_THING,

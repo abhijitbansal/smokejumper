@@ -6,7 +6,7 @@ export const LEVELS = ['must', 'should', 'look', 'ignored'] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** What a finding is about, in the order the page groups them. */
-export const CATEGORIES = ['a11y', 'layout', 'errors', 'network', 'links', 'performance', 'security', 'unchecked'] as const;
+export const CATEGORIES = ['a11y', 'layout', 'content', 'errors', 'network', 'links', 'performance', 'security', 'unchecked'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /**
@@ -33,6 +33,7 @@ const CATEGORY_OF_SOURCE: Record<Finding['source'], Category> = {
   perf: 'performance',
   security: 'security',
   layout: 'layout',
+  content: 'content',
   page: 'unchecked',
 };
 

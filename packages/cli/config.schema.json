@@ -139,6 +139,7 @@
                   "perf",
                   "security",
                   "layout",
+                  "content",
                   "flow"
                 ]
               },
@@ -699,6 +700,18 @@
               "default": true,
               "type": "boolean",
               "description": "Run the layout check: covered, spilling and empty content."
+            }
+          },
+          "additionalProperties": false
+        },
+        "content": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop."
             }
           },
           "additionalProperties": false

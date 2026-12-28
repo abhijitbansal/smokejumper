@@ -4,7 +4,7 @@ import { defaultChecks } from '../src/index';
 describe('defaultChecks', () => {
   it('contains the ten checks, with listener set for the three request and console checks', () => {
     expect(defaultChecks.map((c) => c.id).sort()).toEqual(
-      ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'layout', 'overflow', 'perf', 'security', 'vitals'],
+      ['a11y', 'broken-links', 'console', 'content', 'duplicate-requests', 'failed-requests', 'layout', 'overflow', 'perf', 'security', 'vitals'],
     );
     expect(defaultChecks.filter((c) => c.listener).map((c) => c.id).sort()).toEqual([
       'console',

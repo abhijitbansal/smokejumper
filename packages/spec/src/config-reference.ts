@@ -116,6 +116,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   securityRule('open-cors', 'An API that answers any origin, with credentials.'),
   securityRule('server-disclosure', 'A response header that names the server software.'),
   checkSwitch('layout', 'Run the layout check: covered, spilling and empty content.'),
+  checkSwitch('content', 'Run the content check: values that are missing, placeholder text, translation keys and loaders that never stop.'),
   perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
   perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
   perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),

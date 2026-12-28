@@ -513,5 +513,69 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "secret-in-url" }
+  },
+  {
+    "id": "bug-content-nan",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "raw-value", "messageIncludes": "Cart total" }
+  },
+  {
+    "id": "bug-content-template-mark",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "placeholder-text", "messageIncludes": "Welcome back" }
+  },
+  {
+    "id": "bug-content-translation-key",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "translation-key", "messageIncludes": "cart.summary.title" }
+  },
+  {
+    "id": "bug-content-stuck-spinner",
+    "route": "/content",
+    "check": "content",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "stuck-loading", "selectorIncludes": "stuck-spinner" }
+  },
+  {
+    "id": "trap-content-raw-value",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "raw-value", "messageIncludes": "until you pick one" }
+  },
+  {
+    "id": "trap-content-placeholder",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "placeholder-text", "messageIncludes": "to insert the name" }
+  },
+  {
+    "id": "trap-content-file-name",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "translation-key", "messageIncludes": "cart.summary.json" }
+  },
+  {
+    "id": "trap-content-quick-spinner",
+    "route": "/content",
+    "check": "content",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "stuck-loading", "selectorIncludes": "quick-spinner" }
   }
 ]

@@ -168,7 +168,7 @@ export const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
 /** Every check, by the key it has under `checks`: `checks.<id>.enabled` switches it off. In file and error order. */
-export const CONFIG_CHECK_IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout'] as const;
+export const CONFIG_CHECK_IDS = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'security', 'layout', 'content'] as const;
 export type ConfigCheckId = (typeof CONFIG_CHECK_IDS)[number];
 /** The keys of a check that has nothing but its switch. */
 const SWITCH_KEYS = ['enabled'] as const;
@@ -241,6 +241,7 @@ const checksSchema = z
     perf: switchSchema,
     security: z.object({ enabled, rules: securityRulesSchema.prefault({}) }).prefault({}),
     layout: switchSchema,
+    content: switchSchema,
   })
   .prefault({});
 

@@ -132,7 +132,7 @@ describe('the other checks', () => {
 
   it('gives the checks of a default run and the union of what they leave out, as run.looked says it', () => {
     expect(lookedOf(defaultChecks, { devServer: true, security: switches(['open-cors']) })).toEqual({
-      checks: ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'layout', 'overflow', 'perf', 'security', 'vitals'],
+      checks: ['a11y', 'broken-links', 'console', 'content', 'duplicate-requests', 'failed-requests', 'layout', 'overflow', 'perf', 'security', 'vitals'],
       rulesOff: [
         'heavy-page',
         'large-js',

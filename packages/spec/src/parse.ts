@@ -157,6 +157,7 @@ function suppressionProblem(id: keyof ChecksConfig, pattern: string): string | n
   switch (id) {
     case 'overflow':
     case 'layout':
+    case 'content':
       return isBlanketSelector(pattern) ? `"${pattern}": ${BLANKET_REASON}` : null;
     case 'a11y': {
       const [rule = '', ...rest] = pattern.trim().split(/\s+/);

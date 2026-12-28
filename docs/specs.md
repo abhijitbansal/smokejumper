@@ -278,6 +278,7 @@ A spec describes a page, and the page changes. The AI review (D332, [review.md](
 | `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
 | `security` | `ignore` | a security rule id, optionally followed by a glob |
 | `layout` | `ignore` | CSS selectors |
+| `content` | `ignore` | CSS selectors |
 
 `vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
@@ -295,7 +296,7 @@ A suppression must name a selector, request or message. These are rejected (D28)
 
 | Check | Rejected |
 | --- | --- |
-| `overflow`, `layout` | `*`, `html`, `body`, `:root` (any case) |
+| `overflow`, `layout`, `content` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
 | `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
@@ -327,6 +328,18 @@ checks:
     ignore:
       - pattern: .help-button
         reason: The help button floats over the page on purpose.
+```
+
+### `content.ignore`: CSS selectors
+
+A finding is suppressed when the element that holds the text, or the loader, or any ancestor of it, matches the selector.
+
+```yaml
+checks:
+  content:
+    ignore:
+      - pattern: .api-examples
+        reason: The examples show placeholder values on purpose.
 ```
 
 ### `duplicate-requests.allow` and `failed-requests.allow`: request patterns

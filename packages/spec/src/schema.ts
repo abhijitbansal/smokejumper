@@ -34,6 +34,8 @@ export interface ChecksConfig {
   security?: { ignore: Suppression[] };
   /** Each entry is a CSS selector of the covering box or of the block whose content spills. */
   layout?: { ignore: Suppression[] };
+  /** Each entry is a CSS selector of the element that holds the text or the loader. */
+  content?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -84,6 +86,7 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   perf: 'ignore',
   security: 'ignore',
   layout: 'ignore',
+  content: 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -141,6 +144,7 @@ export const ChecksSchema = z.object({
   perf: suppressionList('ignore').optional(),
   security: suppressionList('ignore').optional(),
   layout: suppressionList('ignore').optional(),
+  content: suppressionList('ignore').optional(),
 });
 
 export const BudgetsSchema = z.object({
