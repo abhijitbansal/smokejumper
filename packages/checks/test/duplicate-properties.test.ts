@@ -63,4 +63,15 @@ describe('findDuplicateRequests properties', () => {
       expect(findDuplicateRequests([entry(start), entry(start + gap)], opts)).toEqual([]);
     },
   );
+
+  // One second call must not hide in a poll by being read as a poll with a slightly shorter interval. Late in a turn it cannot
+  // be told from the next call, sent early by a timer that is not exact, so the property stops at 60 percent of the turn.
+  test.prop([fc.integer({ min: 200, max: 2000 }), fc.integer({ min: 5, max: 20 }), fc.nat(), fc.double({ min: 0, max: 0.6, noNaN: true })], { numRuns: 1000 })(
+    'always flags a second call in one turn of an even poll',
+    (interval, polls, pick, share) => {
+      const times = Array.from({ length: polls }, (_, i) => i * interval);
+      const second = (pick % polls) * interval + Math.floor(share * interval);
+      expect(findDuplicateRequests([...times, second].map(entry), { ...opts, windowMs: interval })).toHaveLength(1);
+    },
+  );
 });

@@ -42,7 +42,8 @@ describe('renderMarkdown: what the run checked less', () => {
   it('writes every name of a report as text, never as markup, a mention or a link', () => {
     const evil = '<img src=x>|`@octocat` [a](http://evil.test)\n## no';
     const coverage = coverageOf([change('route', 'less', { names: [evil], cause: 'exclude' }), change('setting', 'less', { subject: evil, then: '1', now: '2' })]);
-    const body = renderMarkdown(passing(), { comparison: { verdict: 'FAIL', coverage } });
+    // without the last line, which is the tool's own and links its guide and source
+    const body = renderMarkdown(passing(), { comparison: { verdict: 'FAIL', coverage } }).replace(/\n<sub>smokejumper .*<\/sub>\n$/, '');
     expect(body).not.toContain('<img');
     expect(body).not.toContain('@octocat');
     // a link needs a `]` that is not escaped

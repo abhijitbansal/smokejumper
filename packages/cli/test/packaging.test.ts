@@ -358,6 +358,7 @@ describe('npm pack --dry-run --json', () => {
 
 describe('the package manifest (packages/cli/package.json)', () => {
   const REPO = 'https://github.com/abhijitbansal/smokejumper';
+  const SITE = 'https://abhijitbansal.github.io/smokejumper/';
   const LIBS = ['ai', 'checks', 'core', 'impact', 'report', 'spec'].map((n) => `@smokejumper/${n}`);
   type Manifest = Record<string, unknown> & {
     dependencies?: Record<string, string>;
@@ -374,7 +375,10 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(m.keywords).toEqual(expect.arrayContaining(['qa', 'testing', 'playwright', 'accessibility', 'claude-code']));
     expect(m.keywords, '0.1.0 ships without CI support (D196)').not.toContain('github-action');
     expect(m.repository).toEqual({ type: 'git', url: `git+${REPO}.git`, directory: 'packages/cli' });
-    expect(m.homepage).toBe(`${REPO}#readme`);
+    expect(m.homepage).toBe(SITE);
+    // the page of the package on npm shows the description first: a reader finds the guide and the source there
+    expect(m.description).toContain(`Guide: ${SITE}`);
+    expect(m.description).toContain(`Source: ${REPO}`);
     expect(m.bugs).toEqual({ url: `${REPO}/issues` });
   });
 

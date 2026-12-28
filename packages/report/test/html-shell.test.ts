@@ -377,3 +377,12 @@ describe('the counts of the tabs', () => {
     expect(html).toContain(`<a href="#review">Review <span class="tab-c">${COPY.shell.tab.reviewNotRun}</span></a>`);
   });
 });
+
+describe('the footer', () => {
+  it('links the guide and the source, so a reader who was sent the file finds the tool', () => {
+    const footer = /<footer>[\s\S]*?<\/footer>/.exec(renderHtml(report([])))?.[0] ?? '';
+    expect(footer).toContain('<a href="https://abhijitbansal.github.io/smokejumper/" rel="noopener noreferrer">Guide</a>');
+    expect(footer).toContain('<a href="https://github.com/abhijitbansal/smokejumper" rel="noopener noreferrer">GitHub</a>');
+    expect(textOf(footer)).toBe('smokejumper 0.0.0, report schema 1. Guide · GitHub');
+  });
+});
