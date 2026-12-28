@@ -99,13 +99,13 @@ describe('the picture jobs of review', () => {
     expect(section(await read('visual-1.md'), '/about')).toContain('  - [high] overflow: `Logo is clipped`');
   });
 
-  // one line stands for a group of findings: written once for all, it would lose what one page has beyond the others
-  it('writes the line on each page when one page has more of it', async () => {
+  // one line stands for a group of findings: written once for all, it must not take what one page has beyond the others
+  it('writes the line once when one page has more of it, and what is more under that page', async () => {
     const { read } = await packed(fiveRoutes([...headers, finding('/about', 'The footer has low contrast', { source: 'a11y' })]));
     const md = await read('visual-1.md');
-    expect(md).not.toContain('on every page (leave these out)');
-    expect(section(md, '/about')).toContain('2 findings, for example `The header has low contrast` and `The footer has low contrast`');
-    expect(section(md, '/contact')).toContain('  - [high] a11y: `The header has low contrast`');
+    expect(md).toContain('Reported by the code checks on every page (leave these out):\n- [high] a11y: `The header has low contrast`\n');
+    expect(section(md, '/about')).toContain('- Already reported by the code checks (leave these out):\n  - [high] a11y: `The footer has low contrast`');
+    expect(section(md, '/contact')).not.toContain('low contrast');
   });
 
   it('gives an example answer that the schema takes, and names the type of every key', async () => {
@@ -200,13 +200,13 @@ describe('the picture jobs of review', () => {
       { route: '/terms', known: { findings: [known('The menu covers the title')] } },
     ];
     const job = { job: 1, of: 2, pages: [{ route: '/about', widths: [width], codeFindings: [], known: own }] };
-    const md = renderJobMarkdown(job, [], { siteWide: [], routes });
+    const md = renderJobMarkdown(job, {}, { siteWide: [], routes });
     expect(md).toContain(
       'An earlier review also reported these on other pages. Leave one out when your page has it in its header, footer, menu, a notice or another part that the pages share:\n- `The menu covers the title`\n\n',
     );
     expect(md.split('The total is wrong')).toHaveLength(2);
     // the control: with no other page there is nothing to name
-    expect(renderJobMarkdown(job, [], { siteWide: [], routes: routes.slice(0, 1) })).not.toContain('on other pages');
+    expect(renderJobMarkdown(job, {}, { siteWide: [], routes: routes.slice(0, 1) })).not.toContain('on other pages');
   });
 
   // the two examples are what an agent copies: they must be what the ingest takes

@@ -36,7 +36,6 @@ import { mergeAnswers } from './review-merge';
 import { settledOwn } from './review-own-ingest';
 import { placer, unplacedLines, withPlaces } from './review-place';
 import { countedSummary, storedReview } from './review-stored';
-import { splitShared } from './review-findings';
 import { isVisualAnswerName, isVisualFile, jobRecord, pagePictures, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
 
 export interface ReviewOptions extends GlobalOptions {
@@ -613,9 +612,8 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
   const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
   const whole = jobs.length > 0 ? { ...checked, visualJobs: jobs.map(jobRecord) } : checked;
-  const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
   const told = { siteWide: plan.linked.report.siteWide, routes: pack.routes };
-  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared, told, pack.instructions)] as const);
+  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, pack, told, pack.instructions)] as const);
   const schema = askedSchema(answerJsonSchema(), { instructions: pack.instructions !== undefined, ideas: !pack.judgeOnly });
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)

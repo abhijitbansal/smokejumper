@@ -44,7 +44,7 @@ describe('pack.md writes a line that every route has once', () => {
     expect(md.split('The header has low contrast')).toHaveLength(2);
     expect(md).toContain('Reported by the code checks on every route (do not repeat):\n\n- [high] a11y: `The header has low contrast`\n');
     expect(section(md, '/b')).toContain('- Already reported by the code checks (do not repeat):\n  - [high] overflow: `Logo is clipped`');
-    expect(section(md, '/a')).toContain('- Already reported by the code checks: only the lines for every route above.');
+    expect(section(md, '/a')).toContain('- Already reported by the code checks: only the lines above.');
   });
 
   it('with one route, on the route as before', async () => {
