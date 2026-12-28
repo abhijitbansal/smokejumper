@@ -288,6 +288,7 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
+    headers: 'Headers the page sent',
     /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
     /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */

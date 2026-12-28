@@ -132,6 +132,14 @@ function htmlRow(f: Finding): string {
   return typeof html === 'string' && html !== '' ? `<dt>${e(COPY.a11y.html)}</dt><dd data-field="html"><pre><code>${e(html)}</code></pre></dd>` : '';
 }
 
+/** The headers the document did send, one a line, as `missing-headers` findings keep them (D564). */
+function headersRow(f: Finding): string {
+  const sent = f.details?.headers;
+  if (!Array.isArray(sent) || sent.length === 0) return '';
+  const lines = sent.map((header: { name?: unknown; value?: unknown }) => (typeof header?.value === 'string' ? `${String(header.name)}: ${header.value}` : String(header?.name)));
+  return `<dt>${e(COPY.findings.headers)}</dt><dd data-field="headers"><pre><code>${e(lines.join('\n'))}</code></pre></dd>`;
+}
+
 const noteOf = (f: Finding): string => (f.suppression ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern, f.suppression.by ?? 'spec'))}</p>` : '');
 
 /** What a reader opens when the card is not enough: the check and rule, how important, the target, the ids, the URLs, the HTML. */
@@ -149,6 +157,7 @@ function moreFold(ctx: PageCtx, g: FindingGroup): string {
     g.routes.length > 1 ? row(COPY.findings.routes, routeList(g)) : each((m) => row(COPY.findings.id, `<code>${e(m.id)}</code>`)),
     row(COPY.findings.urls(urls.length), `${urlList(urls.slice(0, LISTED_URLS))}${more}`),
     each(htmlRow),
+    each(headersRow),
   ].join('');
   // a note on a group whose status is not `suppressed` would contradict the status
   const note = g.status === 'suppressed' ? each(noteOf) : '';

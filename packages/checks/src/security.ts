@@ -1,6 +1,7 @@
 /**
  * The `security` check: the responses and the loaded page of one page pass, read passively and reduced at once to facts
- * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
+ * that hold no cookie value (D287) and no header value but those a `missing-headers` finding shows (D564). Advisory: it never
+ * gates and never throws.
  */
 import type { ConsoleMessage, Page, Request, Response } from 'playwright';
 import { capText, isSignInAddress, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
@@ -302,7 +303,9 @@ class SecuritySession implements CheckSession {
         }),
       ),
       // without the DOM a meta policy is unknown, so nothing is claimed
-      ...this.audit('missing-headers', () => (document && dom ? auditDocumentHeaders(document, { ...page, ...dom }) : [])),
+      ...this.audit('missing-headers', () =>
+        document && dom ? auditDocumentHeaders(document, { ...page, ...dom }).map((issue) => ({ ...issue, extra: { headers: [...document.headers] } })) : [],
+      ),
       ...this.audit('cookie-flags', () => auditCookies(read.flatMap((r) => r.cookies), isHttps)),
       ...this.audit('open-cors', () => auditCors(read.flatMap((r) => r.cors ?? []))),
       ...this.audit('server-disclosure', () => auditDisclosure(new Set(read.flatMap((r) => r.disclosed)))),

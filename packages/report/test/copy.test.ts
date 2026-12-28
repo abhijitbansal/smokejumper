@@ -108,6 +108,7 @@ const STRINGS: Record<string, string> = {
   'findings.copy': 'Copy',
   'findings.copied': 'Copied',
   'findings.more': 'More',
+  'findings.headers': 'Headers the page sent',
   'findings.check': 'Check',
   'findings.severity': 'Importance',
   'findings.target': 'Target',
