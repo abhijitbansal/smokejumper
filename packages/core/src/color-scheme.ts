@@ -1,6 +1,7 @@
 /** Dark mode (D572): which passes a page gets for its `colorSchemes`, and how a report says which scheme saw what. */
 import type { ColorScheme } from '@smokejumper/spec';
-import type { Finding, PageResult } from './types';
+import { ranChecks } from './run-counts';
+import type { Finding, FindingSource, PageResult } from './types';
 
 /** What stands after the sizes of a finding that dark passes alone saw. */
 export const darkWords = ({ colorSchemes }: Pick<Finding, 'colorSchemes'>): string => (colorSchemes === undefined ? '' : ' (dark only)');
@@ -17,6 +18,16 @@ export function besideLight(pages: readonly PageResult[]): ReadonlySet<PageResul
 export function measuredPasses(pages: readonly PageResult[]): PageResult[] {
   const beside = besideLight(pages);
   return pages.filter((p) => !beside.has(p));
+}
+
+/**
+ * Whether the run checked the route in dark and never read it in light for this check: a finding of dark alone then says nothing
+ * of whether light shows the fault too (D620). A light pass that was refused, did not load or did not finish the check read nothing.
+ */
+export function readInDarkAlone(pages: readonly PageResult[], route: string, source: FindingSource): boolean {
+  const passes = pages.filter((p) => p.kind === 'page' && p.route === route);
+  const read = (p: PageResult) => ranChecks(p) && p.status !== null && p.status < 400 && !(p.unfinished ?? p.incomplete ?? []).includes(source);
+  return passes.some((p) => p.colorScheme === 'dark') && !passes.some((p) => p.colorScheme === undefined && read(p));
 }
 
 export interface ScreenPass {

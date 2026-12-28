@@ -1,8 +1,10 @@
 // Dark mode (D572, issue #16): which passes a page gets, and how the findings of two schemes are folded.
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { screenPasses } from '../src/color-scheme';
-import { fingerprint } from '../src/index';
+import { carryOverEntries, fingerprint, writeBaseline, type Baseline } from '../src/index';
 import { build, pageOf, raw, spec } from './report-builder-helpers';
 
 const passes = (widths: number[], schemes?: Array<'light' | 'dark'>) =>
@@ -59,6 +61,41 @@ describe('findings of two schemes', () => {
     expect(lightKnown.findings[0]).toMatchObject({ status: 'new', gating: true });
     const darkKnown = build([raw(dark)], specs, baselineOf(fingerprint('overflow', '/a', 'clip:.card', 'dark')));
     expect(darkKnown.findings[0]).toMatchObject({ status: 'baseline', gating: false });
+  });
+
+  describe('a baseline of a run of dark alone (D620)', () => {
+    const specs = [spec('a', 'approved')];
+    const accepted = async (first: ReturnType<typeof build>) =>
+      writeBaseline(join(await makeTempDir('sj-base-'), 'b.json'), first.findings);
+    const statusOf = (report: ReturnType<typeof build>) => report.findings.map((f) => [f.status, f.gating]);
+    const withLight = (baseline: Baseline) => build([raw(), raw(dark)], specs, baseline, { pages: [pageOf(), pageOf(dark)] });
+
+    it('covers the same fault once light is checked, and changes no light fingerprint', async () => {
+      const baseline = await accepted(build([raw(dark)], specs, null, { pages: [pageOf(dark)] }));
+      expect(statusOf(withLight(baseline))).toEqual([['baseline', false]]);
+      expect(withLight(baseline).findings[0]!.fingerprint).toBe(identityHash(['overflow', '/a', 'clip:.card']));
+    });
+
+    it.each([
+      ['answered 500', { status: 500 }],
+      ['was refused', { status: 429, incomplete: ['refused'] }],
+      ['did not finish the check', { incomplete: ['overflow'] }],
+    ])('covers it too when the light pass %s, so light was not read', async (_name, over) => {
+      const baseline = await accepted(build([raw(dark)], specs, null, { pages: [pageOf(over), pageOf(dark)] }));
+      expect(statusOf(withLight(baseline))).toEqual([['baseline', false]]);
+    });
+
+    it('does not cover light when the run that accepted it checked light and saw no fault there', async () => {
+      const baseline = await accepted(build([raw(dark)], specs, null, { pages: [pageOf(), pageOf(dark)] }));
+      expect(statusOf(withLight(baseline))).toEqual([['new', true]]);
+    });
+
+    it('stops covering light once a new baseline checked light and saw no fault there', async () => {
+      const baseline = await accepted(build([raw(dark)], specs, null, { pages: [pageOf(dark)] }));
+      const ran = { run: { looked: { checks: ['overflow'], rulesOff: [] } }, pages: [pageOf()] };
+      const { kept } = carryOverEntries(baseline, new Set(['/a']), false, () => false, ran);
+      expect(kept).toEqual([{ fingerprint: fingerprint('overflow', '/a', 'clip:.card', 'dark'), source: 'overflow', route: '/a', message: 'm', colorSchemes: ['dark'] }]);
+    });
   });
 
   it('counts a dark-only finding of a draft spec among the draft failures', () => {

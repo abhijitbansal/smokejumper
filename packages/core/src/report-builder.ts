@@ -1,4 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
+import { readInDarkAlone } from './color-scheme';
 import { a11yShape, boxShape, findingId, fingerprint, groupKey, ownPageShape, pageScrollShape, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
@@ -218,7 +219,7 @@ function shapeOfRaw(raw: Raw): string | null {
 }
 
 /** One finding for the raws that share a fingerprint: the status, the representative raw and the best severity. */
-function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>): Finding {
+function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>, pages: readonly PageResult[]): Finding {
   const darkOnly = group.every((r) => isDark(r) === 1);
   const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
   // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
@@ -271,6 +272,10 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   if (oldKey !== key) finding.details = { ...finding.details, oldGroupKey: oldKey };
   // a raw of another pass or screen may be the one whose check left texts out: the finding says so all the same
   if (group.some((r) => r.details?.['moreTexts'] === true)) finding.details = { ...finding.details, moreTexts: true };
+  // where light was not read, the fingerprint the fault has when light shows it too, so that the two are matched (D620)
+  if (darkOnly && readInDarkAlone(pages, first.route, first.checkId)) {
+    finding.details = { ...finding.details, lightFingerprint: fingerprint(first.checkId, first.route, first.target) };
+  }
   // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
   // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
   const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
@@ -292,7 +297,8 @@ function findingsOf(
   baseline: Baseline | null,
   ignoring: Ignoring | undefined,
 ): { findings: Finding[]; cutRules: Map<string, Set<string>>; warnings: string[] } {
-  const known = new Set(baseline?.entries.map((e) => e.fingerprint) ?? []);
+  // an entry accepted in dark while light was not read stands for the light finding of the fault too (D620)
+  const known = new Set(baseline?.entries.flatMap((e) => [e.fingerprint, ...(e.lightFingerprint === undefined ? [] : [e.lightFingerprint])]) ?? []);
   const raws = outcome.findings.flatMap(unfolded).sort(compareRaws);
 
   const groups = byFingerprint(raws);
@@ -300,10 +306,10 @@ function findingsOf(
   const built: Finding[] = [];
   const parts = new Map<Finding, Finding[]>();
   for (const [fp, group] of groups) {
-    const finding = findingOfGroup(fp, group, specById, known);
+    const finding = findingOfGroup(fp, group, specById, known, outcome.pages);
     built.push(finding);
     // a rule of the config must cover each raw finding folded into it, so each is built as a finding of its own too
-    if (group.length > 1 && ignoring?.rules.length) parts.set(finding, group.map((raw) => findingOfGroup(fp, [raw], specById, known)));
+    if (group.length > 1 && ignoring?.rules.length) parts.set(finding, group.map((raw) => findingOfGroup(fp, [raw], specById, known, outcome.pages)));
   }
 
   const ignored = applyIgnores(built, ignoring, parts);

@@ -39,6 +39,13 @@ function couldFind(ran: RunLookedAt, entry: BaselineEntry): boolean {
   return passes.length === 0 || passes.some((p) => (p.colorScheme === undefined) === (entry.colorSchemes === undefined));
 }
 
+/** A dark entry stops standing for its light twin once a run could have found that twin and did not (D620). */
+function withoutSeenTwin(ran: RunLookedAt, entry: BaselineEntry): BaselineEntry {
+  const { lightFingerprint, ...rest } = entry;
+  const { colorSchemes, ...light } = rest;
+  return lightFingerprint !== undefined && couldFind(ran, light) ? rest : entry;
+}
+
 /**
  * What a run leaves of the baseline already on disk, keyed by route (D160). A run replaces the entries of
  * every route it visited, so a fixed finding drops out and a re-baselined route never keeps a stale one.
@@ -56,7 +63,7 @@ export function carryOverEntries(
 ): { kept: BaselineEntry[]; pruned: number } {
   const entries = existing?.entries ?? [];
   const unvisited = entries.filter((e) => !visitedRoutes.has(e.route));
-  const unlooked = ran === undefined ? [] : entries.filter((e) => visitedRoutes.has(e.route) && !couldFind(ran, e));
+  const unlooked = ran === undefined ? [] : entries.filter((e) => visitedRoutes.has(e.route) && !couldFind(ran, e)).map((e) => withoutSeenTwin(ran, e));
   const stay = prune ? unvisited.filter((e) => isLeftOut(e.route)) : unvisited;
   return { kept: [...stay, ...unlooked], pruned: unvisited.length - stay.length };
 }
@@ -66,7 +73,9 @@ export async function writeBaseline(file: string, findings: Finding[], keep: Bas
   const byFingerprint = new Map<string, BaselineEntry>(keep.map((e) => [e.fingerprint, e]));
   for (const f of findings) {
     const scheme = f.colorSchemes === undefined ? {} : { colorSchemes: f.colorSchemes };
-    byFingerprint.set(f.fingerprint, { fingerprint: f.fingerprint, source: f.source, route: f.route, message: f.message, ...scheme });
+    const twin = f.details?.['lightFingerprint'];
+    const light = typeof twin === 'string' ? { lightFingerprint: twin } : {};
+    byFingerprint.set(f.fingerprint, { fingerprint: f.fingerprint, source: f.source, route: f.route, message: f.message, ...scheme, ...light });
   }
   const baseline: Baseline = {
     version: 1,

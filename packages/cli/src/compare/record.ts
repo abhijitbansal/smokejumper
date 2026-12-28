@@ -20,6 +20,8 @@ const COMMIT_SHOWN = 7;
 export interface FindingRec {
   /** seen by dark passes alone (D572) */
   dark?: true;
+  /** of a finding of dark alone on a route its run did not read in light: the fingerprint of the same fault in light (D620) */
+  lightFingerprint?: string;
   fingerprint: string;
   /** `groupKey`; the fingerprint for a report that has none (the finding is a problem of its own) */
   groupKey: string;
@@ -371,6 +373,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
   const oldGroupKey = text(f.details?.oldGroupKey);
+  const lightFingerprint = text(f.details?.lightFingerprint);
   const routes = f.source === 'page-basics' && Array.isArray(f.details?.routes) ? f.details.routes : [];
   return {
     fingerprint: f.fingerprint,
@@ -389,6 +392,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,
     ...(f.colorSchemes === undefined ? {} : { dark: true as const }),
+    ...(lightFingerprint === null ? {} : { lightFingerprint }),
     severity: f.severity,
     status: f.status,
     gating: f.gating,

@@ -564,6 +564,8 @@ export interface Baseline {
     message: string;
     /** of a finding that dark passes alone saw (D572): a run without dark cannot find it again (D621) */
     colorSchemes?: Array<'dark'>;
+    /** of one accepted while light was not read: the fingerprint of the same fault in light, which the entry covers too (D620) */
+    lightFingerprint?: string;
   }>;
 }
 

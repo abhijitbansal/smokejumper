@@ -48,6 +48,22 @@ describe('compare and the colour scheme', () => {
     expect(told(faulty(both, 'all'), light)).toEqual({ fixed: 1, fresh: 0, unchecked: 0 });
   });
 
+  // D620: the fault is in both runs, and one of them did not check one of the schemes
+  it.each<[string, BuiltPage[], BuiltPage[]]>([
+    ['dark alone, then light and dark', faulty(dark, 'all'), faulty(both, 'all')],
+    ['light and dark, then dark alone', faulty(both, 'all'), faulty(dark, 'all')],
+    ['dark alone, then light alone', faulty(dark, 'all'), faulty(light, 'all')],
+    ['light alone, then dark alone', faulty(light, 'all'), faulty(dark, 'all')],
+  ])('calls a fault that is in both runs still there: %s', (_name, then, now) => {
+    const [a, b] = [recordOf(reportOf(THEN, then)), recordOf(reportOf(NOW, now))];
+    expect(told(then, now)).toEqual({ fixed: 0, fresh: 0, unchecked: 0 });
+    expect(compareRuns(a, b).still).toBe(1);
+  });
+
+  it('keeps a fault of light apart from one of dark alone that a run which checked light found', () => {
+    expect(told(faulty(both, 'dark'), faulty(light, 'all'))).toEqual({ fixed: 0, fresh: 1, unchecked: 1 });
+  });
+
   it('gives the colour scheme as the reason', () => {
     const [then, now] = [recordOf(reportOf(THEN, faulty(both, 'dark'))), recordOf(reportOf(NOW, light))];
     expect(then.findings.map((f) => lookedFor(now, then, f))).toEqual([{ looked: false, why: 'scheme' }]);
