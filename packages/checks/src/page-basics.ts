@@ -3,7 +3,7 @@
  * routes share (D582). All are advisory: a finding never fails a run, and a page it cannot read is a warning.
  */
 import type { Page, Response } from 'playwright';
-import { redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { movedPlace, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { isInternalHost, judgeBasics, missingBasics, titleFact, type Missing, type PageHead } from './page-basics-rules';
 import { flagOf, recordOf, stringOf } from './scan-answer';
@@ -51,6 +51,7 @@ class PageBasicsSession implements CheckSession {
   private document: { status: number; type: string; robots: string } | null = null;
   private head: HeadRead | null = null;
   private internal = true;
+  private moved = false;
   private failure: string | null = null;
   constructor(private readonly ctx: CheckContext) {}
 
@@ -80,6 +81,7 @@ class PageBasicsSession implements CheckSession {
       const head = headOf(await evalInPage(page, readHead, null));
       // a site that is not to be indexed, a signed-in run and a private network are internal
       this.internal = this.ctx.anonymous !== true || NOINDEX.test(head.robots) || NOINDEX.test(this.document?.robots ?? '') || isInternalHost(new URL(this.ctx.origin).hostname);
+      this.moved = movedPlace(this.ctx.url, page.url()) !== undefined;
       this.head = this.internal || head.icon ? head : { ...head, icon: await this.iconAtRoot() };
     } catch (error) {
       this.failure = `page-basics could not read the page: ${(error as Error).message.split('\n')[0]}`;
@@ -95,7 +97,8 @@ class PageBasicsSession implements CheckSession {
   }
 
   runFacts(): string[] {
-    if (this.head === null) return [];
+    // a page that was sent on shows the title of another: two addresses of one page share it by right
+    if (this.head === null || this.moved) return [];
     const ignored = this.ctx.suppressions.find((s) => s.pattern.trim() === 'repeated-title');
     const title = redactAndCut(this.head.title.replace(/\s+/g, ' ').trim(), TITLE_CHARS);
     return [titleFact({ route: this.ctx.route, url: this.ctx.url, width: this.ctx.viewport.width, title, ...(ignored ? { ignored } : {}) })];

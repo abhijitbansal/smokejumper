@@ -231,6 +231,10 @@ describe('init --ci', () => {
     ['.nvmrc', '22.18.0\n', { 'node-version-file': '.nvmrc' }, false],
     ['.node-version', 'v24\n', { 'node-version-file': '.node-version' }, false],
     ['.nvmrc', '20\n', { 'node-version': 24 }, true],
+    ['.nvmrc', 'lts/iron\n', { 'node-version': 24 }, true],
+    ['.nvmrc', 'lts/Hydrogen\n', { 'node-version': 24 }, true],
+    ['.nvmrc', 'lts/jod\n', { 'node-version-file': '.nvmrc' }, false],
+    ['.nvmrc', 'lts/*\n', { 'node-version-file': '.nvmrc' }, false],
   ])('takes Node from %s (%j)', async (file, content, expected, check) => {
     const dir = await repo({ ...NPM, [file]: content });
     const r = await init(dir);

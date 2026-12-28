@@ -27,6 +27,7 @@ describe('page-basics check', () => {
           res.setHeader('x-robots-tag', 'noindex');
           return respond.html(complete)(req, res);
         },
+        '/old': respond.redirect('/page-basics/clean-complete.html'),
         '/gone': respond.html(complete, 404),
         '/data': respond.json(200, { title: '' }),
       },
@@ -44,6 +45,12 @@ describe('page-basics check', () => {
 
   it('says nothing of a public page that has everything', async () => {
     expect(await rules('/page-basics/clean-complete.html')).toEqual([]);
+  });
+
+  it('hands over the title of a page for the rule on shared titles, and none for one that was sent on to another', async () => {
+    const facts = async (path: string) => (await env.run({ path, checks: [pageBasics], publicHost: HOST, links: probe({}) })).runFacts ?? [];
+    expect(await facts('/page-basics/clean-complete.html')).toEqual([expect.stringContaining('"title":')]);
+    expect(await facts('/old')).toEqual([]);
   });
 
   it('reports what a bare public page lacks, one finding each, and never fails the run', async () => {

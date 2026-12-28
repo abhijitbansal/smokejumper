@@ -112,6 +112,9 @@ function whyUnknownInstall(locks: ReadonlyArray<readonly [string, Manager]>, nam
   return null;
 }
 
+/** The code names of the versions that are too old, `lts/iron`: they carry no number to compare. */
+const OLD_CODE_NAME = /^lts\/(?:argon|boron|carbon|dubnium|erbium|fermium|gallium|hydrogen|iron)$/i;
+
 /** smokejumper needs 22.18 or newer; a file that names an older one would fail the job at its first step. */
 async function nodeOf(folders: readonly string[], root: string): Promise<Project['node']> {
   for (const dir of folders) {
@@ -121,7 +124,7 @@ async function nodeOf(folders: readonly string[], root: string): Promise<Project
       const version = /^v?(\d+)(?:\.(\d+))?/.exec(text.trim());
       const major = version === null ? null : Number(version[1]);
       const old = major !== null && (major < 22 || (major === 22 && version?.[2] !== undefined && Number(version[2]) < 18));
-      if (old) return { file: null, tooOld: `${name} says ${version?.[0]}` };
+      if (old || OLD_CODE_NAME.test(text.trim())) return { file: null, tooOld: `${name} says ${version?.[0] ?? text.trim()}` };
       return { file: rel(root, join(dir, name)), tooOld: null };
     }
   }
