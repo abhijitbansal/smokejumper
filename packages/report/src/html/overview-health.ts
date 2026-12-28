@@ -2,7 +2,7 @@
  * The first block of the Overview: did the run pass, in one sentence; what it covered; whether anything was slow; whether an AI
  * looked. Every fact is read from the report's data.
  */
-import { countPhrase, countRun, type Finding, type Report } from '@smokejumper/core';
+import { countPhrase, countRun, gateCounts, gatePhrase, type Finding, type Report } from '@smokejumper/core';
 import { levelOf, reviewState } from '../classify';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
@@ -102,7 +102,9 @@ function verdictBlock(ctx: PageCtx): string {
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
   const drafts = v.cls === 'pass' ? draftsLine(report) : v.cls === 'incomplete' ? journeysLine(report) : '';
   const explained = `${drafts}${judgmentsLine(report)}`;
-  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}${explained}`;
+  // how strong the gate was stands with the verdict it qualifies, ahead of the screen-size visits (D563)
+  const gate = `<small data-field="gate">${e(COPY.overview.gate(gatePhrase(gateCounts(report))))}</small>`;
+  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span> ${gate}</div>${cause}${explained}`;
 }
 
 type SlowBand = 'warn' | 'fail';
@@ -208,7 +210,7 @@ function dirtyMark(report: Report): string {
 /** The health block: the verdict sentence, what the run covered, the speed line and the AI line. */
 export function healthBlock(ctx: PageCtx): string {
   const { report } = ctx;
-  const covered = `<p class="covered">${e(countPhrase(countRun(report)))}${dirtyMark(report)}</p>`;
+  const covered = `<p class="covered"><span data-field="count">${e(countPhrase(countRun(report)))}</span>${dirtyMark(report)}</p>`;
   // beside the verdict: what the run checked less than the one the page compares it with (D419)
   const compared = coverageLine(chosenRun(ctx.extras.compare), verdictOf(report).label);
   return `<div data-part="health">${verdictBlock(ctx)}${compared}${covered}<ul class="signals">${speedLine(ctx)}${aiLine(report)}</ul></div>`;

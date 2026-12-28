@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -13,6 +13,8 @@ import type { ComparedRun, CoverageDiff } from './html/extras';
 import { draftJourneys } from './html/overview-explain';
 import { failSentence } from './html/overview-health';
 import { shownReport } from './html/shown';
+import { thingOf } from './html/thing';
+import { siteProblems, siteRows, type SiteProblem } from './site-wide';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewBlock, REVIEW_END, REVIEW_START } from './review-line';
@@ -430,7 +432,8 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   const verdict = verdictOf(s);
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
-  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  const gate = gateCounts(report);
+  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
   const review = renderReviewBlock(report);
@@ -444,7 +447,29 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   addCoverageBlocks(sections, comparison, verdict);
   const provenance = provenanceLine(report.run);
   if (provenance !== null) blocks.push([provenance]);
+  // how strong the gate was (D563); the pages are in the sentence, ahead of the screen-size visits
+  blocks.push([COPY.overview.gate(strengthPhrase(gate))]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
+}
+
+/** The routes a line of the Site-wide section names; `report.json` and the page name more. */
+const SITE_ROUTES_NAMED = 5;
+
+/** One line for each row of the page's Site-wide group (D562); the table of findings below still lists every one. */
+function addSiteBlocks({ blocks, maxRows }: Sections, report: Report): void {
+  const shown = shownReport(report);
+  const rows = siteRows(siteProblems(shown, groupFindings(shown.findings)));
+  if (rows.length === 0) return;
+  const lines = rows.slice(0, maxRows).map(({ problems, routes }) => {
+    const { entry } = problems[0] as SiteProblem;
+    const things = problems.map((problem) => thingOf(problem.led.first)?.shown).filter((thing) => thing !== undefined);
+    const named = things.length === 0 ? '' : ` (${things.map(cell).join(', ')})`;
+    const more = routes.length > SITE_ROUTES_NAMED ? ` ${COPY.site.morePages(routes.length - SITE_ROUTES_NAMED)}` : '';
+    const pages = routes.slice(0, SITE_ROUTES_NAMED).map((route) => codeSpan(clip(route))).join(', ');
+    return `- **${cell(entry.title)}**: ${COPY.site.reach(problems.length, routes.length)}${named}. ${COPY.site.owner(COPY.site.owners[entry.owner])}. ${COPY.site.pages}: ${pages}${more}`;
+  });
+  if (rows.length > maxRows) lines.push(`- …and ${rows.length - maxRows} more in report.json.`);
+  blocks.push([`### ${COPY.site.title}`], lines);
 }
 
 /** The new findings, one row per defect, then how many baseline and suppressed ones are not listed. */
@@ -600,6 +625,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const sections: Sections = { blocks: [], whole: new Set<string[]>(), maxRows };
 
   addHeadBlocks(sections, report, runHref, opts.comparison);
+  addSiteBlocks(sections, report);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);
   addFlowBlocks(sections, report);

@@ -94,6 +94,10 @@ const added = (word: string) => ({
     compare: null,
     anomalies: (['regression', 'n-plus-one', 'waterfall', 'over-fetch', 'purpose-mismatch', 'cache-miss'] as const).map((kind) => ({ route: '/a', kind, severity: 'low', confidence: 'low', title: 't', evidence: 'e', suggestion: 's', cites: [] })),
   },
+  siteWide: (['hosting', 'shared-layout', 'third-party', 'unknown'] as const).map((owner, i) => ({
+    groupKeys: ['k'], title: 't', source: 'security', severity: 'low', gating: false, pages: 1, findings: 1, routes: ['/a'], moreRoutes: 0,
+    kind: i % 2 === 0 ? ('every-page' as const) : ('server' as const), owner,
+  })),
 });
 
 const WORDS = [...new Set(closedWords(ReportSchema))].sort();
