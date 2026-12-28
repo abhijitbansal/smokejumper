@@ -1,4 +1,4 @@
-import { REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
+import { eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
 import { readReport } from './run-files';
@@ -54,7 +54,7 @@ function reportedOn(review: NonNullable<Report['review']>, address: string, ref:
   // a route of `alsoOn` has no URL of its own, so it counts only when the review saw one page of it
   const single = offered.urls.length === 1;
   const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : samePage(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
-  const own = review.findings.filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
+  const own = eachReviewFinding(review.findings).filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
   const carried = (review.known ?? []).filter((k) => k.gone !== true && samePage(k.url)).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   return [...own, ...carried];
 }

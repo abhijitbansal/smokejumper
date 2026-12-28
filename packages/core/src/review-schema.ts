@@ -60,7 +60,7 @@ export const storedReviewPlaceSchema = z.object({
  * newer writer with longer limits must still parse, or `review` refuses the whole run). The enums stay: they are the
  * type of `Report['review']`.
  */
-export const storedReviewFindingSchema = z.object({
+const storedReviewFindingShape = z.object({
   route: z.string(),
   alsoOn: z.array(z.string()).optional(),
   url: z.string().optional(),
@@ -77,6 +77,9 @@ export const storedReviewFindingSchema = z.object({
   place: storedReviewPlaceSchema.optional(),
   instruction: z.string().optional(),
 });
+
+/** With `small`: one line for several findings that only look less tidy (D650), each of them whole. */
+export const storedReviewFindingSchema = storedReviewFindingShape.extend({ small: z.array(storedReviewFindingShape).optional() });
 
 /**
  * An agent's verdict on one invariant of a spec, as the answer writes it: closed, bounded text. `specId` and `index`
@@ -227,6 +230,8 @@ export const reviewAnswerSchema = z
     /** Findings of the answer files that are one problem, the one to keep first (D532). Not stored. */
     same: z.array(z.array(reviewRefSchema).min(2).max(MAX_REVIEW_DECISIONS)).max(MAX_REVIEW_DECISIONS).optional(),
     leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
+    /** Findings of severity low that only look less tidy: those of one kind become one line of the report (D650). Not stored. */
+    small: z.array(reviewRefSchema).max(MAX_REVIEW_DECISIONS).optional(),
     /** What was found and what to do first, for a reader who opens nothing else (D541). Stored as `StoredReviewSummary`. */
     summary: z.array(reviewSummarySchema).max(MAX_SUMMARY_BULLETS).optional(),
     ...reviewOwnShape,
@@ -234,6 +239,8 @@ export const reviewAnswerSchema = z
   .strict();
 
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+/** A finding after the ingest: one line may hold several small ones (D650). */
+export type MergedReviewFinding = ReviewFinding & { small?: ReviewFinding[] };
 export type StoredReviewPlace = z.infer<typeof storedReviewPlaceSchema>;
 export type StoredReviewFinding = z.infer<typeof storedReviewFindingSchema>;
 export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
@@ -246,6 +253,9 @@ export type ReviewSummaryBullet = z.infer<typeof reviewSummarySchema>;
 export type StoredReviewSummary = z.infer<typeof storedReviewSummarySchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
+
+/** Every finding as it was written: those of a joined line, and not the line (D650). */
+export const eachReviewFinding = <T extends object>(findings: ReadonlyArray<T & { small?: readonly T[] | undefined }>): T[] => findings.flatMap((f): T[] => (f.small === undefined ? [f] : [...f.small]));
 
 export type ReviewAnswerResult = { ok: true; answer: ReviewAnswer } | { ok: false; errors: string[] };
 

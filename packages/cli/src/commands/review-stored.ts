@@ -1,5 +1,5 @@
 /** What `report.json` holds of an accepted answer: its `review` key, and the counts of `summary` that a review changes. Pure but for the clock. */
-import { judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment, type StoredReviewSummary } from '@smokejumper/core';
+import { eachReviewFinding, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment, type StoredReviewSummary } from '@smokejumper/core';
 import type { PackedJudge } from './review-judge';
 import { markGone, notReportedAgain } from './review-known';
 import type { Own } from './review-own-ingest';
@@ -57,7 +57,7 @@ export function storedReview(raw: Record<string, unknown>, packed: PackedJudge |
   const kind = judgeOnly ? (earlier === undefined ? 'judge-only' : earlier.kind) : 'pages';
   const coverage = judgeOnly ? earlier?.coverage : packed === undefined ? undefined : storedCoverage(packed, answer.reviewed);
   // what an earlier run's review reported comes from the pack, never from the answer
-  const known = judgeOnly ? earlier?.known : packed === undefined || packed.known.length === 0 ? undefined : redactDeep(markGone(notReportedAgain(packed.known, answer.findings), answer.gone));
+  const known = judgeOnly ? earlier?.known : packed === undefined || packed.known.length === 0 ? undefined : redactDeep(markGone(notReportedAgain(packed.known, eachReviewFinding(answer.findings)), answer.gone));
   // it names findings by their place, so it stays only with the findings it was written for
   const summary = judgeOnly ? earlier?.summary : settled;
   const instructions = judgeOnly ? earlier?.instructions : own?.instructions;

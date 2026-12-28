@@ -19,6 +19,7 @@ export {
   type StoredAnomaly,
 } from './analysis-schema';
 export {
+  eachReviewFinding,
   MAX_REVIEW_FINDINGS,
   MAX_REVIEW_JUDGMENTS,
   REVIEW_CATEGORIES,
@@ -47,6 +48,7 @@ export {
   type ReviewSummaryBullet,
   type StoredReviewKnown,
   type StoredReviewSummary,
+  type MergedReviewFinding,
   type StoredReviewFinding,
   type StoredReviewPlace,
 } from './review-schema';

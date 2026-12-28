@@ -1,7 +1,7 @@
 import { REVIEWERS, type Reviewer, type Role } from './config.ts';
 import type { Judged, ScoringData } from './figures.ts';
 import type { Entry } from './loop.ts';
-import type { Row } from './score.ts';
+import { linesAsOne, type Row } from './score.ts';
 
 /** Every point that a build does not get, with its cause (D639): the parts 1 to 5 of rubric 1, the mean of both reviewers. */
 export interface Lost {
@@ -34,11 +34,12 @@ function ofReviewer(judged: Judged, data: ScoringData, who: Reviewer, entries: r
   const lists = (['A', 'B'] as const).map((list) => items.filter((i) => i.list === list)).filter((of) => of.length > 0);
   const two = lists.flatMap((of) => of.filter((i) => !i.hit).map((i): Lost => ({ part: 2, site: i.site, points: 20 / lists.length / of.length, cause: `not found, ${i.severity}`, what: `list ${i.list}, ${i.item}` })));
   const three = ([['R', 10], ['N', 5]] as const).flatMap(([kind, most]) => {
-    const rows = judged.pooled(kind, role, sites);
+    const rows = linesAsOne(judged.pooled(kind, role, sites));
     const name = kind === 'R' ? 'AI finding' : 'anomaly';
     if (!rows.some((row) => row.label !== 'unverified')) return [{ part: 3, site: 'all', points: most, cause: `no ${name}`, what: 'none was given' } as Lost];
     return wrong(rows, most, (row) => row.label === 'real' && row.code !== true && (kind === 'R' || row.explained === true)).map(({ row, points }): Lost => {
       const about = rowOf(row.site, row.id);
+      if (row.line !== undefined && row.label === 'trivial') return { part: 3, site: row.site, points, cause: 'AI finding: small ones in one line', what: row.line };
       const why = row.label !== 'real' ? row.label : row.code === true ? 'a code check said it' : 'not explained';
       return { part: 3, site: row.site, points, cause: `${name} ${why}: ${text(about.severity)} ${text(about.category) || text(about.kind)}`.trim(), what: `${text(about.route)} ${text(about.title)}`.trim() };
     });

@@ -29,6 +29,13 @@ describe('aiPool', () => {
     expect(anomaly).toEqual([{ id: 'N001', title: 'odd' }]);
     expect(key.N001).toEqual(['before']);
   });
+  it('shows each small finding of a joined line by itself, says nowhere that it was joined, and keeps the line for the count', () => {
+    const line = { title: '2 small layout points', route: '/', category: 'layout', small: [{ title: 'four', route: '/', category: 'layout' }, { title: 'five', route: '/', category: 'layout' }] };
+    const { ai, lines } = aiPool([{ variant: 'after', run: 'crawl', report: report({ review: { findings: [{ title: 'two', route: '/', category: 'layout' }, line] } }) }], randomOf('x'));
+    expect(ai.map((row) => row.title).sort()).toEqual(['five', 'four', 'two']);
+    expect(ai.flatMap((row) => Object.keys(row))).not.toContain('line');
+    expect(Object.fromEntries(ai.map((row) => [row.title, lines[row.id]]))).toEqual({ two: undefined, four: 'crawl layout', five: 'crawl layout' });
+  });
   it('shows only the fields that both builds write, so that no field tells the build', () => {
     expect(new Set(aiPool(runs, randomOf('x')).ai.flatMap((row) => Object.keys(row)))).toEqual(new Set(['id', 'title', 'route']));
   });

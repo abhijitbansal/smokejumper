@@ -239,6 +239,7 @@ describe('review --ingest --check', () => {
       '',
       'answer.json: 2 findings (2 low)',
       'visual-answer-1.json: 1 finding (1 low)',
+      '3 findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json, as pack.md says, or write "small": []',
       'no summary yet: when the findings are settled, add "summary" to answer.json, 3 to 5 bullets that name findings of these lists',
       'the files are valid: 3 findings would be attached; nothing was written',
       '',

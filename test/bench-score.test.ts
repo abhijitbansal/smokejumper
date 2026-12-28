@@ -60,6 +60,14 @@ describe('value: the AI review adds value (15)', () => {
     expect(value(ai, [], true).ai).toEqual([1, 4]);
     expect(value(ai, [], false).ai).toEqual([3, 4]);
   });
+  // D650: a joined line is one finding, and never one that adds value
+  it('counts several small findings of one line as one that adds nothing, and a false one of them by itself', () => {
+    const small = (n: number, more: object = {}) => ({ ...real(n), line: 'crawl layout', ...more });
+    expect(value([real(1), small(2), small(3), small(4, { label: 'trivial' })], [], false).ai).toEqual([1, 2]);
+    expect(value([real(1), small(2), small(3, { label: 'false' })], [], false).ai).toEqual([1, 3]);
+    expect(value([real(1), small(2, { label: 'false' })], [], false).ai).toEqual([1, 2]);
+    expect(value([real(1), small(2), small(3, { line: 'crawl visual' }), small(4, { site: 'other' })], [], false).ai).toEqual([1, 4]);
+  });
   it('nothing reported adds nothing', () => expect(value([], [], false).points).toBe(0));
 });
 

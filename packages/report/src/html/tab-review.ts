@@ -106,6 +106,7 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
 function findingsTable(review: Review, findings: Review['findings'], caption: string, label: string, item: string, pictures: (f: StoredReviewFinding) => string): string {
   const rows = findings
     .map((f) => {
+      if (f.small !== undefined) return smallRow(f, f.small, item, pictures);
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
       // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
       const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
@@ -116,8 +117,16 @@ function findingsTable(review: Review, findings: Review['findings'], caption: st
   return stackTable('stack-findings', label, inner);
 }
 
+/** What a line of several small findings holds: each with its page, in the words it was found with (D650). */
+const smallList = (small: readonly StoredReviewFinding[]): string =>
+  `<ul>${small.map((f) => `<li><code>${e(f.route)}</code> <b>${e(f.title)}</b> ${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}<p class="muted">${e(f.evidence)}</p></li>`).join('')}</ul>`;
+
 /** The pictures of a finding, in a row of their own under its row: a cell of the table is too narrow to see one. */
 const pictureRow = (pictures: string): string => (pictures === '' ? '' : `<tr class="pics"><td colspan="5">${pictures}</td></tr>`);
+
+/** One row for such a line: what it holds takes the room of the detail and the evidence. */
+const smallRow = (f: StoredReviewFinding, small: readonly StoredReviewFinding[], item: string, pictures: (f: StoredReviewFinding) => string): string =>
+  `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf</td><td class="review-text">${e(f.title)}</td><td class="review-text" colspan="2">${smallList(small)}</td></tr>${pictureRow(small.map(pictures).join(''))}`;
 
 /** What draws the pictures of each finding of this report. */
 function picturesFrom(report: Report): (f: StoredReviewFinding) => string {

@@ -166,6 +166,7 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   const [x, y] = shuffled(ROLES, random);
   key.letters[id] = { X: x!, Y: y! };
   key.findings[id] = { ...pool.key, ...code.key, ...rows.key, ...ideas.key };
+  if (Object.keys(pool.lines).length > 0) key.lines = { ...key.lines, [id]: pool.lines };
   key.rows[id] = rows.groupKeys;
   putLists(scoring, id, folder);
   const shown = join(sitting.shown.folder, id);

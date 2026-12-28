@@ -45,6 +45,35 @@ describe('a review with findings of every severity', () => {
   });
 });
 
+describe('a line that holds several small findings', () => {
+  const each = [made('Small1', 'low'), { ...made('Small2', 'low'), route: '/b', suggestion: 'Move it' }];
+  const line = { ...made('2 small wording points', 'low'), alsoOn: ['/b'], detail: '/a: Small1. /b: Small2.', small: each };
+  const page = renderHtml(reviewed([made('Big1', 'high'), line]));
+  const html = withoutRoles(tab(page, 'review'));
+  const fold = FOLD.exec(html)![0];
+
+  it('is one row that names each with its page, its detail and what to do', () => {
+    expect(fold.match(/<tr data-ai-item="finding">/g)).toHaveLength(1);
+    const said = textOf(fold);
+    expect(said).toContain('2 small wording points');
+    for (const words of ['/a Small1', 'Small1 detail', '/b Small2', 'Small2 detail', 'Suggestion: Move it']) expect(said).toContain(words);
+    expect(said).not.toContain('/a: Small1.');
+  });
+
+  it('is counted as the one finding it is', () => {
+    expect(textOf(html)).toContain('made 2 suggestions');
+    expect(textOf(fold)).toContain('Small things (1)');
+  });
+
+  it('stands on the Overview behind the small ones with a line of their own, each with its page', () => {
+    const overview = tab(renderHtml(reviewed([line, made('Small3', 'low')])), 'overview');
+    const polish = textOf(/<details data-part="polish">.*?<\/details>/s.exec(overview)![0]);
+    expect(polish).toContain('3 small things');
+    expect(polish).toContain('/b Small2: Move it');
+    expect(polish.indexOf('Small3')).toBeLessThan(polish.indexOf('Small1'));
+  });
+});
+
 describe('a review with no low finding', () => {
   it('has no fold', () => {
     const html = reviewTab([made('Big1', 'high'), made('Mid1', 'medium')]);

@@ -1,10 +1,11 @@
 import { basename } from 'node:path';
-import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
+import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type MergedReviewFinding, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
 import { applyDecisions, type Decided } from './review-decide';
 import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
+import { joinSmall } from './review-small';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { namesRoute } from './review-paths';
 import { isVisualAnswerName } from './review-visual';
@@ -19,7 +20,7 @@ export interface AnswerPart {
 
 type SpecUpdates = Extract<ReturnType<typeof validateSpecUpdates>, { ok: true }>['updates'];
 
-export type MergedAnswer = { ok: true; answer: ReviewAnswer; updates: SpecUpdates } | { ok: false; errors: string[] };
+export type MergedAnswer = { ok: true; answer: Omit<ReviewAnswer, 'findings'> & { findings: MergedReviewFinding[] }; updates: SpecUpdates } | { ok: false; errors: string[] };
 
 export interface MergeContext {
   context: ReviewAnswerContext;
@@ -185,13 +186,16 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);
   const leads = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.leads.has(keptAt[i]?.[j] ?? -1) === true)));
-  const { findings: onePerFault, joins, members } = joinAcrossPages(kept.flat(), leads);
-  const findings = numbered(onePerFault);
+  const isSmall = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.small.has(keptAt[i]?.[j] ?? -1) === true)));
+  const across = joinAcrossPages(kept.flat(), leads);
+  const { joins } = across;
+  const each = numbered(across.findings);
+  const { findings, members } = joinSmall({ findings: each, members: across.members }, (at) => across.members[at]?.every((f) => isSmall.has(f)) === true, ctx.known);
   const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes });
   if (!summed.ok) return summed;
   const summary = summed.summary === undefined ? {} : { summary: summed.summary };
   if (!several) {
-    const { answer: { same: _same, leaveOut: _leaveOut, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
+    const { answer: { same: _same, leaveOut: _leaveOut, small: _small, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
     return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings, ...summary };
   }
 
@@ -201,7 +205,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
   // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
-  const unpaged = findings.map(({ alsoOn: _checked, ...finding }) => finding);
+  const unpaged = each.map(({ alsoOn: _checked, ...finding }) => finding);
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
   return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings, ...summary } : whole;
 }

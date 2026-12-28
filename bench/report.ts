@@ -36,6 +36,13 @@ export function ideasOf(report: Report): AgentRow[] {
   return (ideas as AgentRow[]).map(({ title, page, evidence, suggestion }) => ({ title, page, evidence, suggestion }));
 }
 
+/**
+ * The findings of the AI review, each by itself (D650): those that the report joined into one line carry the kind of it as
+ * `line`. A reviewer labels each and is not told that it was joined; the count puts them together again.
+ */
+export const aiFindingsOf = (report: Report): AgentRow[] =>
+  (report.review?.findings ?? []).flatMap((row) => (Array.isArray(row.small) ? (row.small as AgentRow[]).map((small) => ({ ...small, line: row.category })) : [row]));
+
 /** Group key to its findings, in file order. One group is one problem. */
 export type Problems = Map<string, Finding[]>;
 
