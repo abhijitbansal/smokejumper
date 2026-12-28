@@ -86,6 +86,20 @@ describe('renderJunit', () => {
     expect(products.every((c) => c.name === 'testcase' && c.attrs.classname === '/products' && c.children.length === 0)).toBe(true);
   });
 
+  it('writes no testcase of a check that the config switched off, so none reads as passed', () => {
+    const run = report([]).run;
+    const root = parse(renderJunit(report([], { run: { ...run, looked: { checks: ['overflow', 'vitals'], rulesOff: [], off: ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests'] } }, pages: [page('/cart', 375)] })));
+    expect(suite(root, '/cart').children.map((c) => c.attrs.name)).toEqual(['overflow@375']);
+  });
+
+  it('keeps the error of a page that did not load when every check with a testcase is off', () => {
+    const run = report([]).run;
+    const off = ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'overflow'];
+    const gone = make(1, { source: 'page', viewports: [375], route: '/cart', message: 'The page did not load' });
+    const root = parse(renderJunit(report([gone], { run: { ...run, looked: { checks: [], rulesOff: [], off } }, pages: [page('/cart', 375)] })));
+    expect(testcase(root, '/cart', 'page@375').children.map((c) => [c.name, c.attrs.message])).toEqual([['error', 'The page did not load']]);
+  });
+
   it('writes one testcase set when two page passes share a route and width', () => {
     const root = parse(renderJunit(report([], { pages: [page('/products/[id]', 375, { url: 'http://x/products/1' }), page('/products/[id]', 375, { url: 'http://x/products/2' })] })));
     expect(suite(root, '/products/[id]').children).toHaveLength(6);
