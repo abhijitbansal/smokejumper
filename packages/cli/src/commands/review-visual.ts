@@ -171,7 +171,7 @@ export interface Told {
 }
 
 /** The most titles one list of `Told` prints: a job is read as a whole. */
-const MOST_TOLD = 10;
+const MOST_TOLD = 40;
 /** Checks whose findings no picture and no page text shows, so a reader of pictures cannot say them again. */
 const UNSEEN: ReadonlySet<string> = new Set(['security', 'perf']);
 

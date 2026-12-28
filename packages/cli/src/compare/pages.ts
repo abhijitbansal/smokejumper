@@ -20,7 +20,7 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The pages of an analysed run (its request logs were read), with LCP and transfer. */
 export const measuresOfStats = (pages: readonly PageStats[]): Measure[] =>
-  pages.map((p) => ({ route: p.route, path: p.path, viewport: p.viewport, lcpMs: p.vitals.lcpMs, transferBytes: p.transferBytes }));
+  pages.map((p) => ({ route: p.route, path: p.path, viewport: p.viewport, lcpMs: p.vitals.lcpMs, transferBytes: p.didNotLoad === true ? null : p.transferBytes }));
 
 /** The page passes that ran, from the digest: LCP is in report.json, transfer is not (it needs the request log). */
 export const measuresOfRec = (rec: RunRec): Measure[] =>

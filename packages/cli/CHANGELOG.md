@@ -42,6 +42,8 @@
 - Changed: a run of a public app now asks other sites about its links (one small request for each address, with no cookies or headers of yours). `checks.outside-links.enabled: false` stops it.
 - Changed: a page takes a little longer to check, as the Tab key is pressed on its widest screen. `checks.keyboard.enabled: false` stops it.
 - Fixed: `baseline` keeps the accepted findings of a check or a color scheme that is switched off, instead of dropping them.
+- Fixed: a page whose connection breaks is loaded once more after the other pages, before it counts as broken. The run says when it needed that.
+- Fixed: `analyze` no longer compares a page that did not load in one of the two runs.
 - Fixed: a broken link is no longer hidden behind a link to the same page that answered 429.
 
 ## 0.6.0

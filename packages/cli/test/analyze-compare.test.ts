@@ -175,6 +175,22 @@ describe('comparePages: requests, endpoints, status mix and matching', () => {
     expect(result.pages.map((p) => p.route)).toEqual(['/a']);
   });
 
+  // a run whose network was gone for a minute made every number of the page look new in the next one
+  it.each([['this run', true, false], ['the compare run', false, true]])('compares no page that did not load in %s, and lists it', (_which, now, before) => {
+    const lost = { didNotLoad: true as const, transferBytes: 0, requests: 1, statusMix: mix({ '2xx': 0, failed: 1 }) };
+    const loaded = { transferBytes: 900_000, endpoints: [endpoint('GET /api/a')] };
+    const result = comparePages([stat(now ? lost : loaded)], [stat(before ? lost : loaded)]);
+    expect(result).toEqual({ pages: [], onlyInCurrent: [], onlyInCompare: [], notLoaded: ['/a@1440'] });
+  });
+
+  it('takes no page that did not load for an outlier of the others', () => {
+    const sized = (n: number, over: Partial<PageStats> = {}) => stat({ route: `/p${n}`, path: `/p${n}`, key: `p${n}@1440`, transferBytes: 900_000 + n, ...over });
+    const pages = [1, 2, 3, 4, 5, 6].map((n) => sized(n));
+    const kinds = (last: Partial<PageStats>) => buildStats({ report: richReport(), name: null, ref: null, pages: [...pages, sized(7, { transferBytes: 0, ...last })], notAnalyzed: [], compare: null }).flags.map((f) => f.kind);
+    expect(kinds({})).toEqual(['outlier-transfer']);
+    expect(kinds({ didNotLoad: true })).toEqual([]);
+  });
+
   it('two URLs of one route at one width are two pages', () => {
     const one = (path: string) => stat({ route: '/p/[id]', path, key: `p${path.slice(-1)}@1440` });
     const { pages } = comparePages([one('/p/1'), one('/p/2')], [one('/p/1'), one('/p/2')]);

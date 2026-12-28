@@ -206,6 +206,7 @@ function comparedLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail)
     '',
     `- Pages only in this run: ${pages(compare.onlyInCurrent)}`,
     `- Pages only in the compare run: ${pages(compare.onlyInCompare)}`,
+    ...(compare.notLoaded === undefined ? [] : [`- Not compared, because the page did not load in one of the two runs: ${pages(compare.notLoaded)}`]),
     '',
   );
   return out;

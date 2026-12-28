@@ -177,11 +177,11 @@ describe('the picture jobs of review', () => {
     }
   });
 
-  it('names ten of them and counts the rest', async () => {
-    const { read } = await packed({ ...fiveRoutes(), siteWide: Array.from({ length: 12 }, (_, i) => told(`Fault ${i + 1}`)) });
+  it('names forty of them and counts the rest', async () => {
+    const { read } = await packed({ ...fiveRoutes(), siteWide: Array.from({ length: 42 }, (_, i) => told(`Fault ${i + 1}`)) });
     const md = await read('visual-1.md');
-    expect(md).toContain('- `Fault 10`\n- and 2 more\n');
-    expect(md).not.toContain('Fault 11');
+    expect(md).toContain('- `Fault 40`\n- and 2 more\n');
+    expect(md).not.toContain('Fault 41');
   });
 
   it('says nothing of the whole site when the report tells nothing for it', async () => {

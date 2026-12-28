@@ -1,7 +1,7 @@
 import { comparableEndpoint, isOtherSite } from './endpoint-join';
 import { ANALYZE, type CompareFlag, type CompareResult, type NumberDelta, type PageDelta, type PageStats } from './types';
 
-type Compared = Pick<CompareResult, 'pages' | 'onlyInCurrent' | 'onlyInCompare'>;
+type Compared = Pick<CompareResult, 'pages' | 'onlyInCurrent' | 'onlyInCompare' | 'notLoaded'>;
 
 const COMPARE = ANALYZE.compare;
 /** the status classes whose count counts as a change; a count of `2xx`, `3xx` or `other` alone is not news (D269 part 4) */
@@ -82,20 +82,23 @@ function deltaOf(current: PageStats, previous: PageStats): PageDelta {
 /**
  * The deltas of the pages both runs have. A page is the same page when route, path and width are equal (the base URL
  * may differ between two runs of one group). `pages` follows the order of `current`; a page only one run has is
- * listed by `<path>@<width>` and never flagged.
+ * listed by `<path>@<width>` and never flagged, and so is a page that did not load in one of them: every number of it would
+ * read as a change (D634).
  */
 export function comparePages(current: readonly PageStats[], previous: readonly PageStats[]): Compared {
   const earlier = new Map<string, PageStats>();
   for (const page of previous) if (!earlier.has(pageId(page))) earlier.set(pageId(page), page);
   const pages: PageDelta[] = [];
   const onlyInCurrent: string[] = [];
+  const notLoaded: string[] = [];
   const seen = new Set<string>();
   for (const page of current) {
     const match = earlier.get(pageId(page));
     seen.add(pageId(page));
     if (match === undefined) onlyInCurrent.push(label(page));
+    else if (page.didNotLoad === true || match.didNotLoad === true) notLoaded.push(label(page));
     else pages.push(deltaOf(page, match));
   }
   const onlyInCompare = previous.filter((page) => !seen.has(pageId(page))).map(label);
-  return { pages, onlyInCurrent, onlyInCompare };
+  return { pages, onlyInCurrent, onlyInCompare, ...(notLoaded.length > 0 ? { notLoaded } : {}) };
 }
