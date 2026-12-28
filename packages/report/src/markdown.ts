@@ -540,7 +540,7 @@ function addJudgmentBlocks(sections: Sections, report: Report): void {
   const { blocks, maxRows } = sections;
   const sorted = [...report.judgments].sort((a, b) => VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict]);
   blocks.push(['### Advisory judgments'], ["The model's verdicts on spec invariants are advisory and never gate."]);
-  blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.invariant, j.reason]), maxRows));
+  blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.instruction === undefined ? j.invariant : `Your instruction: ${j.invariant}`, j.reason]), maxRows));
   addMore(sections, sorted.length, 'more judgment');
 }
 

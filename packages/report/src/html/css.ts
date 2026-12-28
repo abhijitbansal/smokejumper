@@ -311,6 +311,12 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .cov li{color:inherit}
 #review .small-things{margin-top:20px}
 #review .small-things>summary{cursor:pointer;font-weight:700}
+/* the user's instructions and the usability ideas (D595, D596): one block each, the AI's mark first */
+#review .own{list-style:none;margin:8px 0 0;padding:0}
+#review .own li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#review .own p{margin:4px 0 0}
+#review .own li>p:first-child{margin:0}
+#review .own li>p:first-child>b{color:var(--sj-ai)}
 .small-print{display:none}
 /* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
    clipped, not removed, for a screen reader. */

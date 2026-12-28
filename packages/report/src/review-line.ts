@@ -3,6 +3,7 @@ import { summaryMarkdown } from './ai-summary';
 import { failedRules, namedRules } from './failed-rules';
 import { escapeMarkdown } from './markdown-text';
 import { coverageFacts } from './review-coverage';
+import { ownMarkdown } from './review-own-markdown';
 
 /** The two lines that delimit the AI review of a Markdown summary (D317). `markdown.ts` takes them from here, so nothing here imports it. */
 export const REVIEW_START = '<!-- smokejumper:review:start -->';
@@ -43,7 +44,7 @@ export function renderReviewLine(report: Report): string | null {
 /** What stands between the review markers: the AI summary when there is one (D541), then the review line. Null without a line. */
 export function renderReviewBlock(report: Report): string | null {
   const line = renderReviewLine(report);
-  return line === null ? null : [...summaryMarkdown(report), line].join('\n');
+  return line === null ? null : [...summaryMarkdown(report), line, ...ownMarkdown(report)].join('\n');
 }
 
 function reviewStateLine(report: Report): string | null {

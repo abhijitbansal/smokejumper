@@ -694,6 +694,22 @@ export const COPY = {
     lineNoCoverage: (suggestions: number) => `${suggestions === 0 ? 'nothing to suggest' : plural(suggestions, 'suggestion')}; routes covered: not recorded`,
   },
 
+  /** The user's own instructions (D595) and the usability ideas (D596) of the AI review. */
+  own: {
+    beside: 'Your instruction:',
+    title: 'Your instructions',
+    intro: "Your words, from the config and the specs. What came of each is the AI reviewer's word, and none of it fails a run.",
+    result: { broken: 'Broken', holds: 'Checked, it holds', unsure: 'Could not be judged', unanswered: 'Not checked' },
+    only: 'only',
+    ideasTitle: 'Usability ideas',
+    ideasIntro: 'What could make a page easier to use. Not problems: they are in no count and never fail a run.',
+    noIdeas: 'The AI reviewer had no usability idea for these pages.',
+    onPage: 'On the page:',
+    change: 'One change:',
+    ideasCount: (n: number) => plural(n, 'usability idea'),
+    notProblems: ', not problems.',
+  },
+
   analysis: {
     nothingOdd: 'code found nothing odd',
     /** `atLeast`: the report lists a part of the flags, so there may be more rows than it can count. */
@@ -829,6 +845,8 @@ export const COPY = {
     reviewStatus: 'Whether an AI looked at the pages, and why or why not.',
     reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
+    reviewInstructions: 'Each of your own instructions, and what the AI found of it.',
+    reviewIdeas: 'What the AI would change to make the pages easier to use.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
     scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
     notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
