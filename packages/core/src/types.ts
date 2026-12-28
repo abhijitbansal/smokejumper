@@ -604,8 +604,13 @@ export interface RunGit {
 export interface RunLooked {
   checks: string[];
   rulesOff: string[];
-  /** The ids of the checks that `checks.<id>.enabled: false` switched off, sorted (D580). Absent when none. */
+  /** The ids of the checks that `checks.<id>.enabled: false`, or `ci.checks` of a `run --ci`, switched off, sorted (D580, D610). Absent when none. */
   off?: string[];
+}
+
+/** What a `run --ci` did with AI: none asked for, a model to call, or one asked for and no key to call it with. */
+export interface RunCi {
+  ai: 'off' | 'on' | 'no-key';
 }
 
 /**
@@ -697,6 +702,8 @@ export interface ReportMeta {
   /** the run sent a header or basic auth to the site (`hasHttpAccess` of the run's `http`); `buildReport` writes it as `run.httpAccess` (D357) */
   httpAccess?: true;
   changed?: { base: string };
+  /** Set for `run --ci` only; `buildReport` writes it as `run.ci`. */
+  ci?: RunCi;
   /** Absent: git was not read. `null`: it was read and is not known (`gitReason` says why). */
   git?: RunGit | null;
   /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
@@ -745,6 +752,8 @@ export interface Report {
     baseURL: string;
     devServer: boolean;
     changed?: { base: string };
+    /** A `run --ci` (D610). Absent for every other run, and in a report written before 0.7.0. */
+    ci?: RunCi;
     judge: 'off' | 'advisory';
     /** The paths a run with credentials did not request (D304): at most 50, sorted; `more` counts the rest. Absent when none. */
     safety?: { skippedPaths: string[]; more: number };

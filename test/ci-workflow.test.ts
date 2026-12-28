@@ -14,7 +14,7 @@ interface CiJob {
   outputs?: Record<string, string>;
   'continue-on-error'?: unknown;
   'timeout-minutes'?: number;
-  steps: Array<{ run?: string; if?: string; 'continue-on-error'?: unknown; env?: Record<string, string> }>;
+  steps: Array<{ uses?: string; run?: string; if?: string; 'continue-on-error'?: unknown; env?: Record<string, string> }>;
 }
 const ci = parse(text) as { on: Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, CiJob> };
 
@@ -24,7 +24,8 @@ describe('ci workflow', () => {
   });
 
   it('pins every action to a full commit id with the tag in a comment (D153)', () => {
-    const lines = text.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
+    // an action of this repository (`uses: ./action`) comes from the commit that is checked out: there is nothing to pin
+    const lines = text.split('\n').filter((l) => /^\s*-?\s*uses:(?! \.\/)/.test(l));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).toMatch(/@[0-9a-f]{40} # v\d+/);
   });
@@ -45,7 +46,7 @@ describe('ci workflow', () => {
   it('leaves a job out only on the word of the plan, and never the unit tests', () => {
     const { plan, unit, verify: _verify, ...planned } = ci.jobs;
     expect([plan?.if, unit?.if, unit?.needs]).toEqual([undefined, undefined, undefined]);
-    expect(Object.keys(planned).sort()).toEqual(['browser', 'eval', 'oldest', 'types']);
+    expect(Object.keys(planned).sort()).toEqual(['action', 'browser', 'eval', 'oldest', 'types']);
     for (const [name, job] of Object.entries(planned)) {
       expect(job.needs, name).toBe('plan');
       expect(job.if, name).toBe(`contains(fromJSON(needs.plan.outputs.run), '${name}')`);
@@ -76,9 +77,58 @@ describe('ci workflow', () => {
     for (const [name, job] of Object.entries(ci.jobs)) {
       expect(job['timeout-minutes'], name).toBeLessThanOrEqual(15);
       expect(job['continue-on-error'], name).toBeUndefined();
-      for (const step of job.steps) expect([step.if, step['continue-on-error']], `${name}: ${step.run}`).toEqual([undefined, undefined]);
+      // the one exception is the Action run that must fail: the next test holds what checks it
+      const expected = name === 'action' ? "${{ matrix.outcome == 'failure' }}" : undefined;
+      for (const step of job.steps) expect([step.if, step['continue-on-error']], `${name}: ${step.run}`).toEqual([undefined, step.uses === './action' ? expected : undefined]);
     }
     expect(text).not.toMatch(/\|\| true|--retry/);
+  });
+});
+
+// The Action is run for real by the job `action` (D614): the package packed from this commit, in the app of action/test-app.
+describe('the job that runs the Action', () => {
+  const job = ci.jobs.action as CiJob & {
+    permissions?: Record<string, string>;
+    strategy: { 'fail-fast': boolean; matrix: { include: Array<Record<string, unknown>> } };
+    steps: Array<{ id?: string; uses?: string; run?: string; 'working-directory'?: string; with?: Record<string, string>; env?: Record<string, string> }>;
+  };
+  const at = job.steps.findIndex((step) => step.uses === './action');
+
+  it('runs it once on the clean app, which must pass, and once with a planted fault, which must fail with exit code 1', () => {
+    expect(job.strategy.matrix.include).toEqual([
+      { case: 'clean app', start: 'npm start', outcome: 'success', exit: '0', comment: true },
+      { case: 'planted fault', start: 'npm start -- --planted-fault', outcome: 'failure', exit: '1', comment: false },
+    ]);
+    expect(job.steps[at]?.with).toMatchObject({ 'working-directory': 'action/test-app', 'start-command': '${{ matrix.start }}' });
+  });
+
+  it('checks how the Action ended and what it gave out, in the step right after it, with nothing from an expression in a script', () => {
+    expect(job.steps[at]?.id).toBe('sj');
+    expect(job.steps[at + 1]).toEqual({
+      env: {
+        OUTCOME: '${{ steps.sj.outcome }}',
+        WANT_OUTCOME: '${{ matrix.outcome }}',
+        EXIT_CODE: '${{ steps.sj.outputs.exit-code }}',
+        WANT_EXIT: '${{ matrix.exit }}',
+        RUN_ID: '${{ steps.sj.outputs.run-id }}',
+        ARTIFACT_NAME: '${{ steps.sj.outputs.artifact-name }}',
+        REPORT: '${{ steps.sj.outputs.report }}',
+      },
+      run: 'node scripts/ci-action-check.ts',
+    });
+    expect(job.steps.flatMap((step) => step.run ?? []).filter((run) => run.includes('${{'))).toEqual([]);
+  });
+
+  it('tests the package packed from this commit, installed with its install scripts off', () => {
+    const runs = job.steps.flatMap((step) => step.run ?? []);
+    expect(runs).toEqual(expect.arrayContaining(['pnpm build', 'pnpm pack --pack-destination "$RUNNER_TEMP/pack"']));
+    expect(runs).toContain('npm install --no-save --no-package-lock --ignore-scripts "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
+  });
+
+  it('is the one job that may write the comment on a pull request', () => {
+    const writing = Object.entries(ci.jobs).filter(([, other]) => (other as { permissions?: unknown }).permissions !== undefined);
+    expect(writing.map(([name]) => name)).toEqual(['action']);
+    expect(job.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' });
   });
 });
 

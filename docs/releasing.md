@@ -4,7 +4,7 @@ One package is published: `smokejumper`, from `packages/cli`. The six `@smokejum
 
 This is the procedure for every release, with 0.2.0 as the worked example. For a later release, put its number where 0.2.0 stands, and its changeset files where the 0.2 ones are named.
 
-No release ships CI support yet (D196): the GitHub Action is still unreleased, and `init` writes no workflow, so nothing here runs or checks them.
+From 0.7.0 a release ships CI support: `init --ci` writes a workflow that references the Action at the plain release tag of the installed version (`v0.7.0`), so that tag (step 6) must be pushed before the version is on npm. From that release on, the tag is one that projects reference; what step 6 says of the tags holds up to `v0.6.0`. The `action` job of CI runs the Action from the release branch before it is tagged.
 
 ## The owner goes first
 
@@ -123,7 +123,7 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
      Note the directory `echo` prints: the optional install below uses `smokejumper-0.2.0.tgz` from it.
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `dist/THIRD-PARTY-LICENSES.txt`, `config.schema.json`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the nine skill files), then `commands/ai-review.md`, `commands/compare.md`, `commands/crawl.md`, `commands/qa.md`, `commands/setup.md` and `commands/specs.md` (the six commands). In its `package.json`, `version` is the one set in step 3 (`0.4.0` for 0.4.0; the file names in this step keep 0.2.0, the worked example), `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `dist/THIRD-PARTY-LICENSES.txt`, `config.schema.json`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/ci.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the ten skill files), then `commands/ai-review.md`, `commands/compare.md`, `commands/crawl.md`, `commands/qa.md`, `commands/setup.md` and `commands/specs.md` (the six commands). In its `package.json`, `version` is the one set in step 3 (`0.4.0` for 0.4.0; the file names in this step keep 0.2.0, the worked example), `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.yaml` and `smokejumper/auth.setup.mts`.
 
      ```sh
@@ -150,5 +150,5 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 ## After the release
 
 - Create the GitHub release, with the owner's yes, once the version is on npm. Write the notes for a user, from the README block and the changelog entry of the version: new, fixed, changed, how to upgrade (the CLI, and the skill for both ways to install it), known issues. Then `gh release create v0.4.0 --verify-tag --title "smokejumper 0.4.0" --notes-file <file>` and `gh release view v0.4.0`. `--verify-tag` stops when the tag is not on GitHub, so the command never makes one. No workflow runs on a release event; look again before you create one (`grep -n 'release:' .github/workflows/*.yml`). No attribution line.
-- CI support (the Action and the workflow `init` writes) comes in a later release. D196 lists what that branch must verify on a real runner first.
+- From 0.7.0: with the owner's yes, once the version is on npm, run `npx smokejumper init --ci` in another repository and open one pull request there. CI of this repository tries the Action from a packed build, not from the registry and not from another repository.
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.

@@ -77,9 +77,9 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     'base-url': 'http://127.0.0.1:3100',
     'start-command': '',
     'base-ref': 'main',
-    mode: 'changed',
+    mode: '',
     'api-key': '',
-    judge: 'false',
+    judge: '',
     'github-token': 'ghs_fake',
     headers: '',
     'working-directory': '.',
@@ -103,13 +103,14 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
   const args = () => readFileSync(join(dir, 'args'), 'utf8').trimEnd().split('\n');
 
   describe('validate', () => {
-    it('accepts mode changed and all', async () => {
+    it('accepts mode changed and all, and an empty one, which leaves the scope to ci.scope', async () => {
+      expect((await runStepScript('validate', { inputs: { mode: '' } })).code).toBe(0);
       expect((await runStepScript('validate', { inputs: { mode: 'changed' } })).code).toBe(0);
       expect((await runStepScript('validate', { inputs: { mode: 'all' } })).code).toBe(0);
     });
 
     it('rejects any other mode with exit 2, listing the accepted values', async () => {
-      for (const mode of ['bogus', 'Changed', '', 'all ']) {
+      for (const mode of ['bogus', 'Changed', 'all ']) {
         const ran = await runStepScript('validate', { inputs: { mode } });
         expect(ran.code, `mode "${mode}"`).toBe(2);
         expect(ran.stdout).toContain('::error::');
@@ -117,7 +118,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       }
     });
 
-    it('rejects a judge other than true or false, a bad wait-timeout and a base-url that is not http(s)', async () => {
+    it('rejects a judge other than true, false or empty, a bad wait-timeout and a base-url that is not http(s)', async () => {
       const cases: Array<[Partial<typeof INPUTS>, string]> = [
         [{ judge: 'yes' }, 'judge must be one of: true, false'],
         [{ 'wait-timeout': 'soon' }, 'wait-timeout must be a whole number of seconds'],
@@ -179,24 +180,17 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
   });
 
   describe('run', () => {
-    it('runs changed specs against origin/<base-ref> with the judge off and records the exit code without failing', async () => {
+    const RUN = ['--no-install', 'smokejumper', 'run', '--ci', '--base-url', 'http://127.0.0.1:3100', '--json'];
+
+    it('runs `run --ci`, so the ci block of the config decides, and records the exit code without failing', async () => {
       const ran = await runStepScript('run', {
         inputs: { 'api-key': 'sk-test' },
-        extraEnv: { FAKE_EXIT: '1', FAKE_RUN_ID: '20261203-150000-ab12', FAKE_STDOUT: '1' },
+        extraEnv: { GITHUB_BASE_REF: 'main', FAKE_EXIT: '1', FAKE_RUN_ID: '20261203-150000-ab12', FAKE_STDOUT: '1' },
       });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual([
-        '--no-install',
-        'smokejumper',
-        'run',
-        '--base-url',
-        'http://127.0.0.1:3100',
-        '--json',
-        '--changed',
-        '--base',
-        'origin/main',
-        '--no-judge',
-      ]);
+      // the base of the pull request is what run --ci takes by itself: no --base, --scope, --ai or --no-judge
+      expect(args()).toEqual(RUN);
+      expect(ran.stdout).not.toContain('::warning::');
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('sk-test');
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '1',
@@ -263,10 +257,19 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       });
     });
 
-    it('runs every spec with the judge on for mode all and judge true, and sets no key when api-key is empty', async () => {
+    it.each([
+      [{ mode: 'all' }, ['--scope', 'all']],
+      [{ mode: 'changed' }, ['--scope', 'changed']],
+      [{ judge: 'true' }, ['--ai', 'on']],
+      [{ judge: 'false' }, ['--no-judge']],
+    ])('passes the flag that wins over the ci block for %o', async (inputs, flags) => {
+      await runStepScript('run', { inputs, extraEnv: { GITHUB_BASE_REF: 'main', FAKE_RUN_ID: 'r1' } });
+      expect(args()).toEqual([...RUN, ...flags]);
+    });
+
+    it('sets no key when api-key is empty', async () => {
       const ran = await runStepScript('run', { inputs: { mode: 'all', judge: 'true' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['--no-install', 'smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json']);
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('<unset>');
       expect(parseOutputs(outputFile)['exit-code']).toBe('0');
     });
@@ -276,11 +279,16 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('from-job-env');
     });
 
-    it('falls back to every spec, with a warning, when mode is changed and base-ref is empty', async () => {
+    it('warns when there is no base to compare with, and passes none', async () => {
       const ran = await runStepScript('run', { inputs: { 'base-ref': '' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['--no-install', 'smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json', '--no-judge']);
-      expect(ran.stdout).toContain('::warning::');
+      expect(args()).toEqual(RUN);
+      expect(ran.stdout).toContain('::warning::smokejumper: base-ref is empty');
+    });
+
+    it('does not warn about the base when mode is all', async () => {
+      const ran = await runStepScript('run', { inputs: { 'base-ref': '', mode: 'all' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      expect(ran.stdout).not.toContain('::warning::');
     });
 
     it('hands the headers input to smokejumper in SMOKEJUMPER_HEADERS, never as an argument', async () => {
@@ -312,8 +320,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     ])('passes the --base ref the diff is taken against: %s', async (_name, baseRef, expected) => {
       const ran = await runStepScript('run', { inputs: { 'base-ref': baseRef }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
-      const a = args();
-      expect(a.slice(a.indexOf('--changed'))).toEqual(['--changed', '--base', expected, '--no-judge']);
+      expect(args()).toEqual([...RUN, '--base', expected]);
     });
 
     it('passes a hostile base-ref as one argument, never as shell code', async () => {
@@ -642,10 +649,10 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(3);
     });
 
-    it('comments on pull requests only, with the token from github-token, without failing the job', async () => {
+    it('comments on pull requests only, with the token from github-token, without failing the job, and not at all with an empty token', async () => {
       const { action } = loadAction();
       const comment = step(action, 'comment');
-      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && steps.run.outputs.report != ''");
+      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.report != ''");
       expect(comment['continue-on-error']).toBe(true);
       expect(comment.env).toEqual({ GITHUB_TOKEN: '${{ inputs.github-token }}', SJ_REPORT: '${{ steps.run.outputs.report }}' });
       const report = join(work, '.smokejumper/runs/r1/report.json');

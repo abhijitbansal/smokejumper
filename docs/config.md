@@ -129,10 +129,10 @@ auth:
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse`, `logs` and `ci`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, colorSchemes, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, colorSchemes, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency, ci
 error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.yaml: missing required config key "baseURL"
@@ -215,6 +215,9 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
 | `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
+| `ci.checks` | `'all'` or a list of check ids | `'all'` | `run --ci` (see [`ci`](#ci)) |
+| `ci.scope` | `'changed' \| 'all'` | `'changed'` | `run --ci` |
+| `ci.ai` | `'off' \| 'on'` | `'off'` | `run --ci` |
 
 ### `baseURL`
 
@@ -591,6 +594,29 @@ Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>
 
 How many page passes run at once, all in one browser: an integer from 1 to 16. The default is the machine's available parallelism, clamped to 2..8.
 
+### `ci`
+
+What a pull request is checked for. Only `run --ci` reads this block: a `run` without the flag ignores it. The [GitHub Action](action.md) and the workflow that `init --ci` writes run `run --ci`.
+
+```yaml
+ci:
+  checks: all     # all, or a list such as [console, failed-requests, overflow]
+  scope: changed  # changed: only the specs the pull request affects; all: every spec
+  ai: off         # off: no model call; on: the model runs journeys and judges, with your own key
+```
+
+Without the block the values above apply.
+
+| Key | What it does | Flag that wins over it |
+| --- | --- | --- |
+| `checks` | The checks a CI run runs. A list only narrows: a check that `checks.<id>.enabled: false` switches off stays off. The ids are those of [`checks`](#checks) | `--checks <all\|id,id>` |
+| `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so | `--scope <changed\|all>`, `--changed` |
+| `ai` | `off` calls no model: a flow replays from the action cache and the rules, and one that needs a model leaves the run incomplete (exit 3). `on` lets the model resolve flow steps and judge, within `budget` | `--ai <off\|on>`, `--no-model`, `--no-judge` |
+
+With `ai: on` the key is read from the variable that `model.apiKeyEnv` names (`SMOKEJUMPER_API_KEY`). Keep it in a CI secret, never in the config. **With no key set, the run does not fail for it:** a warning says that no model was called, and flows that need one are listed as not run instead of making the run incomplete. So a pull request from a fork, which gets no secret, still gets the result of the code checks. Everything else that can fail a run still does.
+
+So that a green CI run is not read as a full one, the terminal, `summary.md` (the pull request comment) and the report page say in one line what was left out: the specs the change does not affect, the checks switched off, and AI.
+
 ## A config with every key
 
 Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. `VERCEL_AUTOMATION_BYPASS_SECRET` must be set, or a command exits 2. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
@@ -688,4 +714,8 @@ logs:
 runsDir: .smokejumper/runs
 runIdHost: true
 concurrency: 4
+ci:
+  checks: all
+  scope: changed
+  ai: off
 ```

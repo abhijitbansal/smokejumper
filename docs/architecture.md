@@ -26,7 +26,7 @@ flowchart LR
   ACT --> GH
 ```
 
-The CLI is the only built package (`packages/cli`); the Claude Code skill and the planned Action both run it, so there is one behaviour to test. The Action is unreleased (D196); the diagrams below show its design. A run opens the app in one headless Chromium (`launchBrowser` in [packages/cli/src/commands/shared.ts](../packages/cli/src/commands/shared.ts)) whose contexts run in parallel. A spec with `auth` loads a saved sign-in state. Two commands save one before a run: `smokejumper auth from-chrome` copies it from your running Chrome, and `smokejumper auth login` has you sign in by hand in a window. A `setup` script is the third way, and it signs in during a run ([config.md](config.md#auth-sign-in-states)). The model is optional and only used for flow steps missing from the action cache, the advisory judge and drafting specs ([ai.md](ai.md)). The repo supplies the diff (`computeImpact`), the spec files, the committed action cache and the baseline file. The comment is posted by the Action's `comment` step through `upsertPrComment` in [packages/report/src/github.ts](../packages/report/src/github.ts).
+The CLI is the only built package (`packages/cli`); the Claude Code skill and the GitHub Action both run it, so there is one behaviour to test. A run opens the app in one headless Chromium (`launchBrowser` in [packages/cli/src/commands/shared.ts](../packages/cli/src/commands/shared.ts)) whose contexts run in parallel. A spec with `auth` loads a saved sign-in state. Two commands save one before a run: `smokejumper auth from-chrome` copies it from your running Chrome, and `smokejumper auth login` has you sign in by hand in a window. A `setup` script is the third way, and it signs in during a run ([config.md](config.md#auth-sign-in-states)). The model is optional and only used for flow steps missing from the action cache, the advisory judge and drafting specs ([ai.md](ai.md)). The repo supplies the diff (`computeImpact`), the spec files, the committed action cache and the baseline file. The comment is posted by the Action's `comment` step through `upsertPrComment` in [packages/report/src/github.ts](../packages/report/src/github.ts).
 
 ## 2. Package graph
 
@@ -144,9 +144,9 @@ flowchart TD
 
 The order is the numbered comments in `computeImpact` ([impact.ts](../packages/impact/src/impact.ts)): smokejumper's own files, ignore globs, global files, `sources` globs, the import graph ([graph.ts](../packages/impact/src/graph.ts), framework rules in [adapters.ts](../packages/impact/src/adapters.ts), route matching in [routes.ts](../packages/impact/src/routes.ts)), then "nothing selected it". Unsure always means every spec (fail open); a git failure is a `git-error` escalation ([git.ts](../packages/impact/src/git.ts)). See [impact.md](impact.md).
 
-## 7. CI run (planned, unreleased, D196)
+## 7. CI run
 
-The Action has not run on a GitHub runner and no release ships it, so this section is the design for a later release.
+What the run checks comes from the `ci` block of the config ([config.md](config.md#ci)).
 
 ```mermaid
 sequenceDiagram
@@ -159,7 +159,7 @@ sequenceDiagram
   A->>A: validate inputs, restore the action cache
   A->>A: install Chromium
   A->>P: poll base-url until 2xx or 3xx
-  A->>S: run --changed --base origin/<base-ref> --json
+  A->>S: run --ci --base-url <url> --json
   S->>P: page passes and flow passes
   S-->>A: report.json, exit code
   A->>A: save cache, upload the run directory

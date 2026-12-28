@@ -12,22 +12,22 @@ inputs:
     required: false
     default: ''
   base-ref:
-    description: Branch the change is compared against, without "origin/" (a ref that already starts with "origin/" or a full commit SHA is used as given). Used when mode is changed. Defaults to the pull request base branch.
+    description: Branch the change is compared against, without "origin/" (a ref that already starts with "origin/" or a full commit SHA is used as given). Used when the scope is changed. Defaults to the pull request base branch.
     required: false
     default: ${{ github.base_ref }}
   mode:
-    description: "changed runs only the specs the diff touches; all runs every spec."
+    description: "Leave empty: ci.scope of the config decides (changed by default). 'changed' or 'all' wins over it."
     required: false
-    default: changed
+    default: ''
   api-key:
-    description: Model API key, passed to smokejumper as SMOKEJUMPER_API_KEY. Without one, flows replay from the cache and plain-step rules, and the judge is skipped.
+    description: Model API key, passed to smokejumper as SMOKEJUMPER_API_KEY. It is used only when ci.ai of the config is on (or judge is 'true').
     required: false
   judge:
-    description: "'true' runs the advisory judge (it needs api-key and never gates). The judge is off by default in CI."
+    description: "Leave empty: ci.ai of the config decides whether a model is called. 'true' turns AI on for this run; 'false' skips the advisory judge."
     required: false
-    default: 'false'
+    default: ''
   github-token:
-    description: Token used to upsert the pull request comment. It needs the pull-requests write permission.
+    description: Token used to upsert the pull request comment. It needs the pull-requests write permission. Pass '' to post no comment.
     required: false
     default: ${{ github.token }}
   headers:
@@ -112,11 +112,11 @@ runs:
           fi
         done <<< "$SJ_HEADERS"
         case "$SJ_MODE" in
-          changed | all) ;;
-          *) fail "mode must be one of: changed, all (got $(printf '%q' "$SJ_MODE"))" ;;
+          '' | changed | all) ;;
+          *) fail "mode must be one of: changed, all, or empty (got $(printf '%q' "$SJ_MODE"))" ;;
         esac
         case "$SJ_JUDGE" in
-          true | false) ;;
+          '' | true | false) ;;
           *) fail "judge must be one of: true, false (got $(printf '%q' "$SJ_JUDGE"))" ;;
         esac
         case "$SJ_UPLOAD_TRACES" in
@@ -259,23 +259,28 @@ runs:
         SJ_HEADERS: ${{ inputs.headers }}
         SJ_RUNS_DIR: ${{ inputs.runs-dir }}
       run: |
-        args=(run --base-url "$SJ_BASE_URL" --json)
-        if [ "$SJ_MODE" = changed ]; then
-          if [ -n "$SJ_BASE_REF" ]; then
-            # A branch name needs origin/ to resolve in a CI checkout. A ref that has it already, or a full
-            # commit id (a short hex word may be a branch name), is used as given.
-            base="origin/$SJ_BASE_REF"
-            if [[ "$SJ_BASE_REF" == origin/* ]] || [[ "$SJ_BASE_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-              base="$SJ_BASE_REF"
-            fi
-            args+=(--changed --base "$base")
-          else
-            echo "::warning::smokejumper: mode is changed but base-ref is empty (github.base_ref is set only on pull_request events), so every spec runs"
+        # `run --ci` runs what the ci block of the config says; an input that is set wins over it.
+        args=(run --ci --base-url "$SJ_BASE_URL" --json)
+        if [ -n "$SJ_MODE" ]; then
+          args+=(--scope "$SJ_MODE")
+        fi
+        # The base of the pull request (GITHUB_BASE_REF) is what `run --ci` takes by itself; another ref is passed.
+        if [ -n "$SJ_BASE_REF" ] && [ "$SJ_BASE_REF" != "${GITHUB_BASE_REF:-}" ]; then
+          # A branch name needs origin/ to resolve in a CI checkout. A ref that has it already, or a full
+          # commit id (a short hex word may be a branch name), is used as given.
+          base="origin/$SJ_BASE_REF"
+          if [[ "$SJ_BASE_REF" == origin/* ]] || [[ "$SJ_BASE_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+            base="$SJ_BASE_REF"
           fi
+          args+=(--base "$base")
         fi
-        if [ "$SJ_JUDGE" != true ]; then
-          args+=(--no-judge)
+        if [ -z "$SJ_BASE_REF${GITHUB_BASE_REF:-}" ] && [ "$SJ_MODE" != all ]; then
+          echo "::warning::smokejumper: base-ref is empty (github.base_ref is set only on pull_request events), so with ci.scope changed every spec runs"
         fi
+        case "$SJ_JUDGE" in
+          true) args+=(--ai on) ;;
+          false) args+=(--no-judge) ;;
+        esac
         # An empty api-key leaves a SMOKEJUMPER_API_KEY from the job env in place.
         if [ -n "$SJ_API_KEY" ]; then
           export SMOKEJUMPER_API_KEY="$SJ_API_KEY"
@@ -376,7 +381,7 @@ runs:
     # A fork's pull request gets a read-only token: the comment then fails without failing the job.
     - id: comment
       name: Upsert the pull request comment
-      if: always() && github.event_name == 'pull_request' && steps.run.outputs.report != ''
+      if: always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.report != ''
       continue-on-error: true
       shell: bash
       working-directory: ${{ inputs.working-directory }}

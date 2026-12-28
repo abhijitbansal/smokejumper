@@ -73,7 +73,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
 | `packages/cli` | `smokejumper`: the commands; the only built and published package. |
-| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not released (D196). |
+| `action/` | The composite GitHub Action ([action/README.md](action/README.md)), and in `action/test-app` the small app that CI runs it against. |
 | `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
@@ -120,6 +120,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 | `types` | `typecheck` and `build` | not for texts |
 | `browser` | the browser tests, in six parts of about the same length | those of the changed packages and of every package that depends on them |
 | `eval` | the fixture eval | not for texts |
+| `action` | the Action itself, with the package packed from this commit, against `action/test-app`: the clean app must pass, a planted fault must fail with exit code 1 | not for texts |
 | `verify` | reads how all the others ended | always; it is the one required check |
 
 - **In doubt, everything runs.** Texts are `docs/`, `skills/`, `commands/`, `site/` (it has a workflow of its own), `.changeset/`, `.agents/` and the texts at the root. A file under `src/` or `test/` of a package counts for that package. Any other path runs everything: a config, the lockfile, a workflow, a fixture, a script, a new folder.
@@ -127,7 +128,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - **`main` runs everything,** and there the browser tests and the `eval` run on Node 22.18.0 too. Look at that run after a merge and before a release.
 - **`verify` passes only when every job that the plan named has passed.** A job that was skipped for any other reason fails it. A new job goes into its `needs`; `test/ci-workflow.test.ts` fails otherwise.
 - **The parts are balanced by `test/browser-times.json`.** A new test file needs no entry. When one part takes much longer than the others, run `node scripts/ci-times.ts <run id> --write` with a full run.
-- **A test that sometimes fails is a fault to fix.** There is no retry and no way to let a step fail unseen.
+- **A test that sometimes fails is a fault to fix.** There is no retry and no way to let a step fail unseen. The one `continue-on-error` is on the Action run that must fail, and the step after it fails the job unless that run ended with exit code 1 (`scripts/ci-action-check.ts`).
 
 ## The fixture and the eval loop
 

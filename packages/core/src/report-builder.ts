@@ -26,15 +26,17 @@ const cappedBranch = (branch: string | null): string | null => (branch === null 
  * threw on a page, or a flow of an approved spec that needs a model and has none), else 0.
  * `buildReport` drops `incomplete` from the pages of draft specs first (their findings never gate
  * either) and counts `summary.flows.needModel` over approved specs only, so a built report decides
- * this alone.
+ * this alone. One exception: a `run --ci` that asked for AI and had no key does not fail for the
+ * flows that need one, as a pull request of a fork gets no secret (D611); `ciNote` says they did not run.
  */
-export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' | 'judgments'>): 0 | 1 | 3 {
+export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' | 'judgments'> & { run?: Pick<Report['run'], 'ci'> }): 0 | 1 | 3 {
   if (report.summary.gating > 0) return 1;
+  const unrun = report.run?.ci?.ai === 'no-key' ? 0 : (report.summary.flows.needModel ?? 0);
   const skipped =
     report.summary.budgetExhausted ||
     report.pages.some((p) => p.skipped !== undefined) ||
     report.pages.some((p) => (p.incomplete?.length ?? 0) > 0) ||
-    (report.summary.flows.needModel ?? 0) > 0 ||
+    unrun > 0 ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
   return skipped ? 3 : 0;
@@ -353,6 +355,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     devServer: meta.devServer,
     judge: meta.judge,
     ...(meta.changed ? { changed: meta.changed } : {}),
+    ...(meta.ci ? { ci: meta.ci } : {}),
     ...(skippedPaths.length > 0
       ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
       : {}),

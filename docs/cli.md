@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --tag <tag>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, --exclude <glob>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --tag <tag>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, --exclude <glob>, --ci, --scope <changed|all>, --checks <list>, --ai <off|on>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -103,6 +103,8 @@ Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
   --print-config      print the starter config to stdout and write nothing
+  --ci                also write a GitHub workflow for pull requests, from the
+                      package manager and the scripts of the project
   -h, --help          display help for command
 ```
 
@@ -122,8 +124,14 @@ Writes these files into the working directory, and never overwrites one:
 - `--print-config` prints the config file to stdout (the framework detected, or `--framework`) and writes nothing, also where a config exists. Use it to see the current list of settings, or to copy a new one into an older config.
 - In a folder below a project whose config commands use there (found by the rule of [Where the config is looked for](#where-the-config-is-looked-for)), `init` writes nothing. It prints `skipped smokejumper.config.* (<path> is the config used here)` on stdout and `next: to give this folder its own config: npx smokejumper init --cwd .` on stderr, and exits 0. It does not open that config. `--cwd <dir>` writes the files into that folder, as before, so a second app of a monorepo has its own config. If the search stopped for safety where a config stands above, that is a config too, one that is not used here: `init` writes nothing, prints `skipped smokejumper.config.* (one stands above, but <the reason>)` and the same `next:` line. Where no config stands above, `init` writes in the working directory and prints no warning.
 - `init` reads and writes real files only, so a folder someone else made cannot lead it elsewhere or leave it waiting. When `package.json`, `.gitignore`, the `smokejumper` or `smokejumper/specs` folder, or a file it would write, is a link (or a pipe or another special file), it exits 2 before it writes anything: `error: init does not use .gitignore: it is a link, and init reads and writes real files only. Nothing was written.` A linked config that exists is skipped like any other: `init` does not write it. It does read it, as every command does, through a link too: the linked file is read.
-- `init` writes no CI workflow: CI support (a GitHub Action) is not released (D196). A workflow the project already has is left alone and not mentioned.
-- Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
+- Without `--ci`, `init` writes no CI workflow and ends with `no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions`, unless the repository has `.github/workflows/smokejumper.yml` (or `.yaml`) already.
+- `--ci` does all of the above and also writes `.github/workflows/smokejumper.yml` at the root of the git repository (in the working directory when there is none). The workflow runs on `pull_request` only, one Linux job of at most 15 minutes, with `contents: read` and `pull-requests: write`, and calls [the Action](action.md) at the tag of the installed version. It never overwrites a workflow. What it takes from the project:
+  - The package manager and the install command, from the lockfile of the app folder or of a folder above it, and `packageManager` in `package.json`. No lockfile, two of them, one that disagrees with `packageManager`, or bun: the install step is one that fails until you replace it.
+  - The build step from the `build` script (none, when there is none); the start command from the `start` script, else `preview`. The `dev` script is never taken. With neither, a failing step marks the line to fill in.
+  - The address, from a port in the start script, else the default port of `next`, `vite` or `astro`, else `baseURL` of the config when it is on the runner itself. Where the port is not written in the script, the line is marked `# CHECK`.
+  - The Node version from `.nvmrc` or `.node-version`, else 24.
+- stdout then says `created <file>`, one `fill in <what>: <why>` line for each thing the workflow cannot work without (a project that does not list Smokejumper as a dependency is one), one `check <what>: <why>` line for each thing to look at, and which repository secret `ci.ai: on` needs (`SMOKEJUMPER_API_KEY`). No secret is written into any file.
+- Exit 0, or 2 for a bad `--framework`, `--ci` with `--print-config`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
 
 ## auth
 
@@ -386,31 +394,40 @@ Usage: smokejumper run [options]
 run code checks, flows and the advisory judge for the specs in the config
 
 Options:
-  --spec <glob>     only specs whose id or file matches this glob
-  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
-                    with any of them runs; with --spec, a spec must match both)
-  --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate,
-                    the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS, a slow page
-                    or request only warns
-  --lighthouse      run Lighthouse on each route after the checks; needs the
-                    lighthouse package; never gates
-  --json            print report.json on stdout
-  --no-model        never call the model: flows replay from the cache and rules
-                    only, and the judge is skipped
-  --no-judge        skip the advisory judge
-  --changed         run only the specs the git diff affects (needs --base)
-  --base <ref>      with --changed: the git ref the change is compared with
-  --head <ref>      with --changed: the git ref with the change (default: HEAD
-                    plus the working tree)
-  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
-                    2, when they leave out every affected spec
-  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
-                    (also SMOKEJUMPER_RUN_ID)
-  --exclude <glob>  leave out the pages this path glob matches, such as
-                    /admin/** (repeat it for more; adds to the config)
-  -h, --help        display help for command
+  --spec <glob>          only specs whose id or file matches this glob
+  --tag <tag>            only specs that carry this tag (repeat it for more: a
+                         spec with any of them runs; with --spec, a spec must
+                         match both)
+  --base-url <url>       override baseURL from the config
+  --dev-server           the target is a dev server: duplicate requests do not
+                         gate, the perf audits that measure the build are
+                         skipped, and the security check does not ask for a CSP
+                         or HSTS, a slow page or request only warns
+  --lighthouse           run Lighthouse on each route after the checks; needs
+                         the lighthouse package; never gates
+  --json                 print report.json on stdout
+  --no-model             never call the model: flows replay from the cache and
+                         rules only, and the judge is skipped
+  --no-judge             skip the advisory judge
+  --changed              run only the specs the git diff affects (needs --base)
+  --base <ref>           with --changed: the git ref the change is compared with
+  --head <ref>           with --changed: the git ref with the change (default:
+                         HEAD plus the working tree)
+  --allow-empty          with --changed and --spec, --tag or an exclude: exit 0,
+                         not 2, when they leave out every affected spec
+  --run-id <name>        file this run under <runsDir>/<name>/, a named group of
+                         runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>       leave out the pages this path glob matches, such as
+                         /admin/** (repeat it for more; adds to the config)
+  --ci                   run as the ci block of the config says: the specs the
+                         pull request affects, its checks, and a model only when
+                         it asks for one
+  --scope <changed|all>  with --ci: the specs the diff affects, or every spec
+                         (wins over ci.scope)
+  --checks <list>        with --ci: all, or check ids joined by commas (wins
+                         over ci.checks)
+  --ai <off|on>          with --ci: whether a model is called (wins over ci.ai)
+  -h, --help             display help for command
 ```
 
 Runs the checks for the specs: each spec's `url` (or its `route`) at each of its viewports, against the config's `baseURL`.
@@ -431,6 +448,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart); framework nextjs-app` (the framework is the impact adapter that decided), then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
 - `--changed` in a project with no spec yet (a fresh `init`): when the diff adds no new route either, stderr says `warning: no specs found in <specsDir> (the folder does not exist | the folder has no spec file): nothing was tested. ...` and a last line `smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in <specsDir>` (also with `--quiet`), no browser starts, no run directory or report is written and the exit code is 0, so the first pull request does not fail (D159, D180). A misnamed `specsDir` gives the same output, which is why the warning names the folder it looked in. A diff that adds a route without a spec takes the usual path: no spec runs, the route gets a draft, and the exit code is 0. Without `--changed`, no spec still exits 2. With `--json`, a run that has no report to print (no spec in the specs folder, or `--allow-empty`) writes nothing to stdout and exits 0; check the exit code and read stderr.
 - `--changed` with `--spec` or `--tag`: the selection is cut to the specs the diff affects. When the diff affects specs but `--spec` or `--tag` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` (`--tag <tag>` for a tag, both when both are given) and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` and `--tag` change nothing: the usual `no specs affected` exit 0.
+- `--ci` runs as the [`ci`](config.md#ci) block of the config says, and is what CI calls. `ci.scope` `changed` (the default) is `--changed` against `--base <ref>`, else against `origin/$GITHUB_BASE_REF`; with neither, every spec runs and `warning: ci: no base to compare with (give --base <ref>, or set GITHUB_BASE_REF), so every spec runs` says so. With `all`, a given `--base` or `--head` is not used, and stderr says `ci: scope is all, so --base and --head are not used`. `ci.checks` switches off every check it does not list, as `checks.<id>.enabled: false` does. `ci.ai` `off` (the default) calls no model, as `--no-model`; `on` calls it, and with no key set the run says so and does not fail for the flows that need one (`run.ci.ai` is `no-key`). `--scope`, `--checks`, `--ai`, `--changed`, `--no-model` and `--no-judge` win over the block; `--scope`, `--checks` and `--ai` without `--ci` exit 2, and so do `--scope all` with `--changed` and `--ai on` with `--no-model`. The terminal, `summary.md` and the report page say in one line what a CI run left out: `CI did not run everything: only the specs the change affects ran; checks switched off: a11y, perf; AI off, so no model was called.`
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: <KEY> is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent`; a spec with `invariants` then gets a `judgeInputs` entry (a screenshot and a page text file) that `review --judge-only` turns into a pack for your coding agent's model (D236, [review.md](review.md#judging-invariants-with-your-agent-no-api-key)). `--no-judge` and `model.judge: off` save nothing.
 - Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page or its page stopped answering (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
@@ -1027,7 +1045,7 @@ Options:
   -h, --help           display help for command
 ```
 
-Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The planned GitHub Action (unreleased; see [action.md](action.md)) runs it after `run`. It has been tested against a fake GitHub API only, never against a real pull request (P10 (comment) in [decisions-pending.md](decisions-pending.md)), so treat it as experimental until the CI branch has run it on a real pull request.
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The [GitHub Action](action.md) runs it after `run`. Its tests use a fake GitHub API, and the `action` job of this repository's CI tries it on the repository's own pull requests.
 
 - `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
 - The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, a sentence that on a failed run is the verdict sentence of the page, with the findings behind the problems (`8 problems must be fixed (34 findings).`; a page that did not load is a route that could not be checked, said after them and not counted among them), the counts, and a table of the new findings (one row per defect, so a defect that repeats on several routes is one row marked `seen on N routes` with a folded route list, and findings that the report joins into one card are one row with the places folded; gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit (60,000 characters): whole blocks are kept and the rest is replaced by a truncation note, so a draft's collapsed block is never cut open. The report is redacted before it is rendered, so a secret that a hand-edited `report.json`, or one written before its shape was known, holds is not posted (D373). When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
@@ -1350,7 +1368,7 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 | 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `analyze`, `compare`, `history`, `spec`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. For `auth from-chrome` and `auth login`: nothing was saved (the sign-in is missing, was not allowed or did not carry over). |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
-| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); a `crawl` could not read the links of its start page; every link of a signed-in `crawl`, two or more, was sent to another origin; a flow of an approved spec had no model or cached action to run; or `run --changed` had no spec to run and could open no page of any new route. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |
+| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); a `crawl` could not read the links of its start page; every link of a signed-in `crawl`, two or more, was sent to another origin; a flow of an approved spec had no model or cached action to run; or `run --changed` had no spec to run and could open no page of any new route. One exception: a `run --ci` that asked for AI and had no key does not exit 3 for the flows that need a model ([run](#run)). `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
 
@@ -1358,6 +1376,7 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
+| `GITHUB_BASE_REF` | `run --ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
 | `CI` | `report`, `auth login`, and the eight commands that write a [run log](#the-run-log) | Set to anything but empty, `0` or `false`: `report` prints the report path instead of opening it, `auth login` exits 2 (there is no one to sign in), and the eight commands print the plain lines on stderr, even on a terminal and with `FORCE_COLOR` set (D340). |
 | `SMOKEJUMPER_PLAIN` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login` | Set to anything but empty, `0` or `false`: print the plain lines on stderr, as with `CI`, and nothing else changes (`report` still opens a browser, `auth login` still opens a window). For an agent whose shell is a pseudo-terminal and that sets no `CI`. |
 | `NO_COLOR` | the same eight commands | Not empty: no colour in the rich layout. `FORCE_COLOR` wins over it. No effect in the plain layout, which has no colour. |
@@ -1373,7 +1392,7 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 | `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
 | `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to the framework's dev-server URL: `http://localhost:3000`, or port 4321 for `astro` and 5173 for `vite`. |
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
-| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan`, `auth from-chrome` (its preflight and its check), `auth login` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (the Action is unreleased, D196). A bad line exits 2, naming its number. |
+| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan`, `auth from-chrome` (its preflight and its check), `auth login` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The [Action](action.md)'s `headers` input sets it. A bad line exits 2, naming its number. |
 | `SMOKEJUMPER_APP_VERSION` | `run`, `crawl`, `baseline` | The version of the app under test, recorded as `run.app` with `source: env`; it wins over [`app.version`](config.md#app) of the config, over the `version` of `package.json` and over what the first page says, and it applies to a crawl of any URL because you gave it for that run. Unset or empty means no version from here. A value that is not 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-` starting with a letter or a digit, or that has the shape of a secret, exits 2 before any browser starts; the message names the rule and never the value (D347). |
 | `SMOKEJUMPER_RUN_ID` | `run`, `crawl`, `baseline`, `plan --pack`, `plan --refresh` | The same as `--run-id <name>`, which wins when both are given: file the run under `<runsDir>/<name>/`. Unset or empty means no name. A value that is not a valid name exits 2 with the rule, unless `--run-id` is given: then the variable is not read. Other commands, and `plan` without `--pack` or `--refresh`, ignore it. |
 | `SMOKEJUMPER_RUN_ID_HOST` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login` | `0` leaves your user name out of the run id, and so out of `run.id`, the title of `report.html`, the name of the shareable copy and the name of the run-log file, for any run, with a config or without one; it wins over [`runIdHost: true`](config.md#runidhost). Unset or empty: the config decides (`runIdHost`, default on), as for `SMOKEJUMPER_RUN_ID`, so a CI file that leaves the value blank does not fail. Any other value, `1` and `false` included, exits 2 with `SMOKEJUMPER_RUN_ID_HOST "<value>": the accepted values are 0 (...) or unset (...)`, before a run folder is made (D374). |

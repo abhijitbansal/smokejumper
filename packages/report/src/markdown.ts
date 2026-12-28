@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -450,6 +450,9 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   if (provenance !== null) blocks.push([provenance]);
   // how strong the gate was (D563); the pages are in the sentence, ahead of the screen-size visits
   blocks.push([COPY.overview.gate(strengthPhrase(gate))]);
+  // the check ids of the note come from the report, a file anybody can edit
+  const ci = ciNote(report);
+  if (ci !== null) blocks.push([escapeMarkdown(oneLine(ci))]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
 }
 

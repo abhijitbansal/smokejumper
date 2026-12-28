@@ -1,4 +1,4 @@
-import { countPhrase, countRun, darkWords, type Report } from '@smokejumper/core';
+import { countPhrase, countRun, darkWords, ciNote, type Report } from '@smokejumper/core';
 import { anomalyCount, redirectsOf, redirectWords } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
@@ -72,6 +72,9 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
     `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} finding${s.findings === 1 ? '' : 's'} (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
   ];
   lines.push(...incompleteLines(report));
+  // part of the verdict, so `--quiet` keeps it: a green CI run that left something out is not a full one
+  const ci = ciNote(report);
+  if (ci !== null) lines.push(plainLine(ci));
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);
     for (const f of gating.slice(0, 10)) {

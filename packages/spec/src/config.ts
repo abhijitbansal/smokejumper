@@ -128,6 +128,8 @@ export interface ResolvedConfig {
   runsDir: string;
   runIdHost: boolean;
   concurrency: number;
+  /** What `run --ci` does (D610); no other command reads it. */
+  ci: { checks: 'all' | ConfigCheckId[]; scope: CiScope; ai: CiAi };
   root: string;
   file: string | null;
   warnings: string[];
@@ -165,7 +167,14 @@ export const TOP_KEYS = [
   'runsDir',
   'runIdHost',
   'concurrency',
+  'ci',
 ] as const;
+/** The values of `ci.scope`: the pages the diff touches, or every page. */
+export const CI_SCOPES = ['changed', 'all'] as const;
+export type CiScope = (typeof CI_SCOPES)[number];
+/** The values of `ci.ai`: whether a CI run calls the model. */
+export const CI_AI = ['off', 'on'] as const;
+export type CiAi = (typeof CI_AI)[number];
 /** The most `logs.keep` takes, and the default of `logs.keep`. */
 const MAX_LOG_KEEP = 10_000;
 export const DEFAULT_LOG_KEEP = 200;
@@ -191,6 +200,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
   logs: ['keep'],
+  ci: ['checks', 'scope', 'ai'],
 };
 
 /** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
@@ -247,6 +257,15 @@ const checksSchema = z
     layout: switchSchema,
     content: switchSchema,
     'page-basics': switchSchema,
+  })
+  .prefault({});
+
+const CI_CHECKS_PROBLEM = `must be all, or a list of one or more check ids: ${CONFIG_CHECK_IDS.join(', ')}`;
+const ciSchema = z
+  .object({
+    checks: z.union([z.literal('all'), z.array(z.enum(CONFIG_CHECK_IDS)).min(1, CI_CHECKS_PROBLEM)], { error: CI_CHECKS_PROBLEM }).default('all'),
+    scope: z.enum(CI_SCOPES, { error: `must be one of ${CI_SCOPES.join(', ')}` }).default('changed'),
+    ai: z.enum(CI_AI, { error: `must be one of ${CI_AI.join(', ')}` }).default('off'),
   })
   .prefault({});
 
@@ -495,6 +514,7 @@ export const ConfigSchema = z.object({
   runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
+  ci: ciSchema,
 });
 
 /** Rejects an unknown key at the top level or in a nested section, naming the keys accepted there. */

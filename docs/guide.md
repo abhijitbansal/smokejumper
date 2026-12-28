@@ -231,7 +231,7 @@ Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs
 
 ## 11. Pull requests and CI
 
-`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
+`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). For GitHub, `npx smokejumper init --ci` writes a workflow that runs `npx smokejumper run --ci` on each pull request ([docs/action.md](action.md)).
 
 **New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
 

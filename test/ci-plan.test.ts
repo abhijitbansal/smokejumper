@@ -183,8 +183,8 @@ describe('outputsOf tells the workflow what to run', () => {
     expect(outputsOf(texts, [], false)).toEqual({ run: ['unit'], nodes: ['24'], shards: [] });
   });
 
-  it('every job for code, and the browser tests and the eval on the oldest Node only on main', () => {
-    const run = ['unit', 'oldest', 'types', 'browser', 'eval'];
+  it('every job for code, the Action run included, and the browser tests and the eval on the oldest Node only on main', () => {
+    const run = ['unit', 'oldest', 'types', 'browser', 'eval', 'action'];
     const shards = [{ name: '1 of 2', files: 'a.ts b.ts' }, { name: '2 of 2', files: 'c.ts' }];
     expect(outputsOf(code, [['a.ts', 'b.ts'], ['c.ts']], false)).toEqual({ run, nodes: ['24'], shards });
     expect(outputsOf(code, [['a.ts', 'b.ts'], ['c.ts']], true)).toEqual({ run, nodes: ['24', '22.18.0'], shards });

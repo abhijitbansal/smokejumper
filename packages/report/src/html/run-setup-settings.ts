@@ -22,7 +22,7 @@ const GROUP_OF_KEY: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([
   ['specsDir', 'files'], ['cache.dir', 'files'], ['baseline.file', 'files'], ['runsDir', 'files'], ['logs.keep', 'files'],
   ['budget.maxMinutes', 'run'], ['concurrency', 'run'], ['app.version', 'run'], ['runIdHost', 'run'], ['impact.ignore', 'run'], ['impact.global', 'run'],
 ]);
-const GROUP_OF_SECTION: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([['checks', 'checks'], ['perf', 'speed'], ['lighthouse', 'speed'], ['model', 'model']]);
+const GROUP_OF_SECTION: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([['checks', 'checks'], ['perf', 'speed'], ['lighthouse', 'speed'], ['model', 'model'], ['ci', 'run']]);
 
 /** The group of a setting; a key this version does not know goes to "Other", so a report of another version loses none. */
 function groupOf(key: string): GroupId {
