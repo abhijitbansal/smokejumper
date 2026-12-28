@@ -380,7 +380,7 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   else if (input.captureJudgeInputs) await saveInput(st, reason);
 }
 
-/** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D6xx). */
+/** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D648). */
 async function runEachFlow(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;

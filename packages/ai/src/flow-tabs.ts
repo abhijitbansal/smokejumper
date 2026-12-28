@@ -1,5 +1,5 @@
 // The tabs a flow's clicks open (D436): a tab on the app's origin is where the flow goes on, one on another origin is
-// closed and the flow goes on where it was (D6xx). Both guards are routes of the browser context, so they hold for a new
+// closed and the flow goes on where it was (D645). Both guards are routes of the browser context, so they hold for a new
 // tab before its first request: nothing is asked of the other origin by a link or a script.
 import type { OriginGuard } from '@smokejumper/core';
 import type { Page, Request, Response } from 'playwright';

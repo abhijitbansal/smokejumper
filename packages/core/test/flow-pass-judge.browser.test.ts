@@ -53,7 +53,7 @@ describe('flow pass', () => {
         const judge: Judge = { async judge(page) { judged.push(new URL(page.url()).pathname); return []; } };
         const flows: FlowExecutor = {
           async run(page, input) {
-            await page.goto(`${site.url}/shop`); // as a real flow does: a later one is handed a blank tab (D6xx)
+            await page.goto(`${site.url}/shop`); // as a real flow does: a later one is handed a blank tab (D648)
             if (input.flow.id === 'pay') await page.evaluate(() => { document.cookie = 'signedout=1; path=/'; });
             return flowResult(input.flow.id, 'passed');
           },

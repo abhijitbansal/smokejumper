@@ -311,7 +311,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   const DIFFERENT = '; they lead to different places';
   const NOT_PLAIN = '; they are not all plain links, so one is not taken for the others';
   const ACTING = '; their address signs out, deletes or is named by crawl.excludeQuery, so none is taken on its own';
-  /** How an ambiguous click ends: with the line to write (D6xx). */
+  /** How an ambiguous click ends: with the line to write (D646). */
   const say = (step: string): string => `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${step} (nth 2)`;
 
   it.each<[string, string, string]>([

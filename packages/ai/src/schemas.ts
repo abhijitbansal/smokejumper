@@ -241,7 +241,7 @@ export const PlannerOutputSchema = z
   }) satisfies z.ZodType<{ purpose: string; flows: Flow[]; invariants: string[] }>;
 export type PlannerOutput = z.infer<typeof PlannerOutputSchema>;
 
-/** A model never says which of several elements is meant (D437): `nth` comes from the step alone (D6xx). */
+/** A model never says which of several elements is meant (D437): `nth` comes from the step alone (D646). */
 const withoutNth = (item: object): boolean => !('target' in item && typeof item.target === 'object' && item.target !== null && 'nth' in item.target);
 const NO_NTH = 'a target has no nth';
 

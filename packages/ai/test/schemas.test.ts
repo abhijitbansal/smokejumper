@@ -285,7 +285,7 @@ describe('model output schemas', () => {
     expect(ok(ResolverStepOutputSchema, { actions: [] })).toBe(false);
     expect(ok(ResolverStepOutputSchema, { actions: Array.from({ length: 9 }, () => click) })).toBe(false);
     expect(ok(ResolverStepOutputSchema, { actions: [{ ...click, force: true }] })).toBe(false);
-    // which of several is meant is the step's to say, never a model's (D6xx)
+    // which of several is meant is the step's to say, never a model's (D646)
     expect(ok(ResolverStepOutputSchema, { actions: [{ kind: 'click', target: { role: 'button', name: 'x', nth: 2 } }] })).toBe(false);
     expect(ok(ResolverStepOutputSchema, [click])).toBe(false);
   });

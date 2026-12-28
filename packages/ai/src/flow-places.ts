@@ -23,7 +23,7 @@ export const PLACES_NOTE: Readonly<Record<Places, string>> = {
 
 /**
  * Attributes by which a script or a library handles a click: by their beginning, and by their whole name. A plain
- * `onclick` is not among them: it is compared, so that links a client router handles the same way are one choice (D6xx).
+ * `onclick` is not among them: it is compared, so that links a client router handles the same way are one choice (D647).
  */
 const HANDLED = {
   // the two click attributes of Datastar take modifiers in their name (`data-on:click__once`)

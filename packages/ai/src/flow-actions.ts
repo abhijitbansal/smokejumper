@@ -482,10 +482,6 @@ function isText(alt: Action): boolean {
   return target !== undefined && 'text' in target;
 }
 
-/**
- * The first alternative that one element answers, by its whole name or by a part of it, or a click that several links to one
- * address answer; `several` when one answered on more. Links never settle what an earlier kind of control left open.
- */
 /** What an alternative's target is asked for: by its whole name, or as written. */
 function askedFor(alt: Action, named: Locator, whole: boolean): Locator | null {
   // a list found by the whole text of an option of it is named whole, though no name of its own is asked
@@ -502,6 +498,10 @@ function answeringNth(scope: ActionScope, alternatives: Action[], whole: boolean
   return nthAnswering(asked, nth, REASON_MS);
 }
 
+/**
+ * The first alternative that one element answers, by its whole name or by a part of it, or a click that several links to one
+ * address answer; `several` when one answered on more. Links never settle what an earlier kind of control left open.
+ */
 async function answering(scope: ActionScope, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
   const nth = nthOf(alternatives[0] === undefined ? undefined : targetOf(alternatives[0]));
   if (nth !== undefined) return answeringNth(scope, alternatives, whole, nth);

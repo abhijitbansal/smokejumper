@@ -1,6 +1,6 @@
 // The journeys of one spec run one after another in one browser context (D16). What one leaves in the browser, a cookie
 // choice or a filled cart, is gone before the next: it starts as a new context would, with the saved sign-in of the spec
-// and nothing else, so a server that keeps a cart under its session cookie sees a new visitor too (D6xx).
+// and nothing else, so a server that keeps a cart under its session cookie sees a new visitor too (D648).
 import type { Page } from 'playwright';
 import { bounded } from './page-pass-state';
 

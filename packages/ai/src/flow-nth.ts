@@ -1,4 +1,4 @@
-// Which of several elements of one name a step means: `(nth 2)` in a step is `nth` beside the name of its target (D6xx).
+// Which of several elements of one name a step means: `(nth 2)` in a step is `nth` beside the name of its target (D646).
 import type { Locator as PwLocator } from 'playwright';
 import type { Action, Locator } from './schemas';
 
