@@ -113,12 +113,14 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.7.0
 
+- **Score: 74.3 of 100, 72.5 for 0.6.0 in the same sitting:** no proven gain. We tuned on these sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **It finds more, and more that is small.** It named 72 of 100 known problems, 56 before. Of its AI suggestions 57 of 100 are useful, 68 before, and the first item is less often the right one.
+- **On five sites it had never seen,** 5 to 7 of 342 rows were false. Half of the AI suggestions were real, and most "Must fix" rows were real for one reviewer and trivial for the other.
 - **New: the report starts with causes.** Problems on most pages, or caused by your server, stand together with who can likely fix them. Beside the verdict you see how much was really checked.
 - **New: checks on your pull requests.** `smokejumper init --ci` writes the GitHub workflow for the new [Action](docs/action.md). A `ci` block in the config says what runs; AI is off by default.
-- **New: four more checks, all advice:** text such as `undefined` (`content`), missing titles (`page-basics`), dead links to other sites (`outside-links`), and what the `keyboard` cannot use.
+- **New: four more checks, all advice:** `content` (text such as `undefined`), `page-basics`, `outside-links` and `keyboard`. Switch off any check with `checks.<check>.enabled: false`.
 - **New: tell the AI review what matters to you,** in plain words (`review.instructions`). The report says if each wish holds. The review also gives ideas to make a page easier.
 - **New: dark mode and expected redirects.** `colorSchemes: [light, dark]` checks dark mode too, on two screens. `redirectsTo` in a spec says where a page should send a visitor.
-- **New: switch off any check** with `checks.<check>.enabled: false`. The report says which were off.
 - **Fixed: false failures** from a lost connection, from a link that answers "too many requests" and, mostly, from a page that turns automated visits away (405) or asks for data on a timer.
 - **Fixed: the AI summary** can no longer name a page that is not there. A failing problem it leaves out is listed beside it.
 - **Changed: a run asks more.** On a public app the linked addresses of other sites (100 at most) are asked, with no cookies, and the Tab key is pressed through each page, which takes a little longer.

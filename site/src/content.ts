@@ -427,26 +427,26 @@ export const slash = {
 
 /*
  * The score is the settled one of two independent reviewers, on nine public sites that need no sign-in. Five more
- * sites were judged for truth only. The sites are named as tested, never with a list of their faults: named examples
+ * sites were judged for truth only, and are told by kind. The nine are named as tested, never with a list of their faults: named examples
  * come only from the shops and demo apps that are made for testing.
  */
 export const tested = {
   id: 'tested',
   kicker: 'Tested on real sites',
-  title: { a: 'Judged on thirteen ', em: 'public', b: ' sites.' } satisfies Head,
+  title: { a: 'Judged on fourteen ', em: 'public', b: ' sites.' } satisfies Head,
   body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, what got worse, and the results as they came out.',
-  sameLabel: 'The same nine sites, 0.5.0 and then 0.6.0',
+  sameLabel: 'The same nine sites, 0.6.0 and then 0.7.0',
   same: [
-    { from: '65', to: '57', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got worse.' },
-    { from: '60', to: '67', body: 'of 100 suggestions of the AI review were useful. It makes fewer of them: about 415 now, 555 before. On sites it had never seen, 45 of 100 were real.' },
+    { from: '56', to: '72', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got better.' },
+    { from: '68', to: '57', body: 'of 100 suggestions of the AI review were useful. This got worse: it makes about 620 of them now, 415 before, and many are small. On sites it had never seen, half were real.' },
   ],
-  roundsLabel: 'The results of 0.6.0',
+  roundsLabel: 'The results of 0.7.0',
   rounds: [
     {
       version: 'Nine sites we improved it on',
-      score: '71',
+      score: '74',
       of: '100',
-      note: 'The overall score. In the same sitting 0.5.0 had 72, and a test over the sites shows no difference. When a repeated fault counts once, it is 64.6 and 64.3. It flatters the tool, because we fixed what we found on these sites.',
+      note: 'The overall score, 74.3 before rounding. In the same sitting 0.6.0 had 72.5, and a test over the sites shows no difference. When a repeated fault counts once, it is 67.6 and 65.7. It flatters the tool, because we fixed what we found on these sites.',
       sites: [
         'react.dev',
         'fluent2.microsoft.design',
@@ -460,18 +460,18 @@ export const tested = {
       ],
     },
     {
-      version: 'Four sites it had never seen',
-      score: '11',
-      of: '18',
-      note: '“Must fix” rows that were real; the second reviewer said 12. They are 7 or 8 different faults, one of them listed five times. 2 rows were true but trivial and 4 were false: hidden logo text called clipped, and a rate limit called a broken link.',
-      sites: ['a site with a published fault list', 'a public service', 'the documentation of a framework', 'a practice shop'],
+      version: 'Five sites it had never seen',
+      score: '5',
+      of: '342',
+      note: 'rows that were false; the second reviewer said 7. No “Must fix” row was among them, but of those 16 rows one reviewer called only 2 real and the other 11: nine are one fault, icons asked for more than once. The rest were true but trivial.',
+      sites: ['a page with a published fault list', 'a large company', 'a public service', 'the documentation of a framework', 'a demo shop'],
     },
   ],
   foundLabel: 'What it found',
   found: [
     { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb.' },
     { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
-    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named more than half of them.' },
+    { title: 'What a person would see', body: 'From screenshots alone, two earlier reviewers had listed 144 and 161 problems on the nine sites. The reports named about seven in ten of them.' },
   ],
   howLabel: 'How we judged',
   how: [
@@ -480,7 +480,7 @@ export const tested = {
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, at most 12 crawled pages each, and one of the new sites has a single page. The two versions were crawled on different days. The reviewers were Claude models, not people, and gave 74 and 69. We picked the sites. Setting up the AI review earned 0 of its 10 points and met more obstacles than before. The new summary on top of the report said things the report does not bear out on six or seven of the nine sites, and left out a failing problem on three. A fifth new site turned the browser away on its first page and has no score; the tool wrongly reported that as a broken page. One of the four asked for fewer requests, so only its crawl was judged. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each. The two versions were crawled on different days. The reviewers were Claude models, not people, and gave 74.8 and 73.8. We picked the sites. Setting up the AI review earned 0 of its 10 points, as before. The reports are longer than before, and the first item is less often the right one to fix first. The summary on top of the report said things the report does not bear out on two of the nine sites for one reviewer and on six for the other. At the demo shop the shop itself never loaded, so only the bar around it was judged. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */

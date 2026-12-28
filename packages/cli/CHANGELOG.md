@@ -4,6 +4,9 @@
 
 ### Minor Changes
 
+- Scored on the same nine public sites as 0.6.0, in one blind sitting of two reviewers: 74.3 of 100, and 72.5 for 0.6.0; 67.6 and 65.7 when a repeated fault counts once. A test over the sites shows no difference (p = 0.15). These are the sites the tool was tuned on, so the score flatters it. The target of 80 is not reached.
+- It names more of the problems that reviewers had listed beforehand: 72 of 100, 56 before. The AI review also makes more suggestions, about 620 where it made 415, and fewer of them are useful: 57 of 100, 68 before. The first item of a report is less often the right one. Setting up the AI review still earns 0 of 10 points.
+- On five sites it had never seen, 5 and 7 of 342 rows were false. Of 16 rows that fail a run one reviewer called 2 real and the other 11: nine are one fault, icons asked for more than once. Of the findings of the AI review half were real, and most of the rest were true but trivial. Of 30 journeys 25 passed; four were skipped and one failed, none for a clear fault of the site.
 - Fixed: a page that asks for the same data on a timer while it is busy is no longer reported as sending duplicate requests (rare cases remain on a page that is busy most of the time).
 - New: the report, the pull request comment and the npm page link the guide and the source.
 - New: the report starts with causes. Problems on most pages, or caused by your server, are grouped as "Site-wide and platform" with the likely owner and the pages.
