@@ -52,7 +52,8 @@ export const isMustFix = (findings: readonly Finding[]): boolean => findings.som
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
-function ruleOf(finding: Finding): string {
+/** What a finding is about, in the words of its check. */
+export function ruleOf(finding: Finding): string {
   const { ruleId, rule, kind } = finding.details ?? {};
   return text(ruleId) ?? text(rule) ?? text(kind) ?? [...finding.message].slice(0, 40).join('');
 }

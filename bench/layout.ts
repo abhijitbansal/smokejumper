@@ -19,7 +19,7 @@ import { STEPS } from './steps.ts';
 export interface FoundRun extends Run {
   folder: string;
 }
-interface SiteRuns {
+export interface SiteRuns {
   id: string;
   /** the reviewed crawl and the reviewed journeys of every variant */
   reviewed: FoundRun[];
@@ -48,7 +48,7 @@ function crawlsOf(scoring: Scoring, site: string, role: Role): CrawlRun[] {
   return runs.map((folder) => ({ variant: role, folder, report: reportOf(folder) }));
 }
 
-const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
+export const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
   id,
   crawls: ROLES.flatMap((role) => crawlsOf(scoring, id, role)),
   reviewed: variantsOf(scoring, id).flatMap((variant) => KINDS.map((kind) => reviewedRun(scoring, id, variant, kind))),
@@ -119,7 +119,7 @@ interface Sitting {
   key: Key;
 }
 
-function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
+export function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
   const builds = ROLES.map((role) => scoring.builds[role]!);
   // a note may quote the call of `bench.ts tool <folder> <site> <build>`
   const calls = variantsOf(scoring, runs.id).flatMap((variant) => [`${runs.id} ${variant}`, ...(variant.endsWith('2') ? [variant] : [])]);

@@ -78,7 +78,7 @@ export function nextLedger(data: Pick<ScoringData, 'sites' | 'reviewers' | 'key'
 const goneId = (site: string, list: List, item: string): string => `${site} ${list} ${item}`;
 
 /** Everything one reviewer's labels say, for any set of sites. */
-class Judged {
+export class Judged {
   readonly controls: [number, number];
   private readonly data: ScoringData;
   private readonly who: Reviewer;
@@ -109,24 +109,32 @@ class Judged {
   }
 
   one(role: Role, sites: readonly string[], once: boolean): ReturnType<typeof partOne> {
-    const crawls = [0, 1].map((n): Crawl => {
-      const rows = (must: boolean): Row[] =>
-        sites.flatMap((site) => [...this.data.crawls[role][site]![n]!.counted].filter(([, gates]) => gates === must).map(([key]) => ({ site, ...this.labels.get(`${site} ${key}`)! })));
-      return { mustFix: rows(true), advice: rows(false) };
-    });
-    return partOne(crawls, once);
+    return partOne([0, 1].map((n): Crawl => ({ mustFix: this.counted(role, sites, n, true), advice: this.counted(role, sites, n, false) })), once);
+  }
+
+  /** The labelled problems of crawl `n`: those that fail the run, or the drawn advice. */
+  counted(role: Role, sites: readonly string[], n: number, must: boolean): Array<Row & { groupKey: string }> {
+    return sites.flatMap((site) => [...this.data.crawls[role][site]![n]!.counted].filter(([, gates]) => gates === must).map(([groupKey]) => ({ site, ...this.labels.get(`${site} ${groupKey}`)!, groupKey })));
   }
 
   two(variant: Variant, sites: readonly string[], withGone = false): ReturnType<typeof found> {
+    return found(this.listed(variant, sites, withGone));
+  }
+
+  listed(variant: Variant, sites: readonly string[], withGone = false): Listed[] {
     const items = sites.flatMap((site) => this.site(site).blind.map((b): Listed => ({ site, list: b.list, item: b.item, severity: b.severity, hit: b.ids.some((id) => this.reports(site, id, variant)) })));
-    return found(withGone ? items : items.filter((i) => !this.gone.has(goneId(i.site, i.list, i.item))));
+    return withGone ? items : items.filter((i) => !this.gone.has(goneId(i.site, i.list, i.item)));
   }
 
   three(variant: Variant, sites: readonly string[], once: boolean): ReturnType<typeof value> & { labels: Record<'ai' | 'anomalies', Record<Label, number>> } {
-    const rows = (prefix: string): Row[] => sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => ({ site, ...l })));
-    const [ai, anomalies] = [rows('R'), rows('N')];
+    const [ai, anomalies] = [this.pooled('R', variant, sites), this.pooled('N', variant, sites)];
     const count = (of: Row[]): Record<Label, number> => ({ real: 0, trivial: 0, false: 0, unverified: 0, ...Object.fromEntries((['real', 'trivial', 'false', 'unverified'] as const).map((label) => [label, of.filter((r) => r.label === label).length])) });
     return { ...value(ai, anomalies, once), labels: { ai: count(ai), anomalies: count(anomalies) } };
+  }
+
+  /** The labelled findings of the AI review (`R`) or the anomalies (`N`) of a build. */
+  pooled(prefix: 'R' | 'N', variant: Variant, sites: readonly string[]): Array<Row & { id: string }> {
+    return sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => ({ site, ...l })));
   }
 
   four(role: Role, sites: readonly string[], shown = false): ReturnType<typeof clarity> | undefined {
@@ -147,9 +155,9 @@ class Judged {
     return labels.length === 0 ? undefined : [labels.filter((idea) => idea.label === 'real').length, labels.length];
   }
 
-  /** Parts 1 to 5 by the rubric for one site alone: what the comparison of two builds rests on. */
-  siteParts(role: Role, site: string): number[] {
-    return [this.one(role, [site], false).points, this.two(role, [site]).points, this.three(role, [site], false).points, this.four(role, [site])!.points, this.five(role, [site]).points];
+  /** Parts 1 to 5 by the rubric for some sites; for one site alone it is what the comparison of two builds rests on. */
+  siteParts(role: Role, ...sites: string[]): number[] {
+    return [this.one(role, sites, false).points, this.two(role, sites).points, this.three(role, sites, false).points, this.four(role, sites)!.points, this.five(role, sites).points];
   }
 
   setup(): SetupScore {

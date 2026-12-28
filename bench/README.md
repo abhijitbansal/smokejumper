@@ -52,6 +52,18 @@ They need Node 24 and no install. `node bench/bench.ts` lists the commands. Exit
 
 The unseen sites have a folder and a `scoring.json` of their own, without `builds.before`, `repeats`, `lists` and `ledger`, and with empty `routes`. Steps 2 to 6 are the same, without `load` and without `freeze P before`. Then `unseen-layout`, two reviewers, `seal`, `unseen-score`. When a link answered 429 in the crawl, `pack` stops: write `"crawlOnly": true` beside the site. It gets no further request, its agent does stage 1 without PACK and drafts nothing, and its crawl is judged alone.
 
+## The loop between two releases
+
+It says what a build that no sitting has judged would get for parts 1 to 5, from the labels of the last sealed scoring, and where every lost point goes (D639). It is no score and nothing of it is published.
+
+1. **A folder** `P/loops/<name>/` with a `scoring.json`: the sites, `builds.before` (the new build of the last scoring), `builds.after` (the build to look at), `hide`, and `judged`: the folder of that sealed scoring. No repeats.
+2. **The runs of the new build**, two crawls and the reviewed journeys a site, as in a scoring. A change of the report or of the AI review needs no crawl: copy the frozen runs and attach the answers again.
+3. `node bench/bench.ts loop P/loops/<name>`. It ends with 1 and gives no total while a finding has no label; those are in `ask/<site>/`, with old findings mixed in unmarked.
+4. **A fresh reader** a site, with `briefs/loop-reader.md`, writes `answers/<site>.json`. `node bench/bench.ts learn P/loops/<name> <site>` takes it in once and says how often the reader agrees with the sealed labels, and whether they are kinder or stricter. A reader who is far off is not used: the labels are then taken out of `learned/` by hand, and a new reader asked.
+5. **Part 4** cannot be looked up. Two fresh readers judge the old and the new report of the same findings side by side, without names; their answers on the new one go into `clarity.json` (`{site: {A: [5 numbers], B: [5 numbers]}}`). Until then the old answers stand in, and the print says so.
+
+A label counts for good: the same words on the same site always get it.
+
 ## Part 6 of rubric 2
 
 Ten steps, one point each, times the share of the site agents of a build, repeats included, that did the step without trouble (`PROTOCOL.md`, D554). Both reviewers speak against a step alike, so there is one figure a build and not one a reviewer. Without trouble means both:
@@ -126,6 +138,8 @@ For the unseen sites there is only `BRIEF.md`.
 | `layout.ts`, `pool.ts`, `hide.ts` | what the reviewers get |
 | `shown.ts` | part 4 again, with the summary of the report shown |
 | `labels.ts`, `material.ts` | checks of the files of a reviewer, and reading a sealed sitting |
+| `loop.ts`, `loop-lost.ts`, `loop-ask.ts`, `loop-print.ts` | the loop: its figures, every lost point, what a reader is asked, the print |
+| `verdicts.ts` | the labels of the last scoring by the words of a finding |
 | `steps.ts` | part 6 of rubric 2: which line of a log is which step |
 | `report.ts`, `score.ts`, `figures.ts`, `numbers.ts`, `print.ts` | the figures |
 | `unseen.ts` | the unseen sites |

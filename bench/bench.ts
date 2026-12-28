@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 import { REVIEWERS, readScoring, refuseGit, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
 import { figuresOf, nextLedger } from './figures.ts';
 import { layOut } from './layout.ts';
+import { learn, loopOf } from './loop.ts';
+import { printedLoop } from './loop-print.ts';
 import { checkAll, readSitting, SEALS, sealPart, SHOWN_SEALS } from './material.ts';
 import { fixed } from './numbers.ts';
 import { printed } from './print.ts';
@@ -223,8 +225,32 @@ const LATER: Record<string, Command> = {
   },
 };
 
-const COMMANDS: Record<string, Command> = { ...RUNNING, ...JUDGING, ...LATER };
-const MOST_ARGS: Record<string, number> = { check: 1, seal: 1, show: 0, score: 0, layout: 0, ledger: 1, 'unseen-layout': 0, 'unseen-score': 0, accept: 2, freeze: 1 };
+const LOOP: Record<string, Command> = {
+  loop: {
+    args: '',
+    help: 'between releases: parts 1 to 5 of a new build from the labels of the last scoring, and where each point goes',
+    run: (scoring) => {
+      const figures = loopOf(scoring, { write: true });
+      writeFileSync(join(scoring.folder, 'loop.json'), `${JSON.stringify({ ...figures, asked: figures.asked.map(({ site, key, variant }) => ({ site, key, variant })) }, null, 1)}\n`);
+      say(printedLoop(figures));
+      return figures.asked.length === 0 ? 0 : 1;
+    },
+  },
+  learn: {
+    args: '<site>',
+    help: 'take in what a reader said of the findings in ask/<site>/, from answers/<site>.json',
+    run: (scoring, [named]) => {
+      const site = oneOf(named, sitesOf(scoring, []), 'site');
+      const { taken, controls } = learn(scoring, site);
+      say(`${site}: ${taken} labels taken in`);
+      for (const who of REVIEWERS) say(`with reviewer ${who} the reader agrees on ${controls[who].same} of ${controls[who].of} old findings, and calls ${Math.abs(controls[who].lean)} ${controls[who].lean < 0 ? 'fewer' : 'more'} of them real`);
+      return 0;
+    },
+  },
+};
+
+const COMMANDS: Record<string, Command> = { ...RUNNING, ...JUDGING, ...LATER, ...LOOP };
+const MOST_ARGS: Record<string, number> = { check: 1, seal: 1, show: 0, score: 0, layout: 0, ledger: 1, 'unseen-layout': 0, 'unseen-score': 0, accept: 2, freeze: 1, loop: 0, learn: 1 };
 
 const usage = (): string =>
   ['usage: node bench/bench.ts <command> <folder> [arguments]', 'The folder is the private folder of one scoring; it holds scoring.json. The steps are in bench/README.md.', '', ...Object.entries(COMMANDS).map(([name, c]) => `  ${`${name} <folder> ${c.args}`.trimEnd().padEnd(46)} ${c.help}`)].join('\n');
