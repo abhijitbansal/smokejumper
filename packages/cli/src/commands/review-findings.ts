@@ -31,7 +31,7 @@ type Finding = Report['findings'][number];
 const MAX_MESSAGE_CHARACTERS = 300;
 /** The details keys that name the rule of a finding, in the order they are tried. */
 const RULE_KEYS = ['ruleId', 'rule', 'kind'] as const;
-const RANK: Record<string, number> = { high: 0, medium: 1, low: 2, info: 3 };
+const RANK: Readonly<Record<Finding['severity'], number>> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
 /** A message of a code check, cut at `MAX_MESSAGE_CHARACTERS` characters (whole characters: an emoji is never split) with `…`. */
 function capMessage(message: string): string {
@@ -103,7 +103,7 @@ function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
   const full = unmeasured;
   const alike = second !== undefined && capMessage(shortened(full(first))) === capMessage(shortened(full(second)));
   const shown = (message: string): string => capMessage(alike ? message : shortened(message));
-  const worst = group.reduce((a, b) => ((RANK[b.severity] ?? RANK.info!) < (RANK[a.severity] ?? RANK.info!) ? b : a));
+  const worst = group.reduce((a, b) => (RANK[b.severity] < RANK[a.severity] ? b : a));
   const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: shown(first) };
   if (group.length === 1) return line;
   if (rule !== '') line.rule = capMessage(rule);

@@ -10,7 +10,7 @@ import { runReportZip } from '../src/commands/report-zip';
 import { fakeIo } from './fake-io';
 import { heldFiles } from './share-copy-helpers';
 import { tempProject } from './helpers';
-import { cli, COPY, filesIn, inRun, namesIn, project, REPORT_JSON, RUN_ID } from './report-zip-helpers';
+import { cli, COPY, filesIn, inRun, namesIn, project, put, REPORT_JSON, RUN_ID } from './report-zip-helpers';
 
 const SECRET = 'PLANTEDSECRET1';
 const LEAK = `/cb?access_token=${SECRET}`;
@@ -52,6 +52,16 @@ describe('report --zip, a run folder that is input', () => {
       expect(text, rel).not.toContain(SECRET);
     }
     expect(files.filter((f) => f.data.toString('latin1').includes(SECRET)).map((f) => f.name)).toEqual([]);
+  });
+
+  it('names the files of the run without the folder of this machine, in the pack and in a picture job', async () => {
+    const { cwd, dir, zip } = await project({});
+    await put(dir, 'review/visual-1.md', `- screen: ${dir}/screenshots/home@375.png\n`);
+    await put(dir, 'review/pack.json', `${JSON.stringify({ runDir: dir }, null, 2)}\n`);
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const text = async (rel: string) => (await filesIn(zip)).find((file) => file.name === inRun(rel))?.data.toString('utf8');
+    expect(await text('review/visual-1.md')).toBe('- screen: ./screenshots/home@375.png\n');
+    expect(await text('review/pack.json')).toBe(`${JSON.stringify({ runDir: '.' }, null, 2)}\n`);
   });
 
   it('draws report.html and the copy again from the redacted report.json, never taking the pages that the folder holds', async () => {

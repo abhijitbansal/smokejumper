@@ -37,6 +37,12 @@ describe('pack.md writes a code finding of several routes once', () => {
     expect(md).toContain('- [critical] a11y: `Low contrast at p.lead (3.9:1, needs 4.5:1)`; on `/a`, `/b`');
   });
 
+  it('names the worst severity of a group on one route, critical above high', () => {
+    const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead'), on('/a', 'Low contrast at p.note', { severity: 'critical' })]));
+    expect(section(md, '/a')).toContain('[critical] a11y');
+    expect(section(md, '/a')).not.toContain('[high]');
+  });
+
   it('keeps findings that differ on their own routes (control)', () => {
     const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead'), on('/b', 'Low contrast at p.note'), on('/c', 'Low contrast at p.lead', { source: 'perf' })]));
     expect(md).not.toContain('Reported by the code checks on');
