@@ -1,0 +1,8 @@
+{
+  "name": "smokejumper-action-test-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
