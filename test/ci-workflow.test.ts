@@ -14,7 +14,7 @@ interface CiJob {
   outputs?: Record<string, string>;
   'continue-on-error'?: unknown;
   'timeout-minutes'?: number;
-  steps: Array<{ run?: string; if?: string; 'continue-on-error'?: unknown; env?: Record<string, string> }>;
+  steps: Array<{ uses?: string; run?: string; if?: string; 'continue-on-error'?: unknown; env?: Record<string, string> }>;
 }
 const ci = parse(text) as { on: Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, CiJob> };
 
