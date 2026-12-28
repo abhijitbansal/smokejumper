@@ -19,6 +19,11 @@ const REFUSED_FRAME = /^Refused to display '(https?:\/\/[^/']+\/?)' in a frame b
 // Chromium's words, as an error, for a frame that a report-only policy names; what else such a policy names is logged as
 // information. The browser went on, so nothing is broken (D530)
 const REPORT_ONLY = /^Framing '[^']*' violates the following report-only Content Security Policy directive: "/;
+// Chromium's words when it refuses the storage an embedded widget asks for: an automated browser, with no visitor who
+// presses or allows anything, is refused where a visitor may not be
+const STORAGE_REFUSED = /^requestStorageAccess(?:For)?: (?:Permission denied|Must be handling a user gesture to use)\.$/;
+// and when a permissions policy refuses a camera, a payment sheet or the like
+const POLICY_REFUSED = /^(?:\[Violation\] )?(?:Potential )?Permissions policy violation: /;
 const PAGE_CONTENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
 /** A document that answered one of these refused this browser. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
@@ -211,6 +216,17 @@ class ConsoleSession implements CheckSession {
   }
 
   /**
+   * A permission the browser refused to an embedded third party. Its own message has no argument, where a `console.error`
+   * of a script has what it was given, so the same words written by the app stay. A refusal by policy counts only at an
+   * address of another site: at one of your own it says that the app refuses what it asks for itself.
+   */
+  private isRefusedPermission(message: ConsoleMessage, text: string, url: string): boolean {
+    const at = webAddress(url);
+    const refused = STORAGE_REFUSED.test(text) || (POLICY_REFUSED.test(text) && at !== undefined && !this.isSameSite(at.origin));
+    return refused && message.args().length === 0;
+  }
+
+  /**
    * Records a `console.error`, unless a frame of another site wrote it: the owner cannot change what that logs. Only a
    * message that stands at an address of another site is asked about, at once, while its document is there.
    */
@@ -388,7 +404,7 @@ class ConsoleSession implements CheckSession {
       if (msg.type() !== 'error') return;
       const text = msg.text();
       const location = msg.location();
-      if (isIgnoredConsoleError(text, location.url)) return;
+      if (isIgnoredConsoleError(text, location.url) || this.isRefusedPermission(msg, text, location.url)) return;
       this.consoleError(msg, text, location);
     });
     page.on('pageerror', (error) => {

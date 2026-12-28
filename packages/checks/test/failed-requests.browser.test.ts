@@ -17,6 +17,14 @@ describe('failed-requests check', () => {
         '/api/boom': respond.json(500, { error: 'boom' }),
         '/api/ok': respond.json(200, { ok: true }),
         '/api/orders': respond.json(401, { error: 'unauthorized' }),
+        '/api/me': respond.json(401, { error: 'unauthorized' }),
+        '/api/auth/session': respond.json(401, { error: 'unauthorized' }),
+        '/failed-requests/clean-signed-out.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Field notes</h1><p>Sign in to see the notes of your crew.</p><script>fetch('/api/me');fetch('/api/auth/session');</script></main></body></html>`,
+        ),
+        '/failed-requests/trigger-signed-out-blank.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main></main><script>fetch('/api/me');</script></body></html>`,
+        ),
         '/api/slow': respond.delay(3000, respond.json(200, {})),
         '/ok.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', 'image/svg+xml'),
         '/favicon.ico': respond.status(404),
@@ -239,6 +247,14 @@ describe('failed-requests check', () => {
       checksConfig: { 'failed-requests': { allow: [{ pattern: 'GET /api/boom 401' }] } },
     });
     expect(wrongStatus.findings[0]).toMatchObject({ gating: true });
+  });
+
+  it('says nothing of a 401 that tells a visitor of a page with content that nobody is signed in', async () => {
+    expect((await run('clean-signed-out.html')).findings).toEqual([]);
+  });
+
+  it('reports the same 401 on a page that shows nothing', async () => {
+    expect((await run('trigger-signed-out-blank.html')).findings.map((f) => [f.target, f.gating])).toEqual([['GET /api/me 401', false]]);
   });
 
   it('gates the same 401 when the pass has a saved sign-in (D455)', async () => {

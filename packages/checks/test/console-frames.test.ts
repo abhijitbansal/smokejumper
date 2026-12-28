@@ -10,7 +10,7 @@ import { consoleCheck } from '../src/console';
 const APP = 'http://app.test';
 const EMBED = 'https://embed.example';
 const FRAME = `${EMBED}/widget`;
-const ERROR = 'requestStorageAccess: Permission denied.';
+const ERROR = 'widget slot failed: no fill';
 const REFUSAL = `Refused to display '${EMBED}/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`;
 const FRAMED = `(not gating: written by an embedded frame of ${EMBED}, another site, not by this page)`;
 
@@ -506,5 +506,29 @@ describe('an uncaught exception', () => {
     const all = [finding!, ...(finding!.alsoSeen ?? [])];
     expect(all).toHaveLength(MAX_FOLDED_TEXTS);
     expect(all.filter((f) => f.gating).map((f) => [f.severity, f.message])).toEqual([['high', `Uncaught exception: boom ${MAX_FOLDED_TEXTS}`]]);
+  });
+});
+
+describe('what the browser prints when it refuses a permission', () => {
+  const STORAGE = 'requestStorageAccess: Permission denied.';
+  const CAMERA = 'Permissions policy violation: camera is not allowed in this document.';
+
+  it.each([
+    ['the storage access of a frame', STORAGE, FRAME],
+    ['the storage access, at an address of the page', STORAGE, `${APP}/`],
+    ['the storage access, asked for another site', 'requestStorageAccessFor: Permission denied.', `${APP}/`],
+    ['a storage access with no gesture', 'requestStorageAccess: Must be handling a user gesture to use.', FRAME],
+    ['a permission of another site', CAMERA, FRAME],
+    ['a permission of another site, as a violation', `[Violation] ${CAMERA}`, FRAME],
+  ])('is no finding for %s', async (_name, text, location) => {
+    expect(await evaluate((p) => p.log(text, location))).toEqual([]);
+  });
+
+  it.each([
+    ['a permission of the page itself', CAMERA, `${APP}/app.js`],
+    ['a longer text of an app', `${STORAGE} Sign-in is not possible`, `${APP}/app.js`],
+    ['another failure of the same call', 'requestStorageAccess: The document is sandboxed.', `${APP}/app.js`],
+  ])('is still reported for %s', async (_name, text, location) => {
+    expect(gating(await evaluate((p) => p.log(text, location)))).toEqual([[true]]);
   });
 });
