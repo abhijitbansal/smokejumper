@@ -193,6 +193,21 @@ describe('init --ci', () => {
     expect(/base-url: \S+ +# CHECK/.test(w.text)).toBe(check);
   });
 
+  // GitHub evaluates an expression in an input: a config of the project must not be able to put one into the file
+  it('writes no expression that stands in the baseURL of the config', async () => {
+    const dir = await repo({
+      'package.json': manifest({ scripts: { start: 'node server.js' } }),
+      'package-lock.json': '{}',
+      // `$$` is how a config writes a literal `$`
+      'smokejumper.config.yaml': 'baseURL: "http://localhost:3000/shop#$$' + '{{ secrets.OTHER }}"\n',
+    });
+    const r = await init(dir);
+    const w = await workflow(dir);
+
+    expect([r.stderr, w.action['base-url']]).toEqual(['', 'http://localhost:3000/shop']);
+    expect(w.text).not.toContain('secrets.OTHER');
+  });
+
   it('asks for the start command when there is no start or preview script, and never takes the dev script', async () => {
     const dir = await repo({ 'package.json': manifest({ scripts: { build: 'vite build', dev: 'vite' } }), 'package-lock.json': '{}' });
     const r = await init(dir);

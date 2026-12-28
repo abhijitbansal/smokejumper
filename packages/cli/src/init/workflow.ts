@@ -111,8 +111,9 @@ function baseAddress(baseURL: string | null, script: string | null): { url: stri
   const found = script === null ? null : portOf(script);
   const path = config === null || config.pathname === '/' ? '' : config.pathname;
   if (found !== null) return { url: `http://localhost:${found.port}${path}`, marker: found.why === '' ? null : 'check', why: found.why };
+  // origin and path only: a path is percent-encoded, a fragment is not, and `${{ }}` in the file would be evaluated by GitHub
   if (config !== null) {
-    return { url: path === '' ? config.origin : config.href, marker: 'check', why: 'taken from baseURL in smokejumper.config.yaml: is it where your start command serves?' };
+    return { url: `${config.origin}${path}`, marker: 'check', why: 'taken from baseURL in smokejumper.config.yaml: is it where your start command serves?' };
   }
   return { url: 'http://localhost:3000', marker: 'fill in', why: 'the address your app answers on once it has started' };
 }
