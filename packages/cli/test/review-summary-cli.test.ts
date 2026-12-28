@@ -98,6 +98,27 @@ describe('review --ingest with a summary', () => {
   });
 });
 
+describe('a problem that fails the run and that no bullet names (D591)', () => {
+  const OTHER = code('bbbbbbbbbbb1', { gating: true, route: '/about' });
+  const NAMED = /^Also fails the run, not in this summary: .+ \(bbbbbbbbbbb1\)$/m;
+
+  it('is named under the printed summary, with its id, and by --check', async () => {
+    const r = await run([...FINDINGS, OTHER]);
+    const file = await r.answer({ summary: SUMMARY });
+    expect((await r.cli('--ingest', file, '--check')).stdout).toMatch(NAMED);
+    const { exit, stderr } = await r.cli('--ingest', file);
+    expect(exit).toBe(0);
+    expect(stderr.split('\n').slice(-3)).toEqual(['- Then mend a typo. (1 AI suggestion)', expect.stringMatching(NAMED), '']);
+  });
+
+  it('is not named when a bullet names it (control)', async () => {
+    const r = await run([...FINDINGS, OTHER]);
+    const file = await r.answer({ summary: [{ text: 'Fix both forms first.', findings: [MUST.id, OTHER.id] }, ...SUMMARY.slice(1)] });
+    expect((await r.cli('--ingest', file, '--check')).stdout).not.toContain('not in this summary');
+    expect((await r.cli('--ingest', file)).stderr).not.toContain('not in this summary');
+  });
+});
+
 describe('review --ingest --check', () => {
   it('lists the problems of the code checks under the names a summary takes, the worst first, and says that a summary is missing', async () => {
     const r = await run();

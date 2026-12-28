@@ -8,6 +8,7 @@ import { groupFindings, levelOf, type FindingGroup } from '@smokejumper/report';
 import type { applyDecisions } from './review-decide';
 import type { Dropped } from './review-repeats';
 import { numberProblems, type NamedFacts } from './review-summary-numbers';
+import { pageProblems } from './review-summary-pages';
 import { isVisualAnswerName } from './review-visual';
 
 interface AnswerFile {
@@ -148,7 +149,7 @@ export function settleSummary(files: readonly AnswerFile[], merging: Merging): {
     // the counts of a bullet with a wrong name would be wrong for that reason alone
     if (unknown.length === 0) {
       const facts = factsOf(named, review.map((at) => merging.findings[at] as ReviewFinding), { cards, reviewed: merging.findings.length, pages: unique(merging.routes).length });
-      for (const problem of numberProblems(text, facts)) say(`[${i}].text: ${problem}`);
+      for (const problem of [...pageProblems(text, merging.routes, facts.texts), ...numberProblems(text, facts)]) say(`[${i}].text: ${problem}`);
       if (must !== undefined && ofLevel(named, 'must').length === 0) say(`[0]: this run has a Must fix problem, and the first bullet names none; start with one, such as ${liveMembers(must)[0]?.id}`);
     }
     return { text, findings: code, review };

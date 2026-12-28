@@ -1,6 +1,6 @@
 /** What an ingest says of the findings it was given, and what `review --ingest --check` prints of them (D532). */
 import { MAX_SUMMARY_BULLETS, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
-import { levelOf, SUMMARY_TITLE, summaryLines, type FindingGroup } from '@smokejumper/report';
+import { levelOf, SUMMARY_TITLE, summaryLines, unsaidLine, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
@@ -96,10 +96,18 @@ function summaryNote({ summary }: Merged, problems: number): string[] {
   return [`no summary yet: when the findings are settled, add "summary" to answer.json, ${least} to ${MAX_SUMMARY_BULLETS} bullets that name findings of these lists`];
 }
 
+/** The failing problems no bullet of the summary names, as the ingest will say them. */
+function unsaidNote({ summary, answer }: Merged, codeFindings: Report['findings']): string[] {
+  const unsaid = unsaidLine({ findings: codeFindings, review: { summary, findings: answer.findings } });
+  return unsaid === undefined ? [] : [plainLine(unsaid)];
+}
+
 /** The summary as the terminal shows it once it is attached (D541); nothing without one. */
 export function attachedSummary(report: Report | undefined): string[] {
   const lines = report === undefined ? [] : summaryLines(report);
-  return lines.length === 0 ? [] : [`${SUMMARY_TITLE}:`, ...lines.map((line) => `- ${plainLine(line)}`)];
+  if (report === undefined || lines.length === 0) return [];
+  const unsaid = unsaidLine(report);
+  return [`${SUMMARY_TITLE}:`, ...lines.map((line) => `- ${plainLine(line)}`), ...(unsaid === undefined ? [] : [plainLine(unsaid)])];
 }
 
 /**
@@ -117,7 +125,7 @@ export function checkLines(files: ReadonlyArray<{ file: string; findings: readon
     ...(likely.length === 0 ? [] : [...likely, '']),
     ...codeLines(cards),
     ...files.map(({ file, findings }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}`),
-    ...(codeFindings === undefined ? [] : summaryNote(merged, cards.length + total)),
+    ...(codeFindings === undefined ? [] : [...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];
   return lines.map(plainLine);
