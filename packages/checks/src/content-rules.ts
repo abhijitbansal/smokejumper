@@ -101,7 +101,9 @@ function translationKey(run: string): TextFault | null {
   const count = (known: readonly string[]): number => words.filter((word) => known.includes(word)).length;
   // an event (`checkout.session.completed`), a permission and a host hold one of the wider words too, so those count in
   // twos; a function (`my_error_handler`) holds a word of a screen, and a key ends with one
-  const isKey = dotted ? count(SCREEN_WORDS) > 0 || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
+  // in a dotted key a part ends with that word: `errorHandler` is a setting of a program, `heroTitle` a text
+  const endsOnScreen = run.split('.').some((part) => SCREEN_WORDS.includes(part.split(/_|(?<=[a-z0-9])(?=[A-Z])/).at(-1)!.toLowerCase()));
+  const isKey = dotted ? endsOnScreen || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
   return isKey ? { rule: 'translation-key', token: run } : null;
 }
 

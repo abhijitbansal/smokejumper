@@ -150,6 +150,9 @@ describe('translation-key', () => {
     'login.acme.nl',
     'auth.acme.cloud',
     'my_error_handler',
+    // a setting of a program: the word of a screen is a part of a longer name
+    'app.config.errorHandler',
+    'app.config.throwUnhandledErrorInProduction',
     'page_title_tag',
     'NODE_ENV',
     'process.env.NODE_ENV',

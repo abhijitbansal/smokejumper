@@ -225,7 +225,7 @@ function selectorShape(selector: string): string | null {
 }
 
 /**
- * The target part of an a11y finding's groupKey: what one fix repairs, not which element shows it (D433). A contrast fault
+ * The target part of the groupKey of an a11y or a keyboard finding: what one fix repairs, not which element shows it (D433, D630). A contrast fault
  * is its colour pair; any other is the shape of its selector, and the whole target where the shape would tell nothing. It
  * never feeds a fingerprint.
  */
