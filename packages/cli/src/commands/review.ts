@@ -86,7 +86,7 @@ async function readAnswerFile(answerFile: string, io: Io): Promise<Loaded<unknow
   try {
     return { value: JSON.parse(text) };
   } catch (e) {
-    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}; write one JSON object (a quote inside a text is \\")`);
   }
 }
 

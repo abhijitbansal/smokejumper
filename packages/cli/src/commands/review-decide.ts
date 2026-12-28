@@ -223,7 +223,7 @@ function followed(of: Repeat['of'], named: Named, find: ReturnType<typeof lookUp
     }
   }
   if (typeof ref !== 'string') return null;
-  return codeIds.get(ref) ?? 'is no finding of the code checks in this run';
+  return codeIds.get(ref) ?? 'is no finding of the code checks in this run; without this entry, `--check` prints their ids';
 }
 
 /**

@@ -166,7 +166,7 @@ describe('a `repeat` must point at a finding that stays', () => {
 
   it.each<[string, unknown[], string]>([
     ['a place no file has', [repeat('one.json#0', 'one.json#9')], `"one.json#9" is no finding of these files ${sizes}`],
-    ['an id the run has not', [repeat('one.json#0', '0123456789ab')], '"0123456789ab" is no finding of the code checks in this run'],
+    ['an id the run has not', [repeat('one.json#0', '0123456789ab')], '"0123456789ab" is no finding of the code checks in this run; without this entry, `--check` prints their ids'],
     ['itself', [repeat('one.json#0', 'one.json#0')], '"one.json#0" is left out too; name a finding that stays'],
     ['one that repeats it', [repeat('one.json#0', 'one.json#1'), repeat('one.json#1', 'one.json#0')], '"one.json#1" is left out too; name a finding that stays'],
     ['one that is left out as wrong', [repeat('one.json#0', 'one.json#1'), wrong('one.json#1')], '"one.json#1" is left out too; name a finding that stays'],

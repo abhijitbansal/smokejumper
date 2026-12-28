@@ -400,7 +400,7 @@ describe('validateReviewAnswer', () => {
       errors: [
         'answers[1].route: "/nowhere" is not a route of this run',
         'answers[2].viewport: 768 is not a width of this run (widths: 375, 1440)',
-        'answers[3]: a second answer for /pricing at 375 px, question 1',
+        'answers[3]: a second answer for /pricing at 375 px, question 1; leave one',
       ],
     });
   });
@@ -409,7 +409,7 @@ describe('validateReviewAnswer', () => {
   it('refuses in alsoOn a route of the run that the pack does not hold, and takes it when the pack holds no route', () => {
     const answer = { reviewer: {}, findings: [{ ...minimalFinding, route: '/pricing', alsoOn: ['/about'] }] };
     const held = (routes: string[]) => ({ ...ctx, pack: { routes: routes.map((route) => ({ route, urls: [] })), widths: [375] } });
-    expect(validateReviewAnswer(answer, held(['/pricing']))).toEqual({ ok: false, errors: ['findings[0].alsoOn[0]: "/about" is not a route of the pack'] });
+    expect(validateReviewAnswer(answer, held(['/pricing']))).toEqual({ ok: false, errors: ['findings[0].alsoOn[0]: "/about" is not a route of the pack; write one of /pricing'] });
     expect(validateReviewAnswer(answer, held(['/pricing', '/about'])).ok).toBe(true);
     // a pack of invariants only holds no route
     expect(validateReviewAnswer(answer, held([])).ok).toBe(true);
@@ -418,7 +418,7 @@ describe('validateReviewAnswer', () => {
   it('takes one answer per page and question when no viewport is named, and refuses a second', () => {
     const page = { route: '/pricing', question: 1, found: false };
     const answer = { reviewer: {}, findings: [], answers: [page, { ...page, route: '/about' }, { ...page, question: 2 }, { ...page, found: true }] };
-    expect(validateReviewAnswer(answer, ctx)).toEqual({ ok: false, errors: ['answers[3]: a second answer for /pricing, question 1'] });
+    expect(validateReviewAnswer(answer, ctx)).toEqual({ ok: false, errors: ['answers[3]: a second answer for /pricing, question 1; leave one'] });
   });
 
   it('keeps the page answers of a stored review', () => {
@@ -432,7 +432,7 @@ describe('validateReviewAnswer', () => {
     expect(validateReviewAnswer({ reviewer: {}, findings: [] }, { ...ctx, invariants, partial: true }).ok).toBe(true);
     expect(validateReviewAnswer({ reviewer: {}, findings: [], judgments: [only, { ...only, index: 2 }] }, { ...ctx, invariants, partial: true })).toEqual({
       ok: false,
-      errors: ['judgments[1].index: 2 is out of range (spec x has 2 invariants)'],
+      errors: ['judgments[1].index: 2 is out of range (spec x has 2 invariants: 0 to 1)'],
     });
   });
 
@@ -441,11 +441,11 @@ describe('validateReviewAnswer', () => {
   });
 
   it('names the JSON path of an unknown key', () => {
-    expect(validateReviewAnswer(withFinding({ extra: 1 }), ctx)).toEqual({ ok: false, errors: ['findings[0].extra: unknown key'] });
+    expect(validateReviewAnswer(withFinding({ extra: 1 }), ctx)).toEqual({ ok: false, errors: [expect.stringMatching(/^findings\[0\]\.extra: unknown key; take it out \(accepted: route, .*suggestion.*\)$/)] });
   });
 
   it('names the JSON path of an unknown top-level key', () => {
-    expect(validateReviewAnswer({ ...valid, verdict: 'ok' }, ctx)).toEqual({ ok: false, errors: ['verdict: unknown key'] });
+    expect(validateReviewAnswer({ ...valid, verdict: 'ok' }, ctx)).toEqual({ ok: false, errors: [expect.stringMatching(/^verdict: unknown key; take it out \(accepted: reviewer, findings, judgments, .*\)$/)] });
   });
 
   // D348: the version a page shows, under the same allowlist as every other source of `run.app`
@@ -620,10 +620,10 @@ describe('validateReviewAnswer', () => {
     });
 
     it.each([
-      ['a finding url the pack did not offer', { findings: [found({ url: `${base}/p/999` })] }, 'findings[0].url: not a URL the pack offered for route /p/[id]'],
-      ['a finding url offered for another route', { findings: [found({ route: '/a', url: `${base}/p/7` })] }, 'findings[0].url: not a URL the pack offered for route /a'],
-      ['a reviewed route that is not a route of the pack', { reviewed: [{ route: '/a' }] }, 'reviewed[0].route: not a route of the pack'],
-      ['a reviewed url the pack did not offer', { reviewed: [{ route: '/p/[id]', url: `${base}/p/999` }] }, 'reviewed[0].url: not a URL the pack offered for route /p/[id]'],
+      ['a finding url the pack did not offer', { findings: [found({ url: `${base}/p/999` })] }, `findings[0].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`],
+      ['a finding url offered for another route', { findings: [found({ route: '/a', url: `${base}/p/7` })] }, 'findings[0].url: not a URL the pack offered for route /a; leave "url" out'],
+      ['a reviewed route that is not a route of the pack', { reviewed: [{ route: '/a' }] }, 'reviewed[0].route: not a route of the pack; write one of /p/[id]'],
+      ['a reviewed url the pack did not offer', { reviewed: [{ route: '/p/[id]', url: `${base}/p/999` }] }, `reviewed[0].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`],
       ['a reviewed viewport that is not a width of the pack', { reviewed: [{ route: '/p/[id]', viewports: [375, 768] }] }, 'reviewed[0].viewports[1]: not a width of the pack (375, 1440)'],
     ])('refuses %s, with exactly one error', (_name, part, message) => {
       expect(errorsOf({ reviewer: {}, findings: [], ...part })).toEqual([message]);
@@ -632,8 +632,8 @@ describe('validateReviewAnswer', () => {
     it('gives the url error once per finding and keeps finding order', () => {
       const answer = { reviewer: {}, findings: [found({ url: `${base}/x` }), found({}), found({ url: `${base}/y` })] };
       expect(errorsOf(answer)).toEqual([
-        'findings[0].url: not a URL the pack offered for route /p/[id]',
-        'findings[2].url: not a URL the pack offered for route /p/[id]',
+        `findings[0].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`,
+        `findings[2].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`,
       ]);
     });
 
@@ -646,9 +646,9 @@ describe('validateReviewAnswer', () => {
         judgments: [],
       };
       expect(errorsOf(answer, jctx)).toEqual([
-        'findings[0].url: not a URL the pack offered for route /p/[id]',
-        'reviewed[0].route: not a route of the pack',
-        'judgments: no verdict for spec x invariant 0',
+        `findings[0].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`,
+        'reviewed[0].route: not a route of the pack; write one of /p/[id]',
+        'judgments: no verdict for spec x invariant 0; add one, "unsure" when you cannot tell',
       ]);
     });
 
@@ -673,7 +673,7 @@ describe('validateReviewAnswer', () => {
 
     it('lists every problem of a reviewed entry in one pass', () => {
       expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]', url: `${base}/p/999`, viewports: [768, 1440, 900] }] })).toEqual([
-        'reviewed[0].url: not a URL the pack offered for route /p/[id]',
+        `reviewed[0].url: not a URL the pack offered for route /p/[id]; write one of ${base}/p/1, ${base}/p/7, or leave "url" out`,
         'reviewed[0].viewports[0]: not a width of the pack (375, 1440)',
         'reviewed[0].viewports[2]: not a width of the pack (375, 1440)',
       ]);
@@ -694,7 +694,7 @@ describe('validateReviewAnswer', () => {
 
     it('a pack with no routes (judge-only) offers no url and no route', () => {
       const judgeOnly = { ...pctx, pack: { routes: [], widths: [] } };
-      expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]' }] }, judgeOnly)).toEqual(['reviewed[0].route: not a route of the pack']);
+      expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]' }] }, judgeOnly)).toEqual(['reviewed[0].route: not a route of the pack; it holds none: leave the entry out']);
     });
   });
 
@@ -723,33 +723,33 @@ describe('validateReviewAnswer', () => {
     });
 
     it('names a spec that is not in the pack', () => {
-      expect(errorsOf(answerWith([...full, verdict('zzz', 0)]))).toEqual(['judgments[3].specId: "zzz" is not a spec of this pack']);
+      expect(errorsOf(answerWith([...full, verdict('zzz', 0)]))).toEqual(['judgments[3].specId: "zzz" is not a spec of this pack (it has: x, y)']);
     });
 
     it('names an index out of range, with how many invariants the spec has', () => {
       expect(errorsOf(answerWith([verdict('x', 0), verdict('x', 3), verdict('y', 0)]))).toEqual([
-        'judgments[1].index: 3 is out of range (spec x has 2 invariants)',
-        'judgments: no verdict for spec x invariant 1',
+        'judgments[1].index: 3 is out of range (spec x has 2 invariants: 0 to 1)',
+        'judgments: no verdict for spec x invariant 1; add one, "unsure" when you cannot tell',
       ]);
     });
 
     it('says "1 invariant" for a spec that has one', () => {
-      expect(errorsOf(answerWith([...full, verdict('y', 1)]))).toEqual(['judgments[3].index: 1 is out of range (spec y has 1 invariant)']);
+      expect(errorsOf(answerWith([...full, verdict('y', 1)]))).toEqual(['judgments[3].index: 1 is out of range (spec y has 1 invariant: 0)']);
     });
 
     it('names a second verdict for the same invariant, at the later one', () => {
-      expect(errorsOf(answerWith([...full, verdict('x', 0, { verdict: 'fail' })]))).toEqual(['judgments[3]: a second verdict for spec x invariant 0']);
+      expect(errorsOf(answerWith([...full, verdict('x', 0, { verdict: 'fail' })]))).toEqual(['judgments[3]: a second verdict for spec x invariant 0; leave one']);
     });
 
     it('names every missing verdict, one line each, in spec then index order', () => {
-      expect(errorsOf(answerWith([verdict('x', 0)]))).toEqual(['judgments: no verdict for spec x invariant 1', 'judgments: no verdict for spec y invariant 0']);
+      expect(errorsOf(answerWith([verdict('x', 0)]))).toEqual(['judgments: no verdict for spec x invariant 1; add one, "unsure" when you cannot tell', 'judgments: no verdict for spec y invariant 0; add one, "unsure" when you cannot tell']);
     });
 
     it('lists every invariant as missing when the answer has no judgments key', () => {
       expect(errorsOf({ reviewer: {}, findings: [] })).toEqual([
-        'judgments: no verdict for spec x invariant 0',
-        'judgments: no verdict for spec x invariant 1',
-        'judgments: no verdict for spec y invariant 0',
+        'judgments: no verdict for spec x invariant 0; add one, "unsure" when you cannot tell',
+        'judgments: no verdict for spec x invariant 1; add one, "unsure" when you cannot tell',
+        'judgments: no verdict for spec y invariant 0; add one, "unsure" when you cannot tell',
       ]);
     });
 
@@ -758,7 +758,7 @@ describe('validateReviewAnswer', () => {
     });
 
     it('says the pack has no invariants when a verdict comes with none to judge', () => {
-      expect(errorsOf(answerWith([verdict('x', 0)]), { ...ctx, invariants: [] })).toEqual(['judgments: this pack has no invariants to judge']);
+      expect(errorsOf(answerWith([verdict('x', 0)]), { ...ctx, invariants: [] })).toEqual(['judgments: this pack has no invariants to judge; leave the key out']);
     });
 
     it('accepts an answer with no judgments when the pack has no invariants', () => {
@@ -768,7 +768,7 @@ describe('validateReviewAnswer', () => {
     it('gives the shape problems of a verdict with the JSON path', () => {
       expect(errorsOf(answerWith([verdict('x', 0, { verdict: 'maybe', extra: 1 }), verdict('x', 1), verdict('y', 0)]))).toEqual([
         expect.stringMatching(/^judgments\[0\]\.verdict: .*pass.*fail.*unsure/),
-        'judgments[0].extra: unknown key',
+        'judgments[0].extra: unknown key; take it out (accepted: specId, index, verdict, reason, evidence)',
       ]);
     });
 
@@ -800,18 +800,18 @@ describe('validateReviewAnswer', () => {
       expect(errorsOf(answer)).toEqual([
         'routes of this run: /pricing, /about',
         'findings[0].route: "/nowhere" is not a route of this run',
-        'judgments[1].index: 7 is out of range (spec x has 2 invariants)',
+        'judgments[1].index: 7 is out of range (spec x has 2 invariants: 0 to 1)',
         expect.stringMatching(/^judgments\[2\]\.reason: /),
-        'judgments[2].specId: "nope" is not a spec of this pack',
-        'judgments[3]: a second verdict for spec x invariant 0',
-        'judgments: no verdict for spec x invariant 1',
-        'judgments: no verdict for spec y invariant 0',
+        'judgments[2].specId: "nope" is not a spec of this pack (it has: x, y)',
+        'judgments[3]: a second verdict for spec x invariant 0; leave one',
+        'judgments: no verdict for spec x invariant 1; add one, "unsure" when you cannot tell',
+        'judgments: no verdict for spec y invariant 0; add one, "unsure" when you cannot tell',
       ]);
     });
 
     it('keeps top-level problems first, before the findings', () => {
       expect(errorsOf({ ...answerWith(full), verdict: 'ok', findings: [{ ...finding, severity: 'critical' }] })).toEqual([
-        'verdict: unknown key',
+        expect.stringMatching(/^verdict: unknown key; take it out \(accepted: reviewer, findings, judgments, .*\)$/),
         expect.stringMatching(/^findings\[0\]\.severity: /),
       ]);
     });

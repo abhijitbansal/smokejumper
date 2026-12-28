@@ -36,9 +36,9 @@ export interface MergeContext {
 function judgeOnlyProblems(answer: ReviewAnswer): string[] {
   const problems: string[] = [];
   if (answer.findings.length > 0) problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
-  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack');
+  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack; leave the key out');
   if ((answer.summary?.length ?? 0) > 0) problems.push('summary: a judge-only pack holds no findings to sum up; leave the key out');
-  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass');
+  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass; leave the key out');
   if ((answer.instructions?.length ?? 0) > 0) problems.push('instructions: a judge-only pack asks for a verdict on each instruction, under "judgments"; leave the key out');
   if ((answer.ideas?.length ?? 0) > 0) problems.push('ideas: a judge-only pack has no routes to review; leave the key out');
   return problems;
@@ -129,7 +129,7 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
   const problems: string[] = [];
   if (total > MAX_REVIEW_FINDINGS) {
     const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
-    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each})`);
+    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each}); join those that are one problem with "same" in answer.json`);
   }
   const answered = new Map<string, string[]>();
   for (const { file, answers } of found) {

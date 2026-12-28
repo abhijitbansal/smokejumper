@@ -17,7 +17,7 @@ describe('an error that only the files together earn names each file and its cou
 
   it('more findings than one review holds', () => {
     const result = merge([part('visual-answer-1.json', { findings: many('one', 101) }), part('visual-answer-2.json', { findings: many('two', 101) })]);
-    expect(errors(result)).toEqual(['findings: 202 in the files together, and at most 200 can be attached (visual-answer-1.json 101, visual-answer-2.json 101)']);
+    expect(errors(result)).toEqual(['findings: 202 in the files together, and at most 200 can be attached (visual-answer-1.json 101, visual-answer-2.json 101); join those that are one problem with "same" in answer.json']);
   });
 
   it('takes 200', () => {

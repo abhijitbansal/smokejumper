@@ -337,7 +337,7 @@ describe('review with invariants to judge (D236)', () => {
       // control: an answer for the 3 invariants of the changed spec names an index the pack does not have
       const wrong = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(3)), 'three.json')]);
       expect(wrong.code).toBe(2);
-      expect(wrong.stderr).toContain('judgments[2].index: 2 is out of range (spec pricing has 2 invariants)');
+      expect(wrong.stderr).toContain('judgments[2].index: 2 is out of range (spec pricing has 2 invariants: 0 to 1)');
     });
 
     it('exits 2 telling the agent to run review first when there are judgments and no pack.json', async () => {
@@ -573,7 +573,7 @@ describe('review with invariants to judge (D236)', () => {
       const before = await readFile(join(dir, 'report.json'), 'utf8');
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: '2.14.0' })]);
       expect(r.code).toBe(2);
-      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack; leave the key out');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
     });
 
@@ -585,7 +585,7 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: secret })]);
       // positive control: it is refused for the key, by the same line as any other version
       expect(r.code).toBe(2);
-      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack; leave the key out');
       expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
     });

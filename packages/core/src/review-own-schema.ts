@@ -61,7 +61,7 @@ export type StoredReviewIdea = z.infer<typeof storedReviewIdeaSchema>;
 
 /** The line for an id that the pack did not give; `ids` are those it gave. */
 const unknownId = (id: string, ids: readonly string[]): string =>
-  ids.length === 0 ? 'this pack has no instructions' : `${JSON.stringify(id)} is not an instruction of this pack (it has: ${ids.join(', ')})`;
+  ids.length === 0 ? 'this pack has no instructions; leave the key out' : `${JSON.stringify(id)} is not an instruction of this pack (it has: ${ids.join(', ')})`;
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {});
 
@@ -87,18 +87,18 @@ export function instructionResultProblems(results: readonly unknown[], ids: read
     const { id } = record(entry);
     if (!reviewInstructionIdSchema.safeParse(id).success) return [];
     if (!ids.includes(id as string)) return [{ index, text: `instructions[${index}].id: ${unknownId(id as string, ids)}` }];
-    if (given.has(id as string)) return [{ index, text: `instructions[${index}]: a second result for ${id as string}` }];
+    if (given.has(id as string)) return [{ index, text: `instructions[${index}]: a second result for ${id as string}; leave one` }];
     given.add(id as string);
     return [];
   });
 }
 
-/** The page of an idea is a route of the run and, when the pack shows routes, one of those. */
-export function ideaPageProblems(ideas: readonly unknown[], routes: readonly string[], shown: readonly string[]): OwnProblem[] {
+/** The page of an idea is a route of the run and, when the pack shows routes, one of those; `oneOf` says which there are. */
+export function ideaPageProblems(ideas: readonly unknown[], routes: readonly string[], shown: readonly string[], oneOf: (values: readonly string[]) => string): OwnProblem[] {
   return ideas.flatMap((idea, index) => {
     const { page } = record(idea);
     if (typeof page !== 'string' || page.trim() === '') return [];
     const of = !routes.includes(page) ? 'this run' : shown.length > 0 && !shown.includes(page) ? 'the pack' : undefined;
-    return of === undefined ? [] : [{ index, text: `ideas[${index}].page: ${JSON.stringify(page)} is not a route of ${of}` }];
+    return of === undefined ? [] : [{ index, text: `ideas[${index}].page: ${JSON.stringify(page)} is not a route of ${of}; ${oneOf(shown.length > 0 ? shown : routes)}` }];
   });
 }
