@@ -83,7 +83,7 @@ npx smokejumper run --changed --base origin/main
 
 **New in 0.5.0.**
 
-- A click in a flow that opens a new tab on your app is followed there, with the same guards. A tab on another site fails the step.
+- A click in a flow that opens a new tab on your app is followed there, with the same guards. A tab on another site is closed and the flow goes on where it was, with a warning; a later step that needs that site fails and says why.
 - A step is matched against the names of buttons and links first, a whole name before a part of one, then against plain text. A step that is skipped says why.
 - The summary counts user journeys by how they ended. A run that passes only because its specs are drafts says what would fail an approved spec.
 

@@ -72,6 +72,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   ctx.lateTab = async () => {
     if (a.tabs.late()) await followTab(ctx, a.tabs);
   };
+  ctx.elsewhere = () => elsewhereNote(a);
   ctx.acting = () => a.tabs.acting();
   ctx.acted = (effect) => a.tabs.acted(effect);
   try {
@@ -108,7 +109,8 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
     // what was expected may be on a tab that no step opened, or on one the flow could not go on in
     const unfollowed = a.tabs.hasUnfollowed() ? ' (a new tab was opened and not followed)' : '';
     const note = a.tabs.openedLater() ? ' (a tab opened later and was not followed)' : unfollowed;
-    const error = `${expectResult.error ?? ''}${note}`;
+    const away = elsewhereNote(a);
+    const error = `${expectResult.error ?? ''}${note}${away === undefined ? '' : ` (${away})`}`;
     return { status: 'failed', steps, expect: { ...expectResult, error }, error: `expectation (${ctx.flow.expect}) not met: ${error}` };
   }
   const status: FlowResult['status'] = skipped ?? (steps.some((s) => s.status === 'healed') ? 'healed' : 'passed');
@@ -146,9 +148,16 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
   return { skipped };
 }
 
-/** Goes on in the tab the last actions opened, once it has settled. Throws `NewTabError` for one on another origin. */
+/** What a failure after a closed tab says, so that a step or an expectation that needs the other site is understood. */
+function elsewhereNote({ tabs, base }: FlowAttempt): string | undefined {
+  const hosts = tabs.elsewhere();
+  return hosts.length === 0 ? undefined : `an earlier step opened ${hosts.join(' and ')} in a new tab, which was closed: a journey acts only on ${base.host}`;
+}
+
+/** Goes on in the tab the last actions opened, once it has settled. Throws `NewTabError` for one that failed elsewhere. */
 async function followTab(ctx: FlowRunCtx, tabs: FlowTabs): Promise<void> {
   const next = await tabs.follow(ctx.page);
+  for (const host of tabs.elsewhere()) ctx.env.warn(`${ctx.spec.id} flow ${ctx.flow.id}: a new tab on ${host} was opened and closed; the journey did not check that page`);
   if (next === ctx.page) return;
   ctx.page = next;
   await settle(ctx);

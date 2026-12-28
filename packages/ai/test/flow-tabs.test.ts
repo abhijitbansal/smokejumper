@@ -42,12 +42,13 @@ function quietContext(stopped: string | null = null) {
 const request = (url: string) => ({
   isNavigationRequest: () => true,
   url: () => url,
+  method: () => 'GET',
   frame: () => {
     throw new Error('no frame yet');
   },
 });
 const tabRequest = request('http://127.0.0.1/help');
-const openedTab = { isClosed: () => false, url: () => 'http://127.0.0.1/help', waitForLoadState: async () => undefined };
+const openedTab = { isClosed: () => false, url: () => 'http://127.0.0.1/help', waitForLoadState: async () => undefined, close: async () => undefined };
 /** The page of a tab whose request the guard stopped. */
 const stoppedTab = { ...openedTab, url: () => 'chrome-error://chromewebdata/', waitForURL: async () => undefined };
 
@@ -103,7 +104,8 @@ describe('a tab that is heard of after a step', () => {
     stop();
     emit('page', stoppedTab);
     expect(tabs.late()).toBe(true);
-    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test');
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.elsewhere()).toEqual(['other.test']);
   });
 
   it('is not late when the last action opens no tab', () => {
@@ -157,7 +159,7 @@ describe('how long after an action a tab counts as its own', () => {
     expect(tabs.openedLater()).toBe(false);
   });
 
-  it('fails the step for the tab of the click, although a later one was stopped before the flow looked', async () => {
+  it('names the tab of the click, although a later one was stopped before the flow looked', async () => {
     const { tabs, first, emit, pass, stop } = clickedAgo(0, 'http://partner.test');
     emit('request', request('http://partner.test/x'));
     stop();
@@ -166,7 +168,8 @@ describe('how long after an action a tab counts as its own', () => {
     emit('request', request('http://ads.test/y'));
     stop('http://ads.test');
     emit('page', stoppedTab);
-    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on partner.test');
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.elsewhere()).toEqual(['partner.test']);
   });
 
   it.each([
@@ -234,7 +237,7 @@ describe('how long after an action a tab counts as its own', () => {
     expect(tabs.openedLater()).toBe(false);
   });
 
-  it('fails the step when such a tab is for another origin', async () => {
+  it('names such a tab when it is for another origin', async () => {
     const { tabs, first, emit, pass, stop } = quietContext('http://other.test');
     tabs.mark();
     const ended = tabs.acting();
@@ -244,15 +247,25 @@ describe('how long after an action a tab counts as its own', () => {
     emit('page', stoppedTab);
     tabs.acted('can-open');
     ended();
-    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test');
+    expect(await tabs.follow(first)).toBe(first);
+    expect(tabs.elsewhere()).toEqual(['other.test']);
   });
 
-  it('fails no step for a later tab on another origin, which the guard stopped all the same', async () => {
+  it('fails the step when what the tab was to send there was stopped', async () => {
+    const { tabs, first, emit, stop } = clickedAgo(0, 'http://other.test');
+    emit('request', { ...request('http://other.test/x'), method: () => 'POST' });
+    stop();
+    emit('page', stoppedTab);
+    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test, and the form it sends there was stopped');
+  });
+
+  it('names no later tab on another origin, which the guard stopped all the same', async () => {
     const { tabs, first, emit, stop } = clickedAgo(5001, 'http://other.test');
     emit('request', request('http://other.test/x'));
     stop();
     emit('page', stoppedTab);
     expect(await tabs.follow(first)).toBe(first);
     expect(tabs.openedLater()).toBe(true);
+    expect(tabs.elsewhere()).toEqual([]);
   });
 });

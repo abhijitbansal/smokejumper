@@ -45,6 +45,8 @@ export interface ActionScope {
    * element or an expectation is looked for, so `page` can change under a wait.
    */
   lateTab?: () => Promise<void>;
+  /** What a failure says once a tab on another origin was closed, or undefined while none was. */
+  elsewhere?: () => string | undefined;
   /**
    * Hears of the page that the last click, check or uncheck asked for. It is waited for before anything more is looked
    * for, however late it was asked for.
