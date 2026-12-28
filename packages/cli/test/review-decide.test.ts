@@ -229,6 +229,18 @@ describe('review --ingest --check', () => {
     expect(await r.stored()).toBe(before);
   });
 
+  it.each([
+    ['one quoted text and a word about the fault', ['The Case Studies link goes nowhere', 'Dead link in the list of resources'], 'Case Studies', true],
+    ['one quoted text and nothing else in common', ['The Home link points elsewhere', 'Home is marked as current'], 'Home', false],
+    ['one quoted text, two faults', ['Lines are indented', 'A chat button lies over the text'], 'Feedback', false],
+    ['titles alike but of two parts of the page', ['The header links are too small', 'The footer links are too small'], 'Shop', false],
+  ])('suggests one problem only with more than a text in common: %s', async (_name, [one, two], quoted, isPair) => {
+    const r = await run();
+    const file = await r.write('answer.json', { findings: [on('/pricing', one as string, `The words "${quoted}".`), on('/about', two as string, `See "${quoted}".`)] });
+    const { stdout } = await review(r.cwd, [r.dir, '--ingest', file, '--check']);
+    expect(stdout.includes('may be one problem: answer.json#0, answer.json#1')).toBe(isPair);
+  });
+
   it('says for each repeat what it repeats', async () => {
     const r = await run([gatingFinding()]);
     const file = await r.write('answer.json', {

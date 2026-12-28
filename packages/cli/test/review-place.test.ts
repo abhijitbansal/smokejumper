@@ -123,10 +123,28 @@ describe('review --ingest and the place of a finding', () => {
     expect(stderr).toContain('place');
   });
 
-  it('--check says why a text gives no box, and nothing of one that does', async () => {
+  it('--check says why a text gives no box and what to do, and nothing of one that does', async () => {
     const { code, stderr } = await ingest([said('Buy'), said('Pricng that scales', 'the page', 'U')], { args: ['--check'] });
     expect(code).toBe(0);
-    expect(stderr).toContain('no box for answer.json#0 at "Buy": the page has it in 2 places\n');
+    expect(stderr).toContain('no box for answer.json#0 at "Buy": the page has it in 2 places. For a box, write `at` as a longer text that stands once\n');
+    expect(stderr).toContain('\na box is optional: a finding without one is attached all the same\n');
     expect(stderr).not.toContain('answer.json#1 at');
+  });
+
+  it('--check names no way out where the answer can change nothing', async () => {
+    const { stderr } = await ingest([said('Pricng that scales')], { args: ['--check'], places: null });
+    expect(stderr).toContain('no box for answer.json#0 at "Pricng that scales": this run folder does not hold where the texts of the page stand\n');
+    expect(stderr).not.toContain('For a box');
+  });
+
+  it('--check says nothing about the box of a finding that is left out', async () => {
+    const { cwd, dir } = await project(RUN());
+    await writeFile(join(dir, 'snapshots/pricing@375.places.json'), JSON.stringify(PLACES));
+    const answer = join(cwd, 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: {}, findings: [said('Buy'), said('Gone', 'the page', 'U')], leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'the page has one button' }] }));
+    const { code, stderr } = await review(cwd, [dir, '--ingest', answer, '--check']);
+    expect(code).toBe(0);
+    expect(stderr).not.toContain('no box for answer.json#0');
+    expect(stderr).toContain('no box for answer.json#1 at "Gone": the page has no such text. For a box, copy `at` from the page text file\n');
   });
 });

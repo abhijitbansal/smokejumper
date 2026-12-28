@@ -77,7 +77,7 @@ const within =(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && within(a, b);
 
 /** The two name parts of a page, and none in common. */
-function namedApart(a: ReviewFinding, b: ReviewFinding): boolean {
+export function namedApart(a: ReviewFinding, b: ReviewFinding): boolean {
   if (!sameSet(regionsOf(a.title), regionsOf(b.title))) return true;
   const [one, other] = [regionsOf(a.detail), regionsOf(b.detail)];
   return one.size > 0 && other.size > 0 && ![...one].some((r) => other.has(r));

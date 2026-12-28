@@ -5,7 +5,7 @@ import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { mergeAnswers } from './review-merge';
 import { liveMembers, problemCards } from './review-summary';
-import { quotesOf, wordsOf, type Placed } from './review-repeats';
+import { namedApart, quotesOf, wordsOf, type Placed } from './review-repeats';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
 
@@ -44,13 +44,18 @@ export const joinedLines = ({ joins }: Merged): string[] => (joins ?? []).map(({
 const ALIKE = 0.6;
 const MIN_WORDS = 3;
 
-/** A hint for a reader, never a join: the words of the titles, or a quoted text and the category, are the same. */
+/**
+ * A hint for a reader, never a join: the words of the titles are alike, or the category and a quoted text are the same and
+ * the titles share a word that the text does not hold. A quoted text alone pairs any two faults beside it.
+ */
 function mayBeOne(a: ReviewFinding, b: ReviewFinding): boolean {
+  if (namedApart(a, b)) return false;
   const [short, long] = [wordsOf(a.title), wordsOf(b.title)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
-  const shared = [...short].filter((word) => long.has(word)).length;
-  if (short.size >= MIN_WORDS && shared / short.size >= ALIKE) return true;
+  const shared = [...short].filter((word) => long.has(word));
+  if (short.size >= MIN_WORDS && shared.length / short.size >= ALIKE) return true;
   const quotes = quotesOf(b);
-  return a.category === b.category && [...quotesOf(a)].some((quote) => quotes.has(quote));
+  const spoken = wordsOf([...quotesOf(a)].filter((quote) => quotes.has(quote)).join(' '));
+  return a.category === b.category && spoken.size > 0 && shared.some((word) => !spoken.has(word));
 }
 
 const refOf = ({ file, index }: Placed): string => `${file}#${index}`;
