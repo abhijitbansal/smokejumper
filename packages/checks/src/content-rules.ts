@@ -19,17 +19,28 @@ const SHORT_WORDS = 8;
 const VALUE = String.raw`(?:undefined|null|NaN|\[object Object\]|Invalid Date)`;
 const MONEY = String.raw`[$€£¥₹]`;
 const UNIT = String.raw`(?:%|${MONEY}|items?|results?|reviews?|km|mi|kg|[KMG]B|min(?:utes)?|hours?|days?)`;
-/** One value, with the sign or the currency before it and the unit after it. */
-const AMOUNT = String.raw`(?:[-+]?(?:${MONEY}\s?)?${VALUE}(?:\s?${UNIT})?)`;
-const LIST = String.raw`${AMOUNT}(?:[\s,/|·•–—-]+${AMOUNT})*[.!]?$`;
+/**
+ * What may stand before the first value of a list, between two and after the last: a sign or a currency before a value, a
+ * unit after it. The list is cut at its values and each piece is tested by itself, as a `-` or a `$` between two values can
+ * belong to either: one pattern for the whole list tries every choice, and a text of 135 characters took it 8 seconds.
+ */
+const BEFORE = new RegExp(String.raw`^[-+]?(?:${MONEY}\s?)?$`);
+const BETWEEN = new RegExp(String.raw`^(?:\s?${UNIT})?[\s,/|·•–—-]+[-+]?(?:${MONEY}\s?)?$`);
+const AFTER = new RegExp(String.raw`^(?:\s?${UNIT})?[.!]?$`);
+
+/** Whether the text is values and nothing else. */
+function isValueList(text: string): boolean {
+  const pieces = text.split(new RegExp(VALUE));
+  const last = pieces.length - 1;
+  return last > 0 && pieces.every((piece, i) => (i === 0 ? BEFORE : i === last ? AFTER : BETWEEN).test(piece));
+}
+
+// after a label; a label of documentation says what a thing can be, not what it is
+// (the letters of a value count, so the label is told in the ways it is written: `nan` and `Nan` are words)
+const LABEL = /^(?!(?:[Dd]efault|DEFAULT|[Rr]eturns?|RETURNS?|[Rr]eturn [Vv]alue|RETURN VALUE|[Tt]ype|TYPE|[Tt]ype[Oo]f)\b)[^:={}]{1,40}[:=]\s*/;
 
 /** The shapes in which a value stands where the page means to show a value. Each holds `VALUE`. */
 const SHAPES: readonly RegExp[] = [
-  // the run is the value, or values only
-  new RegExp(`^${LIST}`),
-  // after a label; a label of documentation says what a thing can be, not what it is
-  // (the letters of a value count, so the label is told in the ways it is written: `nan` and `Nan` are words)
-  new RegExp(String.raw`^(?!(?:[Dd]efault|DEFAULT|[Rr]eturns?|RETURNS?|[Rr]eturn [Vv]alue|RETURN VALUE|[Tt]ype|TYPE|[Tt]ype[Oo]f)\b)[^:={}]{1,40}[:=]\s*${LIST}`),
   // a greeting by name
   new RegExp(String.raw`^(?:[Hh]ello|[Hh]i|[Hh]ey|[Ww]elcome(?: back)?|[Tt]hank you|[Tt]hanks|[Dd]ear)[,!]?\s+${VALUE}(?:\s+${VALUE})?[!.,]?$`),
   new RegExp(String.raw`\b(?:on|at|by|since|until|from|to|for|of)\s+(?:Invalid Date|\[object Object\])[.!]?$`),
@@ -48,7 +59,8 @@ function rawValue(run: string): TextFault | null {
   const token = EACH_VALUE.exec(run)?.[0];
   if (token === undefined || isQuoted(run, token)) return null;
   const short = run.split(' ').length <= SHORT_WORDS;
-  return SHAPES.some((shape) => shape.test(run)) || (short && IN_SENTENCE.some((shape) => shape.test(run))) ? { rule: 'raw-value', token } : null;
+  const isList = isValueList(run) || (LABEL.test(run) && isValueList(run.replace(LABEL, '')));
+  return isList || SHAPES.some((shape) => shape.test(run)) || (short && IN_SENTENCE.some((shape) => shape.test(run))) ? { rule: 'raw-value', token } : null;
 }
 
 /** `{{ name }}`, `{{ price | currency }}` and `${name}`; a name in capitals only is a setting of a shell or a config. */
@@ -86,9 +98,11 @@ function translationKey(run: string): TextFault | null {
   if (!dotted && !UNDERSCORED.test(run)) return null;
   if (dotted && (FILE_OR_HOST.test(run) || PACKAGE.test(run) || run.split('.').some((part) => /^[A-Z0-9_]+$/.test(part)))) return null;
   const words = run.split(/[._]|(?<=[a-z0-9])(?=[A-Z])/).map((word) => word.toLowerCase());
-  // with underscores a name a person chose looks the same, so only the plainest words of a screen count
-  const known = dotted ? [...SCREEN_WORDS, ...MORE_SCREEN_WORDS] : SCREEN_WORDS;
-  return words.some((word) => known.includes(word)) ? { rule: 'translation-key', token: run } : null;
+  const count = (known: readonly string[]): number => words.filter((word) => known.includes(word)).length;
+  // an event (`checkout.session.completed`), a permission and a host hold one of the wider words too, so those count in
+  // twos; a function (`my_error_handler`) holds a word of a screen, and a key ends with one
+  const isKey = dotted ? count(SCREEN_WORDS) > 0 || count(MORE_SCREEN_WORDS) > 1 : count(SCREEN_WORDS) > 0 && [...SCREEN_WORDS, ...MORE_SCREEN_WORDS].includes(words.at(-1) ?? '');
+  return isKey ? { rule: 'translation-key', token: run } : null;
 }
 
 /** The fault of a run of visible text, or null. `loremPage`: the page is about lorem ipsum (`isAboutLorem`). */

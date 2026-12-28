@@ -125,6 +125,8 @@ describe('translation-key', () => {
     'home.heroTitle.main',
     'checkout_button_submit',
     'account.settings.title',
+    'checkout.cart.total',
+    'nav.menu.home',
   ])('%s', (text) => {
     expect(fault(text)).toEqual(['translation-key', text]);
   });
@@ -142,6 +144,13 @@ describe('translation-key', () => {
     'public.users.id',
     'john_doe_smith',
     'user_id',
+    // an event, a permission, a host and a function: one word of a screen is no proof
+    'checkout.session.completed',
+    'user.settings.read',
+    'login.acme.nl',
+    'auth.acme.cloud',
+    'my_error_handler',
+    'page_title_tag',
     'NODE_ENV',
     'process.env.NODE_ENV',
     'checkout.submit',
@@ -177,5 +186,22 @@ describe('any text', () => {
   it('that is very long is left alone and answered at once', () => {
     expect(fault(`${'NaN '.repeat(5000)}items`)).toBeNull();
     expect(fault(`${'a.'.repeat(20_000)}title`)).toBeNull();
+  });
+
+  // every `-` and every `$` here could belong to the value before it or to the one after it: a pattern that tries both
+  // for each never ends, and nothing can stop it
+  it.each(['NaN--', 'NaN - -', 'null $ ', 'null$ $', 'NaN % , -'])('that repeats %j to the longest length is answered at once', (unit) => {
+    const text = `${unit.repeat(200).slice(0, 198)} x`;
+    const start = performance.now();
+    expect(fault(text)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it.each(['NaN, -NaN', 'NaN, +NaN', '$NaN – $NaN', 'NaN % / null items', 'Total: -$undefined | NaN%.', 'null--null'])('that lists values only is a fault: %s', (text) => {
+    expect(fault(text)?.[0]).toBe('raw-value');
+  });
+
+  it.each(['NaNnull', 'NaN and null', 'NaN,', 'x: NaN x', 'Total: NaN: null'])('that is no list of values is left alone: %s', (text) => {
+    expect(fault(text)).toBeNull();
   });
 });
