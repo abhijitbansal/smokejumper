@@ -147,6 +147,18 @@ export const storedReviewKnownSchema = z.object({
   gone: z.boolean().optional(),
 });
 
+/**
+ * A picture job that no reader did for this run: the pack found that it shows what an earlier job showed, and gave it that
+ * job's answer. `run` is the run it was read in and `readAt` the time of its ingest.
+ */
+export const storedReviewStoredAnswerSchema = z.object({
+  job: z.string(),
+  routes: z.array(z.string()),
+  model: z.string().optional(),
+  run: z.string(),
+  readAt: z.string(),
+});
+
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
 export const MAX_COVERAGE_LEFT_OUT = 200;
 
@@ -248,6 +260,7 @@ export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
 export type StoredReviewPageAnswer = z.infer<typeof storedReviewPageAnswerSchema>;
+export type StoredReviewStoredAnswer = z.infer<typeof storedReviewStoredAnswerSchema>;
 export type StoredReviewKnown = z.infer<typeof storedReviewKnownSchema>;
 export type ReviewSummaryBullet = z.infer<typeof reviewSummarySchema>;
 export type StoredReviewSummary = z.infer<typeof storedReviewSummarySchema>;

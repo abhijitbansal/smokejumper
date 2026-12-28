@@ -22,7 +22,7 @@ export interface Report {
   pages: Array<{ route?: string; incomplete?: unknown; status?: number; metrics?: { loadMs?: number } }>;
   summary?: { exitCode?: number };
   stats?: { exitCode?: number };
-  review?: { findings?: AgentRow[]; ideas?: unknown };
+  review?: { findings?: AgentRow[]; ideas?: unknown; storedAnswers?: Array<{ job?: string }> };
   analysis?: { anomalies?: AgentRow[] };
 }
 

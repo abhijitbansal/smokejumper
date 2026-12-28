@@ -50,7 +50,7 @@ function statePanel(report: Report): string {
 const coverageItem = (kind: string, label: string | null, text: string): string => `<li data-coverage="${kind}">${label === null ? '' : `<b>${e(label)}</b> `}${text}</li>`;
 
 /** What the pack offered and what the reviewer says it reviewed are two facts, each on its own line; the reviewer's is its own word. */
-function coverageLines(c: Coverage): string[] {
+function coverageLines(c: Coverage, stored: NonNullable<Review['storedAnswers']>): string[] {
   const facts = coverageFacts(c);
   const widths = c.widths.length > 0 ? ` ${e(COPY.review.atWidths(c.widths))}` : '';
   const lines = [coverageItem('offered', COPY.ai.inPack, `${e(COPY.review.routes(facts.offeredRoutes, facts.offeredUrls))}${widths}`)];
@@ -60,12 +60,13 @@ function coverageLines(c: Coverage): string[] {
   }
   if (c.leftOut.length + c.leftOutMore > 0) lines.push(coverageItem('left-out', null, e(COPY.review.leftOut(c.leftOut, c.leftOutMore))));
   if (c.notReviewable.length > 0) lines.push(coverageItem('not-reviewable', null, e(COPY.review.notReviewable(c.notReviewable))));
+  if (stored.length > 0) lines.push(coverageItem('stored-answers', null, e(COPY.review.storedAnswers(stored.length, [...new Set(stored.map(({ run }) => run))]))));
   return lines;
 }
 
 /** The coverage of a review of pages; a review with none stored says so (Fable F51), and a judge-only review has none to say. */
 function coveragePanel(review: Review): string {
-  const body = review.coverage === undefined ? `<p>${e(COPY.ai.noCoverage)}</p>` : `<p class="muted">${e(COPY.review.coverageHint)}</p><ul class="cov">${coverageLines(review.coverage).join('')}</ul>`;
+  const body = review.coverage === undefined ? `<p>${e(COPY.ai.noCoverage)}</p>` : `<p class="muted">${e(COPY.review.coverageHint)}</p><ul class="cov">${coverageLines(review.coverage, review.storedAnswers ?? []).join('')}</ul>`;
   return panel(COPY.review.coverageTitle, `<div data-part="coverage">${body}</div>`, { hint: COPY.hint.reviewCoverage });
 }
 

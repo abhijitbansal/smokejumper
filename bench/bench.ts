@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { REVIEWERS, readScoring, refuseGit, type Reviewer, type Role, type Scoring, type Variant } from './config.ts';
 import { figuresOf, nextLedger } from './figures.ts';
-import { layOut } from './layout.ts';
+import { layOut, refuseStoredAnswers } from './layout.ts';
 import { learn, loopOf } from './loop.ts';
 import { printedLoop } from './loop-print.ts';
 import { checkAll, readSitting, SEALS, sealPart, SHOWN_SEALS } from './material.ts';
@@ -128,6 +128,7 @@ const RUNNING: Record<string, Command> = {
     help: 'write the hashes of the runs and answers of one build once; called again, check them',
     run: (scoring, [build]) => {
       const role = oneOf(build, ROLES, 'build');
+      if (!isFrozen(scoring, role)) refuseStoredAnswers(scoring, role);
       if (!isFrozen(scoring, role)) say(`${role}: ${freeze(scoring, role)} files frozen`);
       if (role === 'before' && scoring.builds.before?.frozen === undefined) say('builds.before.frozen is not set, so nothing says that these runs are still those of the earlier scoring');
       const broken = brokenFreeze(scoring, role);

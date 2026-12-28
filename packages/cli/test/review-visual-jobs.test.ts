@@ -67,8 +67,9 @@ describe('the picture jobs of review', () => {
 
   it('records the jobs, their answer files and their routes in pack.json', async () => {
     const { read } = await packed();
-    const pack = JSON.parse(await read('pack.json')) as { visualJobs: unknown };
-    expect(pack.visualJobs).toEqual([
+    const pack = JSON.parse(await read('pack.json')) as { visualJobs: object[] };
+    // the key and the files of a job are the business of review-reuse.test.ts
+    expect(pack.visualJobs.map((job) => ({ ...job, key: undefined, files: undefined }))).toEqual([
       { job: 'review/visual-1.md', answer: 'review/visual-answer-1.json', routes: ['/about', '/contact'] },
       { job: 'review/visual-2.md', answer: 'review/visual-answer-2.json', routes: ['/help', '/pricing'] },
       { job: 'review/visual-3.md', answer: 'review/visual-answer-3.json', routes: ['/terms'] },

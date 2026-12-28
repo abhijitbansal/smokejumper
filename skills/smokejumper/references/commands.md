@@ -414,7 +414,7 @@ Options:
 
 ## review
 
-No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.
+No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--fresh`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -443,6 +443,10 @@ Options:
                       and the likely repeats, and write nothing
   --no-visual         write no picture jobs (review/visual-<n>.md), which judge
                       the pictures of the pages
+  --fresh             use no stored answer: write every picture job to be read,
+                      also one that shows what an earlier run showed
+  --model <name>      use a stored answer only when this model gave it, as
+                      reviewer.model of the answer says (default: the newest)
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that

@@ -626,6 +626,9 @@ export const COPY = {
     /** The count a coverage line starts with: routes, and the URLs they stand for when that is more. */
     routes: (routes: number, urls: number) => `${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
     atWidths: (widths: readonly number[]) => `at ${widths.join(', ')} px`,
+    /** Picture jobs that nobody read for this run; `runs` are those they were read in. */
+    storedAnswers: (jobs: number, runs: readonly string[]) =>
+      `Not read again: ${plural(jobs, 'picture job')} showed what an earlier run showed, so the answer given then was used (run ${runs.join(', ')})`,
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
   },
 
