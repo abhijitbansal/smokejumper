@@ -9,7 +9,7 @@
  */
 import { namesADeed, parseExpectRule, parseStepRule, urlAssertionHolds, type RuleCandidate } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
-import type { Flow } from '@smokejumper/spec';
+import { splitNth, type Flow } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import type { PlanPackRoute } from './plan-answer';
 import { readRunFile } from './run-files';
@@ -195,6 +195,8 @@ function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean, pageURL:
   const answer = controlsNamed(nodes, click.roles, click.name, { url: pageURL, deed: namesADeed(click.step) });
   if (answer.found) return null;
   const said = `"${click.step}": `;
+  const nth = splitNth(click.step)?.nth;
+  if (nth !== undefined && answer.several > 1) return nth <= answer.several ? null : `${said}${answer.several} controls of the page are named "${click.name}", so there is no (nth ${nth})`;
   if (answer.several > 1) return `${said}${severalWords(click.name, answer)}`;
   // no control: a run then looks in the page's text; a cut text, or fields set before, leave room for the name
   if (cut || click.afterFields || onPage(nodes, click.name)) return null;

@@ -1,7 +1,8 @@
-// The tabs a flow's clicks open (D436): a tab on the app's origin is where the flow goes on, one on another origin fails
-// the step. Both guards are routes of the browser context, so they hold for a new tab before its first request.
+// The tabs a flow's clicks open (D436): a tab on the app's origin is where the flow goes on, one on another origin is
+// closed and the flow goes on where it was (D645). Both guards are routes of the browser context, so they hold for a new
+// tab before its first request: nothing is asked of the other origin by a link or a script.
 import type { OriginGuard } from '@smokejumper/core';
-import type { Page, Request } from 'playwright';
+import type { Page, Request, Response } from 'playwright';
 import { within } from './flow-actions';
 
 /** How long a blank tab is given to be sent somewhere: a page can open one first and give it the address after. */
@@ -21,10 +22,16 @@ const REQUEST_AFTER_PAGE_MS = 1000;
 const CLOSE_MS = 2000;
 const WEB_ADDRESS = /^https?:/;
 
-/** A click opened a tab on another origin: the step fails, is not retried and is never healed. */
+/**
+ * A click opened a tab on another origin and it did not work there: the form it was to send was stopped, or the page
+ * answered with an error. The step fails, is not retried and is never healed.
+ */
 export class NewTabError extends Error {
-  constructor(readonly origin: string) {
-    super(`the link opened a new tab on ${new URL(origin).host}`);
+  constructor(
+    readonly origin: string,
+    why: string,
+  ) {
+    super(`the link opened a new tab on ${new URL(origin).host}${why}`);
     this.name = 'NewTabError';
   }
 }
@@ -53,11 +60,13 @@ export interface FlowTabs {
   /** Whether a tab of the last click or press is here, or asked for, and not yet followed. It never waits. */
   late(): boolean;
   /**
-   * The tab the flow goes on in after the actions since `mark`: the newest tab they opened, when it is on the app's
-   * origin, else `current` (the first page again when `current` closed itself). Throws `NewTabError` when any tab opened
-   * since `mark` is on another origin or was stopped on its way to one.
+   * The tab the flow goes on in after the actions since `mark`: the newest tab they opened on the app's origin, else
+   * `current` (the first page again when `current` closed itself). A tab on another origin, or one stopped on its way to
+   * one, is closed. Throws `NewTabError` when a form was to be sent there, or the page there answered with an error.
    */
   follow(current: Page): Promise<Page>;
+  /** The hosts of other origins that a tab was opened on and closed. */
+  elsewhere(): string[];
   /** Whether a tab was opened that the flow never went on in. */
   hasUnfollowed(): boolean;
   /** Closes every page of the context but the first and stops listening. */
@@ -75,12 +84,28 @@ function isNewTabRequest(request: Request): boolean {
   }
 }
 
+/** Whether a navigation is of a tab and not of the first page or of a frame; the first request of a tab has no frame. */
+function isOfTab(request: Request, first: Page): boolean {
+  try {
+    const frame = request.frame();
+    return frame.parentFrame() === null && frame.page() !== first;
+  } catch {
+    return true;
+  }
+}
+
 export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: () => number = () => performance.now(), claimMs: number = TAB_CLAIM_MS): FlowTabs {
   const context = first.context();
   /** The tabs that count as an action's; a later one is in none of these lists. */
   const opened: Page[] = [];
   /** The origin each of their first requests asked for. */
   const requests: string[] = [];
+  /** The origins that a navigation was to send something to, and the error status that one of a tab was answered with. */
+  const sends = new Set<string>();
+  const errors = new Map<string, number>();
+  /** The tabs that were closed for being on another origin, and their hosts. */
+  const closed = new Set<Page>();
+  const hosts = new Set<string>();
   const followed = new Set<Page>();
   /** The tabs that were given their time to be sent somewhere. */
   const blank = new Set<Page>();
@@ -110,7 +135,12 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     else unasked.push(now());
     opened.push(page);
   };
+  const onResponse = (response: Response): void => {
+    const request = response.request();
+    if (response.status() >= 400 && request.isNavigationRequest() && isOfTab(request, first)) errors.set(new URL(request.url()).origin, response.status());
+  };
   const onRequest = (request: Request): void => {
+    if (request.isNavigationRequest() && request.method() !== 'GET') sends.add(new URL(request.url()).origin);
     if (!isNewTabRequest(request)) return;
     unasked = unasked.filter((at) => now() - at <= REQUEST_AFTER_PAGE_MS);
     if (unasked.length > 0) unasked.shift();
@@ -126,6 +156,7 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   };
   context.on('page', onPage);
   context.on('request', onRequest);
+  context.on('response', onResponse);
 
   /** A tab was asked for and is not there yet. */
   const onItsWay = (): boolean => requests.length > since.requested && opened.length === since.opened;
@@ -157,6 +188,35 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     await tab.waitForLoadState('load', { timeout: loadMs }).catch(() => undefined);
   }
 
+  /** Why a tab on `origin` fails the step, or null when it only has to be closed. */
+  const failureOn = (origin: string): NewTabError | null => {
+    if (sends.has(origin)) return new NewTabError(origin, ', and the form it sends there was stopped');
+    const status = errors.get(origin);
+    return status === undefined ? null : new NewTabError(origin, `, which answered ${status}`);
+  };
+
+  /** Closes the tabs of this step that left the app or were stopped on the way; throws for one that failed there. */
+  async function closeElsewhere(): Promise<void> {
+    // the guard's marks do not say which tabs it stopped: an origin no counted tab asked for is a later one's
+    const asked = requests.slice(forgotten);
+    const stopped = guard.takeBlockedNewTabs().filter((origin) => asked.includes(origin));
+    const origins = [...stopped];
+    const away: Page[] = [];
+    // every tab, one that opened during the wait too: a redirect hop is not routed (D151), so a tab can have landed off
+    // the app, and the stopped navigation of a blank tab is kept under its page
+    for (const tab of opened.slice(since.opened).filter((page) => !closed.has(page))) {
+      const foreign = guard.foreignOrigin(tab);
+      if (foreign !== null) origins.push(foreign);
+      // a stopped tab has no web address
+      if (foreign !== null || (stopped.length > 0 && !WEB_ADDRESS.test(tab.url()))) away.push(tab);
+    }
+    const failure = origins.map(failureOn).find((found) => found !== null);
+    if (failure) throw failure;
+    for (const origin of origins) hosts.add(new URL(origin).host);
+    for (const tab of away) closed.add(tab);
+    await Promise.all(away.map((tab) => within(CLOSE_MS, tab.close())));
+  }
+
   return {
     mark() {
       if (effect !== 'none') return;
@@ -182,17 +242,8 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     async follow(current) {
       const tabs = await newTabs();
       await Promise.all(tabs.map(arrived));
-      // the guard's marks do not say which tabs it stopped: an origin no counted tab asked for is a later one's
-      const asked = requests.slice(forgotten);
-      const blocked = guard.takeBlockedNewTabs().find((origin) => asked.includes(origin));
-      if (blocked !== undefined) throw new NewTabError(blocked);
-      // every tab, one that opened during the wait too: a redirect hop is not routed (D151), so a tab can have landed off
-      // the app, and the stopped navigation of a blank tab is kept under its page
-      for (const tab of opened.slice(since.opened)) {
-        const foreign = guard.foreignOrigin(tab);
-        if (foreign !== null) throw new NewTabError(foreign);
-      }
-      const tab = tabs.filter((page) => !page.isClosed()).at(-1);
+      await closeElsewhere();
+      const tab = tabs.filter((page) => !page.isClosed() && !closed.has(page)).at(-1);
       if (tab === undefined) return current.isClosed() ? first : current;
       // a blank tab (`about:blank`, a download) has no page to go on with
       if (!WEB_ADDRESS.test(tab.url())) return current;
@@ -200,10 +251,12 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
       since = { opened: opened.length, requested: requests.length };
       return tab;
     },
-    hasUnfollowed: () => opened.some((page) => !followed.has(page)),
+    elsewhere: () => [...hosts],
+    hasUnfollowed: () => opened.some((page) => !followed.has(page) && !closed.has(page)),
     async close() {
       context.off('page', onPage);
       context.off('request', onRequest);
+      context.off('response', onResponse);
       // every page of the context, not only the ones heard of: a tab that opened late must not live on with the session
       await Promise.all(context.pages().filter((page) => page !== first).map((page) => within(CLOSE_MS, page.close())));
     },

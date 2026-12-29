@@ -1,4 +1,5 @@
-import { ActionSchema, AssertionSchema, type Action, type Assertion } from './schemas';
+import { splitNth } from '@smokejumper/spec';
+import { ActionSchema, AssertionSchema, type Action, type Assertion, type LocatorRole } from './schemas';
 
 /**
  * Deterministic step and expect parsing (D33): plain steps resolve with no model call.
@@ -101,15 +102,15 @@ function clickRule(s: string): Action[] | null {
   const target = m ? named(m[1] as string, CLICK_SUFFIX) : null;
   if (!target) return null;
   const name = target.text;
-  const button: Action = { kind: 'click', target: { role: 'button', name } };
-  const link: Action = { kind: 'click', target: { role: 'link', name } };
+  const click = (role: LocatorRole): Action => ({ kind: 'click', target: { role, name } });
+  const [button, link] = [click('button'), click('link')];
   return valid([
     ...(target.suffix === 'link' ? [link, button] : [button, link]),
-    { kind: 'click', target: { role: 'menuitem', name } },
-    { kind: 'click', target: { role: 'tab', name } },
-    { kind: 'click', target: { role: 'switch', name } },
-    { kind: 'click', target: { role: 'checkbox', name } },
-    { kind: 'click', target: { role: 'radio', name } },
+    click('menuitem'),
+    click('tab'),
+    click('switch'),
+    click('checkbox'),
+    click('radio'),
     { kind: 'click', target: { text: name } },
   ]);
 }
@@ -224,12 +225,21 @@ function isCompound(s: string): boolean {
 // "Press <key>" before the click rule, so "Press Enter" is a key and "Press Place order" a click.
 const STEP_RULES = [keyRule, clickRule, fillRule, selectRule, checkRule, gotoRule];
 
+/** The alternatives that look for something by a name, each for the nth of that name; null when none does (a key, a path). */
+function withNth(actions: RuleCandidate[], nth: number): RuleCandidate[] | null {
+  const counted = actions.flatMap((action): RuleCandidate[] => {
+    if (!('target' in action) || action.target === undefined || 'css' in action.target || 'testId' in action.target) return [];
+    return [{ ...action, target: { ...action.target, nth } } as RuleCandidate];
+  });
+  return counted.length > 0 ? counted : null;
+}
+
 export function parseStepRule(step: string): RuleCandidate[] | null {
-  const s = trimStep(step);
-  if (!s || isCompound(s)) return null;
+  const split = splitNth(trimStep(step));
+  if (split === null || split.text === '' || isCompound(split.text)) return null;
   for (const rule of STEP_RULES) {
-    const actions = rule(s);
-    if (actions) return actions;
+    const actions = rule(split.text);
+    if (actions) return split.nth === undefined ? actions : withNth(actions, split.nth);
   }
   return null;
 }

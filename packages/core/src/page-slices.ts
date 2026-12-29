@@ -1,9 +1,15 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ElementHandle, Frame } from 'playwright';
+import type { ElementHandle, Frame, JSHandle } from 'playwright';
 import { watchFrames } from './frame-wait';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
+import { openPicture } from './png-cut';
 
-/** The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all. */
+/**
+ * The scroll before the full-page picture: screens down at most, the wait after each, and the longest it takes in all, with
+ * what it waits for. 3 s: the steps take 1.5 s at most, so a fade that the last one starts (usually under 1 s) still ends
+ * inside it, and a page costs no more than that however many animations it starts.
+ */
 const SCROLL_MAX_STEPS = 15;
 const SCROLL_STEP_MS = 100;
 const SCROLL_TIMEOUT_MS = 3000;
@@ -79,8 +85,8 @@ const reachOf = (st: PagePassState, box: Scroller): Promise<number[]> =>
 
 /**
  * Scrolls down screen by screen so that lazy pictures and content that appears on scroll are there for the pictures, waits
- * for the pictures it passed and, with `forFrames`, for the frames of the scrolled part (`watchFrames`), and goes back to
- * the top, also when a step fails. The caps are Node's: a page that grows as it
+ * for the pictures it passed and, with `forFrames`, for the frames of the scrolled part (`watchFrames`), goes back to
+ * the top, also when a step fails, and waits for the animations that the scroll started. The caps are Node's: a page that grows as it
  * is scrolled has no end. Each read is bounded by what is left of the 3 s and by the read limit (the frames have a limit of their own); a page that gives no answer
  * within the read limit is closed, as by any other read.
  */
@@ -93,9 +99,18 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null, for
     cut = left < st.readMs;
     return bounded(work, cut ? left : st.readMs);
   };
+  const tried = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (e) {
+      if (e instanceof ReadTimeout) {
+        if (!cut) await stall(st, 'the scroll before the full-page picture');
+      } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
+    }
+  };
   const frames = watchFrames(st.page);
   let reached = 0;
-  try {
+  await tried(async () => {
     for (let step = 1; step <= SCROLL_MAX_STEPS && Date.now() < until; step++) {
       await read(scrollToStep(st, box, step));
       await wait(SCROLL_STEP_MS);
@@ -104,17 +119,43 @@ export async function scrollThrough(st: PagePassState, box: Scroller = null, for
       if (!(reached < Number(at[1]))) break;
     }
     while (Date.now() < until && (await pendingPictures(st, box, reached, read)) > 0) await wait(SCROLL_STEP_MS);
-  } catch (e) {
-    if (e instanceof ReadTimeout) {
-      if (!cut) await stall(st, 'the scroll before the full-page picture');
-    } else if (!st.stalled) st.warnings.push(`scroll before the full-page picture failed: ${firstLineOf(e)}`);
-  }
+  });
   // also after a scroll that used up its time: the frames it asked for have a time of their own
   try {
     if (forFrames && !st.stalled) await frames.drawn((frame) => inScrolledPart(box, frame, reached));
   } finally {
     frames.stop();
     await backToTop(st, box);
+  }
+  // after the way back, which can start some of its own: those the scroll started have run on in the meantime
+  if (!st.stalled) await tried(() => animationsEnded(st, until, read));
+}
+
+/**
+ * Waits until no CSS animation or transition is running that can still end before `until`: an endless, a paused, a
+ * scroll-driven or a longer one is pictured as it is. One step first, because the last scroll may only now start one.
+ */
+async function animationsEnded(st: PagePassState, until: number, read: <T>(work: Promise<T>) => Promise<T>): Promise<void> {
+  while (Date.now() < until) {
+    await wait(SCROLL_STEP_MS);
+    const left = until - Date.now();
+    if (left <= 0) return;
+    const running = await read(
+      st.page.evaluate(
+        (ms) => [
+          document.getAnimations().filter((animation) => {
+            if (animation.playState !== 'running' || animation.timeline !== document.timeline) return false;
+            const at = Number(animation.currentTime ?? 0);
+            const end = Number(animation.effect?.getComputedTiming().endTime);
+            const rate = animation.playbackRate;
+            // at a rate of 0 it stands still and ends never
+            return rate !== 0 && (rate > 0 ? (end - at) / rate : at / -rate) <= ms;
+          }).length,
+        ],
+        left,
+      ),
+    );
+    if (!(Number(running[0]) > 0)) return;
   }
 }
 
@@ -142,6 +183,67 @@ async function backToTop(st: PagePassState, box: Scroller): Promise<void> {
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the scroll before the full-page picture');
     else if (!st.stalled) st.warnings.push(`could not scroll back to the top: ${firstLineOf(e)}`);
+  }
+}
+
+/** The elements `drawSkipped` changed, with the value and the priority of their own style before it. */
+type Drawn = JSHandle<Array<[HTMLElement, string, string]>>;
+
+/**
+ * Has the browser draw what `content-visibility: auto` leaves out while it is out of view: in a picture of the whole page
+ * nearly everything is, and the reader saw empty boxes. What the page hides with `hidden` stays hidden. Gives back what
+ * `undraw` needs, and nothing when the page could not be asked: its pictures are then taken as it is.
+ */
+export async function drawSkipped(st: PagePassState): Promise<Drawn | undefined> {
+  try {
+    return await bounded(
+      st.page.evaluateHandle(() => {
+        const changed: Array<[HTMLElement, string, string]> = [];
+        for (const node of document.querySelectorAll<HTMLElement>('body, body *')) {
+          if (node.style === undefined || getComputedStyle(node).contentVisibility !== 'auto') continue;
+          changed.push([node, node.style.getPropertyValue('content-visibility'), node.style.getPropertyPriority('content-visibility')]);
+          node.style.setProperty('content-visibility', 'visible', 'important');
+        }
+        return changed;
+      }),
+      st.readMs,
+    );
+  } catch (e) {
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
+    else if (!st.stalled) st.warnings.push(`what the page draws only in view may be blank in its full-page picture: ${firstLineOf(e)}`);
+    return undefined;
+  }
+}
+
+/** Whether `drawSkipped` found a block to draw, so that the page may be laid out in another way than before. */
+export async function hasDrawn(st: PagePassState, drawn: Drawn | undefined): Promise<boolean> {
+  if (drawn === undefined || st.stalled) return false;
+  try {
+    return (await bounded(drawn.evaluate((changed) => changed.length), st.readMs)) > 0;
+  } catch (e) {
+    // a page that moved on is told by the caller, as for `undraw`
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
+    return false;
+  }
+}
+
+/** Gives the elements their own style back, so that what is read later finds the page as it was. */
+export async function undraw(st: PagePassState, drawn: Drawn | undefined): Promise<void> {
+  if (drawn === undefined || st.stalled) return;
+  try {
+    await bounded(
+      drawn.evaluate((changed) => {
+        for (const [node, value, priority] of changed) {
+          if (value === '') node.style.removeProperty('content-visibility');
+          else node.style.setProperty('content-visibility', value, priority);
+          if (node.getAttribute('style') === '') node.removeAttribute('style');
+        }
+      }),
+      st.readMs,
+    );
+  } catch (e) {
+    // a page that moved on has none of these elements any more; the caller says where it went
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
   }
 }
 
@@ -211,13 +313,20 @@ async function slices(st: PagePassState, take: (n: number, path: string) => Prom
 /**
  * The slices of the page from the top, as high as the width of the pass asks, and relative to the run folder. No slice is
  * empty: a short page gives fewer. A slice that fails ends the list with a warning; the ones before it stay. `doc` is what
- * is pictured of a page `pageHeight` px high.
+ * is pictured of a page `pageHeight` px high. They are cut out of the full picture at `full`; one that cannot be cut, which
+ * no browser of today writes, has the page pictured again for each.
  */
-export async function takeSlices(st: PagePassState, doc: { width: number; height: number }, pageHeight: number): Promise<Slices> {
+export async function takeSlices(st: PagePassState, doc: { width: number; height: number }, pageHeight: number, full: string): Promise<Slices> {
   const sliceHeight = sliceHeightOf(st);
+  const picture = await readFile(full).then(openPicture).catch(() => undefined);
+  const whole = picture?.width === doc.width && picture.height === doc.height ? picture : undefined;
   const parts = await slices(st, async (n, path) => {
     const y = (n - 1) * sliceHeight;
     if (y >= doc.height) return false;
+    if (whole !== undefined) {
+      await writeFile(path, await whole.cut(y, Math.min(sliceHeight, doc.height - y)));
+      return true;
+    }
     await st.page.screenshot({
       path,
       fullPage: true,

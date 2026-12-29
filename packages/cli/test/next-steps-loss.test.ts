@@ -4,7 +4,7 @@
 // the reason. A new option of any command fails the guard until it is classified.
 import { describe, expect, it } from 'vitest';
 import type { Outcome } from '../src/outcome';
-import { nextSteps } from '../src/next-steps';
+import { firedRules } from '../src/next-steps';
 import { NARROWS_THE_RUN } from '../src/next-steps/scope';
 import { ALL_VARIANTS, ctxOf, OPTIONS } from './next-steps-scenarios';
 import { parseHint } from './next-steps-parse';
@@ -37,6 +37,11 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--variants': 'cost',
   '--judge-only': 'cost',
   '--no-visual': 'cost',
+  '--fresh': 'cost',
+  '--level': 'cost',
+  '--max-pictures': 'cost',
+  '--skip-unchanged': 'cost',
+  '--model': 'cost',
   // scope
   '--base-url': 'scope',
   '--spec': 'scope',
@@ -151,7 +156,6 @@ const LOSSES: Readonly<Record<string, string>> = {
   '--dev-server plan': NO_CHECKS,
   '--viewports plan': NO_CHECKS,
   '--framework crawl': 'it only picks the config that init writes; the hinted command reads that config',
-  '--framework plan': 'it only picks the config that init writes; the hinted command reads that config',
   '--ingest run': OWN_MODE,
   '--pack run': OWN_MODE,
   '--proposal run': OWN_MODE,
@@ -183,7 +187,7 @@ describe('a hint keeps what the person typed for consent, cost or scope, or says
       const source = pathOf(outcome);
       for (const [flag, info] of OPTIONS.get(source) ?? []) {
         const given = [{ flag, value: info.takesValue ? 'x' : (true as const) }];
-        for (const hint of nextSteps(outcome, ctxOf({ given }))) {
+        for (const { hint } of firedRules(outcome, ctxOf({ given }))) {
           if (hint.command === null || hint.command.includes('<')) continue;
           const parsed = await parseHint(hint.command);
           const where = `${name} with ${flag} -> ${hint.command}`;

@@ -79,6 +79,9 @@ function stepIds(scoring: Scoring): string[] | undefined {
   return existsSync(file) ? ids(readJson<Array<{ id: string }>>(file)) : undefined;
 }
 
+/** The sitting asks which obstacles blocked somebody; one laid out before D638 does not. */
+const asksBlocked = (scoring: Scoring): boolean => existsSync(join(scoring.folder, 'review', 'blocked.json'));
+
 /** What is missing or wrong in the files of one reviewer, one line each. */
 export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
   const perSite = scoring.sites.flatMap(({ id }) => {
@@ -89,7 +92,7 @@ export function checkReviewer(scoring: Scoring, who: Reviewer): string[] {
   // the unseen sites are judged for truth only
   if (scoring.builds.before === undefined) return perSite;
   const file = labelsFile(scoring, who, 'setup');
-  return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring), stepIds(scoring)) : ['setup: there is no file setup.json'])];
+  return [...perSite, ...(existsSync(file) ? problemsOfSetup(readJson<SetupLabels>(file), setupIds(scoring), stepIds(scoring), asksBlocked(scoring)) : ['setup: there is no file setup.json'])];
 }
 
 /** What `check` says: the labels, and the second answers once the reports with their summary are laid out. */

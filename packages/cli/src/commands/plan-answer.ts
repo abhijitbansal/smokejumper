@@ -45,6 +45,8 @@ export interface PlanPackRoute {
   linksLeftOut?: number;
   /** relative to `runDir`; absent when the page gave no screenshot */
   screenshot?: string;
+  /** the page at the narrowest of `widths` (`screenshot` is at the widest), relative to `runDir`; absent with one width; additive */
+  narrowScreenshot?: string;
   /** the page text (redacted accessibility snapshot), relative to `runDir` */
   snapshot: string;
   /** the page text file was cut at its size limit; additive, like the two lists below */
@@ -129,7 +131,7 @@ export function parsePlanPack(raw: unknown): { pack: PlanPack } | { error: strin
   if (!Array.isArray(raw.routes)) return { error: 'has no "routes" list' };
   for (const r of raw.routes) {
     const ok =
-      isRecord(r) && ['route', 'url', 'title', 'snapshot'].every((k) => typeof r[k] === 'string') && isStringList(r.links) && (r.screenshot === undefined || typeof r.screenshot === 'string');
+      isRecord(r) && ['route', 'url', 'title', 'snapshot'].every((k) => typeof r[k] === 'string') && isStringList(r.links) && [r.screenshot, r.narrowScreenshot].every((file) => file === undefined || typeof file === 'string');
     if (!ok) return { error: 'has a route entry that is not in the shape `plan --pack` writes' };
     if (!isHttpUrl(r.url as string)) return { error: `has a route entry whose "url" is not an http(s) URL (route ${JSON.stringify(String(r.route).slice(0, 100))})` };
   }

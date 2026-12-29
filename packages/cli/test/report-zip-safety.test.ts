@@ -2,15 +2,16 @@
 // command must not change the folder or leave half a zip behind.
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderJson } from '@smokejumper/report';
-import { report } from '../../report/test/helpers';
+import { finding as reported, report } from '../../report/test/helpers';
 import { runReportZip } from '../src/commands/report-zip';
 import { fakeIo } from './fake-io';
 import { heldFiles } from './share-copy-helpers';
 import { tempProject } from './helpers';
-import { cli, COPY, filesIn, inRun, namesIn, project, REPORT_JSON, RUN_ID } from './report-zip-helpers';
+import { cli, COPY, filesIn, inRun, namesIn, project, put, REPORT_JSON, RUN_ID } from './report-zip-helpers';
 
 const SECRET = 'PLANTEDSECRET1';
 const LEAK = `/cb?access_token=${SECRET}`;
@@ -52,6 +53,51 @@ describe('report --zip, a run folder that is input', () => {
       expect(text, rel).not.toContain(SECRET);
     }
     expect(files.filter((f) => f.data.toString('latin1').includes(SECRET)).map((f) => f.name)).toEqual([]);
+  });
+
+  it('names the files of the run without the folder of this machine, in the pack and in a picture job', async () => {
+    const { cwd, dir, zip } = await project({});
+    await put(dir, 'review/visual-1.md', `- screen: ${dir}/screenshots/home@375.png\n`);
+    await put(dir, 'review/pack.json', `${JSON.stringify({ runDir: dir }, null, 2)}\n`);
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const text = async (rel: string) => (await filesIn(zip)).find((file) => file.name === inRun(rel))?.data.toString('utf8');
+    expect(await text('review/visual-1.md')).toBe('- screen: ./screenshots/home@375.png\n');
+    expect(await text('review/pack.json')).toBe(`${JSON.stringify({ runDir: '.' }, null, 2)}\n`);
+  });
+
+  it('names no folder of this machine in the report and its pages, where a reader or a warning wrote one', async () => {
+    const { cwd, dir, zip } = await project({ [COPY]: 'old copy' });
+    const inHome = join(homedir(), 'a & b', 'shop.config.yaml');
+    const base = report([]);
+    const finding = { route: '/', severity: 'medium', confidence: 'high', category: 'visual', title: 'Cut off', detail: 'd', evidence: `${dir}/screenshots/home@375.png shows it` };
+    const own = { ...base, run: { ...base.run, id: RUN_ID }, findings: [reported({ details: { files: { [inHome]: 1 } } })], warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
+    await put(dir, 'report.json', JSON.stringify(own));
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const texts = (await filesIn(zip)).map((f) => [f.name, f.data.toString('utf8')] as const);
+    for (const [name, text] of texts) {
+      expect(text, name).not.toContain(dir);
+      expect(text, name).not.toContain(homedir());
+    }
+    const stored = JSON.parse(texts.find(([name]) => name === inRun('report.json'))?.[1] ?? '') as { warnings: string[]; review: { findings: Array<{ evidence: string }> } };
+    expect([stored.warnings[0], stored.review.findings[0]?.evidence]).toEqual(['could not read ~/a & b/shop.config.yaml', './screenshots/home@375.png shows it']);
+    const copy = texts.find(([name]) => name === inRun(COPY))?.[1] ?? '';
+    expect(heldFiles(copy).get('report.json')?.toString('utf8')).not.toContain(homedir());
+  });
+
+  // the copy holds its logs packed, where no search of the finished file sees into them
+  it('names no folder of this machine in the logs and page texts that the copy holds', async () => {
+    const { cwd, dir, zip } = await project({ [COPY]: 'old copy' });
+    const base = report([]);
+    const shown = { route: '/', url: 'http://localhost:3100/', viewport: 375, kind: 'page', status: 200, durationMs: 9, metrics: { lcpMs: 1, cls: 0, inpMs: null, ttfbMs: 5 }, requestLog: 'requests/a@375.json', snapshot: 'snapshots/a@375.yml' };
+    await put(dir, 'report.json', JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, pages: [shown] }));
+    await put(dir, 'requests/a@375.json', JSON.stringify([{ url: `http://localhost:3100/@fs${homedir()}/shop/app.js`, failure: `ENOENT ${homedir()}/shop/app.js` }]));
+    await put(dir, 'snapshots/a@375.yml', `- text: Error in ${dir}/app.tsx\n`);
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const files = await filesIn(zip);
+    const held = heldFiles(files.find((f) => f.name === inRun(COPY))?.data.toString('utf8') ?? '');
+    expect(JSON.parse(held.get('requests/a@375.json')?.toString('utf8') ?? '')).toEqual([{ url: 'http://localhost:3100/@fs~/shop/app.js', failure: 'ENOENT ~/shop/app.js' }]);
+    expect(held.get('snapshots/a@375.yml')?.toString('utf8')).toBe('- text: Error in ./app.tsx\n');
+    for (const [name, bytes] of [...held, ...files.map((f) => [f.name, f.data] as const)]) expect(bytes.toString('utf8'), name).not.toContain(homedir());
   });
 
   it('draws report.html and the copy again from the redacted report.json, never taking the pages that the folder holds', async () => {

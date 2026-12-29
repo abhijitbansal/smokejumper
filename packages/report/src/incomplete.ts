@@ -23,6 +23,8 @@ export interface IncompleteReasons {
   lostSignIn: boolean;
   /** flows that need a model or a cached action */
   needModel: number;
+  /** flows stopped by a name that several elements have; not among `needModel` */
+  ambiguous: number;
 }
 
 export function incompleteReasons(report: Report): IncompleteReasons {
@@ -34,7 +36,9 @@ export function incompleteReasons(report: Report): IncompleteReasons {
   const pagesThrew = report.pages.filter((p) => p.incomplete?.some(isCheckId)).length;
   const unreadLinks = report.pages.some((p) => p.incomplete?.includes(UNREAD_LINKS));
   const lostSignIn = report.pages.some((p) => p.incomplete?.includes(LOST_SIGN_IN));
-  return { budget, refused: report.pages.filter(wasRefused).length, pagesThrew, unreadLinks, lostSignIn, needModel: report.summary.flows.needModel ?? 0 };
+  const ambiguous = report.summary.flows.ambiguous ?? 0;
+  const needModel = (report.summary.flows.needModel ?? 0) - ambiguous;
+  return { budget, refused: report.pages.filter(wasRefused).length, pagesThrew, unreadLinks, lostSignIn, needModel, ambiguous };
 }
 
 /** One clause per recorded reason, in the order the budget, a refusal, a check that threw, a flow that needs a model; empty when the report records none. */
@@ -46,6 +50,7 @@ export function reasonCauses(why: IncompleteReasons): string[] {
   if (why.unreadLinks) causes.push('the links of the start page of a crawl could not be read');
   if (why.lostSignIn) causes.push('every link of a signed-in crawl was sent to another origin, so the sign-in may be lost');
   if (why.needModel > 0) causes.push(`${plural(why.needModel, 'flow')} ${why.needModel === 1 ? 'needs' : 'need'} a model or a cached action`);
+  if (why.ambiguous > 0) causes.push(`${plural(why.ambiguous, 'flow')} ${why.ambiguous === 1 ? 'is' : 'are'} stopped by a name that several elements have`);
   return causes;
 }
 

@@ -60,6 +60,14 @@ describe('value: the AI review adds value (15)', () => {
     expect(value(ai, [], true).ai).toEqual([1, 4]);
     expect(value(ai, [], false).ai).toEqual([3, 4]);
   });
+  // D650: a joined line is one finding, and never one that adds value
+  it('counts several small findings of one line as one that adds nothing, and a false one of them by itself', () => {
+    const small = (n: number, more: object = {}) => ({ ...real(n), line: 'crawl layout', ...more });
+    expect(value([real(1), small(2), small(3), small(4, { label: 'trivial' })], [], false).ai).toEqual([1, 2]);
+    expect(value([real(1), small(2), small(3, { label: 'false' })], [], false).ai).toEqual([1, 3]);
+    expect(value([real(1), small(2, { label: 'false' })], [], false).ai).toEqual([1, 2]);
+    expect(value([real(1), small(2), small(3, { line: 'crawl visual' }), small(4, { site: 'other' })], [], false).ai).toEqual([1, 4]);
+  });
   it('nothing reported adds nothing', () => expect(value([], [], false).points).toBe(0));
 });
 
@@ -112,6 +120,19 @@ describe('setup: setup is easy (10)', () => {
     const result = setup({ notes: [note('S1', [1, 2, 3]), note('S3', [2]), note('S4', [3])], obstacles }, sources);
     expect(result.notMetAgain).toEqual({ of: 3, names: ['one'] });
     expect(result.metNewly).toEqual([]);
+  });
+  it('counts beside it only the obstacles that blocked somebody, at the same weights', () => {
+    const judged = [{ ...obstacles[0]!, blocked: true }, { ...obstacles[1]!, blocked: false }, { ...obstacles[2]!, blocked: true }];
+    const result = setup({ notes: [note('S1', [1, 2]), note('S3', [2])], obstacles: judged }, sources);
+    expect(result.before).toMatchObject({ weight: 4, blocking: { points: 10 - (3 * 5) / 9, names: ['one'] } });
+    expect(result.after).toMatchObject({ weight: 1, blocking: { points: 10, names: [] } });
+  });
+  it('never gives blocking obstacles a figure under 0', () => {
+    const heavy = Array.from({ length: 9 }, (_, i) => ({ n: i, name: `o${i}`, weight: 3, blocked: true }));
+    expect(setup({ notes: [note('S1', heavy.map((o) => o.n))], obstacles: heavy }, sources).before!.blocking!.points).toBe(0);
+  });
+  it('has no such figure for labels that do not say who was blocked', () => {
+    expect(setup({ notes: [note('S1', [1])], obstacles }, sources).before).not.toHaveProperty('blocking');
   });
   it('names what only the build after met', () => {
     expect(setup({ notes: [note('S1', [1]), note('S3', [3])], obstacles }, sources).metNewly).toEqual(['three']);

@@ -60,7 +60,7 @@ export const storedReviewPlaceSchema = z.object({
  * newer writer with longer limits must still parse, or `review` refuses the whole run). The enums stay: they are the
  * type of `Report['review']`.
  */
-export const storedReviewFindingSchema = z.object({
+const storedReviewFindingShape = z.object({
   route: z.string(),
   alsoOn: z.array(z.string()).optional(),
   url: z.string().optional(),
@@ -77,6 +77,9 @@ export const storedReviewFindingSchema = z.object({
   place: storedReviewPlaceSchema.optional(),
   instruction: z.string().optional(),
 });
+
+/** With `small`: one line for several findings that only look less tidy (D650), each of them whole. */
+export const storedReviewFindingSchema = storedReviewFindingShape.extend({ small: z.array(storedReviewFindingShape).optional() });
 
 /**
  * An agent's verdict on one invariant of a spec, as the answer writes it: closed, bounded text. `specId` and `index`
@@ -144,6 +147,18 @@ export const storedReviewKnownSchema = z.object({
   gone: z.boolean().optional(),
 });
 
+/**
+ * A picture job that no reader did for this run: the pack found that it shows what an earlier job showed, and gave it that
+ * job's answer. `run` is the run it was read in and `readAt` the time of its ingest.
+ */
+export const storedReviewStoredAnswerSchema = z.object({
+  job: z.string(),
+  routes: z.array(z.string()),
+  model: z.string().optional(),
+  run: z.string(),
+  readAt: z.string(),
+});
+
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
 export const MAX_COVERAGE_LEFT_OUT = 200;
 
@@ -155,6 +170,10 @@ export const storedReviewCoverageSchema = z.object({
   notReviewable: z.array(z.string()),
   leftOut: z.array(z.string()),
   leftOutMore: z.number().int().min(0),
+  /** the routes that were read, pictures and text: every job that shows them was answered. Absent when there is none, and before 0.8. */
+  read: z.array(z.string()).optional(),
+  /** the routes `--skip-unchanged` left out, because an earlier review had read the same pictures and text */
+  unchanged: z.array(z.string()).optional(),
   reviewed: z.array(z.object({ route: z.string(), url: z.string().optional(), viewports: z.array(z.number()).optional() })).optional(),
 });
 
@@ -195,12 +214,13 @@ const reviewNameSchema = z.string().max(300).regex(/^(?:[0-9a-f]{12}|[^#\n]+#\d{
  */
 export const reviewLeaveOutSchema = z.discriminatedUnion('kind', [
   z.object({ finding: reviewRefSchema, kind: z.literal('wrong'), checked: z.string().trim().min(1).max(300) }).strict(),
-  z.object({ finding: reviewRefSchema, kind: z.literal('repeat'), of: reviewNameSchema }).strict(),
+  // a finding of an earlier run has no name: it is told by its route and title, as in `gone`
+  z.object({ finding: reviewRefSchema, kind: z.literal('repeat'), of: z.union([reviewNameSchema, reviewGoneSchema]) }).strict(),
 ]);
 
 /** Said for an entry of `leaveOut` that is neither kind, whatever is wrong with it. */
 const LEAVE_OUT_FORM =
-  'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
+  'an entry is {"finding": "<file>#<n>", "kind": "wrong", "checked": "<what you looked at and what it shows, at most 300 characters>"} or {"finding": "<file>#<n>", "kind": "repeat", "of": "<file>#<n> or the id of a finding of the code checks"}; for a finding the pack lists as already reported by an earlier run, "of" is {"route": "<route>", "title": "<title>"}; nothing else leaves a finding out: a small one that is true stays, with "severity": "low"';
 
 /** The bullets of a summary, the characters of one, and the findings one may name (D541). */
 export const MAX_SUMMARY_BULLETS = 5;
@@ -211,8 +231,11 @@ export const MAX_SUMMARY_FINDINGS = 50;
 /** A bullet of the summary as the answer writes it. What it names and counts is checked by the ingest, which knows the run. */
 export const reviewSummarySchema = z.object({ text: z.string().trim().min(1).max(MAX_SUMMARY_TEXT), findings: z.array(reviewNameSchema).min(1).max(MAX_SUMMARY_FINDINGS) }).strict();
 
-/** A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`. */
-export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)) });
+/**
+ * A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`,
+ * `known` places in `review.known` (a fault of an earlier review; absent when the bullet names none).
+ */
+export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)), known: z.array(z.number().int().min(0)).optional() });
 
 export const reviewAnswerSchema = z
   .object({
@@ -226,6 +249,8 @@ export const reviewAnswerSchema = z
     /** Findings of the answer files that are one problem, the one to keep first (D532). Not stored. */
     same: z.array(z.array(reviewRefSchema).min(2).max(MAX_REVIEW_DECISIONS)).max(MAX_REVIEW_DECISIONS).optional(),
     leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
+    /** Findings of severity low that only look less tidy: those of one kind become one line of the report (D650). Not stored. */
+    small: z.array(reviewRefSchema).max(MAX_REVIEW_DECISIONS).optional(),
     /** What was found and what to do first, for a reader who opens nothing else (D541). Stored as `StoredReviewSummary`. */
     summary: z.array(reviewSummarySchema).max(MAX_SUMMARY_BULLETS).optional(),
     ...reviewOwnShape,
@@ -233,6 +258,8 @@ export const reviewAnswerSchema = z
   .strict();
 
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+/** A finding after the ingest: one line may hold several small ones (D650). */
+export type MergedReviewFinding = ReviewFinding & { small?: ReviewFinding[] };
 export type StoredReviewPlace = z.infer<typeof storedReviewPlaceSchema>;
 export type StoredReviewFinding = z.infer<typeof storedReviewFindingSchema>;
 export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
@@ -240,11 +267,15 @@ export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
 export type StoredReviewPageAnswer = z.infer<typeof storedReviewPageAnswerSchema>;
+export type StoredReviewStoredAnswer = z.infer<typeof storedReviewStoredAnswerSchema>;
 export type StoredReviewKnown = z.infer<typeof storedReviewKnownSchema>;
 export type ReviewSummaryBullet = z.infer<typeof reviewSummarySchema>;
 export type StoredReviewSummary = z.infer<typeof storedReviewSummarySchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
+
+/** Every finding as it was written: those of a joined line, and not the line (D650). */
+export const eachReviewFinding = <T extends object>(findings: ReadonlyArray<T & { small?: readonly T[] | undefined }>): T[] => findings.flatMap((f): T[] => (f.small === undefined ? [f] : [...f.small]));
 
 export type ReviewAnswerResult = { ok: true; answer: ReviewAnswer } | { ok: false; errors: string[] };
 
@@ -265,6 +296,23 @@ export interface ReviewAnswerContext {
   visual?: boolean;
   /** the ids of the user's instructions that the pack gives (D595); absent when it gives none */
   instructions?: string[];
+}
+
+/** How many values an error offers instead of a wrong one. */
+const MAX_OFFERED = 10;
+
+/** `write one of a, b`: what an answer may say in place of a value the pack did not give. */
+const oneOf = (values: readonly string[]): string =>
+  `write one of ${values.slice(0, MAX_OFFERED).join(', ')}${values.length > MAX_OFFERED ? ` (and ${values.length - MAX_OFFERED} more, in the pack)` : ''}`;
+
+/** The keys an answer takes at the place of `path`, read from its JSON Schema: a reader who wrote another sees what there is. */
+function acceptedKeys(path: ReadonlyArray<PropertyKey>): string[] {
+  let at = reviewAnswerJsonSchema() as Record<string, unknown> | undefined;
+  for (const key of path) {
+    const next = typeof key === 'number' ? at?.['items'] : isRecord(at?.['properties']) ? at['properties'][String(key)] : undefined;
+    at = isRecord(next) ? next : undefined;
+  }
+  return isRecord(at?.['properties']) ? Object.keys(at['properties']) : [];
 }
 
 export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -311,8 +359,10 @@ function checkPackReferences(findings: unknown[], reviewed: unknown[], ctx: Revi
     return;
   }
   const offered = new Map(pack.routes.map((r) => [r.route, new Set(r.urls)]));
-  const notOffered = (index: number, group: 'findings' | 'reviewed', route: string) =>
-    found.push({ group, index, text: `${group}[${index}].url: not a URL the pack offered for route ${route}` });
+  const notOffered = (index: number, group: 'findings' | 'reviewed', route: string): void => {
+    const urls = [...(offered.get(route) ?? [])];
+    found.push({ group, index, text: `${group}[${index}].url: not a URL the pack offered for route ${route}; ${urls.length === 0 ? '' : `${oneOf(urls)}, or `}leave "url" out` });
+  };
   findings.forEach((item, index) => {
     if (!isRecord(item) || typeof item.route !== 'string' || !isShapedUrl(item.url)) return;
     // a route that is not a route of the run has its own error
@@ -322,7 +372,7 @@ function checkPackReferences(findings: unknown[], reviewed: unknown[], ctx: Revi
     if (!isRecord(item) || typeof item.route !== 'string' || item.route === '') return;
     const urls = offered.get(item.route);
     if (urls === undefined) {
-      found.push({ group: 'reviewed', index, text: `reviewed[${index}].route: not a route of the pack` });
+      found.push({ group: 'reviewed', index, text: `reviewed[${index}].route: not a route of the pack; ${offered.size === 0 ? 'it holds none: leave the entry out' : oneOf([...offered.keys()])}` });
       return;
     }
     if (isShapedUrl(item.url) && !urls.has(item.url)) notOffered(index, 'reviewed', item.route);
@@ -342,16 +392,16 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
     if (typeof j.specId !== 'string' || j.specId === '') return;
     const count = invariants.get(j.specId);
     if (count === undefined) {
-      found.push({ group: 'judgments', index, text: `judgments[${index}].specId: ${JSON.stringify(j.specId)} is not a spec of this pack` });
+      found.push({ group: 'judgments', index, text: `judgments[${index}].specId: ${JSON.stringify(j.specId)} is not a spec of this pack (it has: ${[...invariants.keys()].join(', ')})` });
       return;
     }
     if (typeof j.index !== 'number' || !Number.isInteger(j.index) || j.index < 0) return;
     if (j.index >= count) {
-      found.push({ group: 'judgments', index, text: `judgments[${index}].index: ${j.index} is out of range (spec ${j.specId} has ${count} ${count === 1 ? 'invariant' : 'invariants'})` });
+      found.push({ group: 'judgments', index, text: `judgments[${index}].index: ${j.index} is out of range (spec ${j.specId} has ${count} ${count === 1 ? 'invariant: 0' : `invariants: 0 to ${count - 1}`})` });
       return;
     }
     const slot = `${j.specId}\u0000${j.index}`;
-    if (given.has(slot)) found.push({ group: 'judgments', index, text: `judgments[${index}]: a second verdict for spec ${j.specId} invariant ${j.index}` });
+    if (given.has(slot)) found.push({ group: 'judgments', index, text: `judgments[${index}]: a second verdict for spec ${j.specId} invariant ${j.index}; leave one` });
     given.add(slot);
   });
   return given;
@@ -372,7 +422,8 @@ function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
     // -1 for a problem of the list itself (its length, its type) and of a key outside every list
     const index = top === group ? entryIndex(issue.path) : -1;
     if (issue.code === 'unrecognized_keys') {
-      for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
+      const accepted = acceptedKeys(issue.path);
+      for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key; take it out${accepted.length === 0 ? '' : ` (accepted: ${accepted.join(', ')})`}` });
     } else {
       found.push({ group, index, text: `${jsonPath(issue.path)}: ${issue.message}` });
     }
@@ -396,7 +447,7 @@ function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found
     notOfRun('route', f.route);
     const notShown = (path: string, route: unknown) => {
       if (shown.length === 0 || typeof route !== 'string' || !ctx.routes.includes(route) || shown.includes(route)) return;
-      found.push({ group: 'findings', index, text: `findings[${index}].${path}: ${JSON.stringify(route)} is not a route of the pack` });
+      found.push({ group: 'findings', index, text: `findings[${index}].${path}: ${JSON.stringify(route)} is not a route of the pack; ${oneOf(shown)}` });
     };
     if (Array.isArray(f.alsoOn)) {
       f.alsoOn.forEach((route: unknown, i) => {
@@ -434,7 +485,7 @@ function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found
     if (!ctx.routes.includes(a.route)) return void at(`.route: ${JSON.stringify(a.route)} is not a route of this run`);
     if (a.viewport !== undefined && !ctx.widths.includes(a.viewport)) return void at(`.viewport: ${a.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})`);
     const slot = `${a.route}\u0000${a.viewport}\u0000${a.question}`;
-    if (given.has(slot)) at(`: a second answer for ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}, question ${a.question}`);
+    if (given.has(slot)) at(`: a second answer for ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}, question ${a.question}; leave one`);
     given.add(slot);
   });
 }
@@ -442,7 +493,7 @@ function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found
 /** Every invariant of the pack has one verdict; with no invariants in the pack, no verdicts are expected. */
 function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
   if (ctx.invariants.length === 0) {
-    if (given.length > 0) found.push({ group: 'judgments', index: -1, text: 'judgments: this pack has no invariants to judge' });
+    if (given.length > 0) found.push({ group: 'judgments', index: -1, text: 'judgments: this pack has no invariants to judge; leave the key out' });
     return;
   }
   const invariants = new Map(ctx.invariants.map((i) => [i.specId, i.count]));
@@ -451,7 +502,7 @@ function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found
   const specIds = [...invariants.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const specId of specIds) {
     for (let i = 0; i < (invariants.get(specId) ?? 0); i += 1) {
-      if (!slots.has(`${specId}\u0000${i}`)) found.push({ group: 'missing', index: -1, text: `judgments: no verdict for spec ${specId} invariant ${i}` });
+      if (!slots.has(`${specId}\u0000${i}`)) found.push({ group: 'missing', index: -1, text: `judgments: no verdict for spec ${specId} invariant ${i}; add one, "unsure" when you cannot tell` });
     }
   }
 }
@@ -463,7 +514,7 @@ function checkOwn(answer: { findings?: unknown; instructions?: unknown; ideas?: 
   const add = (group: Group, problems: OwnProblem[]): void => void found.push(...problems.map((p) => ({ group, ...p })));
   add('findings', findingInstructionProblems(list(answer.findings), ids));
   add('instructions', instructionResultProblems(list(answer.instructions), ids));
-  add('ideas', ideaPageProblems(list(answer.ideas), ctx.routes, ctx.pack?.routes.map((r) => r.route) ?? []));
+  add('ideas', ideaPageProblems(list(answer.ideas), ctx.routes, ctx.pack?.routes.map((r) => r.route) ?? [], oneOf));
 }
 
 /**
@@ -480,7 +531,7 @@ function checkOwn(answer: { findings?: unknown; instructions?: unknown; ideas?: 
  * Order of the lines: problems of the answer itself and of `findings[]` first (in finding order), then those of
  * `reviewed[]` in entry order, then those of `judgments[]` in judgment order, then `judgments: no verdict for spec <id> invariant <n>` for each invariant left
  * without one, in (specId, index) order. An answer with `judgments` when the pack has no invariants gets the one line
- * `judgments: this pack has no invariants to judge`; an empty `judgments` list there is fine.
+ * `judgments: this pack has no invariants to judge; leave the key out`; an empty `judgments` list there is fine.
  */
 export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): ReviewAnswerResult {
   const found: Found[] = [];

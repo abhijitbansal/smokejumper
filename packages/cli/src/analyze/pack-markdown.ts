@@ -24,6 +24,8 @@ const BYTES_PER_KB = 1024;
 const ROUTES_NAMED = 6;
 const PAGES_NAMED = 10;
 const PURPOSE_CHARS_ON_A_LINE = 100;
+/** How many kinds of code findings the pack names; a run has far fewer unless its report was written by hand. */
+const SAID_NAMED = 25;
 const BASE_URL_CHARS = 200;
 const COMPARE_NOTE_CHARS = 500;
 
@@ -389,6 +391,25 @@ function flagLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail, max
   return [...out, ''];
 }
 
+/** What is in the report already, so that no anomaly only says it again (D655). */
+function saidLines({ said = [] }: AnalysisPack, detail: Detail): string[] {
+  if (said.length === 0) return [];
+  const lines = said.slice(0, SAID_NAMED).map(({ check, rule, count, message, routes }) => {
+    const name = `${plainLine(check)}${rule === undefined ? '' : ` ${siteValue(clip(rule, detail.pathChars))}`}`;
+    return `- ${name}${count === 1 ? '' : `, ${count} findings, for example`}${count === 1 ? ':' : ''} ${siteValue(clip(message, detail.messageChars))}; on ${routeList(routes, detail.pathChars)}`;
+  });
+  const more = said.length - SAID_NAMED;
+  return [
+    '## What the code checks already say',
+    '',
+    'This is in the report. An anomaly that says a line of it again adds nothing. Write one only for what no line says: the cause that several of them share, or what they cost together.',
+    '',
+    ...lines,
+    ...(more > 0 ? [`- and ${more} more ${plural(more, 'kind', 'kinds')}, in the report`] : []),
+    '',
+  ];
+}
+
 function callLine(call: CallRef, detail: Detail): string {
   const parts = [
     ...(call.status === undefined ? [] : [`status ${call.status}`]),
@@ -537,7 +558,7 @@ function build(pack: AnalysisPack, stats: AnalysisStats, cut: Cut): string {
   const flagged = routes.filter((r) => r.flags.length > 0);
   const quiet = routes.filter((r) => r.flags.length === 0);
   const shared = sharedRepeats(flagged, stats);
-  const out = [...introLines(pack, detail), ...comparedLines(pack, stats, detail), ...fileLines(pack), ...flagLines(pack, stats, detail, cut.flagLines), ...sharedLines(shared, detail)];
+  const out = [...introLines(pack, detail), ...comparedLines(pack, stats, detail), ...fileLines(pack), ...flagLines(pack, stats, detail, cut.flagLines), ...saidLines(pack, detail), ...sharedLines(shared, detail)];
   out.push(`## Routes (${pack.routes.length}; ${pack.omittedRoutes} left out)`, '');
   if (pack.omittedRoutes > 0) {
     out.push(`${pack.omittedRoutes} more ${plural(pack.omittedRoutes, 'route was', 'routes were')} left out to keep the pack small, those without a flag first; \`${plainLine(pack.statsPath)}\` has every route.`, '');

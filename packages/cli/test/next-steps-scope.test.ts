@@ -9,14 +9,14 @@ import { prepareCrawl } from '../src/commands/crawl';
 import { runHintFacts } from '../src/commands/run-hints';
 import type { ExecuteArgs } from '../src/commands/shared';
 import type { GivenFlag } from '../src/given-flags';
-import { hintText, nextSteps } from '../src/next-steps';
+import { firedRules, hintText, nextSteps } from '../src/next-steps';
 import { CALLS_A_MODEL, CALLS_NO_MODEL, KEEPS_THE_SCOPE, LOSING_IT_WIDENS, NARROWS_THE_RUN } from '../src/next-steps/scope';
 import type { HintContext, OptionTable } from '../src/next-steps/types';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
 import { ctxOf, OPTIONS, outcomeOf, RUN_REF } from './next-steps-scenarios';
 
-const lines = (outcome: Parameters<typeof nextSteps>[0], over: Partial<HintContext> = {}): string[] => nextSteps(outcome, ctxOf(over)).map(hintText);
+const lines = (outcome: Parameters<typeof nextSteps>[0], over: Partial<HintContext> = {}): string[] => firedRules(outcome, ctxOf(over)).map(({ hint }) => hintText(hint));
 const MANY = { verdict: 'FAIL' as const, findings: 8, gating: 6, specs: 3, runRef: RUN_REF, url: 'http://localhost:3000' };
 
 /** a value for a flag that a person may have typed: a switch is `true`, a value is a word */
@@ -146,7 +146,7 @@ describe('a --project crawl of another address than the config: the hinted comma
   it('checks a baseline of such a crawl with the --project the person gave baseline', () => {
     const baselined = outcomeOf('baseline', { verdict: 'PASS', entries: 4, via: 'crawl', url: 'http://localhost:4000/app', crawledOrigin: 'http://localhost:4000', runRef: RUN_REF });
 
-    expect(lines(baselined, { given: [{ flag: '--project', value: true }] }).at(-1)).toBe('check that only new findings fail now: npx smokejumper crawl http://localhost:4000/app --project');
+    expect(lines(baselined, { given: [{ flag: '--project', value: true }] }).at(-1)).toBe('4 findings are out of the gate now; commit the baseline file, then check that only new findings fail: npx smokejumper crawl http://localhost:4000/app --project');
   });
 });
 

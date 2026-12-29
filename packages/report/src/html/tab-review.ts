@@ -41,8 +41,9 @@ function statePanel(report: Report): string {
   const model = report.review?.reviewer.model;
   const recorded = state === 'not-recorded' ? `<p class="muted">${e(COPY.review.notRecorded)}</p>` : '';
   const reviewer = model === undefined ? '' : `<p class="muted">${e(COPY.review.model(model))}</p>`;
+  const economy = report.review?.level === 'economy' ? `<p class="muted">${e(COPY.review.economy)}</p>` : '';
   const how = [COPY.review.who, COPY.review.looks, COPY.review.difference].map((line) => `<li>${e(line)}</li>`).join('');
-  const body = `<div data-part="review" data-state="${state}"${reason === undefined ? '' : ` data-reason="${reason}"`}><p><strong>${e(sentenceOf(state, report))}</strong></p>${recorded}${reviewer}<ul class="how">${how}</ul></div>`;
+  const body = `<div data-part="review" data-state="${state}"${reason === undefined ? '' : ` data-reason="${reason}"`}><p><strong>${e(sentenceOf(state, report))}</strong></p>${recorded}${reviewer}${economy}<ul class="how">${how}</ul></div>`;
   return panel(COPY.review.title, body, { hint: COPY.hint.reviewStatus });
 }
 
@@ -50,7 +51,7 @@ function statePanel(report: Report): string {
 const coverageItem = (kind: string, label: string | null, text: string): string => `<li data-coverage="${kind}">${label === null ? '' : `<b>${e(label)}</b> `}${text}</li>`;
 
 /** What the pack offered and what the reviewer says it reviewed are two facts, each on its own line; the reviewer's is its own word. */
-function coverageLines(c: Coverage): string[] {
+function coverageLines(c: Coverage, stored: NonNullable<Review['storedAnswers']>): string[] {
   const facts = coverageFacts(c);
   const widths = c.widths.length > 0 ? ` ${e(COPY.review.atWidths(c.widths))}` : '';
   const lines = [coverageItem('offered', COPY.ai.inPack, `${e(COPY.review.routes(facts.offeredRoutes, facts.offeredUrls))}${widths}`)];
@@ -59,13 +60,15 @@ function coverageLines(c: Coverage): string[] {
     lines.push(coverageItem('reviewed', COPY.ai.reviewed, `${e(COPY.review.routes(facts.reviewedRoutes, facts.reviewedUrls))}${note}`));
   }
   if (c.leftOut.length + c.leftOutMore > 0) lines.push(coverageItem('left-out', null, e(COPY.review.leftOut(c.leftOut, c.leftOutMore))));
+  if (c.unchanged !== undefined && c.unchanged.length > 0) lines.push(coverageItem('unchanged', null, e(COPY.review.unchanged(c.unchanged))));
   if (c.notReviewable.length > 0) lines.push(coverageItem('not-reviewable', null, e(COPY.review.notReviewable(c.notReviewable))));
+  if (stored.length > 0) lines.push(coverageItem('stored-answers', null, e(COPY.review.storedAnswers(stored.length, [...new Set(stored.map(({ run }) => run))]))));
   return lines;
 }
 
 /** The coverage of a review of pages; a review with none stored says so (Fable F51), and a judge-only review has none to say. */
 function coveragePanel(review: Review): string {
-  const body = review.coverage === undefined ? `<p>${e(COPY.ai.noCoverage)}</p>` : `<p class="muted">${e(COPY.review.coverageHint)}</p><ul class="cov">${coverageLines(review.coverage).join('')}</ul>`;
+  const body = review.coverage === undefined ? `<p>${e(COPY.ai.noCoverage)}</p>` : `<p class="muted">${e(COPY.review.coverageHint)}</p><ul class="cov">${coverageLines(review.coverage, review.storedAnswers ?? []).join('')}</ul>`;
   return panel(COPY.review.coverageTitle, `<div data-part="coverage">${body}</div>`, { hint: COPY.hint.reviewCoverage });
 }
 
@@ -106,6 +109,7 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
 function findingsTable(review: Review, findings: Review['findings'], caption: string, label: string, item: string, pictures: (f: StoredReviewFinding) => string): string {
   const rows = findings
     .map((f) => {
+      if (f.small !== undefined) return smallRow(f, f.small, item, pictures);
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
       // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
       const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
@@ -116,8 +120,16 @@ function findingsTable(review: Review, findings: Review['findings'], caption: st
   return stackTable('stack-findings', label, inner);
 }
 
+/** What a line of several small findings holds: each with its page, in the words it was found with (D650). */
+const smallList = (small: readonly StoredReviewFinding[]): string =>
+  `<ul>${small.map((f) => `<li><code>${e(f.route)}</code> <b>${e(f.title)}</b> ${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}<p class="muted">${e(f.evidence)}</p></li>`).join('')}</ul>`;
+
 /** The pictures of a finding, in a row of their own under its row: a cell of the table is too narrow to see one. */
 const pictureRow = (pictures: string): string => (pictures === '' ? '' : `<tr class="pics"><td colspan="5">${pictures}</td></tr>`);
+
+/** One row for such a line: what it holds takes the room of the detail and the evidence. */
+const smallRow = (f: StoredReviewFinding, small: readonly StoredReviewFinding[], item: string, pictures: (f: StoredReviewFinding) => string): string =>
+  `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf</td><td class="review-text">${e(f.title)}</td><td class="review-text" colspan="2">${smallList(small)}</td></tr>${pictureRow(small.map(pictures).join(''))}`;
 
 /** What draws the pictures of each finding of this report. */
 function picturesFrom(report: Report): (f: StoredReviewFinding) => string {

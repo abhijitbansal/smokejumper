@@ -20,7 +20,7 @@ import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { runRoutes, runWidths } from './review-pack';
+import { runRoutes, runWidths, shellQuote } from './review-pack';
 import { sentence } from './review-repeats';
 import { siteValue } from './review-paths';
 import { analysisStatsOf, comparedPagesOf, comparedRunOf, defaultCompare, type ScanCompare } from './run-scan';
@@ -193,11 +193,12 @@ async function readIngestInputs(dir: string, file: string, io: Io, options: Anal
     return usageError(io, `cannot read ${plainLine(packFile)}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (!pack.ok) {
+    const again = `${await startedAs(io)} analyze ${shellQuote(dir)}`;
     return usageError(
       io,
       pack.reason === 'missing'
-        ? `run "smokejumper analyze" for this run first: ${plainLine(join(dir, 'analysis'))} has no pack.json`
-        : `${plainLine(packFile)} is not an analysis pack; run "smokejumper analyze" for this run again`,
+        ? `${plainLine(join(dir, 'analysis'))} has no pack.json; write one with: ${again}`
+        : `${plainLine(packFile)} is not an analysis pack; write it again with: ${again}`,
     );
   }
   return { answerFile, answer, pack };
@@ -311,7 +312,7 @@ async function writeAnalysis(
   if (!print) {
     const journeys = await readJourneyLogs(run.dir, report);
     for (const text of journeys.warnings) io.err(`warning: ${plainLine(text)}\n`);
-    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs, await startedAs(io));
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs, await startedAs(io), report.findings);
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],

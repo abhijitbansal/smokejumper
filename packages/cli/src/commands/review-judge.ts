@@ -350,13 +350,13 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
     );
     for (const entry of section.invariants) out.push(...entryBlock(entry, opts.cut ?? new Set()), '');
   }
-  if (section.notJudgeable.length > 0) {
-    out.push('Not judgeable:', '');
-    for (const n of section.notJudgeable) out.push(`- ${siteValue(n.specId)} (${siteValue(n.route)}): ${plainLine(n.reason)}`);
-    out.push('');
-  }
+  out.push(...notJudgeableLines(section));
   return out;
 }
+
+/** The invariants nobody is asked for, each with its reason. */
+export const notJudgeableLines = ({ notJudgeable }: Pick<JudgeSection, 'notJudgeable'>): string[] =>
+  notJudgeable.length === 0 ? [] : ['Not judgeable:', '', ...notJudgeable.map((n) => `- ${siteValue(n.specId)} (${siteValue(n.route)}): ${plainLine(n.reason)}`), ''];
 
 /**
  * What the ingest reads back from `review/pack.json`: the invariants the pack asked verdicts for, whether it was a
@@ -364,6 +364,8 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
  */
 export interface PackedJudge {
   judgeOnly: boolean;
+  /** the pack was one of the economy level */
+  level?: 'economy';
   /** what the pack listed as reported by an earlier run's review, for `review.known` */
   known: StoredReviewKnown[];
   /** how many of them are left out of `known` for their length, which the ingest warns of */
@@ -377,7 +379,7 @@ export interface PackedJudge {
    * many routes it left out (more than `leftOut` holds for a pack of 0.2, which has the count and no names); `undefined` when
    * the pack says nothing of the routes it left out
    */
-  unreviewed: { runWidths: number[]; notReviewable: string[]; leftOut: string[]; leftOutTotal: number } | undefined;
+  unreviewed: { runWidths: number[]; notReviewable: string[]; unchanged: string[]; leftOut: string[]; leftOutTotal: number } | undefined;
 }
 
 /** The routes with their URLs and the widths of a pack.json, in the shape the pack writes; an entry of another shape is dropped. */
@@ -404,10 +406,12 @@ function unreviewedOf(pack: Record<string, unknown>): PackedJudge['unreviewed'] 
   const named = Array.isArray(pack.leftOutRoutes);
   const counted = typeof pack.omittedRoutes === 'number' && Number.isInteger(pack.omittedRoutes) && pack.omittedRoutes >= 0;
   if (!named && !counted) return undefined;
+  const routesOf = (value: unknown): string[] => list(value).flatMap((n) => (isRecord(n) && typeof n.route === 'string' ? [n.route] : []));
   const leftOut = list(pack.leftOutRoutes).filter((r): r is string => typeof r === 'string');
   return {
     runWidths: list(pack.runWidths).filter((w): w is number => typeof w === 'number'),
-    notReviewable: list(pack.notReviewable).flatMap((n) => (isRecord(n) && typeof n.route === 'string' ? [n.route] : [])),
+    notReviewable: routesOf(pack.notReviewable),
+    unchanged: routesOf(pack.unchangedRoutes),
     leftOut,
     leftOutTotal: named ? list(pack.leftOutRoutes).length : (pack.omittedRoutes as number),
   };
@@ -450,6 +454,6 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[], ...entryIds(item.instructions, item.invariants.length) });
   }
-  const { known, tooLong } = knownOfPack(pack.routes);
-  return { judgeOnly: pack.judgeOnly === true, entries, instructions: instructionsOf(pack.instructions), offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known, knownTooLong: tooLong };
+  const { known, tooLong } = knownOfPack([...(Array.isArray(pack.routes) ? (pack.routes as unknown[]) : []), ...(Array.isArray(pack.unchangedRoutes) ? (pack.unchangedRoutes as unknown[]) : [])]);
+  return { judgeOnly: pack.judgeOnly === true, ...(pack.level === 'economy' ? { level: 'economy' as const } : {}), entries, instructions: instructionsOf(pack.instructions), offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known, knownTooLong: tooLong };
 }

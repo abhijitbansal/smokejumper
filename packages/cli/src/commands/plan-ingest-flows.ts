@@ -1,6 +1,7 @@
 import { basename, dirname, join } from 'node:path';
 import { loadSpecs, specFingerprint, type Flow } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { firstLine, plainLine } from '../text';
 import { shellQuote } from './review-pack';
@@ -144,7 +145,7 @@ export async function proposeFlows(input: {
     const ids = taken.map((proposal) => plainLine(proposal.specId)).join(', ');
     setOutcome(io, 'plan', { proposals: taken.length });
     io.err(
-      `spec ${ids}: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show ${taken.length === 1 ? 'it' : 'them'} with: smokejumper spec proposals ${shellQuote(target.runDir)}\n`,
+      `spec ${ids}: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show ${taken.length === 1 ? 'it' : 'them'} with: ${await startedAs(io)} spec proposals ${shellQuote(target.runDir)}\n`,
     );
   }
   if (leftOut.length > 0) io.err(`${leftOutLine(leftOut, left)}\n`);

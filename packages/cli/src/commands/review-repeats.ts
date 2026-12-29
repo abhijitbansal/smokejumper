@@ -47,9 +47,10 @@ const STOP = new Set(['a', 'an', 'the', 'is', 'are', 'of', 'on', 'in', 'at', 'to
 const PICTURE_FILE = /\.(?:png|jpe?g|svg|webp|gif)$|screenshots\//;
 
 // a text that is one full stop or one exclamation mark keeps it: two buttons of one sign each are two
-const normal = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(?<=.)[.!]+$/, '');
+export const normalText = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(?<=.)[.!]+$/, '');
 
-function kindOf(title: string): Kind | undefined {
+/** The one kind of fault a title names; none when it names two or no kind. */
+export function kindOf(title: string): Kind | undefined {
   const found = KINDS.filter(([, words]) => title.toLowerCase().match(words) !== null);
   return found.length === 1 ? found[0]?.[0] : undefined;
 }
@@ -69,10 +70,11 @@ export function wordsOf(title: string): Set<string> {
 const QUOTED =
   /"([^"]{1,200})"|„([^“”"]{1,200})[“”"]|“([^”]{1,200})”|«([^»]{1,200})»|「([^」]{1,200})」|`([^`\n]{1,200})`|‘((?:[^’\n]|’(?=\p{L})){1,200}?)’(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=\p{L})){1,200}?)'(?![\p{L}\p{N}])/gu;
 
-const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normal(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
+const quotesIn = (text: string): string[] => [...text.matchAll(QUOTED)].map((m) => normalText(m.slice(1).find((group) => group !== undefined) as string)).filter((q) => !PICTURE_FILE.test(q));
 const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`;
 export const quotesOf = (f: ReviewFinding): Set<string> => new Set(quotesIn(textOf(f)));
-const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
+/** The words of a text that name a part of the page. */
+export const regionsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(REGION) ?? []);
 const within =(small: ReadonlySet<string>, large: ReadonlySet<string>): boolean => [...small].every((x) => large.has(x));
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a.size === b.size && within(a, b);
 
@@ -97,9 +99,9 @@ function repeats(earlier: ReviewFinding, later: ReviewFinding): string | undefin
   const [a, b] = [quotesOf(earlier), quotesOf(later)];
   // a text the later one quotes and the earlier one does not is another element, or one more
   if (!within(b, a)) return undefined;
-  if (normal(earlier.title) === normal(later.title) && earlier.category === later.category) {
+  if (normalText(earlier.title) === normalText(later.title) && earlier.category === later.category) {
     // one title for two elements is common: with no text quoted on both sides, only the same words are the same fault
-    const sameTexts = b.size > 0 || normal(earlier.detail) === normal(later.detail);
+    const sameTexts = b.size > 0 || normalText(earlier.detail) === normalText(later.detail);
     return sameTexts && (oneWidth || b.size > 0) ? 'same route, title and category' : undefined;
   }
   const kind = kindOf(earlier.title);
@@ -193,7 +195,7 @@ const COVER_WORDS = vocabulary(`${BOX_WORDS} cover covers covering covered hide 
 /** Every word of `text` is of `words` or one of the check's own `names`. */
 const saysNoMore = (text: string, words: ReadonlySet<string>, names: ReadonlySet<string>): boolean => lettersOf(text).every((word) => isOf(word, words) || isOf(word, names));
 
-const withoutQuotes = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, ' ');
+export const withoutQuotes = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, ' ');
 
 /** The finding names the file that failed, by its whole name, no other picture, and nothing but that it is missing. */
 function namesOnlyThisPicture(f: ReviewFinding, address: string, page: string): boolean {
@@ -224,7 +226,7 @@ const BY_CHECK: Partial<Record<string, (f: ReviewFinding, kind: Kind, check: Cod
     return named.size > 0 && within(named, covered) && namesOnlyThisCover(f, element) && saysNoMore(withoutQuotes(f.detail), COVER_WORDS, new Set(elementWords(element)));
   },
   overflow: (f, kind, { message }) => {
-    if (kind !== 'sideways' || !PAGE_SCROLLS.test(normal(f.title)) || !message.startsWith('Page scrolls sideways')) return false;
+    if (kind !== 'sideways' || !PAGE_SCROLLS.test(normalText(f.title)) || !message.startsWith('Page scrolls sideways')) return false;
     const element = /: (.*?) extends past/.exec(message)?.[1] ?? '';
     return saysNoMore(withoutQuotes(f.detail), SIDEWAYS_WORDS, new Set(lettersOf(element)));
   },
@@ -277,12 +279,12 @@ export const sentence = (text: string): string => (/[.!?]["”')]?$/.test(text) 
 
 /** What the repeats of a finding said of its fault that it did not: their details, and their titles when those say more. */
 function alsoReported(kept: ReviewFinding, repeats: readonly ReviewFinding[]): string[] {
-  const said = new Set([normal(kept.detail)]);
+  const said = new Set([normalText(kept.detail)]);
   const title = wordsOf(kept.title);
   return repeats.flatMap((repeat) => {
     const more = within(wordsOf(repeat.title), title) ? '' : `${sentence(repeat.title)} `;
-    const detail = said.has(normal(repeat.detail)) ? '' : repeat.detail;
-    said.add(normal(repeat.detail));
+    const detail = said.has(normalText(repeat.detail)) ? '' : repeat.detail;
+    said.add(normalText(repeat.detail));
     return more === '' && detail === '' ? [] : [`Also reported: ${`${more}${detail}`.trim()}`];
   });
 }

@@ -1,12 +1,14 @@
-import { REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
+import { addressKey, eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
+import type { ReviewLevel } from './review-cost';
 import { readReport } from './run-files';
 import { namesOneFault } from './review-join';
+import { wasSignedIn } from '../screens-note';
 import { scanRuns } from './run-ref';
 import { siteValue } from './review-paths';
 
-// What the review of an earlier run already reported on the pages of a pack (spec runs): listed as known, so that the same
+// What the review of an earlier run already reported on the pages of a pack: listed as known, so that the same
 // pages reviewed again do not fill the report with the same findings.
 
 /** How many earlier run folders are read, the newest first. */
@@ -26,37 +28,51 @@ export interface KnownFindings {
 }
 
 /**
- * What tells two pages of a site apart: the path, the query (`/item?id=1` is not `/item?id=2`: a fault of one, listed as
- * known for the other, would be left out there), and the hash of a page that is routed by it (`#/`, `#!/`).
+ * Whether two addresses open one page (`addressKey`: a fault of `/item?id=1`, listed as known for `/item?id=2`, would be
+ * left out there). Two pages can become one address once a part of it is masked, so a masked address is no page's.
  */
-function pageKey(address: string): string {
-  try {
-    const url = new URL(address);
-    return `${url.pathname.replace(/\/+$/, '')}${url.search}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
-  } catch {
-    return address;
-  }
-}
+export const samePage = (a: string, b: string): boolean => !a.includes(REDACTED) && !b.includes(REDACTED) && addressKey(a) === addressKey(b);
 
-const isSignedIn = ({ run }: Report): boolean => run.signedIn === true || run.httpAccess === true || run.crawlAuth !== undefined;
+/** 0 for a run with no sign-in, 2 for one that signed in, and 1 for one of which that is not known. */
+const signInRank = (report: Report): number => ({ false: 0, unknown: 1, true: 2 })[String(wasSignedIn(report)) as 'false' | 'unknown' | 'true'];
 
 /**
  * What the review of the run `ref` leaves standing on one page it was given: its own findings, and what it carried from an
- * earlier run and did not say is gone, each under the run that wrote it. `undefined` when the page was not offered to it.
+ * earlier run and did not say is gone, each under the run that wrote it. `undefined` when the page was not offered to it
+ * and it carried nothing for it.
  */
 function reportedOn(review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
-  const key = pageKey(address);
-  // two pages can become one address once a part of it is masked: what one had must not count for the other
-  const samePage = (url: string): boolean => !address.includes(REDACTED) && !url.includes(REDACTED) && pageKey(url) === key;
-  const offered = review.coverage?.offered.find((o) => o.urls.some(samePage));
-  if (offered === undefined) return undefined;
+  const isIt = (url: string): boolean => samePage(address, url);
+  const held = (review.known ?? []).filter((k) => isIt(k.url));
+  const carried = held.filter((k) => k.gone !== true).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  const offered = review.coverage?.offered.find((o) => o.urls.some(isIt));
+  const asKnown = (f: (typeof review.findings)[number]): Known => ({ category: f.category, severity: f.severity, title: f.title, run: ref });
+  // a page the review saw only in a picture of a journey is not among those offered: what it carried of it, called gone or filed anew stands
+  if (offered === undefined) {
+    const anew = eachReviewFinding(review.findings).filter((f) => held.some((k) => k.route === f.route) && (f.url === undefined || isIt(f.url)));
+    return held.length > 0 ? [...anew.map(asKnown), ...carried] : undefined;
+  }
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
   // a route of `alsoOn` has no URL of its own, so it counts only when the review saw one page of it
   const single = offered.urls.length === 1;
-  const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : samePage(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
-  const own = review.findings.filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
-  const carried = (review.known ?? []).filter((k) => k.gone !== true && samePage(k.url)).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : isIt(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
+  const own = eachReviewFinding(review.findings).filter(onIt).map(asKnown);
   return [...own, ...carried];
+}
+
+/** The addresses of `report` that were sent on to `address`: what was said of one was seen on the page that `address` opens. */
+export function sentOnTo(report: Report, address: string): string[] {
+  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && samePage(new URL(redirect.to, url).href, address) ? [url] : []));
+  return [...new Set(from)];
+}
+
+/** What the review of `report` says of the page at `address`, else of the first page that was sent on to it. */
+function saidOf(report: Report, review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
+  for (const at of [address, ...sentOnTo(report, address)]) {
+    const said = reportedOn(review, at, ref);
+    if (said !== undefined) return said;
+  }
+  return undefined;
 }
 
 /** The earlier runs of the runs directory, newest first; none for a run folder that is not one of them. */
@@ -69,34 +85,56 @@ async function earlierRuns(place: RunPlace) {
 }
 
 /**
- * For each route of a pack of a spec run, what the newest earlier review of its page reported there, when that was anything.
- * Only reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in
- * page said is not sent on with a pack that holds none. A report that cannot be read is passed over. A pack holds
- * `MAX_KNOWN_ENTRIES`; `leftOut` counts those past it.
+ * The reviews of earlier runs that may speak of the pages of `report`, newest first, each read when it is asked for. Only
+ * reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in page said
+ * is not sent on with a pack that holds none. A run of which that is not known may have signed in, so it counts for no public one. A report that cannot be read is passed over.
  */
-export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace): Promise<{ byRoute: Map<string, KnownFindings>; leftOut: number }> {
-  const byRoute = new Map<string, KnownFindings>();
-  let leftOut = 0;
-  if (report.run.mode !== 'run') return { byRoute, leftOut };
-  let room = MAX_KNOWN_ENTRIES;
-  let pending = [...routes];
-  for (const run of await earlierRuns(place)) {
-    if (pending.length === 0) break;
-    const stored = await readReport(run.dir);
+export async function* earlierReviews(report: Report, place: RunPlace): AsyncGenerator<{ ref: string; dir: string; report: Report; review: NonNullable<Report['review']> }> {
+  for (const { ref, dir } of await earlierRuns(place)) {
+    const stored = await readReport(dir);
     if ('error' in stored || siteKey(stored.report.run.baseURL) !== siteKey(report.run.baseURL)) continue;
     const { review } = stored.report;
-    if (review === undefined || review.kind === 'judge-only' || (isSignedIn(stored.report) && !isSignedIn(report))) continue;
+    if (review === undefined || review.kind === 'judge-only' || signInRank(stored.report) > signInRank(report)) continue;
+    yield { ref, dir, report: stored.report, review };
+  }
+}
+
+/**
+ * For each route of a pack, what the newest earlier review of its page reported there, when that was anything. A pack holds
+ * `MAX_KNOWN_ENTRIES`; `leftOut` counts those past it. For the thorough level an economy
+ * review does not end the search: what the newest thorough one left standing is known beside it, also when the small model
+ * called it gone or lost it since.
+ */
+export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace, level: ReviewLevel = 'thorough'): Promise<{ byRoute: Map<string, KnownFindings>; leftOut: number }> {
+  const byRoute = new Map<string, KnownFindings>();
+  let leftOut = 0;
+  let room = MAX_KNOWN_ENTRIES;
+  let pending = [...routes];
+  // what the newest economy review said of a page, while the thorough one before it is looked for
+  const small = new Map<string, Known[]>();
+  const hold = (route: string, findings: readonly Known[]): void => {
+    const kept = findings.slice(0, room);
+    const more = findings.length - kept.length;
+    room -= kept.length;
+    leftOut += more;
+    if (kept.length > 0) byRoute.set(route, { findings: kept, ...(more > 0 ? { more } : {}) });
+  };
+  for await (const { ref, report: earlier, review } of earlierReviews(report, place)) {
+    if (pending.length === 0) break;
     pending = pending.filter(({ route, url }) => {
-      const findings = reportedOn(review, url, run.ref);
+      const findings = saidOf(earlier, review, url, ref);
       if (findings === undefined) return true;
-      const kept = findings.slice(0, room);
-      const more = findings.length - kept.length;
-      room -= kept.length;
-      leftOut += more;
-      if (kept.length > 0) byRoute.set(route, { findings: kept, ...(more > 0 ? { more } : {}) });
+      if (review.level === 'economy' && level !== 'economy') {
+        if (!small.has(route)) small.set(route, findings);
+        return true;
+      }
+      const newer = small.get(route) ?? [];
+      small.delete(route);
+      hold(route, [...newer, ...findings.filter((f) => !newer.some((n) => problemKey({ ...n, route }) === problemKey({ ...f, route })))]);
       return false;
     });
   }
+  for (const [route, findings] of small) hold(route, findings);
   return { byRoute, leftOut };
 }
 
@@ -123,22 +161,31 @@ const packedKnownSchema = storedReviewKnownSchema.omit({ gone: true });
 /** The limits of the text an entry was taken from. */
 const fits = (k: StoredReviewKnown): boolean => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000;
 
+/** What of a route of a `pack.json` can list known findings: the route itself, and the page each of its journeys ended on. */
+function placesOf(item: unknown): unknown[] {
+  if (!isRecord(item)) return [];
+  const journeys: unknown[] = Array.isArray(item.journeys) ? item.journeys : [];
+  return [item, ...journeys.map((journey) => (isRecord(journey) ? journey.page : undefined))];
+}
+
 /**
  * What `routes` of a `pack.json` listed as known, as `review.known` stores it. The run folder is input: an entry that is not
  * in the shape a pack writes is left out. `run` is only ever shown as text. `tooLong` counts those of the right shape that
  * are left out for their length: `pack.md` said the report would list them, so the ingest warns.
  */
 export function knownOfPack(routes: unknown): { known: StoredReviewKnown[]; tooLong: number } {
-  const read = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
-    if (!isRecord(item) || !isRecord(item.known) || !Array.isArray(item.known.findings)) return [];
-    const { route, url } = item;
-    return item.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
+  const read = (Array.isArray(routes) ? routes : []).flatMap(placesOf).flatMap((place: unknown) => {
+    if (!isRecord(place) || !isRecord(place.known) || !Array.isArray(place.known.findings)) return [];
+    const { route, url } = place;
+    return place.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
       const entry = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
       return entry.success ? [entry.data] : [];
     });
   });
-  const fitting = read.filter(fits);
-  return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: read.length - fitting.length };
+  // a page that `--skip-unchanged` left out can also be the end of a journey of one that stayed
+  const once = [...new Map(read.map((k) => [`${problemKey(k)} ${addressKey(k.url)}`, k] as const).reverse()).values()].reverse();
+  const fitting = once.filter(fits);
+  return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: once.length - fitting.length };
 }
 
 const titleKey = (route: string, title: string): string => JSON.stringify([route, title.trim().toLowerCase().replace(/\s+/g, ' ')]);
@@ -153,9 +200,25 @@ type Gone = ReadonlyArray<{ route: string; title: string }>;
 
 const isGoneEntry = (known: StoredReviewKnown, entry: Gone[number]): boolean => names(entry.route, known.route) && names(entry.title, known.title);
 
+/** The known finding an answer means by its route and title. */
+export const knownNamed = (entry: Gone[number], known: readonly StoredReviewKnown[]): StoredReviewKnown | undefined => known.find((k) => isGoneEntry(k, entry));
+
+/** How many known findings an error names, those of the page in question first. */
+const MAX_KNOWN_NAMED = 5;
+
+/** Why `entry` names no known finding, with what the pack does list; `or` is what to do when it is none of them. */
+export function unknownKnown(entry: Gone[number], known: readonly StoredReviewKnown[], or: string): string {
+  const what = `the pack lists no known finding "${entry.title}" on ${entry.route}`;
+  if (known.length === 0) return `${what}; it lists none at all: ${or}`;
+  const near = [...known.filter((k) => names(entry.route, k.route)), ...known.filter((k) => !names(entry.route, k.route))];
+  const more = near.length - MAX_KNOWN_NAMED;
+  const listed = near.slice(0, MAX_KNOWN_NAMED).map((k) => `"${k.title}" on ${k.route}`).join(', ');
+  return `${what}; write the route and the title as the pack prints them (it lists ${listed}${more > 0 ? `, and ${more} more` : ''}), or ${or}`;
+}
+
 /** One error for each `gone` entry of an answer that names no finding the pack lists as known. */
 export function unknownGone(gone: Gone | undefined, known: readonly StoredReviewKnown[]): string[] {
-  return (gone ?? []).flatMap((entry, i) => (known.some((k) => isGoneEntry(k, entry)) ? [] : [`gone[${i}]: the pack lists no known finding "${entry.title}" on ${entry.route}`]));
+  return (gone ?? []).flatMap((entry, i) => (knownNamed(entry, known) !== undefined ? [] : [`gone[${i}]: ${unknownKnown(entry, known, 'leave the entry out')}`]));
 }
 
 /** `known` with those the answer calls gone marked so: they are not "not checked", the reviewer says what became of them. */
@@ -170,7 +233,7 @@ const problemKey = (of: Said, route = of.route): string => `${of.category} ${tit
 const problemKeys = (of: Said): string[] => [of.route, ...(of.alsoOn ?? [])].map((route) => problemKey(of, route));
 
 /** The finding says the entry again, on a page it names: the same title on another page is no more than a likeness. */
-const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
+export const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
 
 /**
  * For each finding that says no entry again: the first entry of another page with its title, when that says enough to be

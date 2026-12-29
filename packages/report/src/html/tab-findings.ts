@@ -10,13 +10,13 @@ import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } fr
 import { escapeHtml as e } from '../escape';
 import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
-import { COPY, titleOf, whatToDo } from './copy';
-import { cardDetails } from './copy-a11y';
+import { COPY, titleOf } from './copy';
+import { todoFor } from './todo';
 import { dataBlock } from './embed';
 import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
 import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedMembers, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
 import { levelChip, panel } from './parts';
-import { ruleOf as copyRuleOf } from './overview-fix';
+import { ruleOf as copyRuleOf } from './fix-cards';
 
 /** One member of a row of several, as the script chooses and writes it. */
 export interface FindingRowMember {
@@ -176,7 +176,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
     + `<h5 data-field="title">${e(titleOf(f.source, rule, f.details?.help))}</h5>`
     + seenFields(ctx, g)
     + beyondBlock(ctx, g)
-    + perField(ctx, g, (m) => `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule, cardDetails(g.members, m)))}</p>`, ' data-slot="todo"')
+    + perField(ctx, g, (m) => `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(todoFor(m, rule, g.members))}</p>`, ' data-slot="todo"')
     + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
     + alsoOn(g)
     + moreFold(ctx, g)

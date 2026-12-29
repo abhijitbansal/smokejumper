@@ -52,6 +52,8 @@ export interface Scoring {
   ledger?: string;
   /** three sites before the full scoring (D554): it proves no gain, and its labels never enter the ledger */
   smallCheck?: boolean;
+  /** a loop folder (D639): the sealed scoring whose labels it looks up. Its new build is the build before of the loop */
+  judged?: string;
 }
 
 /** `scoring.json` as it is written: paths from its folder, and the repeat folders optional. */
@@ -112,7 +114,7 @@ export function refuseGit(path: string): string {
 export function readScoring(folderArgument: string): Scoring {
   const folder = refuseGit(existsSync(folderArgument) ? realpathSync.native(folderArgument) : resolve(folderArgument));
   const raw = readJson<Written>(join(folder, 'scoring.json'));
-  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger', 'smallCheck'], 'scoring.json');
+  known(raw, ['rubric', 'sites', 'repeats', 'builds', 'hide', 'lists', 'ledger', 'smallCheck', 'judged'], 'scoring.json');
   if (raw.rubric !== RUBRIC) throw new Error(`rubric ${raw.rubric} is not the rubric of these scripts (${RUBRIC})`);
   if (!Array.isArray(raw.sites) || raw.sites.length === 0) throw new Error('sites: at least one is needed');
   const sites = raw.sites.map((site, i) => siteOf(site, `sites[${i}]`));
@@ -130,7 +132,7 @@ export function readScoring(folderArgument: string): Scoring {
   if (before !== undefined && join(before.runs, before.folder) === join(after.runs, after.folder)) throw new Error('builds: before and after are the same folder');
   const alone = before === undefined ? -1 : sites.findIndex((site) => site.crawlOnly);
   if (alone >= 0) throw new Error(`sites[${alone}].crawlOnly: only an unseen site can be judged by its crawl alone`);
-  const paths = Object.fromEntries((['lists', 'ledger'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, refuseGit(resolve(folder, raw[key]))]])));
+  const paths = Object.fromEntries((['lists', 'ledger', 'judged'] as const).flatMap((key) => (raw[key] === undefined ? [] : [[key, refuseGit(resolve(folder, raw[key]))]])));
   return { folder, rubric: raw.rubric, sites, repeats, builds: { ...(before === undefined ? {} : { before }), after }, hide: raw.hide ?? [], ...paths, ...(raw.smallCheck === undefined ? {} : { smallCheck: raw.smallCheck }) };
 }
 

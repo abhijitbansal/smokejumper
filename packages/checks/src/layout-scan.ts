@@ -204,17 +204,28 @@ export function liesOver(box: Element, r: DOMRect, e: Element): boolean {
     else style.setProperty('pointer-events', value, priority);
   }
 }
+/** Whether `e` is fixed or sticky, or part of a box that is: it does not move with the page. */
+export function isPinned(e: Element): boolean {
+  for (let p: Element | null = e; p; p = p.parentElement) {
+    const { position } = styleOf(p);
+    if (position === 'fixed' || position === 'sticky') return true;
+  }
+  return false;
+}
 /**
  * Whether the reader can scroll `e` out from under the box and still see it: what a fixed bar lies over in the middle of a
  * long page is one scroll away. Content of a fixed or sticky box does not move with the page.
  */
 export function canScrollClear(e: Element, r: DOMRect, box: DOMRect): boolean {
+  if (isPinned(e)) return false;
   let down = 0;
   let up = 0;
+  // `body` scrolls by itself only when `html` keeps its overflow to itself: else the overflow of `body` is the page's
+  const root = styleOf(document.documentElement);
+  const bodyScrolls = root.overflowX !== 'visible' || root.overflowY !== 'visible';
   for (let p: Element | null = e; p; p = p.parentElement) {
     const s = styleOf(p);
-    if (s.position === 'fixed' || s.position === 'sticky') return false;
-    if (p !== document.body && p !== document.documentElement && p !== e && (s.overflowY === 'auto' || s.overflowY === 'scroll')) {
+    if ((p !== document.body || bodyScrolls) && p !== document.documentElement && p !== e && (s.overflowY === 'auto' || s.overflowY === 'scroll')) {
       down += p.scrollHeight - p.clientHeight - p.scrollTop;
       up += p.scrollTop;
     }
@@ -265,6 +276,35 @@ export function overlayBoxes(els: Element[], arg: LayoutArg, state: ScanState): 
 export function canBeClosed(box: Element): boolean {
   return Array.from(box.querySelectorAll('button, [role="button"], input[type="button" i], input[type="submit" i], input[type="reset" i]')).some(isShown);
 }
+/** Whether these words on a control say that it puts its box away: close, dismiss, accept, reject and their like. */
+export function isDismissName(name: string): boolean {
+  const words = name
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}×✕✖]+/gu, ' ')
+    .trim();
+  return (
+    /^(?:[×✕✖x]|got it|ok|okay|understood|i understand|no thanks?(?: you)?|not now|maybe later|continue without accepting)$/u.test(words) ||
+    /^(?:close|dismiss|hide|minimi[sz]e)(?: (?:the|this|and|all|banner|popup|pop up|dialog|window|notice|notification|message|chat|widget|offer|alert|consent|cookies?))*$/.test(words) ||
+    /^(?:yes )?(?:i )?(?:accept|agree|allow|reject|decline|deny|refuse)(?: (?:all|the|only|and|close|continue|essential|necessary|optional|non|additional|selected|analytics|cookies?))*$/.test(words) ||
+    /^(?:use )?(?:only )?(?:necessary|essential)(?: cookies)?(?: only)?$/.test(words)
+  );
+}
+/** What a control is called: its label, else what it shows, else its title. */
+export function controlName(e: Element): string {
+  const labelledBy = (e.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+    .trim();
+  const caption = e.matches('input') ? e.getAttribute('value') : textOf(e).trim();
+  return (e.getAttribute('aria-label') || labelledBy || caption || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+}
+/** Whether the box shows a control that puts it away. A link that leads elsewhere is none, whatever its words. */
+export function canBeDismissed(box: Element): boolean {
+  const controls = 'button, [role="button"], input[type="button" i], input[type="submit" i], input[type="reset" i], a:not([href]), a[href^="#"], a[href^="javascript:" i]';
+  return Array.from(box.querySelectorAll(controls)).some((e) => isShown(e) && isDismissName(controlName(e)));
+}
 export function coveredCandidates(els: Element[], arg: LayoutArg, cssPath: (el: Element) => string, state: ScanState): LayoutCandidate[] {
   if (isModalOpen(els, state)) return [];
   const boxes = overlayBoxes(els, arg, state);
@@ -276,6 +316,9 @@ export function coveredCandidates(els: Element[], arg: LayoutArg, cssPath: (el: 
     const boxRect = box.getBoundingClientRect();
     const under: Element[] = [];
     const closable = canBeClosed(box);
+    // a notice, popup or chat that a press puts away is left out, but for what no scrolling would free it from: a control
+    // that is itself pinned to the screen
+    const dismissable = canBeDismissed(box);
     for (const e of content) {
       if (outOfTime(state)) break;
       // what is inside a control already named is that control; under a box that closes, only a control counts
@@ -284,6 +327,7 @@ export function coveredCandidates(els: Element[], arg: LayoutArg, cssPath: (el: 
       if (r.width <= 1 || r.height <= 1) continue;
       // hit tests are the slow part: only for what the box's own rect touches
       if (r.right <= boxRect.left || r.left >= boxRect.right || r.bottom <= boxRect.top || r.top >= boxRect.bottom) continue;
+      if (dismissable && !(isControl(e) && isPinned(e))) continue;
       if (!liesOver(box, r, e) || canScrollClear(e, r, boxRect)) continue;
       under.push(e);
     }
@@ -375,6 +419,6 @@ export function scanLayout(arg: LayoutArg, cssPath: (el: Element) => string): La
 
 /** What `scanLayout` calls, in the page, by name. */
 export const LAYOUT_HELPERS = [
-  outOfTime, styleOf,isShown, isControl, hasOwnText, isBareInline, contentRect, textOf, nameOfElement, ignoreIndex, alphaOf, isPainted, hides,liesOver, canScrollClear, fillsViewport, isModalOpen,
-  overlayBoxes, canBeClosed, coveredCandidates,isPlacedByFlow, isBlock, isPulledOut, spillInto, spilledBlock, spillCandidates,
+  outOfTime, styleOf,isShown, isControl, hasOwnText, isBareInline, contentRect, textOf, nameOfElement, ignoreIndex, alphaOf, isPainted, hides,liesOver, isPinned, canScrollClear, fillsViewport, isModalOpen,
+  overlayBoxes, canBeClosed, isDismissName, controlName, canBeDismissed, coveredCandidates,isPlacedByFlow, isBlock, isPulledOut, spillInto, spilledBlock, spillCandidates,
 ];

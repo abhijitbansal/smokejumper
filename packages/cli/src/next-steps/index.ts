@@ -12,8 +12,8 @@ import { ext, renderCommand } from './words';
 export type { Hint, HintContext } from './types';
 export { hintText } from './types';
 
-/** At most this many hints follow a command. */
-export const MAX_HINTS = 3;
+/** At most this many hints follow a command: one next step is followed, and a list of them is a choice to make. */
+export const MAX_HINTS = 1;
 
 /** The one table of next steps: each command's rules, most useful first. A command with no rows must be named in `SILENT`. */
 export const RULES: RuleTable = {
@@ -83,7 +83,7 @@ export function firedRules(outcome: Outcome, ctx: HintContext): Array<{ id: stri
 }
 
 /**
- * What to do next, for a person who just ran `outcome.command`: at most three hints, each a reason and a command to paste. None in CI,
+ * What to do next, for a person who just ran `outcome.command`: at most one hint, a reason and a command to paste. None in CI,
  * with `--json` or `--quiet`, or after a usage error (exit 2), where the message already names the fix. Pure: the context holds
  * everything it reads of the machine. A command that cannot work here (no config: no `run`; no git: no `--changed`; another site's
  * crawl: nothing that needs a project) is never offered, and neither is the command that was just run.

@@ -67,3 +67,4 @@ export * from './config-reference';
 export * from './app-version';
 export * from './git-env';
 export { resolveSpecUrl } from './url';
+export { splitNth } from './nth';

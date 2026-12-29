@@ -3,7 +3,7 @@ import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
 import { storedReviewIdeaSchema, storedReviewInstructionSchema } from './review-own-schema';
-import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewKnownSchema, storedReviewPageAnswerSchema, storedReviewSummarySchema, storedReviewVisualAnswerSchema } from './review-schema';
+import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewKnownSchema, storedReviewPageAnswerSchema, storedReviewStoredAnswerSchema, storedReviewSummarySchema, storedReviewVisualAnswerSchema } from './review-schema';
 import { GIT_FILE_STATUS, MAX_ASKED_FLOWS, MAX_ASKED_IGNORES, MAX_ASKED_INVARIANTS, MAX_ASKED_SPECS, MAX_ASKED_STEPS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS, MAX_SETTING_ITEMS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
@@ -147,6 +147,7 @@ const pageResult = z.object({
   redirect: z.object({ to: reportName, expected: z.boolean() }).optional(),
   colorScheme: z.literal('dark').optional(),
   screenshot: reportName.optional(),
+  endedOn: z.string().optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),
   innerScroller: z.literal(true).optional(),
@@ -169,6 +170,7 @@ const stepResult = z.object({
   resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
   error: z.string().optional(),
   reason: z.string().optional(),
+  cause: z.enum(['ambiguous']).optional(),
 });
 const flowResult = z.object({
   specId: reportName,
@@ -278,6 +280,7 @@ export const ReportSchema = z.object({
       skipped: z.number(),
       flaky: z.number().optional(),
       needModel: z.number().optional(),
+      ambiguous: z.number().optional(),
     }),
     judgments: z.object({ pass: z.number(), fail: z.number(), unsure: z.number(), skipped: z.number() }),
     modelCalls: z.number(),
@@ -318,12 +321,14 @@ export const ReportSchema = z.object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
       ingestedAt: z.string(),
       kind: z.enum(REVIEW_KINDS).optional(),
+      level: z.literal('economy').optional(),
       findings: z.array(storedReviewFindingSchema),
       coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
       answers: z.array(storedReviewVisualAnswerSchema).optional(),
       pageAnswers: z.array(storedReviewPageAnswerSchema).optional(),
       known: z.array(storedReviewKnownSchema).optional(),
+      storedAnswers: z.array(storedReviewStoredAnswerSchema).optional(),
       summary: z.array(storedReviewSummarySchema).optional(),
       instructions: z.array(storedReviewInstructionSchema).optional(),
       ideas: z.array(storedReviewIdeaSchema).optional(),

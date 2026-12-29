@@ -2,15 +2,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/program';
+import { withoutEstimate } from './attached-line';
 import { fakeIo } from './fake-io';
 import { answerOf, withPack } from './review-refresh-shared';
 import { pg, project, report } from './review-shared';
 
-/** The command as typed, with every line of stderr (the shared helpers leave the attached line out). */
+/** The command as typed, with every line of stderr but those of the estimate (the shared helpers leave the attached line out too). */
 async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutEstimate(f.stderr()) };
 }
 
 const FINDING = { route: '/pricing', category: 'wording', severity: 'low', confidence: 'low', title: 'A typo', detail: 'd', evidence: 'e' };

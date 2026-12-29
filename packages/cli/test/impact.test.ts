@@ -417,10 +417,10 @@ describe('run --changed says what the impact map decided', () => {
     // Final review A15 (D180): exit 0 stays (a fresh project's first pull request passes), but the run says, loudly,
     // that nothing was tested and why, so a misnamed specsDir is not a green check nobody can explain.
     const EMPTY_WARNING =
-      'warning: no specs found in smokejumper/specs (the folder has no spec file): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n' +
+      'warning: no specs found in smokejumper/specs (the folder has no spec file): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: npx smokejumper plan <url>\n' +
       'smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in smokejumper/specs\n';
     const MISSING_WARNING =
-      'warning: no specs found in smokejumper/specs (the folder does not exist): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n' +
+      'warning: no specs found in smokejumper/specs (the folder does not exist): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: npx smokejumper plan <url>\n' +
       'smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in smokejumper/specs\n';
 
     it('run --changed exits 0 and warns that nothing was tested when the specs folder is empty and the diff touches no route', async () => {

@@ -4,8 +4,8 @@
 //  - a command file is removed by its own `rm` line, named in full: no glob, no folder, never a file of the user's own;
 //  - no `rm -rf`, and no `git checkout -- .gitignore`.
 
-/** The only files under .claude/commands the clean-up may name: the six that `skills install` writes, and its marker. */
-export const COMMAND_FILES = (names) => [...names.map((n) => `.claude/commands/smokejumper-${n}.md`), '.claude/commands/.smokejumper.json'];
+/** The only files under .claude the clean-up may name: the six commands and the agent that `skills install` writes, and their markers. */
+export const COMMAND_FILES = (names) => [...names.map((n) => `.claude/commands/smokejumper-${n}.md`), '.claude/commands/.smokejumper.json', '.claude/agents/smokejumper-reader.md', '.claude/agents/.smokejumper.json'];
 
 const stepWith = (steps, test) => steps.findIndex((s) => s.lines.some((l) => test(l.text)));
 
@@ -48,7 +48,7 @@ function checkRemovals(steps, names, problems, { checkGit, status }) {
       problems.push(`clean-up: "${text}" names more than one file: give each path its own rm line, no glob`);
     }
     for (const t of targets.filter((x) => x.startsWith('.claude/'))) {
-      const isFolder = cmd === 'rmdir' && t === '.claude/commands';
+      const isFolder = cmd === 'rmdir' && ['.claude/commands', '.claude/agents'].includes(t);
       if (!allowed.has(t) && !isFolder) problems.push(`clean-up: "${text}" removes ${t}, which is not one of the files skills install wrote`);
       if (cmd === 'rm' && args.some((a) => /^-\w*r/.test(a))) problems.push(`clean-up: "${text}" removes a folder under .claude`);
       if (checkGit >= 0 && step <= checkGit) problems.push(`clean-up: "${text}" comes before git shows what it holds`);

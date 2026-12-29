@@ -6,7 +6,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
+import type { StoredReviewCoverage, StoredReviewFinding, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewStoredAnswer, StoredReviewSummary, StoredReviewVisualAnswer } from './review-schema';
 import type { StoredReviewIdea, StoredReviewInstruction } from './review-own-schema';
 
 export type CheckId =
@@ -290,6 +290,8 @@ export interface Finding {
 export interface StepResult {
   /** Why a step was not run (D437): what the rules could not do with its sentence. */
   reason?: string;
+  /** Set on a step that was not run because several elements have its name (D646): a model is not the only way out. */
+  cause?: 'ambiguous';
   index: number;
   text: string;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
@@ -500,6 +502,8 @@ export interface PageResult {
   durationMs: number;
   metrics: Record<string, number | null>;
   screenshot?: string;
+  /** The address the last flow ended on, when that is another page than the one the flows started on, on its origin, masked by `maskPageAddress`; `kind: 'flows'` only. */
+  endedOn?: string;
   /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
   screenshotFull?: string;
   /** The slices of the page from the top to its end or to the limit of the width (12,000 or 7,000 px), `screenshots/<key>-part<n>.png`, relative to the run directory; `kind: 'page'` only (D442). */
@@ -860,9 +864,10 @@ export interface Report {
     /**
      * `flaky`: flows that passed or healed only on a retry. `needModel`: flows of an approved spec that
      * were skipped for want of a model (they make the exit code 3; a draft spec's never do).
-     * Both are absent in reports written before they existed.
+     * Both are absent in reports written before they existed. `ambiguous`: those of `needModel` that were stopped by a
+     * name several elements have (D646); absent when there is none.
      */
-    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number };
+    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number; ambiguous?: number };
     judgments: { pass: number; fail: number; unsure: number; skipped: number };
     modelCalls: number;
     costUsd: number;
@@ -896,6 +901,8 @@ export interface Report {
     ingestedAt: string;
     /** `pages`: a review of a pack of routes; `judge-only`: verdicts only, no page reviewed (D314). Absent in a review stored before 0.3.0. */
     kind?: 'pages' | 'judge-only';
+    /** a small model read the pages and the pictures (`review --level economy`); absent for the thorough level and in a review of before 0.8.0 */
+    level?: 'economy';
     findings: StoredReviewFinding[];
     /** what the pack offered and what the reviewer said it looked at (D314); absent for a judge-only review and when the run had no readable `review/pack.json` */
     coverage?: StoredReviewCoverage;
@@ -907,6 +914,8 @@ export interface Report {
     pageAnswers?: StoredReviewPageAnswer[];
     /** What an earlier run's review reported on the pages of this one and was not checked again; in no total. */
     known?: StoredReviewKnown[];
+    /** the picture jobs whose answer was read in an earlier run and used again; absent when each was read for this one */
+    storedAnswers?: StoredReviewStoredAnswer[];
     /** what was found and what to do first, in 1 to 5 bullets of the reviewer; each names findings that the ingest checked (D541) */
     summary?: StoredReviewSummary[];
     /** the user's instructions of the pack, in the user's words, and what became of each (D595); absent when there was none */

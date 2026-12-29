@@ -39,6 +39,8 @@ describe('How this run was set up, in a browser', () => {
     if (mode !== undefined) await context.addInitScript((m) => { try { localStorage.setItem('sj-report-mode', m); } catch { /* storage refused */ } }, mode);
     const page = await context.newPage();
     await page.goto(`${servers.get(name)!.url}/report.html${hash}`);
+    // the block is in the closed Run details; an address that names a place opens what it needs by itself
+    if (hash === '') await page.locator('#overview [data-part="details"] > summary').click();
     return page;
   }
   const BLOCK = '#overview [data-part="run-setup"]';

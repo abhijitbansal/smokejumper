@@ -19,6 +19,7 @@ export {
   type StoredAnomaly,
 } from './analysis-schema';
 export {
+  eachReviewFinding,
   MAX_REVIEW_FINDINGS,
   MAX_REVIEW_JUDGMENTS,
   REVIEW_CATEGORIES,
@@ -46,7 +47,9 @@ export {
   type StoredReviewJudgment,
   type ReviewSummaryBullet,
   type StoredReviewKnown,
+  type StoredReviewStoredAnswer,
   type StoredReviewSummary,
+  type MergedReviewFinding,
   type StoredReviewFinding,
   type StoredReviewPlace,
 } from './review-schema';
@@ -107,7 +110,7 @@ export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } fr
 export { buildReport, exitCodeFor } from './report-builder';
 export { isCheckId, LOST_SIGN_IN, REFUSED, UNREAD_LINKS } from './pass-warnings';
 export { REFUSAL_PREFIX } from './refusal';
-export { addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+export { addressKey, addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
 export { loadDocument } from './load-document';
 export { applyRunRules, cappedMarks, lookedOf, needsPage, type PageShowed } from './coverage';
 export { lookedAfter, runAfterChecks, type AfterRuns } from './run-after';
@@ -133,7 +136,7 @@ export {
   type SkippedPaths,
   type StoppedNavigationWatch,
 } from './destructive-paths';
-export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, redirectedAsExpected, type JourneyCounts, type RunCounts } from './run-counts';
+export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, redirectedAsExpected, shownStatus, type JourneyCounts, type RunCounts } from './run-counts';
 export { gateCounts, gatePhrase, pagesPhrase, strengthPhrase, type GateCounts } from './gate';
 export { ciNote } from './ci-note';
 export { pageLimitSentence } from './page-limit';

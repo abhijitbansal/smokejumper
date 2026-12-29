@@ -85,3 +85,43 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     expect(journeysOfA(report([flow()], { screenshot }))).toBeUndefined();
   });
 });
+
+describe('the page a journey ended on, when the run recorded another than the one it started on', () => {
+  const at = (path: string): string => `http://localhost:3100${path}`;
+  const ended = (path: string) => report([flow()], { endedOn: at(path) });
+  const pageOf = (r: Report, maxPages = 25) => buildReviewPack(r, RUN_DIR, { maxPages }).routes.find((route) => route.route === '/a')?.journeys?.[0]?.page;
+  const under = (md: string): string | undefined => md.split('\n')[md.split('\n').findIndex((line) => line.includes('-flows.png')) + 1];
+
+  it('names it on the line under the picture', () => {
+    const pack = packOf(ended('/done'));
+    expect(pack.routes[0]?.journeys?.[0]?.page).toEqual({ url: at('/done'), route: '/done' });
+    expect(under(renderPackMarkdown(pack))).toBe('  - It shows another page than this one, `http://localhost:3100/done`: file what you see there under this route, and name that page in the `detail`.');
+  });
+
+  it('says which route of the pack it is', () => {
+    const pack = packOf(ended('/b'));
+    expect(pack.routes[0]?.journeys?.[0]?.page).toEqual({ url: at('/b'), route: '/b', inPack: true });
+    expect(under(renderPackMarkdown(pack))).toBe(
+      '  - It shows `http://localhost:3100/b`, the page of the route `/b` of this pack: file what you see there under that route, and not a second time. What that route lists as already reported holds for this picture too.',
+    );
+  });
+
+  it('takes the route of a page of the run that the pack leaves out', () => {
+    const r = ended('/p/2');
+    const left = { ...r, pages: [...r.pages, pg('/p/[id]', 1440, { url: at('/p/2'), screenshot: 'screenshots/b@1440.png' })] };
+    expect(pageOf(left, 1)).toEqual({ url: at('/p/2'), route: '/p/[id]' });
+  });
+
+  it.each([
+    ['its path, without the query', '/item?id=2', '/item'],
+    ['its hash route', '/#/product/4', '/#/product/4'],
+  ])('goes by %s when no page of the run is there', (_what, path, route) => {
+    expect(pageOf(ended(path))).toEqual({ url: at(path), route });
+  });
+
+  it.each(['not an address', 'javascript:alert(1)', ''])('reads %j as a report without the field', (endedOn) => {
+    const r = report([flow()], { endedOn });
+    expect(pageOf(r)).toBeUndefined();
+    expect(renderPackMarkdown(packOf(r))).toBe(renderPackMarkdown(packOf(report([flow()]))));
+  });
+});

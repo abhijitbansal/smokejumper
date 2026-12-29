@@ -6,6 +6,7 @@ import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
 import { watchArrival, type Arrival } from './flow-arrival';
 import { coverNote } from './flow-cover';
 import { pressOnce, type Press } from './flow-press';
+import { nthAnswering, nthOf, visibleOf } from './flow-nth';
 import type { TabEffect } from './flow-tabs';
 import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
@@ -44,6 +45,8 @@ export interface ActionScope {
    * element or an expectation is looked for, so `page` can change under a wait.
    */
   lateTab?: () => Promise<void>;
+  /** What a failure says once a tab on another origin was closed, or undefined while none was. */
+  elsewhere?: () => string | undefined;
   /**
    * Hears of the page that the last click, check or uncheck asked for. It is waited for before anything more is looked
    * for, however late it was asked for.
@@ -147,7 +150,7 @@ async function placesAmong(scope: ActionScope, matches: PwLocator, name?: string
  */
 async function resolveOne(scope: ActionScope, t: Locator, ms: number, kind: Action['kind']): Promise<PwLocator> {
   const isClick = kind === 'click';
-  const visible = (): PwLocator => locate(scope.page, t).filter({ visible: true });
+  const visible = (): PwLocator => visibleOf(locate(scope.page, t), t);
   let seen = 0;
   const found = await pollUntil(ms, async () => {
     await landed(scope);
@@ -469,7 +472,7 @@ function wholeName(t: Locator): Locator | null {
   return 'testId' in t || 'css' in t ? null : { ...t, exact: true };
 }
 
-const visibleCount = (page: Page, t: Locator): Promise<number> => locate(page, t).filter({ visible: true }).count();
+const visibleCount = (page: Page, t: Locator): Promise<number> => visibleOf(locate(page, t), t).count();
 
 const targetOf = (alt: Action): Locator | undefined => ('target' in alt ? alt.target : undefined);
 
@@ -479,17 +482,34 @@ function isText(alt: Action): boolean {
   return target !== undefined && 'text' in target;
 }
 
+/** What an alternative's target is asked for: by its whole name, or as written. */
+function askedFor(alt: Action, named: Locator, whole: boolean): Locator | null {
+  // a list found by the whole text of an option of it is named whole, though no name of its own is asked
+  return whole ? (wholeName(named) ?? (alt.kind === 'select' && 'css' in named ? named : null)) : named;
+}
+
+/** `answering` for alternatives with `nth`: they are asked together, so that the number counts in page order. */
+function answeringNth(scope: ActionScope, alternatives: Action[], whole: boolean, nth: number): Promise<{ found: Action | null; several: boolean }> {
+  const asked = alternatives.flatMap((alt) => {
+    const named = targetOf(alt);
+    const target = named === undefined ? null : askedFor(alt, named, whole);
+    return target === null ? [] : [{ alt, target, all: locate(scope.page, target).filter({ visible: true }) }];
+  });
+  return nthAnswering(asked, nth, REASON_MS);
+}
+
 /**
  * The first alternative that one element answers, by its whole name or by a part of it, or a click that several links to one
  * address answer; `several` when one answered on more. Links never settle what an earlier kind of control left open.
  */
 async function answering(scope: ActionScope, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
+  const nth = nthOf(alternatives[0] === undefined ? undefined : targetOf(alternatives[0]));
+  if (nth !== undefined) return answeringNth(scope, alternatives, whole, nth);
   let several = false;
   for (const alt of alternatives) {
     const named = targetOf(alt);
     if (named === undefined) return { found: alt, several };
-    // a list found by the whole text of an option of it is named whole, though no name of its own is asked
-    const target = whole ? (wholeName(named) ?? (alt.kind === 'select' && 'css' in named ? named : null)) : named;
+    const target = askedFor(alt, named, whole);
     if (target === null) continue;
     const found = (whole ? { ...alt, target } : alt) as Action;
     const count = await visibleCount(scope.page, target);
@@ -670,8 +690,21 @@ export function severalMatches(name: string, count: number, controls: number | n
   return `"${name}" matches ${count} visible elements${which}${list}${PLACES_NOTE[places]}`;
 }
 
+/** Why no rule could take a step. `ambiguous`: several elements have its name; `absent`: none has. */
+export interface Unresolved {
+  reason: string;
+  cause?: 'ambiguous';
+  absent?: true;
+}
+
+/** How a click says which of several it means, as the line to write. */
+const sayWhich = (alternatives: Action[], stepText: string | undefined): string =>
+  alternatives[0]?.kind !== 'click' || stepText === undefined
+    ? ''
+    : `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${stepText.trim().replace(/\.$/, '')} (nth 2)`;
+
 /** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
-export async function whyUnresolved(scope: ActionScope, alternatives: Action[]): Promise<string | undefined> {
+export async function whyUnresolved(scope: ActionScope, alternatives: Action[]): Promise<Unresolved | undefined> {
   const sought = alternatives.flatMap((alt) => targetOf(alt) ?? []);
   const name = sought[0] === undefined ? undefined : nameOf(sought[0]);
   if (name === undefined) return undefined;
@@ -692,17 +725,19 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     const count = await within(REASON_MS, all.count());
     if (count === null) return undefined;
     if (count === 0) continue;
+    const nth = nthOf(sought[0]);
+    if (nth !== undefined && count < nth) return { reason: `"${name}" matches ${count} visible ${count === 1 ? 'element' : 'elements'}, so there is no (nth ${nth})` };
     // one now, none or several while the step looked: saying that there is none would be untrue
-    if (count === 1) return `"${name}" did not name one visible element while the step looked for it, and names one now`;
+    if (count === 1 || nth !== undefined) return { reason: `"${name}" did not name one visible element while the step looked for it, and names one now` };
     const controlsAt = await controlsAmong(all);
     // before the names: reading one can leave the page too busy to answer
     const places = await placesAmong(scope, all, name);
     // the controls are the ones to name; with none, or with no answer, the first matches
     const picked = controlsAt?.length ? controlsAt : [...Array(count).keys()];
     const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));
-    return severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none');
+    return { reason: `${severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none')}${sayWhich(alternatives, scope.stepText)}`, cause: 'ambiguous' };
   }
-  return `no visible element is named "${name}"${await cover(scope.page)}`;
+  return { reason: `no visible element is named "${name}"${await cover(scope.page)}`, absent: true };
 }
 
 /** The box that lies over the page, for an error that says something is not there. */
@@ -728,7 +763,7 @@ async function checkEach(scope: ActionScope, assertions: Assertion[]): Promise<v
       await checkUrl(scope, a);
       continue;
     }
-    const visible = (page: Page): PwLocator => locate(page, a.target).filter({ visible: true });
+    const visible = (page: Page): PwLocator => visibleOf(locate(page, a.target), a.target);
     if (a.kind === 'visible') {
       const ok = await holds(scope, async (page) => (await visible(page).count()) > 0);
       if (!ok) throw new Error(`no visible element matches ${JSON.stringify(a.target)}${await cover(scope.page)}`);

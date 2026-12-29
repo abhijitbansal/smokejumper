@@ -1,8 +1,8 @@
-import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer } from '@smokejumper/core';
-import { renderReviewBlock, spliceReview } from '@smokejumper/report';
+import { checkAppVersion, eachReviewFinding, redactDeep, redactText, ReportSchema, type Report, type ReviewAnswer } from '@smokejumper/core';
+import { renderFixBlock, renderReviewBlock, spliceFixes, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { renderHtml } from '../report-page';
 import { errorText } from '../error-text';
@@ -11,33 +11,36 @@ import type { Io } from '../io';
 import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { cutSnapshots } from './review-cut';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { siteValue } from './review-paths';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
-import { buildJudgeSection, judgedPictures, readPackedJudge, type PackedJudge } from './review-judge';
-import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
+import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
+import { readRoutes, unansweredPages } from './review-read';
+import { unchangedNote, unchangedOffer, unchangedRoutes, withoutUnchanged } from './review-unchanged';
+import { buildReviewPack, type ReviewPack, pageSpecIds, runRoutes, runSignedIn, runWidths, shellQuote } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
-import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { folderAmong, notJson, readReport, readRunFile, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { attachedSummary, checkLines, decisionLines, droppedLines, joinedLines, levelsOf, unseenLines } from './review-check';
 import { alreadyKnown, keptSeverity, namedElsewhere, knownFromEarlier, MAX_KNOWN_ENTRIES } from './review-known';
+import { isReviewLevel, REVIEW_COST_LEVELS, type ReviewLevel } from './review-cost';
+import { MOST_PICTURES_AT_A_WIDTH } from './review-visual';
+import { endedPages, withKnown } from './review-journeys';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
-import { specUpdatesJsonSchema } from './spec-refresh-answer';
-import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
-import { askedSchema, loadOwnSources, packInstructions, type OwnSources } from './review-instructions';
+import { PROPOSALS_FILE } from './spec-refresh-write';
+import { loadOwnSources, packInstructions } from './review-instructions';
 import { mergeAnswers } from './review-merge';
+import { writePack, type PackPlan, type PackSpecs } from './review-write';
 import { settledOwn } from './review-own-ingest';
 import { placer, unplacedLines, withPlaces } from './review-place';
 import { countedSummary, storedReview } from './review-stored';
-import { splitShared } from './review-findings';
-import { isVisualAnswerName, isVisualFile, jobRecord, pagePictures, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
+import { keepAnswers, packedJobs, reuseProblems, splitRoutes, withStoredAnswers } from './review-reuse';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
@@ -55,6 +58,16 @@ export interface ReviewOptions extends GlobalOptions {
   tag?: string[];
   /** commander's key for `--no-spec-refresh`: `true` unless the flag was given */
   specRefresh?: boolean;
+  /** use no stored answer of a picture job */
+  fresh?: boolean;
+  /** use only stored answers of this model */
+  model?: string;
+  /** who reads: `thorough` or `economy` */
+  level?: string;
+  /** the most pictures a picture job may hold */
+  maxPictures?: string;
+  /** leave out the pages that an earlier review read just as they are */
+  skipUnchanged?: boolean;
 }
 
 /** The reasons `--not-run` takes (D315), in the order the error lists them. */
@@ -65,6 +78,7 @@ const isNotRunReason = (value: string): value is NotRunReason => (NOT_RUN_REASON
 const DEFAULT_MAX_PAGES = 25;
 const MAX_MAX_PAGES = 1000;
 const MAX_VARIANTS = 5;
+const MAX_MAX_PICTURES = 1000;
 const MAX_ERRORS_SHOWN = 50;
 
 /** An answer that names verdicts: a non-empty `judgments` array. Any other value is left to the answer schema, which says what is wrong with it. */
@@ -87,7 +101,7 @@ async function readAnswerFile(answerFile: string, io: Io): Promise<Loaded<unknow
   try {
     return { value: JSON.parse(text) };
   } catch (e) {
-    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}; write one JSON object (a quote inside a text is \\")`);
   }
 }
 
@@ -101,7 +115,7 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
     return usageError(io, `cannot read ${plainLine(join(dir, 'review', 'pack.json'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (packed === undefined && hasJudgments(answer)) {
-    return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
+    return usageError(io, `${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge; write one with: ${await startedAs(io)} review ${shellQuote(dir)}`);
   }
   return { value: packed };
 }
@@ -141,6 +155,8 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
   // `specUpdates` is not part of the review: it is taken out and checked against the specs the pack offered (read back from pack.json)
   const parts = answers.map((answer, i) => ({ file: answerFiles[i] as string, ...splitSpecUpdates(withReadAppVersion(redactDeep(answer), answer)) }));
+  const work = await packedJobs(dir);
+  const jobs = work.pictures;
   const merged = mergeAnswers(parts, {
     context: {
       routes: runRoutes(report),
@@ -153,6 +169,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     judgeOnly: packed?.judgeOnly === true,
     codeFindings: report.findings,
     known: packed?.known ?? [],
+    splitRoutes: splitRoutes(jobs),
   });
   if (!merged.ok) {
     const shown = merged.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
@@ -163,12 +180,13 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // what became of the instructions and the ideas; a judge-only answer keeps what an earlier review stored of them
   const repeatsDropped = [...(merged.dropped ?? []), ...(merged.decided?.leftOut.filter((left) => left.kind === 'repeat') ?? [])].map((d) => d.finding);
   const own = packed?.judgeOnly === true ? undefined : settledOwn(packed?.instructions ?? [], merged.answer, repeatsDropped, report.findings);
-  const warnings = [...(merged.warnings ?? []), ...(own?.warnings ?? [])];
+  const unread = packed?.judgeOnly === true ? [] : unansweredPages(work, answerFiles).map(({ job, routes }) => `no answer of page job ${/\d+/.exec(job)?.[0]} is attached: nobody read ${routes.join(', ')}`);
+  const warnings = [...unread, ...(merged.warnings ?? []), ...(own?.warnings ?? [])];
   const ideaLines = (own?.lines ?? []).map(plainLine);
   if (options.check === true) {
     for (const line of [...warnings.map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged), ...ideaLines]) io.err(`${line}\n`);
     const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
-    for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])])) io.err(`${line}\n`);
+    for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])], options.verbose === true)) io.err(`${line}\n`);
     for (const line of unseen) io.err(`${line}\n`);
     for (const line of checkLines(files, merged, packed?.judgeOnly === true ? undefined : report.findings)) io.out(`${line}\n`);
     return 0;
@@ -177,7 +195,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // a finding that an earlier review rated higher keeps that rating: its known entry leaves the list
   const { findings, raised } = keptSeverity(merged.answer.findings, judgeOnly ? [] : (packed?.known ?? []));
   const located = judgeOnly ? findings : await withPlaces(findings, placer(dir, report));
-  const review = storedReview(raw, packed, { ...merged.answer, findings: located }, merged.summary, own);
+  const review = withStoredAnswers(storedReview(raw, packed, { ...merged.answer, findings: located }, merged.summary, own, packed === undefined ? [] : readRoutes(packed, work, parts.map(({ file, rest }) => ({ file, answer: rest as ReviewAnswer })), merged.answer)), jobs, answerFiles, judgeOnly ? raw.review : undefined);
   const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), ...countedSummary(raw, report, review), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
@@ -195,6 +213,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   };
   const code = await writeReport(dir, place, next, io, options, refreshing);
   if (code !== 0) return code;
+  await keepAnswers({ dir, place, report, jobs, parts, instructions: packed?.instructions ?? [], widths: runWidths(report) }, { io, quiet: options.quiet === true });
   // the hint about proposals is given only when there are some: an update of a draft is written at once
   setOutcome(io, 'review', { specUpdates: proposed });
   // never silent: what was dropped is said also with --quiet, and counts with what was attached
@@ -207,7 +226,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     io.err(`${plainLine(`raised ${JSON.stringify(finding.title)} (${finding.route}) to severity ${finding.severity}: the review of ${siteValue(run)} reported it so`)}\n`);
   }
   for (const line of [...decisionLines(merged), ...droppedLines(merged), ...ideaLines]) io.err(`${line}\n`);
-  for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(findings, packed?.known ?? [])) {
+  for (const { finding, entry } of options.quiet === true || judgeOnly ? [] : namedElsewhere(eachReviewFinding(findings), packed?.known ?? [])) {
     io.err(`${plainLine(`${JSON.stringify(finding.title)} (${finding.route}): the review of ${siteValue(entry.run)} reported this title on ${entry.route}`)}\n`);
   }
   for (const line of joinedLines(merged)) io.err(`${line}\n`);
@@ -216,8 +235,8 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     const counts = {
       leftOut: merged.decided?.leftOut.length ?? 0,
       dropped: merged.dropped?.length ?? 0,
-      joinedAway: (merged.joins ?? []).reduce((sum, j) => sum + j.joined - 1, 0) + (merged.decided?.joins ?? []).reduce((sum, j) => sum + j.members.length - 1, 0),
-      again: judgeOnly ? 0 : alreadyKnown(findings, packed?.known ?? []) };
+      joinedAway: (merged.joins ?? []).reduce((sum, j) => sum + j.joined - 1, 0) + (merged.decided?.joins ?? []).reduce((sum, j) => sum + j.members.length - 1, 0) + eachReviewFinding(findings).length - findings.length,
+      again: judgeOnly ? 0 : alreadyKnown(eachReviewFinding(findings), packed?.known ?? []) };
     io.err(`${attachedLine(judgeOnly, findings, packed, review, counts)}\n`);
     for (const line of attachedSummary(merged.summary === undefined ? undefined : (ReportSchema.parse(next) as Report))) io.err(`${line}\n`);
   }
@@ -257,15 +276,6 @@ function attachedLine(judgeOnly: boolean, findings: ReadonlyArray<{ severity: st
   const said = gone > 0 ? `; ${gone} no longer there, says the reviewer` : '';
   const reported = again === 0 ? '' : `; ${again} already reported by an earlier review`;
   return `attached ${parts.join(', ')}${reported}${unchecked}${said}`;
-}
-
-/**
- * The JSON Schema of an answer for `findings.schema.json`: the review answer's and the `specUpdates` property of D332, for
- * every pack. A pack that offers no spec still lists it; the ingest, not the schema, refuses `specUpdates` for it.
- */
-function answerJsonSchema(): object {
-  const schema = reviewAnswerJsonSchema() as { properties?: Record<string, unknown> };
-  return { ...schema, properties: { ...schema.properties, specUpdates: specUpdatesJsonSchema() } };
 }
 
 /** What the spec refresh of an ingest leaves for the write: the files of the run it adds, and the spec files it rewrote. */
@@ -349,7 +359,7 @@ async function writeReport(
     const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place, onWarning: (text) => io.err(text) }));
     const files: Array<readonly [string, string]> = [];
     // the AI summary and the one AI review line (D317, D541); a run with no summary.md gets none, and no summary.md is created
-    if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewBlock(shown))]);
+    if (summary !== null) files.push(['summary.md', spliceFixes(spliceReview(summary, renderReviewBlock(shown)), renderFixBlock(shown))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
     // every shareable copy the folder already holds gets the new page; none is made here, and the user's name is not read (D339)
     const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files, (text) => io.err(`warning: ${text}\n`)));
@@ -369,7 +379,7 @@ async function writeReport(
 function reportUnstored(io: Io, changed: readonly string[]): void {
   if (changed.length === 0) return;
   const count = `${changed.length} spec ${changed.length === 1 ? 'file' : 'files'}`;
-  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n`);
+  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same command again to store it (its specs then say "already up to date")\n`);
 }
 
 /**
@@ -382,17 +392,6 @@ async function recordNotRun(dir: string, place: RunPlace, report: Report, raw: R
     return usageError(io, 'this run already has an AI page review; --not-run records nothing');
   }
   return writeReport(dir, place, { ...raw, reviewStatus: { state: 'not-run', reason, recordedAt: new Date().toISOString() } }, io, options);
-}
-
-interface PackSpecs {
-  specs: Spec[] | null;
-  configPath: string | null;
-  /** the resolved specs folder; undefined when the specs were not loaded */
-  specsDir?: string;
-  /** the config sends a header or basic auth, `SMOKEJUMPER_HEADERS` of the environment included (D356) */
-  access?: boolean;
-  /** the config's `review.instructions` (D595) */
-  instructions?: string[];
 }
 
 /**
@@ -426,6 +425,8 @@ interface PackFlags {
   /** the parts of `--widths`: widths and screen names; a name is looked up once the report is read */
   widthParts: ScreenPart[] | undefined;
   variants: number;
+  level: ReviewLevel;
+  maxPictures?: number;
 }
 
 /** `--not-run` takes a reason and shapes no pack: each flag that does is named. */
@@ -438,6 +439,10 @@ function notRunProblems(options: ReviewOptions): string[] {
   }
   return problems;
 }
+
+/** `--level`, `--max-pictures` and `--skip-unchanged` say who reads the pages of a pack, how many pictures at a time, and which pages not. */
+const sizeProblems = ({ level, maxPictures, skipUnchanged }: ReviewOptions, beside: string): string[] =>
+  [...(level === undefined ? [] : ['--level']), ...(maxPictures === undefined ? [] : ['--max-pictures']), ...(skipUnchanged === true ? ['--skip-unchanged'] : [])].map((flag) => `${flag} cannot be used with ${beside}`);
 
 /** A judge-only pack has no routes to review and is not an ingest. */
 function judgeOnlyProblems(options: ReviewOptions): string[] {
@@ -466,14 +471,25 @@ function ingestProblems(options: ReviewOptions): string[] {
  * values of the flags of a pack (the defaults for any other kind of run).
  */
 function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFlags } {
-  const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widthParts: undefined, variants: 1 };
-  // --no-visual shapes a pack of routes: with a command that writes none it is named with that command's flag
-  const noVisual = (flag: string): string[] => (options.visual === false ? [`--no-visual cannot be used with ${flag}`] : []);
+  const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widthParts: undefined, variants: 1, level: 'thorough' };
+  // --no-visual, --fresh, --model, --level, --max-pictures and --skip-unchanged shape a pack of routes: with a command that writes none each is named with that command's flag
+  const noVisual = (flag: string): string[] => [...(options.visual === false ? [`--no-visual cannot be used with ${flag}`] : []), ...reuseProblems(options, flag), ...sizeProblems(options, flag)];
   if (options.check === true && options.ingest === undefined) return { problems: ['--check needs --ingest <file>: it checks answer files'], flags };
   if (options.notRun !== undefined) return { problems: [...notRunProblems(options), ...noVisual('--not-run')], flags };
   if (options.judgeOnly === true) return { problems: [...judgeOnlyProblems(options), ...noVisual('--judge-only')], flags };
   if (options.ingest !== undefined) return { problems: [...ingestProblems(options), ...noVisual('--ingest')], flags };
-  const problems: string[] = [];
+  const problems = reuseProblems(options, options.visual === false ? '--no-visual' : undefined);
+  if (options.skipUnchanged === true && options.fresh === true) problems.push('--skip-unchanged cannot be used with --fresh: it leaves out pages that --fresh has read again');
+  if (options.level !== undefined) {
+    if (isReviewLevel(options.level)) flags.level = options.level;
+    else problems.push(`--level must be ${REVIEW_COST_LEVELS.join(' or ')} (got "${plainLine(options.level)}")`);
+  }
+  if (options.maxPictures !== undefined) {
+    const most = Number(options.maxPictures);
+    if (options.visual === false) problems.push('--max-pictures cannot be used with --no-visual');
+    else if (/^\d+$/.test(options.maxPictures) && most >= MOST_PICTURES_AT_A_WIDTH && most <= MAX_MAX_PICTURES) flags.maxPictures = most;
+    else problems.push(`--max-pictures must be a whole number from ${MOST_PICTURES_AT_A_WIDTH} to ${MAX_MAX_PICTURES} (got "${plainLine(options.maxPictures)}"): one page at one width can have ${MOST_PICTURES_AT_A_WIDTH}`);
+  }
   if (options.variants !== undefined) {
     if (!/^\d+$/.test(options.variants) || Number(options.variants) < 1 || Number(options.variants) > MAX_VARIANTS) {
       problems.push(`--variants must be a whole number from 1 to ${MAX_VARIANTS} (got "${plainLine(options.variants)}")`);
@@ -495,25 +511,8 @@ function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFla
   return { problems, flags };
 }
 
-/** What a pack is built from: the report without the files that are links out of the run, the specs it offers and why. */
-interface PackPlan {
-  linked: Awaited<ReturnType<typeof withoutLinkedFiles>>;
-  judgeOnly: boolean;
-  refreshing: boolean;
-  tags: string[];
-  /** a pack with routes writes the visual pass too, unless `--no-visual` (D443) */
-  visual: boolean;
-  judge: PackSpecs;
-  /** the specs that carry a tag of `--tag`, when it was given */
-  tagged: Spec[] | undefined;
-  /** the config's instructions and the specs whose `review` key holds more (D595); undefined where neither was read */
-  own: OwnSources | undefined;
-  /** the report the pack is built from: with `--tag`, only the invariants of the tagged specs */
-  scoped: Report;
-}
-
 /** The plan of a pack for a run, or an exit code. */
-async function planPack(io: Io, options: ReviewOptions, report: Report, dir: string): Promise<Loaded<PackPlan>> {
+async function planPack(io: Io, options: ReviewOptions, report: Report, dir: string, { level, maxPictures }: PackFlags): Promise<Loaded<PackPlan>> {
   // a file that is a link out of the run is never named in the pack: the agent is told to open every file it names (D270)
   const linked = await withoutLinkedFiles(report, dir);
   for (const text of linked.warnings) io.err(`warning: ${plainLine(text)}\n`);
@@ -521,7 +520,8 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
   // the specs are read for the invariants to judge, and (D332) to offer the specs of the pack's routes for refresh: a judge-only
   // pack and a crawl offer none, and with --no-spec-refresh a run with no judgeInputs reads no config at all
   const judging = (report.judgeInputs ?? []).length > 0;
-  const refreshing = options.specRefresh !== false && !judgeOnly && report.run.mode !== 'crawl';
+  // the helpers of the economy level run on a small model, which rewrites no spec
+  const refreshing = options.specRefresh !== false && !judgeOnly && level !== 'economy' && report.run.mode !== 'crawl';
   const tags = options.tag ?? [];
   const loads = judging || refreshing || tags.length > 0;
   const judge: PackSpecs = loads ? await loadPackSpecs(io, options, judging) : { specs: null, configPath: null };
@@ -539,15 +539,16 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
   const taggedIds = new Set((tagged ?? []).map((s) => s.id));
   // the invariants to judge are those of the tagged specs; the cap of 200 then counts only them
   const scoped: Report = tagged === undefined || linked.report.judgeInputs === undefined ? linked.report : { ...linked.report, judgeInputs: linked.report.judgeInputs.filter((i) => taggedIds.has(i.specId)) };
-  return { value: { linked, judgeOnly, refreshing, tags, visual: !judgeOnly && options.visual !== false, judge, tagged, own, scoped } };
+  return { value: { linked, judgeOnly, refreshing, tags, visual: !judgeOnly && options.visual !== false, judge, tagged, own, scoped, level, ...(maxPictures === undefined ? {} : { maxPictures }) } };
 }
 
 /** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
-function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string): ReturnType<typeof buildReviewPack> {
+function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string, unchanged?: ReadonlySet<string>): ReturnType<typeof buildReviewPack> {
   const { judge, tagged } = plan;
   return buildReviewPack(plan.scoped, dir, {
     startedAs: started,
     maxPages: flags.maxPages,
+    ...(unchanged === undefined ? {} : { unchanged }),
     variants: flags.variants,
     ...(widths ? { widths } : {}),
     specs: judge.specs,
@@ -585,78 +586,27 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
   return null;
 }
 
-/**
- * Removes what an earlier pack left of the visual pass, whatever it is: its answers (they answered other pictures) and the job
- * files this pack does not write (`written`). Removing a link removes the link. `writeRunFiles` has checked the folder, and a
- * name that is a folder stays. One warning counts and names what was removed, the answers first: they were a reader's work.
- */
-async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io: Io): Promise<void> {
-  const names = (await readdir(join(runDir, 'review'))).filter((n) => isVisualFile(n) && !written.has(n)).sort();
-  const removed: string[] = [];
-  for (const name of [...names.filter(isVisualAnswerName), ...names.filter((n) => !isVisualAnswerName(n))]) {
-    const path = join(runDir, 'review', name);
-    const info = await lstat(path).catch(() => null);
-    if (info === null || info.isDirectory()) continue;
-    await unlink(path);
-    removed.push(plainLine(path));
-  }
-  if (removed.length > 0) io.err(`warning: removed ${counted(removed.length, 'file')} of an earlier visual pass: ${removed.join(', ')}\n`);
-}
-
-/** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
-async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io, quiet: boolean): Promise<number> {
-  // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
-  const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
-  const cut = await cutSnapshots(plan.linked.report, pack.runDir);
-  // pack.md names the slices too, with --no-visual as well; a judge-only pack has no route
-  const pictures = await pagePictures(plan.linked.report, pack, cut);
-  const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
-  const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
-  const whole = jobs.length > 0 ? { ...checked, visualJobs: jobs.map(jobRecord) } : checked;
-  const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
-  const told = { siteWide: plan.linked.report.siteWide, routes: pack.routes };
-  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared, told, pack.instructions)] as const);
-  const schema = askedSchema(answerJsonSchema(), { instructions: pack.instructions !== undefined, ideas: !pack.judgeOnly });
-  // a run folder is input: the files go through temporary files and renames, never through a link (D270)
-  // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
-  const written = await writeRunFiles(
-    pack.runDir,
-    'review',
-    [
-      ['pack.md', renderPackMarkdown(whole, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut, pictures)],
-      ['pack.json', `${JSON.stringify(whole, null, 2)}\n`],
-      ['findings.schema.json', JSON.stringify(schema, null, 2)],
-      ...jobFiles,
-    ],
-    ['answer.json', ...jobs.map((job) => visualAnswerFile(job.job))],
-  );
-  if (!written.ok) return usageError(io, written.message);
-  for (const path of written.removed) io.err(removedAnswerWarning(path));
-  await clearVisualPass(pack.runDir, new Set(jobFiles.map(([name]) => name)), io);
-  if (!quiet) io.err(`${packedLine(pack, jobs.length)}\n`);
-  io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
-  return 0;
-}
-
-/** What the pack holds, in numbers: the size of the work before the file is opened (D533). */
-function packedLine(pack: ReturnType<typeof buildReviewPack>, jobs: number): string {
-  const all = pack.routes.length + pack.leftOutRoutes.length;
-  const routes = all > pack.routes.length ? `${pack.routes.length} of ${counted(all, 'route')}` : counted(pack.routes.length, 'route');
-  const known = pack.routes.reduce((sum, r) => sum + (r.known?.findings.length ?? 0), 0);
-  const parts = [
-    ...(pack.routes.length > 0 ? [routes] : []),
-    ...(jobs > 0 ? [counted(jobs, 'picture job')] : []),
-    ...(known > 0 ? [`${known} known ${known === 1 ? 'finding' : 'findings'}`] : []),
-    ...(pack.invariants.length > 0 ? [`the invariants of ${counted(pack.invariants.length, 'page')}`] : []),
-  ];
-  return `packed ${parts.join(', ')}`;
-}
-
 /** The widths `--widths` asks for, a name being one of the run's screens or a preset; undefined without the flag. */
 function askedWidths(flags: PackFlags, report: Report): number[] | undefined | { problem: string } {
   if (flags.widthParts === undefined) return undefined;
   const screens = screensOfParts(flags.widthParts, report.run.screens ?? []);
   return 'problem' in screens ? screens : screens.map((s) => s.width);
+}
+
+/** The pack that `packed` makes (without the cut of `--max-pages` when `isWhole`) with `--skip-unchanged` carried out, or as it is with the offer printed; undefined when no page would be left. */
+async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: boolean) => ReviewPack, report: Report, place: RunPlace, level: ReviewLevel, options: ReviewOptions, io: Io): Promise<ReviewPack | undefined> {
+  const isLeftOut = options.skipUnchanged === true;
+  // the cut of `--max-pages` comes after: a page behind it takes the place of one that is left out
+  const all = isLeftOut ? packed(new Set(), true) : packed();
+  const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
+  if (unchanged.size === 0) return packed();
+  if (isLeftOut && unchanged.size === all.routes.length) return undefined;
+  const routes = [...unchanged.keys()];
+  // whether something is left to read behind the cut is asked only when nothing is left in front of it
+  const whole = !isLeftOut && routes.length === all.routes.length ? packed(new Set(), true) : undefined;
+  const unread = whole === undefined ? 0 : whole.routes.length - (await unchangedRoutes(report, whole, place, level)).size;
+  if (options.quiet !== true) io.err(`${plainLine(isLeftOut ? unchangedNote(routes) : unchangedOffer(routes, all.routes.length, unread))}\n`);
+  return isLeftOut ? withoutUnchanged(packed(new Set(routes)), unchanged) : all;
 }
 
 /** `review` without `--ingest` and `--not-run`: the pack of a read report. */
@@ -668,20 +618,32 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   if (missing.length > 0) {
     return usageError(io, `--widths: the run has no page at ${missing.join(', ')} (widths in this run: ${inRun.join(', ') || 'none'})`);
   }
-  const planned = await planPack(io, options, report, dir);
+  const planned = await planPack(io, options, report, dir, flags);
   if (typeof planned === 'number') return planned;
   const plan = planned.value;
-  const pack = packOf(plan, dir, flags, widths, await startedAs(io));
+  const started = await startedAs(io);
+  const pack = packOf(plan, dir, flags, widths, started);
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  const { byRoute, leftOut } = await knownFromEarlier(report, pack.routes, place);
+  const packed = (unchanged?: ReadonlySet<string>, isWhole = false): ReviewPack => {
+    const own = unchanged === undefined ? pack : packOf(plan, dir, isWhole ? { ...flags, maxPages: Number.POSITIVE_INFINITY } : flags, widths, started, unchanged);
+    const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], own.routes.map((r) => r.route));
+    return { ...own, ...(asked.length === 0 ? {} : { instructions: asked }) };
+  };
+  const kept = await withoutSame(packed, report, place, flags.level, options, io);
+  if (kept === undefined) {
+    const judge = pack.invariants.length > 0 ? '; --judge-only packs the invariants alone' : '';
+    return usageError(io, `nothing to review: all ${packed(new Set(), true).routes.length} pages are as an earlier review read them; leave --skip-unchanged out to have them read again${judge}`);
+  }
+  // the routes first: when the pack is full, it is what is known of a page shown only by a journey that is left out
+  const skipped = kept.unchangedRoutes ?? [];
+  const { byRoute, leftOut } = await knownFromEarlier(report, [...kept.routes, ...skipped, ...endedPages(kept.routes), ...endedPages(skipped, kept.routes)], place, flags.level);
   if (leftOut > 0) {
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
-  const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
-  const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], routes.map((r) => r.route));
-  return writePack({ ...pack, routes, ...(asked.length === 0 ? {} : { instructions: asked }) }, note, plan, io, options.quiet === true);
+  const known: ReviewPack = { ...kept, routes: withKnown(kept.routes, byRoute, report), ...(skipped.length === 0 ? {} : { unchangedRoutes: withKnown(skipped, byRoute, report, kept.routes) }) };
+  return writePack(known, note, plan, { report, place, level: flags.level, fresh: options.fresh, model: options.model }, io, options.quiet === true);
 }
 
 /**
@@ -734,6 +696,11 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack; repeat it to merge several files", collectTag)
     .option('--check', 'with --ingest: check the answer files, name each finding and the likely repeats, and write nothing')
     .option('--no-visual', 'write no picture jobs (review/visual-<n>.md), which judge the pictures of the pages')
+    .option('--fresh', 'use no stored answer: write every picture job to be read, also one that shows what an earlier run showed')
+    .option('--model <name>', 'use a stored answer only when this model gave it, as reviewer.model of the answer says (default: the newest)')
+    .option('--level <name>', 'who reads: thorough (your strongest model the pictures, you the pages) or economy (helpers on a small model read, you join their answers; default: thorough)')
+    .option('--max-pictures <n>', `the most pictures one picture job holds, ${MOST_PICTURES_AT_A_WIDTH} or more, for a host that takes only so many (default: no limit)`)
+    .option('--skip-unchanged', 'leave out the pages whose pictures and text are exactly those an earlier review read; what it reported on them stays in the report')
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
     .option('--tag <tag>', 'pack only the routes and invariants of the specs that carry this tag, and offer only those specs to refresh (repeat it for more: any of them)', collectTag)

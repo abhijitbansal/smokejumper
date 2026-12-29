@@ -34,9 +34,11 @@ describe('the Site-wide and platform group in a browser', () => {
   beforeAll(async () => {
     browser = await connectBrowser();
     const { report, extras } = referenceReport('buggy-shop');
-    const failing = [...everywhere(report, 'logo', { gating: true }), ...headers(report)];
+    const failing = [...everywhere(report, 'logo', { gating: true, source: 'overflow', details: undefined }), ...headers(report)];
     for (const [name, added] of [['failing', failing], ['advice', headers(report)]] as const) {
-      const made = { ...report, findings: [...added, ...report.findings] };
+      // the problem of every page is the only one that fails the first of them, so it is the first row of the list
+      const kept = report.findings.filter((f) => name === 'advice' || !f.gating);
+      const made = { ...report, findings: [...added, ...kept] };
       servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-site-${name}-`), made, extras) }));
     }
   });
@@ -58,7 +60,8 @@ describe('the Site-wide and platform group in a browser', () => {
     try {
       if (wide) await useWideFace(page);
       const first = page.locator('#overview [data-fix]').first();
-      expect(await first.evaluate((li) => li.closest('[data-part]')?.getAttribute('data-part'))).toBe('site-wide'); // control: the row measured is of the group
+      expect(await first.evaluate((li) => li.closest('[data-part]')?.getAttribute('data-part'))).toBe('fix-list'); // control: the row measured is of the list
+      expect(await first.getAttribute('data-site')).toBe('every-page'); // control: and is a problem of every page
       for (const element of [page.locator('#overview [data-part="verdict"]'), first]) {
         const box = (await element.boundingBox())!;
         expect(box.y + box.height).toBeLessThanOrEqual(height);
@@ -71,7 +74,8 @@ describe('the Site-wide and platform group in a browser', () => {
   it.each(['failing', 'advice'] as const)('opens with no script and never scrolls a phone sideways (%s)', async (name) => {
     const page = await open(name, 375, 800, { javaScriptEnabled: false });
     try {
-      const group = page.locator('#overview [data-part="site-wide"]');
+      // a problem of every page that fails the run is a row of the list, and one that does not is in the closed group
+      const group = page.locator(`#overview [data-part="${name === 'failing' ? 'fix-list' : 'site-wide'}"]`);
       const long = group.getByText(LONG_ROUTE).first();
       expect(await long.isVisible(), 'closed at first').toBe(false);
       // outermost first: an inner fold has no place to be clicked while the one around it is closed

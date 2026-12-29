@@ -161,7 +161,7 @@ describe('skills/smokejumper/references/review.md', () => {
   });
 
   it('ships the checklist and the answer format it points to, one file each', () => {
-    expect(review?.files).toEqual(['SKILL.md', 'references/analyze.md', 'references/answer.md','references/bootstrap-specs.md', 'references/checklist.md', 'references/ci.md', 'references/commands.md', 'references/qa-change.md', 'references/refresh-specs.md', 'references/review.md']);
+    expect(review?.files).toEqual(['SKILL.md', 'references/analyze.md', 'references/answer.md','references/bootstrap-specs.md', 'references/checklist.md', 'references/ci.md', 'references/commands.md', 'references/levels.md', 'references/qa-change.md', 'references/refresh-specs.md', 'references/review.md']);
     expect(body).toContain('(checklist.md)');
     expect(body).toContain('(answer.md)');
   });
@@ -188,9 +188,10 @@ describe('skills/smokejumper/references/review.md', () => {
     expect(body).toMatch(/never (change|edit)[^\n]*without the user'?s? (yes|ok|approval)|only with the user'?s yes/i);
   });
 
-  it('names the small vision model for Claude and says to ask the user when the harness is unclear', () => {
-    expect(body).toContain('claude-haiku-5-5');
-    expect(body).toMatch(/ask the user/i);
+  it('takes the level and its models from the one table, after the user saw the estimate', () => {
+    const level = body.split('\n').find((line) => line.startsWith('5. ')) ?? '';
+    expect(level).toContain('Show those lines and ask, as [levels.md](levels.md) says, and take the models from the table under "Which model" in [SKILL.md](../SKILL.md).');
+    expect(level).toContain("smokejumper review '<run directory>' --level economy");
   });
 
   it('gives an example answer that the CLI accepts, and names the file the pack asks for', () => {

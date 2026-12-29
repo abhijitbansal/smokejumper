@@ -1,12 +1,13 @@
 /**
  * `report --zip` (D416): one zip of a run, to send. The folder is input (D270): only the files and folders named here go in, no
- * symbolic link is followed, every text file goes through the mask on the way in, and `report.html` and the copy are drawn again in
+ * symbolic link is followed, every text file goes through the mask on the way in and loses the folders of this machine, and `report.html` and the copy are drawn again in
  * memory from the redacted `report.json`, not taken from the folder. Nothing in the run folder is changed. Everything else is named
  * as left out, but for the places of the texts, which serve this machine alone.
  */
 import { randomUUID } from 'node:crypto';
-import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';
+import { link, lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { redactDeep, type Report } from '@smokejumper/core';
@@ -16,7 +17,8 @@ import type { Io } from '../io';
 import { screensLine, wasSignedIn } from '../screens-note';
 import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
-import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
+import { withoutMachinePaths, type MachinePlaces } from './machine-paths';
+import { maskedText, MAX_MASKED_BYTES } from './masked-file';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
@@ -152,10 +154,10 @@ function readme(contents: Contents, copy: string | undefined): Buffer {
 /** The name of the folder inside the zip and of the default file: the run id, or the name of the run folder. */
 const runName = (report: Report, runDir: string): string => [report.run.id, basename(runDir)].find((name) => RUN_NAME.test(name)) ?? 'run';
 
-/** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn and masked. */
-function entryOf(runDir: string, folder: string, file: Found): ZipEntry {
-  const open = async (): Promise<Readable> =>
-    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytesAt(runDir, file.rel, file.size))]) : streamOpened(await openRunFileAt(runDir, file.rel, file.size));
+/** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn, masked and without the folders of this machine. */
+function entryOf(runDir: string, folder: string, file: Found, places: MachinePlaces): ZipEntry {
+  const text = async (): Promise<Buffer> => Buffer.from(withoutMachinePaths(maskedText(file.rel, (await readRunBytesAt(runDir, file.rel, file.size)).toString('utf8')), places));
+  const open = async (): Promise<Readable> => (file.text ? Readable.from([await text()]) : streamOpened(await openRunFileAt(runDir, file.rel, file.size)));
   return { name: `${folder}/${file.rel}`, mtime: file.mtime, from: { open } };
 }
 
@@ -224,24 +226,34 @@ function withoutOtherRuns<T>(value: T): T {
   return { ...value, analysisStats: own };
 }
 
-/** The report of the folder, redacted and without the names of other runs, and its text; or why `report` would not read it. */
-async function redactedReportOf(runDir: string): Promise<{ report: Report; json: string } | string> {
+/** Every text in `value`, a key too, without the folders of this machine, before a page writes one with its `&` as `&amp;`. */
+function withoutPlaces(value: unknown, places: MachinePlaces): unknown {
+  if (typeof value === 'string') return withoutMachinePaths(value, places);
+  if (Array.isArray(value)) return value.map((one) => withoutPlaces(one, places));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [withoutMachinePaths(key, places), withoutPlaces(one, places)]));
+}
+
+/** The report of the folder, redacted and without the names of other runs and the folders of this machine, and its text; or why `report` would not read it. */
+async function redactedReportOf(runDir: string, places: MachinePlaces): Promise<{ report: Report; json: string } | string> {
   const read = await readReport(runDir);
   if ('error' in read) return read.error;
-  const parsed = reportFromValue(redactDeep(read.raw), join(runDir, 'report.json'));
+  const parsed = reportFromValue(withoutPlaces(redactDeep(read.raw), places), join(runDir, 'report.json'));
   return 'error' in parsed ? parsed.error : { report: withoutOtherRuns(parsed.report), json: `${JSON.stringify(withoutOtherRuns(parsed.raw), null, 2)}\n` };
 }
 
 /** What the zip holds and has to say, once the report is read. */
-async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { report: Report; json: string }) {
+async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { report: Report; json: string }, places: MachinePlaces) {
   const { report, json } = own;
   const runDir = found.dir;
   // the pages are drawn from the redacted report; the folder's own pages are never read. With no `place`, so with no Compare and no
   // "previous run" facts: the findings and routes of the other runs of the folder are not the receiver's to see
   // a run folder from outside this project's runs (it has no place in them) is not described by the specs and settings here
   const sources = found.ref === null ? {} : await loadExtrasSources(io, options);
-  const page = renderHtml(report, await buildReportExtras(runDir, report, sources));
-  const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
+  // the page also holds files of the run folder: page texts, request logs, the setup; the copy packs more of them
+  const clean = (text: string): string => withoutMachinePaths(text, places);
+  const page = clean(renderHtml(report, await buildReportExtras(runDir, report, sources)));
+  const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`), clean);
   const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
   const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));
   return { contents, memory, refusal: zipRefusal([...contents.files, ...memory], LIMITS) };
@@ -250,16 +262,17 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
 /** Writes the zip of the run in `found` and prints where it is. */
 export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io): Promise<number> {
   const runDir = found.dir;
-  const own = await redactedReportOf(runDir);
+  const places = { runDirs: [resolve(runDir), await realpath(runDir)], home: homedir() };
+  const own = await redactedReportOf(runDir, places);
   if (typeof own === 'string') return refused(io, own);
   const name = runName(own.report, runDir);
   const file = resolve(io.cwd, options.cwd ?? '.', options.zip === true ? `smokejumper-${name}.zip` : options.zip);
-  const plan = await zipPlan(io, found, options, own);
+  const plan = await zipPlan(io, found, options, own, places);
   if (plan.refusal !== null) return refused(io, `${plan.refusal}. Nothing was written.`);
   const [copy] = await shareCopies(runDir, own.report.run.id);
   const folder = `smokejumper-${name}`;
   const note: ZipEntry = { name: `${folder}/README.txt`, mtime: new Date(), from: { content: readme(plan.contents, copy) } };
-  const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
+  const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f, places)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (packsTraces(plan.contents)) io.err(TRACE_WARNING);
   const interrupt = options.signal === undefined ? listenForInterrupt() : undefined;
   const signal = options.signal ?? (interrupt as ReturnType<typeof listenForInterrupt>).signal;

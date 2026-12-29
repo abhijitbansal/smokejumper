@@ -2,11 +2,11 @@
  * The summary the reviewing agent wrote (D541): what each bullet rests on, and its lines for Markdown and the terminal. A
  * model wrote the words, so each bullet carries the levels and the number of its findings, counted here from the report.
  */
-import { MAX_SUMMARY_BULLETS, MAX_SUMMARY_TEXT, type Report, type ReviewFinding, type StoredReviewSummary } from '@smokejumper/core';
+import { MAX_SUMMARY_BULLETS, MAX_SUMMARY_TEXT, type Report, type ReviewFinding, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
 import { levelOf } from './classify';
 import { cutText } from './escape';
 import { COPY } from './html/copy';
-import { titleFor } from './html/overview-fix';
+import { titleFor } from './html/fix-cards';
 import { groupFindings, type FindingGroup } from './groups';
 import { visible } from './html/shown';
 import { escapeMarkdown, oneLine } from './markdown-text';
@@ -21,10 +21,16 @@ export const UNSAID = 'Also fails the run, not in this summary:';
 /** The most of them that are named; the rest are counted. */
 export const UNSAID_NAMED = 3;
 
+/** Begins the titles of the faults of an earlier review that a bullet names. */
+export const EARLIER = 'reported by an earlier review:';
+/** The most of them that are named, and the most characters of one. */
+const EARLIER_NAMED = 3;
+const EARLIER_NAME_MAX = 60;
+
 /** What the bullets are read from: a report, or what an ingest is about to store in one. */
 export interface Summed {
   findings: Report['findings'];
-  review?: { summary?: StoredReviewSummary[] | undefined; findings?: readonly ReviewFinding[] | undefined } | undefined;
+  review?: { summary?: StoredReviewSummary[] | undefined; findings?: readonly ReviewFinding[] | undefined; known?: readonly StoredReviewKnown[] | undefined } | undefined;
 }
 
 export interface SummaryBullet {
@@ -33,6 +39,8 @@ export interface SummaryBullet {
   cards: FindingGroup[];
   /** the findings of the AI review it names */
   reviewed: ReviewFinding[];
+  /** the faults an earlier review reported that it names: listed in this report, and not gone */
+  earlier: StoredReviewKnown[];
 }
 
 /**
@@ -40,17 +48,31 @@ export interface SummaryBullet {
  * that has none left, since nothing in the report would bear it out. More than an answer may hold is cut.
  */
 export function summaryBullets(report: Summed, groups?: readonly FindingGroup[]): SummaryBullet[] {
-  const { summary = [], findings = [] } = report.review ?? {};
+  const { summary = [], findings = [], known = [] } = report.review ?? {};
   if (summary.length === 0) return [];
   const cards = (groups ?? groupFindings(report.findings)).filter((group) => levelOf(group) !== 'ignored');
   return summary
     .slice(0, MAX_SUMMARY_BULLETS)
-    .map(({ text, findings: ids, review }) => ({
+    .map(({ text, findings: ids, review, known: places }) => ({
       text: cutText(visible(text), MAX_SUMMARY_TEXT),
       cards: cards.filter((card) => card.members.some((m) => ids.includes(m.id))),
       reviewed: [...new Set(review)].flatMap((at) => findings[at] ?? []),
+      earlier: [...new Set(places)].flatMap((at) => known[at] ?? []).filter((k) => k.gone !== true),
     }))
-    .filter((bullet) => bullet.cards.length + bullet.reviewed.length > 0);
+    .filter((bullet) => bullet.cards.length + bullet.reviewed.length + bullet.earlier.length > 0);
+}
+
+/** The titles of the faults of an earlier review that are named, each cut and written by `name`, then how many more. */
+export function earlierNames({ earlier }: SummaryBullet, name: (title: string) => string): string {
+  const rest = earlier.length - EARLIER_NAMED;
+  const titles = earlier.slice(0, EARLIER_NAMED).map((k) => name(cutText(visible(k.title), EARLIER_NAME_MAX))).join(', ');
+  return `${titles}${rest > 0 ? ` ${COPY.overview.andMore(rest)}` : ''}`;
+}
+
+/** All that stands behind a bullet in a line of text: the levels, and the titles of an earlier review through `title`. */
+function behind(bullet: SummaryBullet, title: (title: string) => string): string {
+  const earlier = bullet.earlier.length === 0 ? '' : `${EARLIER} ${earlierNames(bullet, (text) => `“${title(oneLine(text))}”`)}`;
+  return [restsOn(bullet), earlier].filter((part) => part !== '').join('; ');
 }
 
 /** `2 must fix, 1 AI suggestion`: what a bullet rests on, in the words of the levels. */
@@ -88,7 +110,7 @@ export function unsaidLine(report: Summed): string | undefined {
 }
 
 /** The bullets as plain lines, each with what it rests on. The caller cleans them for the place it writes to. */
-export const summaryLines = (report: Report): string[] => summaryBullets(report).map((b) => `${oneLine(b.text)} (${restsOn(b)})`);
+export const summaryLines = (report: Report): string[] => summaryBullets(report).map((b) => `${oneLine(b.text)} (${behind(b, (title) => title)})`);
 
 /** A sign that starts a heading or a list where a bullet begins is shown as typed. */
 const asText = (line: string): string => line.trim().replace(/^([#+=-])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2');
@@ -101,5 +123,5 @@ export function summaryMarkdown(report: Report): string[] {
   const cards = unsaidFailures(bullets, groups);
   const unsaid = cards.length === 0 ? [] : [`${unsaidText(cards, (card) => escapeMarkdown(oneLine(titleFor(card))))}.`, ''];
   // the empty line before the end marker ends the list: without it the marker would be part of the last bullet
-  return [SUMMARY_START, `**${SUMMARY_TITLE}**`, '', ...bullets.map((b) => `- ${asText(escapeMarkdown(oneLine(b.text)))} (${restsOn(b)})`), '', ...unsaid, SUMMARY_END];
+  return [SUMMARY_START, `**${SUMMARY_TITLE}**`, '', ...bullets.map((b) => `- ${asText(escapeMarkdown(oneLine(b.text)))} (${behind(b, escapeMarkdown)})`), '', ...unsaid, SUMMARY_END];
 }

@@ -3,7 +3,7 @@
  * An idea is no finding: it is in no count, gates nothing, and one that says what a finding says is dropped. Pure.
  */
 import { MAX_IDEAS_PER_PAGE, MAX_IDEAS_PER_RUN, type Report, type ReviewFinding, type ReviewIdea } from '@smokejumper/core';
-import { quotesOf, wordsOf } from './review-repeats';
+import { quotesOf, withoutQuotes, wordsOf } from './review-repeats';
 import { siteValue } from './review-paths';
 
 /** The section of `pack.md`, after the rules of the findings. */
@@ -31,14 +31,30 @@ function sameWords(a: string, b: string): boolean {
   return short.size >= MIN_WORDS && within(short, long);
 }
 
-/** The idea says again what the finding says of its page. In doubt it does not: a kept repeat costs a reader one line. */
+/** Words that any change is told with: they do not say what is asked for. */
+const TELLING = new Set('make change use put set give keep add remove let show one more less other than so then only instead into each all page text heading button link section'.split(' '));
+/** This share of the words of the shorter request, and at least two words, are in the other one too. */
+const SAME_ASK = 0.6;
+const asks = (suggestion: string): string[] => [...wordsOf(withoutQuotes(suggestion))].filter((word) => !TELLING.has(word));
+
+/** Both ask for the same change. A finding without a `suggestion` asks for none that can be compared. */
+function asksTheSame(idea: ReviewIdea, finding: ReviewFinding): boolean {
+  if (finding.suggestion === undefined) return false;
+  const [mine, theirs] = [asks(idea.suggestion), asks(finding.suggestion)];
+  const shared = mine.filter((word) => theirs.includes(word)).length;
+  return shared >= 2 && shared >= SAME_ASK * Math.min(mine.length, theirs.length);
+}
+
+/**
+ * The idea says again what the finding says of its page: the same title, or the same change asked for on the same element. A
+ * quoted text alone is where both look, not what they say. In doubt it does not: a kept repeat costs a reader one line.
+ */
 function saysAgain(idea: ReviewIdea, finding: ReviewFinding): boolean {
   if (finding.route !== idea.page && finding.alsoOn?.includes(idea.page) !== true) return false;
   if (titleKey(finding.title) === titleKey(idea.title) || sameWords(idea.title, finding.title)) return true;
-  // the same quoted text of the page, and a word of the title beside it
   const quoted = quotesOf(finding);
   const theirs = quotesOf({ ...finding, title: idea.title, detail: idea.suggestion, evidence: idea.evidence });
-  return sharing(theirs, quoted) && sharing(wordsOf(idea.title), wordsOf(finding.title));
+  return (sharing(theirs, quoted) || sharing(wordsOf(idea.title), wordsOf(finding.title))) && asksTheSame(idea, finding);
 }
 
 /** The idea says what a code check of the page reports, by the words of its title. */

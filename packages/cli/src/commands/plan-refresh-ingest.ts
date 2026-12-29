@@ -74,7 +74,7 @@ async function storeProposals(io: Io, runDir: string, proposals: string, changed
   const unstored = (): void => {
     if (changed.length === 0) return;
     const count = `${changed.length} spec ${changed.length === 1 ? 'file' : 'files'}`;
-    io.err(`error: spec-proposals.json was not written, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same smokejumper plan --ingest command again to write it (its specs then say "already up to date")\n`);
+    io.err(`error: spec-proposals.json was not written, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same command again to write it (its specs then say "already up to date")\n`);
   };
   try {
     const written = await writeRunFiles(runDir, '', [[PROPOSALS_FILE, proposals]]);

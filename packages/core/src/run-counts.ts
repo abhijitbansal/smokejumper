@@ -28,6 +28,15 @@ export interface JourneyCounts {
   skipped: number;
 }
 
+/**
+ * The status a journey or a step is shown with. One stopped by a name that several elements have keeps
+ * `skipped-no-model` in the report and is shown as `skipped-ambiguous`: a model is not what it lacks (D646).
+ */
+export function shownStatus(of: { status: string; cause?: string; steps?: ReadonlyArray<{ cause?: string }> }): string {
+  const ambiguous = of.cause === 'ambiguous' || of.steps?.some((step) => step.cause === 'ambiguous') === true;
+  return of.status === 'skipped-no-model' && ambiguous ? 'skipped-ambiguous' : of.status;
+}
+
 const JOURNEY_KINDS = ['passed', 'skipped', 'failed'] as const;
 const KIND_OF: Record<Report['flows'][number]['status'], (typeof JOURNEY_KINDS)[number]> = {
   passed: 'passed',

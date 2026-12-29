@@ -76,7 +76,12 @@ describe('what a page shows the run', () => {
   it.each<[string, Facts]>([
     ['no field, no form and no cookie', {}],
     ['a preference cookie', { cookie: 'theme=dark' }],
-    ['a CSRF cookie', { cookie: 'XSRF-TOKEN=abc' }],
+    ['a consent cookie that no script can read', { cookie: 'cookie_consent=all; HttpOnly' }],
+    ['a language cookie that no script can read', { cookie: 'NEXT_LOCALE=en; HttpOnly' }],
+    ['a theme cookie whose value looks like a token', { cookie: `theme=${'0f'.repeat(20)}` }],
+    ['the HttpOnly cookie of a bot wall', { cookie: 'ak_bmsc=1; HttpOnly' }],
+    ['a cookie of no known use that no script can read, which a CDN or a counter sets too', { cookie: 'k=1; Path=/; HttpOnly' }],
+    ['such a cookie the browser already holds', { held: { name: 'k', value: '1', httpOnly: true } }],
     ['a session cookie that is deleted', { cookie: 'sid=; Max-Age=0' }],
     ['a load balancer\'s cookie', { cookie: `AWSALB=${'aB3'.repeat(14)}` }],
     ['the session cookie of an API on another origin', { cookie: 'sid=1', from: 'http://api.test/login' }],
@@ -93,6 +98,8 @@ describe('what a page shows the run', () => {
     ['a sign-in form', { protects: true }],
     ['the session cookie of an answer of its own origin', { cookie: 'sid=1; Path=/; HttpOnly' }],
     ['a cookie whose value is a token', { cookie: `v=${'0f'.repeat(20)}; Path=/` }],
+    ['a CSRF cookie, which a site that takes writes sets', { cookie: 'XSRF-TOKEN=abc' }],
+    ['a cookie named for a session', { cookie: '_app_sess=1' }],
     ['the session cookie a signed-in page was loaded with', { held: { name: 'sid', value: '1', httpOnly: true } }],
     ['a sign-in of the pass, whose session no cookie shows', { signedIn: true }],
     ['a sign-in of the pass, whose session a script can read', { signedIn: true, held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],
@@ -141,7 +148,7 @@ describe('the run\'s rule for the header findings', () => {
     expect(applyRunRules([security], pages, [headerFinding], looked)).toEqual({
       findings: [],
       looked: { checks: ['security'], rulesOff: ['missing-headers'] },
-      warnings: ['security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in'],
+      warnings: ['security: no header was judged: no page of this run, as it loaded, had a password field, a field for personal or payment data, a form that posts more than a search or a newsletter sign-up, or a session or sign-in cookie, outside frames, or the address of a sign-in'],
     });
   });
 

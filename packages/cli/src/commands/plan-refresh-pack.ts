@@ -2,7 +2,7 @@ import { startedAs } from '../next-steps/launcher';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRunDir, hasHttpAccess, redactText } from '@smokejumper/core';
-import { isDynamicRoute, type Spec, type SpecMarks } from '@smokejumper/spec';
+import { isDynamicRoute, screensOf, type Spec, type SpecMarks } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { Session } from '../session';
 import { plainLine } from '../text';
@@ -211,6 +211,7 @@ async function writeRefreshPack(
     configPath: config.file ?? '',
     specsDir,
     baseURL: redactText(baseURL),
+    widths: screensOf(config.viewports).map((screen) => screen.width),
     routes,
     answerPath,
     ingestCommand: `${await startedAs(io)} plan --ingest ${shellQuote(answerPath)}`,

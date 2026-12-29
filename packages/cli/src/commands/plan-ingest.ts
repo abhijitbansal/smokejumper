@@ -5,6 +5,7 @@ import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, type Flow, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
+import { startedAs } from '../next-steps/launcher';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import type { Scrub } from '../provenance/known-secrets';
@@ -207,12 +208,12 @@ const projectFlags = (options: PlanOptions): string =>
  * route, so the way to a spec that exists is `plan --refresh`, by the spec's own route. `flags` are those that chose the
  * project of this ingest: without them the printed command would act on another one.
  */
-function keptLine(shown: string, { why, specs }: Kept, flags: string): string {
+function keptLine(shown: string, { why, specs }: Kept, flags: string, started: string): string {
   const named = specs.map((s) => plainLine(redactText(s.file.endsWith('.md') ? s.relFile : `${s.id} in ${s.relFile}`)));
   // `plan --refresh` takes a route: one that holds a mask or a credential cannot be printed, and a command with the mask names no spec
   const masked = specs.some((s) => holdsMasked(s.frontmatter.route));
   const routes = [...new Set(specs.map((s) => shellQuote(plainLine(s.frontmatter.route))))];
-  const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: smokejumper plan --refresh ${routes.join(' ')}${flags}`;
+  const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: ${started} plan --refresh ${routes.join(' ')}${flags}`;
   return `skipped: a spec now covers ${shown} (not replaced: ${why}). Kept: ${named.join(', ')}. To update it${update}\n`;
 }
 
@@ -314,6 +315,7 @@ async function writeIngested(
   setOutcome(io, 'plan', { drafted: written.length });
   const redrafted = new Set(done.filter((t) => t.replaces !== undefined).map((t) => t.route));
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
+  const started = await startedAs(io);
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));
     // a draft was written under the masked route
@@ -323,7 +325,7 @@ async function writeIngested(
     const kept = changed === undefined ? left.covered.get(r.route) : { why: NOT_AS_WRITTEN, specs: [changed] };
     if (label !== undefined) io.out(`${redrafted.has(route) ? 'redrafted' : 'drafted'} ${plainLine(label)} (${shown})\n`);
     else if (left.barred.has(r.route)) io.out(`not drafted: ${shown} (${CREDENTIAL_PATH})\n`);
-    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept, projectFlags(options)));
+    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept, projectFlags(options), started));
   }
   for (const t of done) {
     const said = `${queryLeftOutLines(t.route, t.queryLeftOut)}${queryKeptLine(t.route, t.draft.frontmatter.url)}`;

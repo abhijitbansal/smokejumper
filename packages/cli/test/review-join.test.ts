@@ -213,7 +213,7 @@ describe('the pages of a joined finding', () => {
     const files = [part('answer.json', [finding({ alsoOn: ['/c'] })]), part('visual-answer-1.json', [finding({ route: '/b', loss: 'l' })])];
     const result = merge(files, ROUTES, ['/a', '/b']);
 
-    expect(result).toEqual({ ok: false, errors: ['answer.json: findings[0].alsoOn[0]: "/c" is not a route of the pack'] });
+    expect(result).toEqual({ ok: false, errors: ['answer.json: findings[0].alsoOn[0]: "/c" is not a route of the pack; write one of /a, /b'] });
   });
 });
 

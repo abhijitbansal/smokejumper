@@ -1,0 +1,141 @@
+// The journeys of one spec run in one browser context. What one of them leaves in the browser (a cookie choice, a filled
+// cart) is gone for the next, which starts from what the first one started from.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, Page } from 'playwright';
+import type { Spec } from '@smokejumper/spec';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { runFlowPass } from '../src/flow-pass';
+import { freshRunDir } from './run-harness';
+
+let browser: Browser;
+let site: TestServer;
+
+beforeAll(async () => {
+  browser = await connectBrowser();
+  let sessions = 0;
+  site = await startServer({
+    routes: {
+      // drops the connection, so the browser shows its own error page
+      '/gone': (req) => void req.socket.destroy(),
+      '/session': (req, res) => {
+        const given = req.headers.cookie?.includes('session=') === true;
+        res.writeHead(200, { 'content-type': 'text/html', ...(given ? {} : { 'set-cookie': `session=${++sessions}; Path=/` }) });
+        res.end('<!doctype html><title>Shop</title><h1>Shop</h1>');
+      },
+      '/': (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'visit=1; Path=/' });
+        res.end('<!doctype html><title>Shop</title><h1>Shop</h1><script>localStorage.theme = "light"</script>');
+      },
+    },
+  });
+});
+afterAll(async () => {
+  await site.close();
+  await browser.close();
+});
+
+interface Held {
+  cookies: string[];
+  local: Record<string, string>;
+  session: Record<string, string>;
+  databases: string[];
+}
+
+const held = (page: Page): Promise<Held> =>
+  page.evaluate(async () => ({
+    cookies: document.cookie.split('; ').filter(Boolean).sort(),
+    local: { ...localStorage },
+    session: { ...sessionStorage },
+    databases: (await indexedDB.databases()).map((db) => db.name ?? '').sort(),
+  }));
+
+/** What a journey leaves behind, some of it only as its page is left. */
+const leave = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    document.cookie = 'choice=all; Path=/';
+    localStorage.cart = '1 lamp';
+    sessionStorage.step = '2';
+    addEventListener('pagehide', () => {
+      localStorage.left = 'yes';
+      sessionStorage.left = 'yes';
+    });
+    await new Promise((done, failed) => {
+      const open = indexedDB.open('orders');
+      open.onsuccess = () => done(open.result.close());
+      open.onerror = () => failed(open.error);
+    });
+  });
+
+/** What each journey of a spec with `ids` found when it started, each one loading the page and leaving something behind. */
+async function seenBy(ids: string[], storageState?: string, route = '/', end?: (page: Page) => Promise<void>): Promise<{ seen: Held[]; warnings: string[] }> {
+  const spec = { id: 'shop', relFile: 'shop.md', lines: {}, frontmatter: { route, flows: ids.map((id) => ({ id, steps: [] })), invariants: [], checks: {} } } as unknown as Spec;
+  const seen: Held[] = [];
+  const result = await runFlowPass({
+    browser,
+    spec,
+    baseURL: site.url,
+    width: 1440,
+    checks: [],
+    devServer: false,
+    links: { check: async () => ({ status: 200, method: 'HEAD' }) },
+    excludes: [],
+    runDir: await freshRunDir(),
+    key: 'shop@1440',
+    ...(storageState === undefined ? {} : { storageState }),
+    flows: {
+      run: async (page, { flow }) => {
+        await page.goto(`${site.url}${route}`);
+        seen.push(await held(page));
+        await leave(page);
+        await end?.(page);
+        return { specId: 'shop', route: '/', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };
+      },
+    },
+    timeouts: { navigationMs: 3000, networkIdleMs: 2000, settleMs: 0 },
+    onContext: blockNonLoopback,
+  });
+  return { seen, warnings: result.warnings };
+}
+
+describe('the journeys of one spec', () => {
+  it('each start from what the first started from, whatever the one before left', async () => {
+    const { seen, warnings } = await seenBy(['add', 'check-out', 'again']);
+    const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
+    expect(seen).toEqual([clean, clean, clean]);
+    expect(warnings).toEqual([]);
+  });
+
+  // a server keeps a cart under the session cookie it gave: the next journey must be a new visitor to it
+  it('are each a new visitor to a server that hands out sessions', async () => {
+    const { seen } = await seenBy(['add', 'check-out'], undefined, '/session');
+    const sessions = seen.map((found) => found.cookies.find((cookie) => cookie.startsWith('session=')));
+    expect(sessions).toEqual([expect.stringMatching(/^session=\d+$/), expect.stringMatching(/^session=\d+$/)]);
+    expect(sessions[1]).not.toBe(sessions[0]);
+  });
+
+  // a browser's own error page has no storage of its own to clear: the rest is cleared all the same
+  it('clear what is left also after a journey that ends on a page that did not load', async () => {
+    const { seen, warnings } = await seenBy(['add', 'check-out'], undefined, '/', (page) => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined));
+    expect(seen[1]).toMatchObject({ cookies: ['visit=1'], local: { theme: 'light' }, databases: [] });
+    // the session storage of the app cannot be reached from there, and the next journey may find it: that is said
+    expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
+  });
+
+  it('keep the saved sign-in of the spec, every one of them', async () => {
+    const state = join(await freshRunDir(), 'state.json');
+    const origin = new URL(site.url).origin;
+    await writeFile(
+      state,
+      JSON.stringify({
+        cookies: [{ name: 'sid', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }],
+        origins: [{ origin, localStorage: [{ name: 'token', value: 't1' }] }],
+      }),
+    );
+    const { seen } = await seenBy(['add', 'check-out'], state);
+    const signedIn: Held = { cookies: ['sid=abc', 'visit=1'], local: { theme: 'light', token: 't1' }, session: {}, databases: [] };
+    expect(seen).toEqual([signedIn, signedIn]);
+  });
+});

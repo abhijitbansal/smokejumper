@@ -111,6 +111,21 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.8.0
+
+- **Score: 83.1 and 80.8 of 100 (two reviewers),** 74.7 and 72.1 for 0.7.0. We tuned on these sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **By the rules of 0.7.0 it is 81.3 and 78.9,** before 72.5 and 70.4. The score is for a thorough AI review, and part of the gain is a stronger model for the pictures.
+- **It names 89 of 100 known problems,** 72 before, and more that is small: 47 of 100 AI findings are useful, 63 before. The small ones now share a line.
+- **On four sites it had never seen,** about 9 of 10 "Must fix" rows and 4 of 10 AI findings were real. No "Must fix" row was false. A fifth site refused the browser.
+- **New: one list says what to fix first.** It mixes the problems of the checks with what the AI review saw, by what a visitor loses, each with a picture where there is one.
+- **New: see what an AI review costs before it starts,** in tokens, and choose. The thorough level costs more than in 0.7.0. The economy level finds fewer faults and has no score.
+- **New: less is read twice.** A picture job that shows nothing new keeps its earlier answer, and `review --skip-unchanged` leaves out pages that did not change.
+- **New: `(nth 2)` in a step,** as in `Click "Start" (nth 2)`, says which of several equal buttons or fields you mean.
+- **Fixed: less noise.** No missing-header advice where nothing needs protection, and nothing about a box the visitor can close or a sign-in check that answers "not signed in".
+- **Fixed: pictures** wait until fade-ins have ended, and no longer miss an image or a part that the browser draws late.
+- **Fixed: journeys** go on after a link opens another site in a new tab. `report --zip` no longer names the folders of your machine.
+- **Changed: each later journey of a spec starts clean,** with empty cookies and storage and your saved sign-in. Join a journey that relied on an earlier one with it.
+
 ### 0.7.0
 
 - **Score: 74.3 of 100, 72.5 for 0.6.0 in the same sitting:** no proven gain. We tuned on these sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).

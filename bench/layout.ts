@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { REVIEWERS, folderOf, readJson, runsOf, variantsOf, type Reviewer, type Role, type RunKind, type Scoring, type Variant } from './config.ts';
 import type { Key, Known } from './figures.ts';
 import { hiderOf, textsOf, type Hider, type RunFacts } from './hide.ts';
-import { FIRST_NEW_DEFECT } from './labels.ts';
+import { BLOCKED, FIRST_NEW_DEFECT } from './labels.ts';
 import { itemsOf, SEALED_SCORING } from './material.ts';
 import { aiPool, codePool, ideaPool, knownDefects, notesIn, randomOf, rowsToLabel, sharedKeys, shuffled, type CrawlRun, type Random, type RowToLabel, type Run } from './pool.ts';
 import type { Report } from './report.ts';
@@ -19,7 +19,7 @@ import { STEPS } from './steps.ts';
 export interface FoundRun extends Run {
   folder: string;
 }
-interface SiteRuns {
+export interface SiteRuns {
   id: string;
   /** the reviewed crawl and the reviewed journeys of every variant */
   reviewed: FoundRun[];
@@ -34,11 +34,22 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const reportOf = (folder: string): Report => readJson<Report>(join(folder, 'report.json'));
 
-/** The last run of a kind that the site agent reviewed. */
-export function reviewedRun(scoring: Scoring, site: string, variant: Variant, { kind, run }: Kind): FoundRun {
-  const found = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined);
-  const last = found.at(-1);
-  if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${run}`);
+function lastReviewed(scoring: Scoring, site: string, variant: Variant, { kind, run }: Kind): FoundRun | undefined {
+  const last = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined).at(-1);
+  const stored = last?.report.review?.storedAnswers ?? [];
+  if (stored.length > 0) throw new Error(`${site}: a picture job of the reviewed ${run} of the build ${variant} has a stored answer (${stored.map(({ job }) => job).join(', ')}): every reading of the benchmark is a new one (review --fresh)`);
+  return last;
+}
+
+/** Before a build is frozen: afterwards nothing can be read anew. */
+export function refuseStoredAnswers(scoring: Scoring, role: Role): void {
+  for (const { id } of scoring.sites) for (const variant of variantsOf(scoring, id)) if (variant.startsWith(role)) for (const kind of KINDS) lastReviewed(scoring, id, variant, kind);
+}
+
+/** The last run of a kind that the site agent reviewed. A review with a stored answer is no reading of its own (D651). */
+export function reviewedRun(scoring: Scoring, site: string, variant: Variant, kind: Kind): FoundRun {
+  const last = lastReviewed(scoring, site, variant, kind);
+  if (last === undefined) throw new Error(`${site}: the build ${variant} has no reviewed ${kind.run}`);
   return last;
 }
 
@@ -48,7 +59,7 @@ function crawlsOf(scoring: Scoring, site: string, role: Role): CrawlRun[] {
   return runs.map((folder) => ({ variant: role, folder, report: reportOf(folder) }));
 }
 
-const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
+export const runsOfSite = (scoring: Scoring, id: string): SiteRuns => ({
   id,
   crawls: ROLES.flatMap((role) => crawlsOf(scoring, id, role)),
   reviewed: variantsOf(scoring, id).flatMap((variant) => KINDS.map((kind) => reviewedRun(scoring, id, variant, kind))),
@@ -119,7 +130,7 @@ interface Sitting {
   key: Key;
 }
 
-function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
+export function hiderFor(scoring: Scoring, runs: SiteRuns): Hider {
   const builds = ROLES.map((role) => scoring.builds[role]!);
   // a note may quote the call of `bench.ts tool <folder> <site> <build>`
   const calls = variantsOf(scoring, runs.id).flatMap((variant) => [`${runs.id} ${variant}`, ...(variant.endsWith('2') ? [variant] : [])]);
@@ -166,6 +177,7 @@ function putSite(sitting: Sitting, runs: SiteRuns, hider: Hider): void {
   const [x, y] = shuffled(ROLES, random);
   key.letters[id] = { X: x!, Y: y! };
   key.findings[id] = { ...pool.key, ...code.key, ...rows.key, ...ideas.key };
+  if (Object.keys(pool.lines).length > 0) key.lines = { ...key.lines, [id]: pool.lines };
   key.rows[id] = rows.groupKeys;
   putLists(scoring, id, folder);
   const shown = join(sitting.shown.folder, id);
@@ -225,6 +237,8 @@ function build(scoring: Scoring, seed: string, work: string): LaidOut {
   putNotes(sitting, hiders);
   // says that the obstacles of this sitting name a step (rubric 2)
   write(join(sitting.review, 'steps.json'), STEPS);
+  // says that they also say whether it blocked somebody (D638)
+  write(join(sitting.review, 'blocked.json'), { blocked: BLOCKED });
   putBriefs(scoring, sitting.review, { 'BRIEF.md': 'reviewer.md', 'BRIEF-setup.md': 'reviewer-setup.md' });
   write(join(work, 'lead', 'sealed', 'key.json'), { seed, ...sitting.key });
   write(join(work, 'lead', 'sealed', 'ledger.json'), sitting.ledger);

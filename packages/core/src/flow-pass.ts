@@ -3,12 +3,14 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
-import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning } from './destructive-paths';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning, maskPageAddress } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landingFinding, type LandingProblem } from './landing';
 import { loadDocument } from './load-document';
+import { restoreStartState } from './flow-state';
+import { addressKey, pageUrl } from './hash-page';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
@@ -159,6 +161,9 @@ interface FlowPassState extends FlowPassEnv {
   /** The page ended on the redirect its spec expects: nothing is measured there (D571). Decided before any flow moves it. */
   sentOn: boolean;
   flows: FlowResult[];
+  /** Where the tab stood when the first flow started, and where the last one left it (`PageResult.endedOn`). */
+  startedOn?: string;
+  endedOn?: string;
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   judgeReason?: JudgeInput['reason'];
@@ -362,7 +367,11 @@ async function settleLanding(st: FlowPassState): Promise<void> {
 async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   const { input, spec } = st;
   st.phase.value = 'judge';
-  if (st.flows.length !== 0 && !(await reloadSpecPage(st, 'judge skipped'))) return;
+  if (st.flows.length !== 0) {
+    // the reload leaves the page the flows ended on, so it is read now
+    st.endedOn = st.page.url();
+    if (!(await reloadSpecPage(st, 'judge skipped'))) return;
+  }
   // why no model verdict was made, when none was (D236); null when the model judged
   let reason: JudgeInput['reason'] | null = null;
   try {
@@ -379,17 +388,16 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   else if (input.captureJudgeInputs) await saveInput(st, reason);
 }
 
-/** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
-async function runFlows(st: FlowPassState): Promise<void> {
+/** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D648). */
+async function runEachFlow(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
-  for (const { plugin, session } of measured(st)) {
-    try {
-      await session.collect(st.page);
-    } catch (e) {
-      noteThrown(st, plugin.id, 'collect', e);
+  const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  for (const [index, flow] of spec.frontmatter.flows.entries()) {
+    if (index > 0) {
+      await restoreStartState(st.page, { origin: new URL(input.baseURL).origin, storageState: input.storageState, ms: readMs }).catch((e: unknown) => {
+        st.warnings.push(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser: ${(e as Error).message.split('\n')[0]}`);
+      });
     }
-  }
-  for (const flow of spec.frontmatter.flows) {
     st.flows.push(
       await input.flows.run(st.page, {
         spec,
@@ -404,6 +412,20 @@ async function runFlows(st: FlowPassState): Promise<void> {
       }),
     );
   }
+}
+
+/** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
+async function runFlows(st: FlowPassState): Promise<void> {
+  const { input, spec } = st;
+  for (const { plugin, session } of measured(st)) {
+    try {
+      await session.collect(st.page);
+    } catch (e) {
+      noteThrown(st, plugin.id, 'collect', e);
+    }
+  }
+  st.startedOn = st.page.url();
+  await runEachFlow(st);
   if (input.judge && spec.frontmatter.invariants.length > 0) {
     await runJudge(st, input.judge);
   } else if (input.captureJudgeInputs && spec.frontmatter.invariants.length > 0) {
@@ -566,6 +588,14 @@ async function settleAfterFlows(st: FlowPassState): Promise<void> {
   await pause(st.page, st.settleMs);
 }
 
+/** The page the flows ended on, masked, as the result records it: none for the page they started on, one of another origin or a `blob:`. */
+function otherPageEnded({ flows, startedOn, endedOn }: FlowPassState): string | undefined {
+  if (flows.length === 0 || startedOn === undefined || endedOn === undefined) return undefined;
+  const [started, ended] = [new URL(pageUrl(startedOn)), new URL(pageUrl(endedOn))];
+  const isPage = ended.protocol === started.protocol && ended.origin === started.origin;
+  return isPage && addressKey(ended.href) !== addressKey(started.href) ? maskPageAddress(ended.href) : undefined;
+}
+
 /**
  * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
  * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
@@ -592,8 +622,23 @@ function leftOutResult(st: FlowPassState): FlowPassResult | undefined {
   return { page, findings: [], flows: [], judgments: [], judgeInputs: [], warnings: st.warnings, movedTo };
 }
 
-async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
+/** The entry of the flows pass in `report.json`: `files` are those that were saved. */
+function flowsPageResult(st: FlowPassState, files: { screenshot: string | undefined; requestLog: string | undefined; trace: string | undefined }): PageResult {
   const { input, spec, route, url } = st;
+  const result: PageResult = { route, url, viewport: input.width, specId: spec.id, kind: 'flows', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
+  if (files.requestLog) result.requestLog = files.requestLog;
+  if (files.screenshot) result.screenshot = files.screenshot;
+  const endedOn = otherPageEnded(st);
+  if (endedOn !== undefined) result.endedOn = endedOn;
+  if (files.trace) result.trace = files.trace;
+  if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
+  const skipped = st.skippedPaths.list();
+  if (skipped) result.skippedPaths = skipped;
+  return result;
+}
+
+async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
+  const { input } = st;
   // an expected redirect may still be on its way right after load, so only a settled page is judged against it
   st.landing = st.navigated && input.redirectsTo === undefined ? classify(st) : null;
   if (st.navigated && st.landing === null) await settleLanding(st);
@@ -610,6 +655,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   if (stopped !== undefined) st.warnings.push(stopped);
 
   await settleAfterFlows(st);
+  st.endedOn ??= st.page.url();
   const screenshot = await takeScreenshot(st);
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
@@ -624,23 +670,8 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   await captureInput(st);
   await captureNarrow(st);
 
-  const result: PageResult = {
-    route,
-    url,
-    viewport: input.width,
-    specId: spec.id,
-    kind: 'flows',
-    status: st.status,
-    durationMs: Date.now() - st.started,
-    metrics: {},
-  };
-  if (logSaved) result.requestLog = requestLogRel;
-  if (screenshot) result.screenshot = screenshot;
-  if (traceSaved) result.trace = traceRel;
-  if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
-  const skipped = st.skippedPaths.list();
-  if (skipped) result.skippedPaths = skipped;
-  return { page: result, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, ...(st.judgeReason === undefined ? {} : { judgeReason: st.judgeReason }), warnings: st.warnings };
+  const page = flowsPageResult(st, { screenshot, requestLog: logSaved ? requestLogRel : undefined, trace: traceSaved ? traceRel : undefined });
+  return { page, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, ...(st.judgeReason === undefined ? {} : { judgeReason: st.judgeReason }), warnings: st.warnings };
 }
 
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {

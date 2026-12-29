@@ -38,6 +38,19 @@ export function placeOf(address: string): string {
   return url.href;
 }
 
+/**
+ * What tells two pages of a site apart: the path without a trailing slash (behind a hash too), the query (`/item?id=1` is not `/item?id=2`)
+ * and the hash of a page that is routed by it (`#/`, `#!/`). The origin does not; an address that is none is itself.
+ */
+export function addressKey(address: string): string {
+  try {
+    const url = new URL(placeOf(address));
+    return `${withoutTrailingSlashes(url.pathname)}${url.search}${isHashPage(url) ? url.hash : ''}`;
+  } catch {
+    return address;
+  }
+}
+
 /** The address as a crawl keeps it: with the hash of a hash page, without any other. A trailing slash is kept. */
 export function pageUrl(raw: string, base?: string): string {
   const url = new URL(raw, base);

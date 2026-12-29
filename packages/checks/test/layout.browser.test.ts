@@ -72,6 +72,31 @@ describe('layout check', () => {
       expect(findings.map((f) => [f.selector, f.details?.['covered'], f.details?.['count']])).toEqual([['div.banner', ['Start a project'], 1]]);
     });
 
+    it.each([
+      ['a cookie banner that is accepted, over a button of a page too short to scroll it clear', 'clean-dismiss-over-button'],
+      ['a chat box with a close button', 'clean-dismiss-chat'],
+      ['a popup that a link with no address declines', 'clean-dismiss-link'],
+    ])('says nothing of %s', async (_name, page) => {
+      expect(await found(page)).toEqual([]);
+    });
+
+    it('still reports such a box over a pinned button, which nothing the visitor scrolls frees', async () => {
+      const findings = await run('trigger-dismiss-over-pinned');
+      expect(findings.map((f) => [f.selector, f.details?.['covered']])).toEqual([['div.banner', ['Start a project']]]);
+    });
+
+    it('takes no link that leads elsewhere for a way to close, whatever its words', async () => {
+      expect(await found('trigger-closing-link')).toEqual([['covered', 'div.foot']]);
+    });
+
+    it('says nothing of a sticky toolbar over a button that a scrolling body brings clear', async () => {
+      expect(await found('clean-toolbar-body-scrolls')).toEqual([]);
+    });
+
+    it('reports a bar over the last button of a scrolling body, which no scrolling frees (control of the above)', async () => {
+      expect(await found('trigger-bar-body-scroll-end')).toEqual([['covered', 'div.bar']]);
+    });
+
     it('reports plain text under a box whose only button is hidden (control of the closable exclusion)', async () => {
       expect(await found('trigger-hidden-close')).toEqual([['covered', 'div.banner']]);
     });

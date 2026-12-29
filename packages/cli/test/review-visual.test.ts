@@ -83,9 +83,10 @@ describe('the visual pass of review', () => {
   it('writes review/visual-1.md with the text of the pass and, per route, the narrowest and the widest width', async () => {
     const { dir, read } = await packed();
     const md = await read('visual-1.md');
-    const at = (file: string) => `screenshots/${file}`;
-    expect(md.startsWith(TEXT)).toBe(true);
-    expect(md.slice(TEXT.length)).toContain(
+    const at = (file: string) => join(dir, 'screenshots', file);
+    const text1 = visualPassText({ job: 1, of: 1, pages: 2, widths: [375, 1440], answer: join(dir, 'review', 'visual-answer-1.json') });
+    expect(md.startsWith(text1)).toBe(true);
+    expect(md.slice(text1.length)).toContain(
       [
         '### `/pricing`',
         '',
@@ -94,27 +95,28 @@ describe('the visual pass of review', () => {
         `  - part1: ${at('pricing@375-part1.png')}`,
         `  - part2: ${at('pricing@375-part2.png')}`,
         `  - part3: ${at('pricing@375-part3.png')}`,
-        '  - page text, only to check an area you would call empty: snapshots/pricing@375.yml',
+        `  - page text, only to check an area you would call empty: ${join(dir, 'snapshots', 'pricing@375.yml')}`,
         '  - There may be more of the page below the last slice.',
         '- 1440 px:',
         `  - screen: ${at('pricing@1440.png')}`,
         `  - part1: ${at('pricing@1440-part1.png')}`,
         `  - part2: ${at('pricing@1440-part2.png')}`,
-        '  - page text, only to check an area you would call empty: snapshots/pricing@1440.yml',
+        `  - page text, only to check an area you would call empty: ${join(dir, 'snapshots', 'pricing@1440.yml')}`,
         '  - There may be more of the page below the last slice.',
       ].join('\n'),
     );
     // a run without slices lists the first screens only
     const none = '  - There may be more of the page below the screen.';
-    const text = (file: string) => `  - page text, only to check an area you would call empty: snapshots/${file}`;
+    const text = (file: string) => `  - page text, only to check an area you would call empty: ${join(dir, 'snapshots', file)}`;
     expect(md).toContain(['### `/about`', '', '- 375 px:', `  - screen: ${at('about@375.png')}`, text('about@375.yml'), none, '- 1440 px:', `  - screen: ${at('about@1440.png')}`, text('about@1440.yml'), none].join('\n'));
     expect(md).not.toContain('768');
     // it points at pictures and, for an area that looks empty only, at page text: no report
     expect(md).not.toContain('report.json');
-    // the paths are relative to the run folder, said once, so no folder name of this machine is in the file (it goes into a zip)
-    expect(md).toContain('Every path below is relative to the run folder: the folder above the one that holds this file.');
-    expect(md).not.toContain(dir);
-    expect(md).toContain('Write it to the file `visual-answer-1.json` in the folder that holds this file');
+    // a reader starts in a folder of its own: every path can be opened as it stands
+    expect(md).not.toContain('relative to the run folder');
+    // the report is sent on: the folders of this machine stay out of a finding
+    expect(md).toContain('Name a picture in `evidence` by its file name alone, without the folders.');
+    expect(md).toContain(`Write it to the file \`${join(dir, 'review', 'visual-answer-1.json')}\`, wherever your own working folder is. Write the file with your file-writing tool; leave any scratch file where it is. It is one JSON object`);
   });
 
   // a run folder is input, and its name can hold anything a folder name can
@@ -123,6 +125,10 @@ describe('the visual pass of review', () => {
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const md = await readFile(join(p.dir, 'review', 'visual-1.md'), 'utf8');
     expect(md).not.toContain('run`x');
+    // the one case where the paths stay relative, and the file says to what
+    expect(md).toContain('Every path below is relative to the run folder: the folder above the one that holds this file.');
+    expect(md).toContain('  - screen: screenshots/pricing@375.png\n');
+    expect(md).toContain('Write it to the file `visual-answer-1.json` in the folder that holds this file (`review` of the run), wherever');
     expect(md.split('`').length % 2).toBe(1);
   });
 
@@ -169,6 +175,17 @@ describe('the visual pass of review', () => {
     expect(text).toContain('Each page below has, for a phone (375) and a laptop (1440):');
     expect(text).toContain('answer all ten questions');
     expect(text).toContain('"loss"');
+  });
+
+  // D654: what the tuning sites showed and no reader named
+  it.each([
+    ['3', 'the header, each bar at the top and the content that start at different lines', 'Do the header, each bar at the top and the content start at the same line?'],
+    ['4', 'bars above the main heading that repeat it', 'Which bars stand above the main heading, and does one of them only say what the page says anyway?'],
+    ['6', 'a button that is an icon and nothing else', 'Does a button that is only an icon leave open what it does?'],
+    ['8', 'entries with one title and different targets', 'Do two cards or entries that lead to different places have the same title?'],
+  ])('asks in question %s for %s', (question, _what, words) => {
+    const line = TEXT.split('\n').find((l) => l.startsWith(`${question}. `));
+    expect(line).toContain(words);
   });
 
   it('speaks of one width and leaves question 10 out when there is one', async () => {
@@ -249,9 +266,9 @@ describe('the visual pass of review', () => {
   it('names at most the three slices of the page itself', async () => {
     const own = ['screenshots/pricing@375-part1.png', 'screenshots/pricing@375-part2.png', 'screenshots/pricing@375-part3.png'];
     const listed = ['screenshots/about@375-part1.png', ...own, ...own];
-    const { read } = await packed(report([pg('/pricing', 375, { screenshotParts: listed }), pg('/about', 375)]));
+    const { dir, read } = await packed(report([pg('/pricing', 375, { screenshotParts: listed }), pg('/about', 375)]));
     const md = await read('visual-1.md');
-    expect(md.split('\n').filter((l) => /^ {2}- part\d/.test(l))).toEqual([`  - part1: ${own[0]}`, `  - part2: ${own[1]}`, `  - part3: ${own[2]}`]);
+    expect(md.split('\n').filter((l) => /^ {2}- part\d/.test(l))).toEqual(own.map((file, i) => `  - part${i + 1}: ${join(dir, file)}`));
   });
 
   it('clears visual.md and visual-answer.json of a pack of 0.5.0 when it writes no visual pass', async () => {

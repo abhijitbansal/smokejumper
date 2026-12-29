@@ -55,6 +55,17 @@ describe('flow pass', () => {
     }
   });
 
+  it('records the page a flow ended on, when the app moved there without a load', async () => {
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        await page.evaluate(() => history.pushState({}, '', '/shop/done?order=1'));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const { outcome } = await run(spec('  - id: buy\n    steps: [Click buy]\n'), flows);
+    expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => [p.url, p.endedOn])).toEqual([[`${server.url}/shop`, `${server.url}/shop/done?order=1`]]);
+  });
+
   it('runs each flow once at the widest viewport on a fresh page, in order, and keeps the results', async () => {
     const order: string[] = [];
     const phases: string[] = [];
@@ -63,6 +74,7 @@ describe('flow pass', () => {
         order.push(input.flow.id);
         input.setPhase(`flow:${input.flow.id}:0`);
         phases.push(`${input.flow.id}:${page.viewportSize()?.width}`);
+        await page.goto(`${input.baseURL}/shop`); // a flow loads its start page itself: a later one is handed a blank tab (D648)
         await page.evaluate(() => fetch('/api/ping'));
         return flowResult(input.flow.id, 'passed');
       },
@@ -93,6 +105,7 @@ describe('flow pass', () => {
   it('a flows pass writes transferBytes and contentType and no initiatorType', async () => {
     const flows: FlowExecutor = {
       async run(page, input) {
+        await page.goto(`${input.baseURL}/shop`);
         await page.evaluate(() => fetch('/api/ping').then((r) => r.text()));
         return flowResult(input.flow.id, 'passed');
       },
@@ -586,7 +599,7 @@ describe('flow pass', () => {
       const targets = specs.map((s) => ({ spec: s, url: s.frontmatter.route, viewports: [1440], flowViewport: null }));
       const plan: RunPlan = { mode: 'run', baseURL: site.url, targets, specs, excludes: [], leftOut: ['/admin/**'], concurrency: 2, devServer: false, runDir: await makeTempDir('sj-fp-left-'), deadline: Date.now() + 60_000 };
       const outcome = await executeRun(plan, { checks: [], log: silentLogger, browser, flows });
-      expect(ranOn).toEqual(['/shop', '/shop']);
+      expect(ranOn).toEqual(['/shop', 'blank']); // each flow ran; a later one is handed a blank tab and loads its page itself (D648)
       expect(outcome.flows.map((f) => [f.route, f.flowId])).toEqual([['/shop', 'buy'], ['/shop', 'pay']]);
       expect(outcome.pages.map((p) => [p.route, p.kind])).toEqual([['/shop', 'flows'], ['/shop', 'page']]);
       expect(outcome.findings).toEqual([]);

@@ -21,7 +21,10 @@ export const PLACES_NOTE: Readonly<Record<Places, string>> = {
   deed: '; the step signs out or deletes, so none of the links is taken on its own',
 };
 
-/** Attributes by which a script or a library handles a click: by their beginning, and by their whole name. */
+/**
+ * Attributes by which a script or a library handles a click: by their beginning, and by their whole name. A plain
+ * `onclick` is not among them: it is compared, so that links a client router handles the same way are one choice (D647).
+ */
 const HANDLED = {
   // the two click attributes of Datastar take modifiers in their name (`data-on:click__once`)
   prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-', 'up-', 'data-on-click', 'data-on:click'],
@@ -69,8 +72,8 @@ export function namesADeed(words: string): boolean {
  * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, its
  * address as written is no fragment, its address does not end as a placeholder does (a bare `#`, `#!`, `#0` or `?`), and
  * it does not lead to the path the flow is on. Two such links are one place when their address as the browser resolves
- * it (query and fragment too), their target, their `download`, the attributes of `TOLD_APART` and their `data-*`
- * attributes are the same, the `data-*` of `UNTELLING` aside. A listener added by script is not seen. `control` selects
+ * it (query and fragment too), their target, their `download`, their `onclick`, the attributes of `TOLD_APART` and their
+ * `data-*` attributes are the same, the `data-*` of `UNTELLING` aside. A listener added by script is not seen. `control` selects
  * what a person can act on, as `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
  */
 export async function placesOf(matches: PwLocator, control: string, listed: readonly string[]): Promise<Places> {
@@ -83,7 +86,7 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const href = at.getAttribute('href')?.trim() ?? '';
         const role = at.getAttribute('role');
         const attributes = [at, ...at.querySelectorAll('*')].flatMap((e) => [...e.attributes]);
-        const scripted = attributes.some(({ name }) => handled.names.includes(name) || handled.prefixes.some((prefix) => name.startsWith(prefix)));
+        const scripted = attributes.some(({ name }) => name !== 'onclick' && (handled.names.includes(name) || handled.prefixes.some((prefix) => name.startsWith(prefix))));
         /** The path of an address, the same with and without a slash at its end. */
         const path = (address: string): string => {
           const url = new URL(address);
@@ -93,7 +96,8 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const placeholder = href.startsWith('#') || /(#[!0]?|\?)$/.test(at.href);
         const plain = href !== '' && !placeholder && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && path(at.href) !== path(location.href);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
-        const tells = (name: string): boolean => apart.includes(name) || (name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix)));
+        const tells = (name: string): boolean =>
+          apart.includes(name) || name === 'onclick' || (name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix)));
         /** Words compared whatever their case and the space in them. */
         const words = (text: string | null): string => (text ?? '').replace(/\s+/g, '').toLowerCase();
         const alts = attributes.filter(({ name }) => name === 'alt').map(({ value }) => words(value));

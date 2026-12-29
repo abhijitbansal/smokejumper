@@ -193,12 +193,12 @@ describe('the order of the Overview', () => {
     });
 
   it('the parts come in the fixed order', () => {
-    const order = partsOf(overviewOf(referenceLike())).filter((p) => ['health', 'fix-list', 'run-setup', 'by-kind', 'secret-callout', 'limits', 'ai-status'].includes(p));
-    expect(order).toEqual(['health', 'fix-list', 'run-setup', 'by-kind', 'secret-callout', 'limits', 'ai-status']);
+    const named = ['health', 'fix-list', 'secret-callout', 'limits', 'details', 'run-setup', 'by-kind', 'ai-status'];
+    expect(partsOf(overviewOf(referenceLike())).filter((p) => named.includes(p))).toEqual(named);
   });
 
   // Task 15 (D364): on a green run the suggestions can fill the page, and a leaked secret must still be on the first screen, so the callout
-  // comes straight after the health block there; on a failing run it keeps its place after the kinds
+  // comes straight after the health block there; on a failing run it stands after the fixes
   it('on a green run the secret callout follows the health block and comes before the suggestions', () => {
     const green = report([secretFinding(), finding({ gating: false, severity: 'medium', route: '/other' })]);
     expect(dataValues(overviewOf(green), 'verdict')).toEqual(['pass']); // control: the run is green
@@ -277,6 +277,20 @@ describe('the verdict', () => {
     it('two flows that need a model are counted in the plural', () => {
       expect(incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 2 } })).toContain('2 flows need a model or a cached action');
     });
+
+    it('a flow stopped by an ambiguous name is not said to need a model', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1, ambiguous: 1 } });
+      expect(text).toContain(COPY.verdict.incompleteAmbiguous(1));
+      expect(text).not.toContain('a model');
+      expect(text).not.toContain(STOPPED);
+    });
+
+    it('one that needs a model beside one with an ambiguous name: each is counted once', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 3, ambiguous: 2 } });
+      expect(text).toContain(COPY.verdict.incompleteNeedModel(1));
+      expect(text).toContain(COPY.verdict.incompleteBecause('1 flow needs a model or a cached action and 2 flows are stopped by a name that several elements have'));
+    });
+
 
     it('a check that threw on a page pass: says so, and not that the run stopped', () => {
       const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] }), pass('/b', 375, vitals(100))];

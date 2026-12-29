@@ -158,7 +158,7 @@ describe('console check', () => {
 });
 
 describe('console check on what comes from frames (D454)', () => {
-  const ERROR = 'requestStorageAccess: Permission denied.';
+  const ERROR = 'widget slot failed: no fill';
   const page = (body: string) =>
     respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`);
   const iframe = (src: string) => `<iframe title="embedded" src="${src}"></iframe>`;
@@ -314,5 +314,44 @@ describe('console check on what comes from frames (D454)', () => {
     expect(r.findings.map((f) => [f.message, f.gating, f.details?.['count'], f.alsoSeen])).toEqual([
       [`console.error: Refused to display '${other.url}/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`, true, 2, undefined],
     ]);
+  });
+});
+
+describe('console check on a permission that the browser refused to an embedded third party', () => {
+  const page = (body: string) =>
+    respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`);
+  const CAMERA = '<script>navigator.mediaDevices.getUserMedia({ video: true }).catch(function () {});</script>';
+  let env: Env;
+  let other: TestServer;
+  beforeAll(async () => {
+    // the widget asks for its cookies and for the camera as it loads, with no gesture of a visitor
+    other = await startServer({ routes: { '/widget.html': page(`<script>document.requestStorageAccess().catch(function () {});</script>${CAMERA}`) } });
+    env = await createEnv({
+      routes: {
+        '/storage/clean-widget.html': page(`<iframe title="embedded" src="http://vendor.localhost:${other.port}/widget.html"></iframe>`),
+        '/storage/trigger-own-words.html': page(`<script>console.error('requestStorageAccess: Permission denied.');</script>`),
+        '/storage/trigger-own-camera.html': (req, res) => {
+          res.setHeader('permissions-policy', 'camera=()');
+          return page(CAMERA)(req, res);
+        },
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.close();
+    await other.close();
+  });
+
+  const run = (name: string) => env.run({ path: `/storage/${name}.html`, checks: [consoleCheck], otherSite: 'vendor.localhost' });
+
+  it('says nothing of what the browser prints when it refuses the widget', async () => {
+    expect((await run('clean-widget')).findings.map((f) => f.message)).toEqual([]);
+  });
+
+  it.each([
+    ['the same words written by the app', 'trigger-own-words'],
+    ['a camera that the app refuses itself', 'trigger-own-camera'],
+  ])('still fails the run for %s', async (_name, name) => {
+    expect((await run(name)).findings.map((f) => f.gating)).toEqual([true]);
   });
 });

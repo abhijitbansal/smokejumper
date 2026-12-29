@@ -16,7 +16,7 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 - **Signed in**: `auth from-chrome` or `auth login` saves a sign-in, and `crawl --auth <name>` crawls with it; a run that signs in never requests a logout or delete path ([docs/cli.md](cli.md#signed-in-safety)).
 - **Logs**: `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` write a private run log in `~/.smokejumper/logs`; `logs` lists them and shows the slowest passes ([docs/cli.md](cli.md#logs)).
 - **Compare runs**: see what is new, fixed, slower and faster since an earlier run, in the terminal, in the Compare tab of `report.html`, or with `compare` and `history` ([docs/analyze.md](analyze.md#comparing-runs)).
-- **Next steps**: a command ends with `next:` lines that say what you may do next ([docs/cli.md](cli.md#next-steps)).
+- **Next steps**: a command ends with a `next:` line that says what you may do next ([docs/cli.md](cli.md#next-steps)).
 - A **Claude Code skill**, six slash commands such as `/smokejumper-qa`, and an `init` command. The whole tool on one page: [docs/guide.md](guide.md).
 
 How it fits together: [docs/architecture.md](architecture.md) (with an [interactive diagram](diagrams/architecture.html)). Every doc: [docs/README.md](README.md).
@@ -53,8 +53,8 @@ npm i -D smokejumper
 
 In a pnpm or Yarn project, use your own manager (`pnpm add -D smokejumper`, `yarn add -D smokejumper`). When the project has its lockfile but that program is not on the computer, npm is enough:
 
-- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.7.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
-- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.7.0`. Another major version can rewrite the lockfile.
+- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.8.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
+- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.8.0`. Another major version can rewrite the lockfile.
 - **`workspace:` versions in `package.json`:** npm cannot read them and stops with `EUNSUPPORTEDPROTOCOL`. Run pnpm or Yarn.
 
 To try an unreleased build instead, build it from source and install the tarball into your app: see [CONTRIBUTING.md](../CONTRIBUTING.md#use-a-local-build-in-your-app).

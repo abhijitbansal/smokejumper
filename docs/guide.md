@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0** or **New in 0.7.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0**, **New in 0.7.0** or **New in 0.8.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -83,9 +83,14 @@ npx smokejumper run --changed --base origin/main
 
 **New in 0.5.0.**
 
-- A click in a flow that opens a new tab on your app is followed there, with the same guards. A tab on another site fails the step.
+- A click in a flow that opens a new tab on your app is followed there, with the same guards. A tab on another site is closed and the flow goes on where it was, with a warning; a later step that needs that site fails and says why.
 - A step is matched against the names of buttons and links first, a whole name before a part of one, then against plain text. A step that is skipped says why.
 - The summary counts user journeys by how they ended. A run that passes only because its specs are drafts says what would fail an approved spec.
+
+**New in 0.8.0.**
+
+- Each later flow of a spec starts clean, with empty cookies and storage and the saved sign-in put back. A flow that relied on an earlier one must be joined with it.
+- A step can say which of several it means: `Click "Start" (nth 2)`, also for `Fill`, `Select`, `Check` and `Uncheck`. A step that stops because a name stands twice says so.
 
 Reference: [cli.md, run](cli.md#run), [ai.md](ai.md#flows), [impact.md](impact.md).
 
@@ -162,6 +167,11 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 - `colorSchemes: [light, dark]` checks each page in dark mode too, at its narrowest and widest screen.
 - A link that answers 429, and a page that turns automated visits away with 405, read "not checked" and fail nothing.
 
+**New in 0.8.0.**
+
+- Missing headers are reported only where a password, personal data, a form that sends or a session is at stake. A box the visitor can close is not `covered`, and the 401 of a signed-out visitor is no problem.
+- The full-page pictures wait for what scrolling starts, such as a fade-in, and a slice shows what the full picture shows.
+
 Reference: [checks.md](checks.md).
 
 ## 8. The report
@@ -181,7 +191,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.4.0.**
 
-- **How this run was set up.** A block of the Overview, under the fix list, shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting with its value (or how many entries it has) and, when changed, its default, then the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
+- **How this run was set up.** A block of the Overview, in "Run details", shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting with its value (or how many entries it has) and, when changed, its default, then the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
 - **A card shows the page you filtered to.** Filter the Findings tab by a route, a screen size or a word, and each card shows that page's own message, pictures and files; "Also on" lists the others. Before, a card always showed the first page it was seen on.
 - **Ignore.** A button on each card collects findings you accept and writes the `smokejumper ignore` command to paste, for this page or everywhere, with your reason.
 - **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
@@ -189,7 +199,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 **New in 0.5.0.**
 
 - A card under "Fix these first" names the element and the amount, such as `button.next, 7 px past the edge at 375 px`. Findings that read the same are one card.
-- When an AI reviewed the pages, the Overview shows its three strongest suggestions under that list, marked advisory. A finding can say what a visitor loses.
+- When an AI reviewed the pages, the Overview shows its strongest suggestions in that list, marked AI. A finding can say what a visitor loses.
 - The Review tab folds its `low` findings under `Small things`.
 
 **New in 0.6.0.**
@@ -202,9 +212,14 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.7.0.**
 
-- The Overview starts with causes: "Site-wide and platform" holds the problems of most pages or of the server, with the likely owner and the pages. "Fix these first" no longer repeats them.
+- A problem of most pages or of the server is one row, with the likely owner and the pages. Those that cost a visitor nothing are in the closed "Site-wide and platform".
 - Beside the verdict stands how strong the gate was: pages checked of pages tried, approved specs, journeys, the judge and draft failures.
 - A missing header finding shows the headers the page did send, never the value of a cookie or a sign-in.
+
+**New in 0.8.0.**
+
+- "Fix these first" is one list: the problems of the checks and what the AI review saw, in the order of what a visitor loses, with a picture of the marked element where the run has one. `summary.md`, the pull request comment and the terminal use the same order.
+- Small polish, problems that cost a visitor nothing, the setup of the run, the counts and the warnings are closed lines below it.
 
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
@@ -241,6 +256,22 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - Small findings stay in. `leaveOut` of an answer needs a `kind`: the finding is wrong, or it repeats another.
 - A summary that names a page that is not there is refused, and a failing problem it does not mention is listed beside it.
 
+**New in 0.8.0.**
+
+- A code finding that several routes have stands once in the pack, with its routes.
+- `--check` pairs two findings only where one fix would settle both, and names the findings without a box in one line.
+- `same` keeps what each finding adds, in a short form when the whole does not fit, and says which it shortened.
+- `leaveOut` can say that a finding repeats one of an earlier run.
+- `small` puts findings that only look less tidy into one line for each kind, with every place kept. What makes a visitor lose something keeps its own line.
+- A picture job gives full paths, and the whole page first where one picture of it can be read.
+- A picture job that shows what one of an earlier run showed is not read again: its earlier answer is used, and the report says so. `--fresh` has it read anew.
+- `review` says what the review will cost, in tokens, before anything is read, and the skill asks you: thorough, economy or the code checks only. `--level economy` has a small model do the reading; it finds fewer faults, and the report says which level it was.
+- `--skip-unchanged` leaves out the pages that look and read exactly as an earlier review read them, and keeps what was reported on them. `--max-pictures <n>` is for a host that takes only so many pictures at once.
+- `skills install` also writes `.claude/agents/smokejumper-reader.md`, a small helper for the economy level that can only read and write files.
+- A usability idea is dropped as a repeat only when it asks for what a finding asks for.
+- `plan --pack` shows each page at the widest and the narrowest width of your config, the widths a run uses.
+- `analyze` flags only what costs time or data, never a page that is lighter than the others, and leaves the set-up of a connection out of a call's time.
+
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 
 ## 10. The terminal and the run log
@@ -249,7 +280,7 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
-**New in 0.4.0.** A command ends with up to three suggestions for what to do next, most with a command to paste: inside the closing box on a terminal, as `next:` lines otherwise. They go to stderr, never appear with `--json`, `--quiet` or in CI, and are for a person: an agent follows the steps of the skill.
+**New in 0.4.0.** A command ends with a suggestion for what to do next (one since 0.8.0, up to three before), most with a command to paste as it stands: inside the closing box on a terminal, as a `next:` line otherwise. It goes to stderr, never appears with `--json`, `--quiet` or in CI, and is for a person: an agent follows the steps of the skill.
 
 Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
 

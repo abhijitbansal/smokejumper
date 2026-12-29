@@ -1,18 +1,23 @@
 import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
 import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
-import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
+import { NPX_PREFIX } from '../next-steps/launcher';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
-import { codeFindingLines, DARK_NOTE, renderCodeFinding, splitShared, type CodeFindingLine } from './review-findings';
+import { DARK_NOTE, renderCodeFinding, type CodeFindingLine } from './review-findings';
+import { sharedLines, splitCodeFindings, type SharedCodeFinding } from './review-shared-findings';
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
+import type { ReviewEstimate, ReviewLevel } from './review-cost';
+import { inPackRoutes, journeyLines, journeyPictures, listsKnown, type Journey } from './review-journeys';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 import { IDEAS_SECTION } from './review-ideas';
+import { answeredLines } from './review-reuse-text';
+import type { ReuseRecord } from './review-reuse';
 import { instructionSection } from './review-instructions';
 
 export interface ReviewRoute {
@@ -22,7 +27,7 @@ export interface ReviewRoute {
   screenshots: Record<string, string>;
   /** the page text, relative to the run directory; absent when no width of the route saved one */
   snapshot?: string;
-  /** what the code checks reported on the route, one line per check and rule (D441) */
+  /** what the code checks reported on the route and on no other of the pack, one line per check and rule (D441); the rest is in `sharedCodeFindings` */
   codeFindings: CodeFindingLine[];
   /** what the review of an earlier run reported on the page, in the pack of a spec run; absent when there is nothing */
   known?: KnownFindings;
@@ -31,7 +36,7 @@ export interface ReviewRoute {
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
   unusableName?: true;
   /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended; absent with none */
-  journeys?: Array<{ viewport: number; screenshot: string }>;
+  journeys?: Journey[];
   /** set when the run checked the page in dark alone */
   dark?: true;
 }
@@ -53,7 +58,14 @@ export interface ReviewPack {
   /** every width the run's page passes were made at: what an answer's `viewport` may name */
   runWidths: number[];
   routes: ReviewRoute[];
+  /** what the code checks reported on two or more of `routes`, each line once with its routes. Additive in `pack.json`, absent with none. */
+  sharedCodeFindings?: SharedCodeFinding[];
   notReviewable: Array<{ route: string; reason: string }>;
+  /** with `--skip-unchanged`: the pages left out, the run whose review read them, and what is known of them, which the ingest puts into the report. Additive in `pack.json`. */
+  unchangedRoutes?: Array<{ route: string; url: string; run: string; known?: KnownFindings; journeys?: Journey[] }>;
+  /** who reads, and what each level would take (D660). Additive in `pack.json`, absent for a judge-only pack. */
+  level?: ReviewLevel;
+  estimate?: ReviewEstimate;
   /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
   /** `leftOutRoutes.length` */
@@ -84,9 +96,12 @@ export interface ReviewPack {
   access?: true;
   /**
    * The picture jobs of the visual pass: the file of each, the answer file it asks for (both relative to the run directory) and
-   * its routes. Additive in `pack.json`, absent without a visual pass.
+   * its routes, with the key an answer to it is kept under and, when an earlier reading answers it, whose that was
+   * (`ReuseRecord`). Additive in `pack.json`, absent without a visual pass.
    */
-  visualJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  visualJobs?: Array<{ job: string; answer: string; routes: string[] } & ReuseRecord>;
+  /** the page jobs of the economy level, as `visualJobs`. Additive in `pack.json`, absent at the thorough level. */
+  pageJobs?: Array<{ job: string; answer: string; routes: string[] }>;
   /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
   instructions?: Instruction[];
   /** absolute: where the agent writes its answer */
@@ -116,8 +131,10 @@ export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): b
 };
 
 export interface PackOptions {
+  /** the routes that an earlier review read as they are now: held beside `maxPages`, for `withoutUnchanged` */
+  unchanged?: ReadonlySet<string>;
   maxPages: number;
-  /** the first words of a command, as the tool was started (`startedAs`); `smokejumper` without it */
+  /** the first words of a command, as the tool was started (`startedAs`); `npx smokejumper` without it */
   startedAs?: string;
   widths?: number[];
   /** the specs of the project; null (the default) when the config could not be loaded */
@@ -317,33 +334,6 @@ function packWidths(opts: PackOptions, all: number[]): number[] {
   return [...new Set([all[0], all[all.length - 1]].filter((w): w is number => w !== undefined))];
 }
 
-/**
- * Whether the picture of a flow pass shows where its journeys ended. It does not when no journey ran (the page did not load,
- * or landed elsewhere), when one went to another origin (the picture may be of another site), or when a model judged the
- * spec: the judge loads the page again before the picture is taken. When that load or the judge failed, only a warning may
- * say so.
- */
-function showsJourneyEnd(report: Report, pass: Page): boolean {
-  const flows = report.flows.filter((f) => f.specId === pass.specId && f.viewport === pass.viewport);
-  if (!flows.some((f) => f.attempts > 0) || flows.some((f) => saysOffOrigin(f.error ?? ''))) return false;
-  // the words of the flow pass of core: the load for the judge failed (`skipped`), or the judge threw and nothing was saved
-  const marks = [`judge skipped for ${pass.specId}: `, `judge failed for ${pass.specId}: `];
-  if (report.warnings.some((w) => marks.some((mark) => w.includes(mark)))) return false;
-  const ofSpec = (entry: { specId: string }): boolean => entry.specId === pass.specId;
-  return !report.judgments.some(ofSpec) && !(report.judgeInputs ?? []).some((input) => ofSpec(input) && input.reason !== 'no model');
-}
-
-/** The pictures of the journeys of a route, narrowest first; a name the tool does not write is left out. */
-function journeyPictures(report: Report, route: string): NonNullable<ReviewRoute['journeys']> {
-  return measuredPasses(report.pages)
-    .filter((p) => p.kind === 'flows' && p.route === route && showsJourneyEnd(report, p))
-    .flatMap((p) => {
-      const shot = checkNamedPath(p.screenshot, 'screenshot');
-      return shot !== undefined && 'path' in shot ? [{ viewport: p.viewport, screenshot: shot.path }] : [];
-    })
-    .sort((a, b) => byNumber(a.viewport, b.viewport) || byText(a.screenshot, b.screenshot));
-}
-
 /** The entry of one route: one of its URLs (more with `--variants`), the code findings of the route and the pages of each URL. */
 function reviewableRoute(report: Report, route: string, shots: CheckedPage[], routePages: CheckedPage[], widths: number[], variants: number): ReviewRoute {
   // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them (more with
@@ -366,7 +356,8 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
   return {
     route,
     ...(first as ReviewVariant),
-    codeFindings: codeFindingLines(report.findings.filter((f) => f.route === route)),
+    // filled when the routes of the pack are known: what several of them have is written once
+    codeFindings: [],
     ...(others.length > 0 ? { variants: others } : {}),
     ...(unusable ? { unusableName: true as const } : {}),
     ...(journeys.length > 0 ? { journeys } : {}),
@@ -428,7 +419,11 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const taggedRoutes = opts.taggedSpecs === undefined ? undefined : new Set(opts.taggedSpecs.map((s) => s.frontmatter.route));
   const { reviewable, notReviewable, leftOutByTag } = sortRoutes(report, pages, widths, opts, taggedRoutes);
 
-  const kept = withStartPage(reviewable, opts.maxPages, report.run.startRoute);
+  // the pages that `--skip-unchanged` takes out again do not count: the cut is of those to read
+  const isSame = (r: ReviewRoute): boolean => opts.unchanged?.has(r.route) === true;
+  const toRead = withStartPage(reviewable.filter((r) => !isSame(r)), opts.maxPages, report.run.startRoute);
+  const kept = opts.unchanged === undefined ? toRead : reviewable.filter((r) => isSame(r) || toRead.includes(r));
+  const { shared, own } = splitCodeFindings(kept.map((r) => r.route), report.findings);
   const leftOut = [...reviewable.filter((r) => !kept.includes(r)).map((r) => r.route), ...leftOutByTag];
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null, opts.judgeOnly ? (opts.instructions ?? []) : undefined);
   const answerPath = join(absDir, 'review', 'answer.json');
@@ -443,7 +438,8 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     run: { id: report.run.id, mode: report.run.mode, baseURL: report.run.baseURL },
     widths,
     runWidths: all,
-    routes: kept,
+    routes: inPackRoutes(kept).map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
+    ...(shared.length === 0 ? {} : { sharedCodeFindings: shared }),
     notReviewable,
     leftOutRoutes: leftOut,
     omittedRoutes: leftOut.length,
@@ -456,7 +452,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
     ...(signedIn ? { access: true as const } : {}),
     answerPath,
-    ingestCommand: `${opts.startedAs ?? 'smokejumper'} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
+    ingestCommand: `${opts.startedAs ?? NPX_PREFIX} review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
 
@@ -535,14 +531,14 @@ const MAX_LEFT_OUT_NAMES = 200;
 const LARGEST_MAX_PAGES = 1000;
 
 /** The routes the pack left out, named in one code span (a route is page-controlled text), and the `--max-pages` that would hold them. */
-function leftOutParagraph(pack: ReviewPack): string[] {
+export function leftOutParagraph(pack: ReviewPack): string[] {
   const nameList = (routes: string[]): string => {
     const names = routes.slice(0, MAX_LEFT_OUT_NAMES);
     return siteValue(names.join(', ')) + (routes.length > names.length ? ` and ${routes.length - names.length} more` : '');
   };
   const byTag = pack.tagFilter?.leftOut ?? [];
   const cut = pack.leftOutRoutes.slice(0, pack.leftOutRoutes.length - byTag.length);
-  const total = pack.routes.length + cut.length;
+  const total = pack.routes.length + (pack.unchangedRoutes?.length ?? 0) + cut.length;
   const paragraphs: string[] = [];
   if (cut.length > 0) {
     paragraphs.push(`${cut.length} ${plural(cut.length, 'route was', 'routes were')} left out to keep the review small: ${nameList(cut)}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`);
@@ -572,7 +568,7 @@ function screenshotLines(pack: ReviewPack, route: ReviewRoute, pictures: VisualP
   ];
 }
 
-function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly CodeFindingLine[], cut: ReadonlySet<string>, pictures: VisualPage | undefined): string {
+function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<string>, pictures: VisualPage | undefined): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const textFile = (rel: string): string => (cut.has(rel) ? `${abs(rel)} ${CUT_NOTE}` : abs(rel));
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, ...screenshotLines(pack, route, pictures)];
@@ -586,31 +582,25 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, ownLines: readonly C
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
     lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${textFile(variant.snapshot)}`);
   }
-  for (const journey of route.journeys ?? []) {
-    // ingest refuses a finding's `viewport` that is no width of the run, and a `reviewed` width that is none of the pack's
-    const w = journey.viewport;
-    const leaveOut = !pack.runWidths.includes(w)
-      ? `; ${w} px is not a width of this run, so leave \`viewport\` out of a finding seen on it, and ${w} out of \`reviewed\``
-      : pack.widths.includes(w)
-        ? ''
-        : `; ${w} px is not a width of this pack, so leave ${w} out of \`reviewed\``;
-    lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
-    lines.push('  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.');
-  }
-  if (ownLines.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...ownLines.map(renderCodeFinding));
-  else lines.push(`- Already reported by the code checks: ${route.codeFindings.length > 0 ? 'only the lines for every route above' : 'none'}.`);
+  for (const journey of route.journeys ?? []) lines.push(...journeyLines(journey, abs(journey.screenshot), { pack: pack.widths, run: pack.runWidths }));
+  if (route.codeFindings.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...route.codeFindings.map(renderCodeFinding));
+  else lines.push(`- Already reported by the code checks: ${pack.sharedCodeFindings?.some((line) => line.routes.includes(route.route)) ? 'only the lines above' : 'none'}.`);
   lines.push(...knownLines(route.known));
   return lines.join('\n');
 }
 
 /** The picture jobs of a pack with a visual pass (D443): what they are, where they are, and that each is kept apart. */
-function visualLines(pack: ReviewPack, jobs: NonNullable<ReviewPack['visualJobs']>): string[] {
+function visualLines(pack: ReviewPack, all: NonNullable<ReviewPack['visualJobs']>): string[] {
+  const jobs = all.filter((job) => job.stored === undefined);
+  const answered = answeredLines(all);
+  const head = '## Separate jobs: the visual pass';
+  if (jobs.length === 0) return [head, '', ...answered];
   const first = `\`${join(pack.runDir, jobs[0]?.job ?? '')}\``;
   const one = jobs.length === 1;
   const where = one
     ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
-    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} to \`${basename(jobs.at(-1)?.job ?? '')}\` beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
-  return ['## Separate jobs: the visual pass', '', `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
+    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} ${answered.length === 0 ? `to \`${basename(jobs.at(-1)?.job ?? '')}\`` : `and ${jobs.slice(1).map((job) => `\`${basename(job.job)}\``).join(', ')}`} beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
+  return [head, '', ...answered, `${where} Use your strongest model that reads images for the pictures: a weaker one misses many small faults. When the user wants a cheaper review, a smaller model does it too. Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
 function attachLines(pack: ReviewPack): string[] {
@@ -621,14 +611,13 @@ function attachLines(pack: ReviewPack): string[] {
     '## Attach the answer',
     '',
     ...(!pack.judgeOnly
-      ? attachSteps(jobs.length > 0)
+      ? attachSteps(jobs.length > 0, pack.routes.some(listsKnown))
       : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
     '',
     '```sh',
     `${pack.ingestCommand}${second}`,
     '```',
     '',
-    ...(pack.ingestCommand.startsWith('smokejumper ') ? ['Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.', ''] : []),
   ];
 }
 
@@ -665,7 +654,7 @@ const PICTURES = {
 };
 
 /** The head of `pack.md`: the title, the job and the checklist. */
-function introLines(pack: ReviewPack, sliced: boolean): string[] {
+export function introLines(pack: ReviewPack, sliced: boolean): string[] {
   const out: string[] = [];
   out.push(`# Review pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`, '');
   out.push(
@@ -687,7 +676,7 @@ function introLines(pack: ReviewPack, sliced: boolean): string[] {
 const GONE_ASK = '- `gone` (optional): `{ route, title }` of a known one that is no longer there, with both written as the pack lists them, without the code quotes. Only for one whose page you looked at; leave the others out.';
 
 /** The "Answer" and "Rules" sections: what to write, where, and what makes a finding. */
-function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
+export function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const refreshing = pack.refreshable.length > 0;
   return [
@@ -705,7 +694,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- `at` (optional) is the visible text of the one element the finding is about, copied from the page exactly, up to 200 characters. The report then draws a box round it. Leave it out when no single text names the element.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     ...(asksVersion ? [APP_VERSION_ASK] : []),
-    ...(pack.routes.some((r) => r.known !== undefined) ? [GONE_ASK] : []),
+    ...(pack.routes.some(listsKnown) ? [GONE_ASK] : []),
     '',
     '## Rules',
     '',
@@ -734,13 +723,20 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
 const KNOWN_ELSEWHERE =
   'A fault of the page frame (header, footer, menu, notice) or of a shared template that is listed under one route as already reported counts for every route here: do not report it again for a route that does not list it.';
 
+/** The routes nobody is asked to look at, each with its reason. */
+export const notReviewableLines = (pack: Pick<ReviewPack, 'notReviewable'>): string[] =>
+  pack.notReviewable.length === 0 ? [] : ['Not reviewable:', '', ...pack.notReviewable.map((n) => `- ${siteValue(n.route)}: ${plainLine(n.reason)}`), ''];
+
+/** The pages that `--skip-unchanged` left out, each with the run whose review read it. */
+export const unchangedLines = ({ unchangedRoutes = [] }: Pick<ReviewPack, 'unchangedRoutes'>): string[] =>
+  unchangedRoutes.length === 0 ? [] : ['Not read again, because an earlier review read just these pictures and this text:', '', ...unchangedRoutes.map(({ route, run }) => `- ${siteValue(route)}: the review of ${siteValue(run).slice(1, -1)}`), ''];
+
 /** The routes of the pack, what was left out, the specs on offer and the invariants to judge. */
-function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, pictures: readonly VisualPage[]): string[] {
+export function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, pictures: readonly VisualPage[]): string[] {
   /** the URLs the pack offers over all its routes: a route's own and its variants */
   const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
   out.push(
-    ...attachLines(pack),
     `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
@@ -750,16 +746,11 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
       : 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
-  if (pack.routes.some((r) => r.known !== undefined)) out.push(KNOWN_ELSEWHERE, '');
+  if (pack.routes.some(listsKnown)) out.push(KNOWN_ELSEWHERE, '');
   for (const paragraph of leftOutParagraph(pack)) out.push(paragraph, '');
-  if (pack.notReviewable.length > 0) {
-    out.push('Not reviewable:', '');
-    for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);
-    out.push('');
-  }
-  const { shared, own } = splitShared(pack.routes.map((r) => r.codeFindings));
-  if (shared.length > 0) out.push('Reported by the code checks on every route (do not repeat):', '', ...shared.map((line) => renderCodeFinding(line).slice(2)), '');
-  pack.routes.forEach((route, i) => out.push(routeSection(pack, route, own[i] ?? [], cut, pictures.find((page) => page.route === route.route)), ''));
+  out.push(...notReviewableLines(pack), ...unchangedLines(pack));
+  out.push(...sharedLines(pack.sharedCodeFindings ?? [], pack.routes.map((r) => r.route)));
+  for (const route of pack.routes) out.push(routeSection(pack, route, cut, pictures.find((page) => page.route === route.route)), '');
   out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
   out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote), { cut: absoluteOf(pack, cut) }));
   return out;
@@ -782,5 +773,5 @@ export function renderPackMarkdown(
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
   const sliced = pictures.some((page) => page.widths.some((at) => at.parts.length > 0));
   const head = [...introLines(pack, sliced), ...instructionSection(pack.instructions ?? []), ...answerLines(pack, asksVersion)];
-  return `${[...head, ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
+  return `${[...head, ...attachLines(pack), ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
 }

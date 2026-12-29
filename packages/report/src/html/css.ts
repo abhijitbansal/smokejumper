@@ -329,9 +329,9 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .pics figure{max-width:340px;margin-top:0}
 #review .pics details figure{margin-top:6px}
 #review .pics img{max-height:420px}
-#review .marked{position:relative;display:block;width:340px;max-width:100%;overflow:hidden;border:1px solid var(--hair)}
-#review .marked img{position:absolute;max-width:none;max-height:none;border:0}
-#review .marked i{position:absolute;box-sizing:content-box;margin:-4px;padding:2px;border:2px solid var(--crit);outline:2px solid var(--ground)}
+#review .marked,#overview .marked{position:relative;display:block;width:340px;max-width:100%;overflow:hidden;border:1px solid var(--hair)}
+#review .marked img,#overview .marked img{position:absolute;max-width:none;max-height:none;border:0}
+#review .marked i,#overview .marked i{position:absolute;box-sizing:content-box;margin:-4px;padding:2px;border:2px solid var(--crit);outline:2px solid var(--ground)}
 @media screen and (max-width:899px){
 #review table.stack{display:block;min-width:0}
 #review table.stack caption,#review table.stack tbody{display:block}
@@ -463,9 +463,8 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
-#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-part="ai-summary"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
+#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-ai-item] .chips b,#overview [data-part="ai-summary"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
 /* the words of the user among the model's are not marked as AI (D595) */
-#overview [data-part="ai-findings"] [data-field="instruction"] b{color:inherit}
 /* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
 #overview [data-part="judged-names"],#overview [data-part="judged-names"]+[data-part="more-rules"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
@@ -482,11 +481,20 @@ h2{margin-top:12px}
 #overview .fixes p{margin:2px 0}
 #overview .fixes .todo{color:var(--muted)}
 #overview .fixes .also li{padding:0;border-top:0}
+/* the picture of a fix stands beside its words, and under them on a narrow page; it opens whole on a click */
+#overview .fixes .pictured{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:6px 24px;align-items:start}
+#overview .pic figure{margin:0}
+#overview .pic a{display:block;text-decoration:none}
+#overview .pic a:not(.marked) img{display:block;max-width:100%;max-height:220px;width:auto;height:auto;border:1px solid var(--hair)}
+#overview .pic figcaption{margin-top:4px;font-size:12px;line-height:1.3;color:var(--muted)}
+#overview [data-part="polish"],#overview [data-part="details"],#overview [data-part="polish"]+[data-part="site-wide"]{margin:8px 0 0}
+#overview [data-part="polish"]>summary,#overview [data-part="details"]>summary{min-height:24px;cursor:pointer}
+#overview [data-part="polish"] h3{margin:10px 0 2px;font-size:15px}
+#overview [data-part="polish"] ul{margin:0;padding-left:20px}
 #overview [data-part="site-wide"]>details{margin:4px 0 0}
 #overview [data-part="site-wide"] summary{min-height:24px;cursor:pointer}
 #overview [data-part="site-wide"] .also.reach{margin-top:2px}
 #overview [data-part="site-wide"] .things a{display:inline-block;min-height:24px}
-#overview [data-part="site-wide"] .also .fixes li{padding:14px 0;border-top:1px solid var(--hair)}
 #overview .more{margin:10px 0 0}
 #overview table.kinds,#overview table.routes-count{min-width:0}
 #overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
@@ -566,9 +574,7 @@ h1{font-size:22px}
 #overview .signals{margin-top:2px}
 #overview .signals li{padding:4px 0}
 #overview [data-part="site-wide"]>details{margin-top:0}
-/* as the fix list: a row that fails the run has to fit the first screen of a phone */
-#overview [data-part="site-wide"] h2{margin-top:2px}
-#overview [data-part="site-wide"] [data-part="hint"]{display:none}
+#overview .fixes .pictured{grid-template-columns:minmax(0,1fr)}
 #overview [data-field="judgments"] [data-part="rule-names"],#overview [data-field="judgments"]+[data-part="more-rules"]{display:none}
 #overview [data-part="judged-names"]{display:block;margin-top:12px}
 #overview [data-part="judged-names"]+[data-part="more-rules"]{display:block}
@@ -580,6 +586,7 @@ ${COMPARE_CSS}
 .rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
 .small-print{display:block}
 .tab[hidden]{display:block!important}
+[data-part="details"]::details-content{content-visibility:visible;block-size:auto}
 .tools{display:none}
 .tabs-next{display:none}
 .tabs ul{flex-wrap:wrap}

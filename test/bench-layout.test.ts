@@ -8,6 +8,12 @@ import { brokenSeals, filesUnder, seal } from '../bench/seal';
 import { frozen, laidOut, prepared, sealed } from './helpers/bench-laid-out';
 import { put, SCORING } from './helpers/bench-scoring';
 
+/** Says of the review of a run that a picture job was answered from an earlier reading. */
+function storeAnswer(file: string, answers: object[] = [{ job: 'review/visual-1.md', routes: ['/'], run: 'full/20270101-030405-ab12', readAt: '2027-01-01T03:04:05.000Z' }]): void {
+  const report = JSON.parse(readFileSync(file, 'utf8')) as { review: object };
+  writeFileSync(file, JSON.stringify({ ...report, review: { ...report.review, storedAnswers: answers } }));
+}
+
 const read = <T>(folder: string, name: string): T => JSON.parse(readFileSync(join(folder, name), 'utf8')) as T;
 
 describe('layOut', () => {
@@ -49,6 +55,7 @@ describe('layOut', () => {
   it.each<[string, (folder: string) => void, string]>([
     ['a picture that is missing', (f) => rmSync(join(f, 'runs/beta/b990/.smokejumper/runs/full/20270220-030405-ab12/screenshots/p.png')), 'a picture is missing: '],
     ['a run without a review', (f) => rmSync(join(f, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12'), { recursive: true }), 'beta: the build after has no reviewed journeys'],
+    ['a review with a stored answer', (f) => storeAnswer(join(f, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12/report.json')), 'beta: a picture job of the reviewed journeys of the build after has a stored answer (review/visual-1.md): every reading of the benchmark is a new one (review --fresh)'],
     ['one crawl only', (f) => rmSync(join(f, 'runs/beta/b987/.smokejumper/runs/full/20270102-030405-ab12'), { recursive: true }), 'beta: the build before has 1 finished crawl, two are needed'],
     ['a missing blind list', (f) => rmSync(join(f, 'lists/beta-B.md')), 'beta-B.md'],
     ['an empty blind list', (f) => put(f, 'lists/beta-B.md', 'nothing'), 'beta-B.md names no problem'],
@@ -61,6 +68,15 @@ describe('layOut', () => {
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
     expect(existsSync(join(folder, 'review'))).toBe(false);
     expect(existsSync(join(folder, 'lead'))).toBe(false);
+  });
+
+  it('takes a review whose every answer was read for it', () => {
+    const folder = prepared();
+    storeAnswer(join(folder, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12/report.json'), []);
+    sealed(folder);
+    frozen(folder);
+    layOut(readScoring(folder), 'a seed');
+    expect(existsSync(join(folder, 'review'))).toBe(true);
   });
 
   it('names the file and the word when something still tells the build', () => {
@@ -121,6 +137,11 @@ describe('layOut', () => {
     expect(() => layOut(readScoring(folder), 'a seed')).toThrow(message);
   });
 
+  it('asks the reviewers which obstacles blocked an agent', () => {
+    const folder = laidOut();
+    expect(read<{ blocked: string }>(folder, 'review/blocked.json').blocked).toContain('could not finish');
+    expect(readFileSync(join(folder, 'review/BRIEF-setup.md'), 'utf8')).toContain('blocked.json');
+  });
   it('tells the reviewers the ten steps of rubric 2', () => {
     const folder = laidOut();
     const steps = read<Array<{ id: string; what: string }>>(folder, 'review/steps.json');

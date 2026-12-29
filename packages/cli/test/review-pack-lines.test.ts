@@ -44,7 +44,7 @@ describe('pack.md writes a line that every route has once', () => {
     expect(md.split('The header has low contrast')).toHaveLength(2);
     expect(md).toContain('Reported by the code checks on every route (do not repeat):\n\n- [high] a11y: `The header has low contrast`\n');
     expect(section(md, '/b')).toContain('- Already reported by the code checks (do not repeat):\n  - [high] overflow: `Logo is clipped`');
-    expect(section(md, '/a')).toContain('- Already reported by the code checks: only the lines for every route above.');
+    expect(section(md, '/a')).toContain('- Already reported by the code checks: only the lines above.');
   });
 
   it('with one route, on the route as before', async () => {
@@ -166,10 +166,22 @@ describe('pack.md ends the job with a last step of sorting', () => {
     expect((await packed(routes(['/a']))).md).toContain(line);
   });
 
+  // D654: a stray comma is no wrong word, and the owner fixes such slips in one go
+  it('sorts a slip in punctuation as small, and a wrong word not', async () => {
+    const { md } = await packed(routes(['/a']));
+    const [not, small] = ['   - Not small,', '   - Small,'].map((start) => md.split('\n').find((line) => line.startsWith(start))!);
+    expect(small).toContain('a comma, full stop, hyphen or space too many or too few');
+    expect(not).toContain('a word is wrong (a typing slip, grammar, a missing word, a wrong term or name)');
+    expect(not).not.toContain('comma');
+  });
+
   // D555: no wording invites a reader to drop what is small
   it('invites no one to drop a small finding', async () => {
     const { md } = await packed(routes(['/a']));
-    expect(md).not.toMatch(/taste|drop what|is not empty/i);
+    // the step that sorts the small ones names matters of taste, to put them into one line: it drops none (D650)
+    const sort = /^\d+\. Sort the findings[^]*?(?=^\d+\. )/m.exec(md)![0];
+    expect(sort).toContain('with every place kept');
+    expect(md.replace(sort, '')).not.toMatch(/taste|drop what|is not empty/i);
     // the control: the rules are there to be read
     expect(md).toContain('## Before you write the answer');
   });

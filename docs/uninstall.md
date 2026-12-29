@@ -16,17 +16,17 @@ Replace `user` with each sign-in name you saved, and with the path from `storage
 ## 2. Check what git and the disk hold
 
 ```sh
-git ls-files smokejumper .smokejumper smokejumper.config.yaml .claude/commands
+git ls-files smokejumper .smokejumper smokejumper.config.yaml .claude/commands .claude/agents
 ls smokejumper
 ls .smokejumper
 npx smokejumper skills status
 ```
 
-If the first command prints anything, your team committed those files: leave them in place, and steps 3 and 5 say what to do instead. A file it prints under `.claude/commands` that is not `smokejumper-<name>.md` or `.smokejumper.json` is yours. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. `skills status` is the last use of the CLI: it counts the slash commands that are `current` or `missing` and names each one that is `modified`. Git cannot bring back a file that was never committed or is ignored.
+If the first command prints anything, your team committed those files: leave them in place, and steps 3 and 5 say what to do instead. A file it prints under `.claude/commands` or `.claude/agents` that is not `smokejumper-<name>.md` or `.smokejumper.json` is yours. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. `skills status` is the last use of the CLI: it counts the slash commands that are `current` or `missing` and names each one that is `modified`. Git cannot bring back a file that was never committed or is ignored.
 
-## 3. Remove the slash commands
+## 3. Remove the slash commands and the reader agent
 
-Only if you ran `skills install`: `npx skills add` writes no commands. `skills status` counts the commands that are `current` and does not name them, so run every line below except the one for a command it names as `modified`, which holds your edit, and any path that git printed in step 2. A line for a `missing` file only says that it is not there.
+Only if you ran `skills install`: `npx skills add` writes no commands. `skills status` counts the commands that are `current` and does not name them, so run every line below except the one for a command or an agent it names as `modified`, which holds your edit, and any path that git printed in step 2. A line for a `missing` file only says that it is not there.
 
 ```sh
 rm .claude/commands/smokejumper-setup.md
@@ -37,9 +37,12 @@ rm .claude/commands/smokejumper-compare.md
 rm .claude/commands/smokejumper-specs.md
 rm .claude/commands/.smokejumper.json
 rmdir .claude/commands
+rm .claude/agents/smokejumper-reader.md
+rm .claude/agents/.smokejumper.json
+rmdir .claude/agents
 ```
 
-Each line names one file. None matches a name of your own. `.smokejumper.json` is the marker that `skills install` keeps there. `rmdir` removes the folder only when it is empty: it fails, and that is the right result, when you have commands of your own in it.
+Each line names one file. None matches a name of your own. `.smokejumper.json` is the marker that `skills install` keeps there. `rmdir` removes the folder only when it is empty: it fails, and that is the right result, when you have commands or agents of your own in it.
 
 ## 4. Remove the skill and the package
 

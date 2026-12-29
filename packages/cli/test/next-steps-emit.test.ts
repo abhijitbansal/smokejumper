@@ -175,12 +175,12 @@ describe('hintsFor', () => {
     expect(await hintsFor(io, outcomeOf('history', { runs: 3 }, { code }), given)).toEqual([]);
   });
 
-  it('gives the hints of the outcome in a folder where they work (control: the same call with CI is empty above)', async () => {
+  it('gives the hint of the outcome in a folder where they work (control: the same call with CI is empty above)', async () => {
     const dir = await folder({ 'smokejumper.config.yaml': CONFIG });
 
     const hints = await hintsFor(fakeIo(dir, { CI: '' }).io, outcomeOf('history', { runs: 3 }), GIVEN);
 
-    expect(hints.map((h) => h.command)).toEqual(['npx smokejumper history --route <route>', 'npx smokejumper compare']);
+    expect(hints.map((h) => h.command)).toEqual(['npx smokejumper compare']);
   });
 
   it('is empty, and does not throw, when the machine cannot be read: advice never costs the command its result', async () => {

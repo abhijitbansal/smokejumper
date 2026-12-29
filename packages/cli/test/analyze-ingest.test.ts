@@ -397,7 +397,7 @@ describe('analyze --ingest refuses', () => {
     const answer = await writeAnswer(p.dir, answerOf(GOOD));
     await rm(join(p.dir, 'analysis', 'pack.json'));
     const r = await analyze(p.cwd, [p.dir, '--ingest', answer]);
-    expect(r).toMatchObject({ code: 2, stderr: `error: run "smokejumper analyze" for this run first: ${join(p.dir, 'analysis')} has no pack.json\n` });
+    expect(r).toMatchObject({ code: 2, stderr: `error: ${join(p.dir, 'analysis')} has no pack.json; write one with: npx smokejumper analyze '${p.dir}'\n` });
   });
 
   it('a pack.json that is not a pack', async () => {

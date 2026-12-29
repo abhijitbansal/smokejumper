@@ -42,7 +42,7 @@ function form(attributes: Record<string, string>, ...fields: Fake[]): Fake {
 const isField = (e: Fake): boolean => ['input', 'textarea', 'select'].includes(e.tag) || 'contenteditable' in e.attributes;
 
 const found = (elements: Fake[], selector: string): Fake[] =>
-  selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
+  selector === '[formaction]' ? elements.filter((e) => 'formaction' in e.attributes) : selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
 
 /** The document: the elements and the fields their forms hold. */
 const rootOf = (...elements: Fake[]) => {
@@ -71,40 +71,48 @@ class FakeElement {
 }
 
 beforeAll(() => void vi.stubGlobal('Element', FakeElement));
+beforeAll(() => void vi.stubGlobal('document', { baseURI: 'https://cdn.test/shop/' }));
+beforeAll(() => void vi.stubGlobal('location', { origin: 'https://app.test' }));
 afterAll(() => void vi.unstubAllGlobals());
 
 describe('hasSomethingToProtect', () => {
   it.each<[string, Fake]>([
     ['a password field', el('input', { type: 'password' })],
     ['a password field inside a search', el('input', { type: 'password' }, { inSearch: true })],
-    ['a text field that no form holds, as a script builds a form', el('input')],
-    ['an email field', el('input', { type: 'email', name: 'email' })],
+    ['a password field that says it can be edited in place', el('input', { type: 'password', contenteditable: '' })],
     ['a telephone field', el('input', { type: 'tel' })],
-    ['a textarea', el('textarea', { name: 'message' })],
+    ['a telephone field named q', el('input', { type: 'tel', name: 'q' })],
     ['a file field', el('input', { type: 'file' })],
-    ['a number field, as a one-time code is often typed', el('input', { type: 'number', name: 'otp' })],
-    ['a date field', el('input', { type: 'date', name: 'dob' })],
-    ['a date and time field', el('input', { type: 'datetime-local' })],
-    ['a month field', el('input', { type: 'month' })],
-    ['an address field of a site', el('input', { type: 'url' })],
+    ['a file field whose label speaks of search', el('input', { type: 'file', 'aria-label': 'Search by picture' })],
+    ['a one-time code, by its name', el('input', { type: 'number', name: 'otp' })],
+    ['a date of birth, by its name', el('input', { type: 'date', name: 'dob' })],
+    ['a name, by its label', el('input', { 'aria-label': 'Your name' })],
+    ['a last name, by its id in camel case', el('input', { id: 'billingLastName' })],
+    ['a field named s that its id calls a surname', el('input', { name: 's', id: 'surname' })],
+    ['a street address, by what it asks the browser to fill in', el('input', { autocomplete: 'shipping street-address' })],
+    ['a card number, by what it asks the browser to fill in', el('input', { autocomplete: 'cc-number' })],
+    ['a card number, by its placeholder', el('input', { placeholder: 'Card number' })],
+    ['an email field that is the user name of a sign-in', el('input', { type: 'email', autocomplete: 'username' })],
+    ['an email field beside a message, with no form, as a script builds one', el('div', {}, { shadow: rootOf(el('input', { type: 'email' }), el('textarea', { name: 'message' })) })],
+    ['an email field beside a message in a form that asks with GET', form({}, el('input', { type: 'email' }), el('textarea', { name: 'message' }))],
     ['a list to pick from in a form that posts', form({ method: 'post' }, el('select', { name: 'country' }))],
     ['a text that can be edited in place, in a form that posts', form({ method: 'post' }, el('div', { contenteditable: '' }))],
-    ['a password field that says it can be edited in place', el('input', { type: 'password', contenteditable: '' })],
-    ['a text field beside a list',form({}, el('select', { name: 'country' }), el('input', { name: 'note' }))],
-    ['a field whose id speaks of research in camel case', el('input', { id: 'marketResearch' })],
-    ['a field whose name speaks of research with a capital', el('input', { name: 'Research' })],
-    ['an email field whose id speaks of research', el('input', { type: 'email', id: 'research-contact-email' })],
-    ['an email field inside a search', el('input', { type: 'email' }, { inSearch: true })],
-    ['a telephone field named q', el('input', { type: 'tel', name: 'q' })],
-    ['a file field whose label speaks of search', el('input', { type: 'file', 'aria-label': 'Search by picture' })],
-    ['a field named s that its id calls a surname', el('input', { name: 's', id: 'surname' })],
-    ['a field whose id has search inside a word', el('input', { id: 'research-title' })],
-    ['a form that posts and holds only a button', el('form', { method: 'post', action: '/logout' })],
-    ['a form that posts by its button', el('form', { action: '/order' }, { postButton: true })],
-    ['a form that posts to research grants', el('form', { method: 'post', action: '/research-grants/apply' })],
+    ['a message in a form that posts', form({ method: 'post' }, el('textarea', { name: 'message' }))],
+    ['a form that posts and holds only a button', el('form', { method: 'post', action: 'https://app.test/logout' })],
+    ['a button that sends hidden fields to the address of the page', form({ method: 'post' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button that sends hidden fields to its own site by its whole address', form({ method: 'post', action: 'https://app.test/cart' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a message sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('textarea', { name: 'message' }))],
+    ['a choice sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('input', { type: 'radio', name: 'plan' }))],
+    ['a button that runs a script of the page', form({ method: 'post', action: 'javascript:save()' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button that posts to an address that cannot be read', form({ method: 'post', action: 'https://' }, el('input', { type: 'hidden', name: 'id' }))],
+    ['a button with an address of its own beside a form to another site', form({ method: 'post', action: 'https://sandbox.test/open' }, el('button', { formaction: '/order' }))],
+    ['a form that posts by its button', el('form', { action: 'https://app.test/order' }, { postButton: true })],
+    ['a form that posts to research grants', el('form', { method: 'post', action: 'https://app.test/research-grants/apply' })],
+    ['a form that posts a field whose id speaks of research in camel case', form({ method: 'post' }, el('input', { id: 'marketResearch' }))],
+    ['a form that posts a field whose name speaks of research with a capital', form({ method: 'post' }, el('input', { name: 'Research' }))],
+    ['a form that posts a field whose id has search inside a word', form({ method: 'post' }, el('input', { id: 'research-title' }))],
     ['a form that posts and holds a search field beside another', form({ method: 'post' }, el('input', { type: 'search' }), el('input', { name: 'note' }))],
     ['a form that goes to a search and also takes a message', form({ method: 'post', action: '/search' }, el('input', { name: 'term' }), el('textarea', { name: 'message' }))],
-    ['a form that posts to a search and holds an email', form({ method: 'post', action: '/search' }, el('input', { type: 'email' }))],
     ['a field in an open shadow root', el('div', {}, { shadow: rootOf(el('input', { type: 'password' })) })],
   ])('finds %s', (_name, element) => {
     expect(hasSomethingToProtect(rootOf(element))).toBe(true);
@@ -113,7 +121,19 @@ describe('hasSomethingToProtect', () => {
   it.each<[string, Fake]>([
     ['no field and no form', el('a')],
     ['a form that asks with GET', el('form', { action: '/find' })],
+    ['a newsletter field alone', el('input', { type: 'email', name: 'email' })],
+    ['a newsletter form that posts one email address', form({ method: 'post', action: '/subscribe' }, el('input', { type: 'email' }))],
+    ['a newsletter form that names a text field email', form({ method: 'post' }, el('input', { name: 'EMAIL' }))],
+    ['a newsletter field beside a site search', el('div', {}, { shadow: rootOf(el('input', { type: 'email' }), el('input', { type: 'search' })) })],
+    ['a text field that no form holds', el('input')],
+    ['a message field that no form holds', el('textarea', { name: 'message' })],
+    ['a date and time field', el('input', { type: 'datetime-local' })],
+    ['an address field of a site', el('input', { type: 'url' })],
+    ['the name of a project', el('input', { name: 'project_name' })],
+    ['a text field beside a list in a form that asks with GET', form({}, el('select', { name: 'country' }), el('input', { name: 'note' }))],
     ['a search field', el('input', { type: 'search' })],
+    ['a search for a name', el('input', { type: 'search', name: 'name' })],
+    ['a search by address', el('input', { placeholder: 'Search by address' })],
     ['a field named q', el('input', { name: 'q' })],
     ['a field named s with nothing else to name it', el('input', { name: 's' })],
     ['a field named s whose id says the same', el('input', { name: 's', id: 's' })],
@@ -133,6 +153,8 @@ describe('hasSomethingToProtect', () => {
     ['a field with the id docsearch', el('input', { id: 'docsearch' })],
     ['a checkbox', el('input', { type: 'checkbox' })],
     ['a slider and a colour', el('input', { type: 'range' })],
+    ['a button that opens an example in the sandbox of another site', form({ method: 'POST', action: 'https://sandbox.test/open' }, el('input', { type: 'hidden', name: 'files' }))],
+    ['a button that posts to another site and nothing else', el('form', { method: 'post', action: '//sandbox.test/open' })],
     ['a hidden field and a submit button', el('input', { type: 'hidden' })],
   ])('does not take %s for something to protect', (_name, element) => {
     expect(hasSomethingToProtect(rootOf(element))).toBe(false);

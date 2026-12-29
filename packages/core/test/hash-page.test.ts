@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressPaths, documentUrl, hashQueryUrl, isHashPage, isHashRoute, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from '../src/hash-page';
+import { addressKey, addressPaths, documentUrl, hashQueryUrl, isHashPage, isHashRoute, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from '../src/hash-page';
 import { pageKey } from '../src/page-key';
 
 const at = (path: string): URL => new URL(path, 'http://127.0.0.1:3000');
@@ -16,6 +16,19 @@ describe('isHashPage', () => {
   // nothing behind the slash is the home of a hash router, and `href="#/"` is a placeholder on many sites: the document itself
   it.each([['/#/'], ['/#!/'], ['/a#/'], ['/#//']])('is false for %s, which names the document', (path) => {
     expect(isHashPage(at(path))).toBe(false);
+  });
+});
+
+describe('addressKey', () => {
+  it.each([
+    ['/cart', '/cart/', true],
+    ['/#/cart', '/#/cart/', true],
+    ['/#/cart/?step=1', '/#/cart?step=1', true],
+    ['/', '/#/', true],
+    ['/item?id=1', '/item?id=2', false],
+    ['/#/cart', '/#/done', false],
+  ])('%s and %s are one page: %s', (a, b, same) => {
+    expect(addressKey(`http://localhost${a}`) === addressKey(`http://localhost${b}`)).toBe(same);
   });
 });
 

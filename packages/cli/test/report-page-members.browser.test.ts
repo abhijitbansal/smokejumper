@@ -144,6 +144,7 @@ describe('a card of several pages in a browser', () => {
   ])('shows the page of a route link from %s', async (_from, hash, link) => {
     const { page, close } = await open(hash);
     try {
+      if (hash === '#overview') await page.locator('#overview [data-part="details"] > summary').click();
       await page.locator(link).click();
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
       await expectPage(group(page), 'b', 'a');

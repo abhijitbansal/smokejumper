@@ -1,5 +1,53 @@
 # smokejumper
 
+## 0.8.0
+
+### Minor Changes
+
+- 378b833: - Scored on the same nine public sites as 0.7.0, in one blind sitting of two reviewers: 83.1 and 80.8 of 100, and 74.7 and 72.1 for 0.7.0. A test over the sites shows a gain (p = 0.004). By the older rules, which 0.7.0 was published with, it is 81.3 and 78.9, and 72.5 and 70.4. The rules were changed during this release, before this scoring. When a repeated fault counts as trivial, it is 76.4 and 74.2, and 67.8 and 65.5. These are the sites the tool was tuned on, so the score flatters it.
+  - The score is that of the thorough level of the AI review. Part of the gain comes from a stronger model that reads the pictures, and not from the code. The economy level has no official score.
+  - It names 89 of 100 problems that reviewers had listed beforehand, 72 before. It also says more that is small: with every small finding counted by itself, 47 of 100 findings of the AI review are useful, 63 before. Setting up the AI review still earns about 1 of 10 points. Of 63 journeys 55 passed on the first run, 62 of 64 before.
+  - On four sites it had never seen, 91 and 88 of 100 rows that fail a run were real and none was false. Of the findings of the AI review 36 and 40 of 100 were real, one was false, and the rest were true but trivial. Of 24 journeys 22 passed. A fifth site refused the browser and has no result.
+  - New: "Fix these first" is one list. It holds the problems of the checks and what the AI review saw, in the order of what a visitor loses, with a picture of the marked element. `summary.md`, the pull request comment and the terminal use the same order.
+  - Changed: there is less to read before the first fix. Small polish, problems that cost a visitor nothing, the setup of the run, the counts and the warnings are closed lines. Warnings that say the same of several pages are one line.
+  - Changed: the advice for a console error and for content that is too wide is read from the error and the element, and boxes that push a page to the same width are one card.
+  - Fixed: a blocked script of another site, such as an analytics tag, no longer stands first in the list.
+  - Fixed: a run where a journey of a draft spec failed no longer says "Passed" above that sentence.
+  - Fixed: fewer trivial findings. Missing security headers are reported only where a password, personal data, a form that sends or a session is at stake; a button that only opens another site with hidden data does not count. A box the visitor can close is not `covered`. The 401 a signed-out visitor gets from "who am I" and the browser refusing an embedded widget a permission are not reported.
+  - Fixed: the full-page picture and its slices wait for fade-ins and slide-ins that scrolling starts, and show the parts that the browser draws only when they are scrolled to.
+  - Fixed: the slices of a page show what its full picture shows. Before, one slice could miss an image that was there.
+  - New: a step can say which of several it means: `Click "Start" (nth 2)`. It works for `Click`, `Fill`, `Select`, `Check` and `Uncheck`.
+  - Fixed: a journey goes on after a link opens another site in a new tab. The tab is closed, and a warning says that page was not checked.
+  - Fixed: a journey stopped by a name that stands twice says so, instead of saying that it needs a model. Twin links with the same `onclick` count as one link.
+  - Changed: each later journey of a spec starts clean, with empty cookies and storage and with the saved sign-in put back. A journey that relied on an earlier one must be joined with it.
+  - New: `review` says what an AI review will cost before anything is read: pictures, jobs and tokens for the thorough and the economy level. The skill shows it and asks which one you want.
+  - New: `review --level economy`. A small model reads the pages and the pictures, and your own model only joins the answers. It finds fewer faults, and the report says which level it was.
+  - Changed: at the thorough level the skill gives the pictures to your strongest model that reads images. It finds many more small faults and costs more.
+  - Changed: the skill never takes another model in silence. When a model is not there, it says so and asks.
+  - New: `review` does not have a picture job read again when it shows exactly what a job of an earlier run showed. The earlier answer is used, and the pack, the terminal and the report say by which model and from which run. `--fresh` has every job read; `--model <name>` uses the answers of one model only.
+  - New: picture answers are used for up to 90 days. They are in `.smokejumper/runs/.review-answers/`, never for a run that was signed in.
+  - New: `review --skip-unchanged` leaves out pages that look and read exactly as an earlier review read them, and keeps what was reported on them. Pages behind `--max-pages` take their place.
+  - New: `review --max-pictures <n>` makes smaller picture jobs, for an agent that takes only so many pictures at once.
+  - New: `skills install` and the plugin bring `smokejumper-reader`, a small helper agent for Claude Code that can only read and write files. It is used at the economy level.
+  - Changed: the review of a crawl also knows what earlier reviews reported, so it is not reported twice. Before, only the review of a spec run did. It also holds for a page that redirects and for the page a journey ended on.
+  - New: the picture taken after a journey says which page it shows.
+  - New: the AI review puts findings that only look less tidy into one line for each kind, such as "4 small layout points". Each keeps its page, its words and its picture.
+  - Changed: `review --ingest --check` says how many findings of severity `low` wait to be sorted. An answer without the sort is still taken.
+  - New: the AI summary can name a fault that an earlier review reported and that is still open, and says so.
+  - Changed: the picture jobs ask about bars above the main heading, tops that start at different lines, buttons that are only an icon and cards that share a title. They give full paths, and the whole page first where it can be read.
+  - Changed: a code finding that several routes have is written once in the review pack, with its routes. A group with a critical and a high finding is named critical.
+  - Changed: `review --check` says `may be one problem` only where one fix would settle both, and names findings without a box in one line (`--verbose` says why).
+  - Fixed: `same` keeps what every joined finding says, shortened when it does not fit, and says which were shortened.
+  - New: `leaveOut` can say that a finding repeats a known one of an earlier run: `"of": { "route", "title" }`.
+  - Fixed: a usability idea is dropped as a repeat only when it asks for what a finding asks for.
+  - Changed: `review` and `plan` say what to write instead when they refuse an answer.
+  - Changed: `plan --pack` and `plan --refresh` take pictures at the widest and the narrowest width of `viewports` (`<n>.png`, `<n>-narrow.png`) instead of 1440 px.
+  - Fixed: `analyze` no longer flags a page that is lighter than the others, and compares the time of a call without the set-up of its connection. Its pack lists what the code checks already said about requests and loading.
+  - Changed: every command ends with at most one `next:` line, and every printed command starts the way you started the tool.
+  - Fixed: `report --zip` no longer holds the folder of your machine, in the report, its pages and the logs inside the file to send too: the run folder is written as `.` and your home folder as `~`.
+  - Fixed: in `impact.ignore`, `impact.global` and the `sources` of a spec, an entry that starts with `!` takes back what the entries before it matched. A route folder such as `(shop)` is found beside a pattern group.
+  - New, optional keys of `report.json`: `endedOn` on a page result of journeys, `cause` on a journey step, `ambiguous` in the counts of the journeys, `known` on a summary bullet, `small` on a finding of the review, `review.storedAnswers`, `review.level`, and `review.coverage.read` and `unchanged`. `schemaVersion` stays 1.
+
 ## 0.7.0
 
 ### Minor Changes

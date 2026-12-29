@@ -5,7 +5,11 @@ import { fixed, mean, sum } from './numbers.ts';
 /** Rubric 1 (`RUBRIC.md`) as arithmetic. Nothing here reads a file. `once`: a repeat of a defect counts as trivial. */
 
 /** A labelled finding on one site. */
-export type Row = Pick<FindingLabel, 'label' | 'defect' | 'code' | 'explained'> & { site: string };
+export type Row = Pick<FindingLabel, 'label' | 'defect' | 'code' | 'explained'> & {
+  site: string;
+  /** the line of the report that holds it with other small findings (D650) */
+  line?: string;
+};
 export interface Crawl {
   mustFix: Row[];
   advice: Row[];
@@ -74,9 +78,21 @@ function added(rows: readonly Row[], once: boolean, counts: (row: Row) => boolea
 
 const ratio = ([good, of]: Share): number => (of === 0 ? 0 : good / of);
 
+/** Each line of joined small findings as one row that adds nothing, whatever its findings are; a false one of them stands by itself (D650). */
+export function linesAsOne<T extends Row>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row): T[] => {
+    if (row.line === undefined || row.label === 'false' || row.label === 'unverified') return [row];
+    const line = `${row.site} ${row.line}`;
+    if (seen.has(line)) return [];
+    seen.add(line);
+    return [{ ...row, label: 'trivial', defect: -1 }];
+  });
+}
+
 /** Part 3, the AI review and the anomalies add value (10 and 5). The order of the rows counts: they come as the reviewer wrote them. */
 export function value(ai: readonly Row[], anomalies: readonly Row[], once: boolean): { points: number; ai: Share; anomalies: Share; codeSaid: number } {
-  const aiShare = added(ai, once, (row) => row.code !== true);
+  const aiShare = added(linesAsOne(ai), once, (row) => row.code !== true);
   const anomalyShare = added(anomalies, once, (row) => row.code !== true && row.explained === true);
   return { points: 10 * ratio(aiShare) + 5 * ratio(anomalyShare), ai: aiShare, anomalies: anomalyShare, codeSaid: ai.filter((row) => row.code === true).length };
 }
@@ -114,7 +130,15 @@ export interface SetupOfBuild {
   /** the same without the limit at 0: the only figure of this part that still moves */
   uncapped: number;
   met: Array<{ n: number; name: string; weight: number; sites: number }>;
+  /** only where the labels say who was blocked */
+  blocking?: BlockingSetup;
 }
+/** The same part from the obstacles alone that blocked somebody (D638). It stands beside the score and is in no total of a rubric. */
+export interface BlockingSetup {
+  points: number;
+  names: string[];
+}
+
 export interface SetupScore extends Partial<Record<Role, SetupOfBuild>> {
   /** the obstacles the build before met and no run of the build after, its repeats included */
   notMetAgain: { of: number; names: string[] };
@@ -134,11 +158,13 @@ export function setup(labels: SetupLabels, sources: ReadonlyMap<string, { site: 
   };
   const byNumber = new Map(labels.obstacles.map((o) => [o.n, o]));
   const names = (numbers: number[]): string[] => numbers.map((n) => byNumber.get(n)!.name);
+  const says = labels.obstacles.length > 0 && labels.obstacles.every((o) => typeof o.blocked === 'boolean');
   const ofBuild = (role: Role): SetupOfBuild => {
     const met = [...metBy([role])].map(([n, sites]) => ({ ...byNumber.get(n)!, sites: sites.size }));
     const weight = sum(met.map((o) => o.weight));
     const uncapped = 10 - (weight * 5) / 9;
-    return { weight, uncapped, points: Math.max(0, uncapped), met: met.map(({ n, name, weight: w, sites }) => ({ n, name, weight: w, sites })).sort((a, b) => b.sites - a.sites || a.n - b.n) };
+    const blocking = met.filter((o) => o.blocked === true);
+    return { weight, uncapped, points: Math.max(0, uncapped), ...(says ? { blocking: { points: Math.max(0, 10 - (sum(blocking.map((o) => o.weight)) * 5) / 9), names: blocking.map((o) => o.name) } } : {}), met: met.map(({ n, name, weight: w, sites }) => ({ n, name, weight: w, sites })).sort((a, b) => b.sites - a.sites || a.n - b.n) };
   };
   const before = [...metBy(['before']).keys()];
   const after = metBy(['after', 'after2']);

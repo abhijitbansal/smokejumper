@@ -14,18 +14,6 @@ export const INIT_RULES: readonly Rule<'init'>[] = [
     command: (o) => words('crawl', ext(o.startURL ?? '', 'url')),
   },
   {
-    id: 'init-plan',
-    when: (o) => hasOwnConfig(o) && o.startURL !== null,
-    reason: () => 'or draft a spec for a page',
-    command: (o) => words('plan', ext(o.startURL ?? '', 'url')),
-  },
-  {
-    id: 'init-skills',
-    when: hasOwnConfig,
-    reason: () => 'install the agent skills',
-    command: () => words('skills', 'install'),
-  },
-  {
     id: 'init-own-config',
     when: (o) => o.configAbove,
     reason: () => 'to give this folder its own config',
@@ -43,8 +31,8 @@ export const AUTH_RULES: readonly Rule<'auth'>[] = [
   },
   {
     id: 'auth-crawl',
-    when: (o) => o.saved && o.name !== null,
-    reason: (o) => ((o.specs ?? 0) > 0 ? 'or crawl the app signed in with it' : 'the sign-in is saved; crawl the app signed in with it'),
+    when: (o) => o.saved && o.name !== null && (o.specs ?? 0) === 0,
+    reason: () => 'the sign-in is saved; crawl the app signed in with it',
     command: (o) => words('crawl', ph('url'), '--auth', ext(o.name ?? '', 'name')),
   },
 ];
@@ -96,18 +84,16 @@ const writesSpecs = (o: OutcomeOf<'plan'>): boolean => (o.mode === 'draft' || o.
 
 export const PLAN_RULES: readonly Rule<'plan'>[] = [
   {
-    id: 'plan-review-drafts',
-    when: writesSpecs,
-    reason: (o) => {
-      const written = `${plural(o.drafted, 'spec was', 'specs were')} written; check the text,`;
-      return o.proposals > 0 ? `1. ${written} and accept the proposals you want` : `${written} then set status to approved`;
-    },
-  },
-  {
     id: 'plan-run',
     when: writesSpecs,
     // a run before the proposals are accepted would check the pages without the flows that were just written
-    reason: (o) => (o.proposals > 0 ? '2. check the specs against the app, then set status to approved' : 'check them against the app'),
+    reason: (o) => {
+      const written = `${plural(o.drafted, 'spec was', 'specs were')} written; check the text`;
+      const run = o.drafted === 1 ? 'it' : 'them';
+      return o.proposals > 0
+        ? `${written}, accept the proposals you want, run the ${o.drafted === 1 ? 'spec' : 'specs'}, then set status to approved`
+        : `${written} and run ${run}, then set status to approved`;
+    },
     command: () => words('run'),
   },
   {

@@ -62,7 +62,7 @@ describe('a run that passed though journeys of draft specs failed', () => {
     [2, '2 journeys failed; they are drafts, so they do not count yet.'],
   ])('says so in the first sentence, on the page and in summary.md (%i)', (n, sentence) => {
     expect(sentenceOf(journeys(n))).toBe(sentence);
-    expect(leadOf(journeys(n))).toContain(`**Passed. ${sentence}** Crawl of `);
+    expect(leadOf(journeys(n))).toContain(`**${sentence}** Crawl of `);
   });
 
   // the count of suggestions stands in the header and on the list, and the first screen has no room to say it twice (D364)

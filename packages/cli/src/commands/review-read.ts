@@ -1,0 +1,77 @@
+/**
+ * Which pages of a pack were really read. A pack only offers a page; it counts as read when every job that shows it has its
+ * answer among the attached files, and the reviewer does not say otherwise. `--skip-unchanged` hangs on this alone.
+ */
+import { basename } from 'node:path';
+import type { ReviewAnswer } from '@smokejumper/core';
+import { isHelperAnswerName } from './review-job-files';
+import type { PackedJudge } from './review-judge';
+import { samePage } from './review-known';
+import type { PackedJob } from './review-reuse';
+
+type Job = Pick<PackedJob, 'job' | 'answer' | 'routes'>;
+
+export interface PackedWork {
+  pictures: readonly Job[];
+  pages: readonly Job[];
+}
+
+const isAnswered = (files: readonly string[]): ((job: Job) => boolean) => {
+  const names = new Set(files.map((file) => basename(file)));
+  return ({ answer }) => names.has(basename(answer));
+};
+
+/** The page jobs of an economy pack with no answer among `files`: nobody read their pages. */
+export const unansweredPages = ({ pages }: PackedWork, files: readonly string[]): Job[] => pages.filter((job) => !isAnswered(files)(job));
+
+/** Whether the one who wrote an answer says that they saw no picture. */
+export const isTextOnly = (answer: Pick<ReviewAnswer, 'reviewer'>): boolean => /\btext[ -]?only\b/i.test(answer.reviewer.model ?? '');
+
+/** An answer file that was taken: what it says itself, before the files were joined. */
+export interface AnswerFile {
+  file: string;
+  answer: Pick<ReviewAnswer, 'reviewer' | 'reviewed'>;
+}
+
+/**
+ * The reviewer's own list names the page at every width of the pack; with no list nothing speaks against it. Each helper of the
+ * economy level is asked by its own list (`helperRead`), so there a page that the joined lists do not name is no page left out (`isEach`).
+ */
+function saysRead(reviewed: ReviewAnswer['reviewed'], { route, urls }: PackedJudge['offered']['routes'][number], widths: readonly number[], isEach: boolean): boolean {
+  if (reviewed === undefined) return true;
+  const entries = reviewed.filter((entry) => entry.route === route);
+  if (isEach && entries.length === 0) return true;
+  return urls.every((url) => {
+    const of = entries.filter((entry) => entry.url === undefined || samePage(entry.url, url));
+    return of.some((entry) => entry.viewports === undefined) || (of.length > 0 && widths.every((width) => of.some((entry) => entry.viewports?.includes(width))));
+  });
+}
+
+/** The answer that a helper wrote for a job. */
+const answerOf = (job: Job, given: readonly AnswerFile[]): AnswerFile['answer'] | undefined => given.find(({ file }) => basename(file) === basename(job.answer))?.answer;
+
+/** Each helper that was given the page has it in the list of its own answer, when that has a list. */
+const helperRead = (jobs: readonly Job[], given: readonly AnswerFile[], offer: PackedJudge['offered']['routes'][number], widths: readonly number[]): boolean =>
+  jobs.filter((job) => job.routes.includes(offer.route)).every((job) => saysRead(answerOf(job, given)?.reviewed, offer, widths, false));
+
+/** The same of the pictures, at any width: a job may hold those of some widths only. */
+const picturesRead = (jobs: readonly Job[], given: readonly AnswerFile[], route: string): boolean =>
+  jobs.filter((job) => job.routes.includes(route)).every((job) => answerOf(job, given)?.reviewed?.some((entry) => entry.route === route) ?? true);
+
+/** The routes of the pack that were read, pictures and text: `given` are the answer files, `answer` what they say together. */
+export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonly AnswerFile[], answer: ReviewAnswer): string[] {
+  if (isTextOnly(answer)) return [];
+  const files = given.map(({ file }) => file);
+  // the pictures of a job whose reader saw none were read by nobody
+  const seen = given.filter((one) => !isTextOnly(one.answer)).map(({ file }) => file);
+  // at the thorough level the pages are read by the one who writes the answer of the whole review
+  const isEconomy = packed.level === 'economy';
+  if (!isEconomy && files.every((file) => isHelperAnswerName(basename(file)))) return [];
+  const covers = (jobs: readonly Job[], route: string, by: readonly string[]): boolean => {
+    const own = jobs.filter((job) => job.routes.includes(route));
+    return own.length > 0 && own.every(isAnswered(by));
+  };
+  return packed.offered.routes
+    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isEconomy || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, packed.offered.widths))) && saysRead(answer.reviewed, offer, packed.offered.widths, isEconomy))
+    .map((offer) => offer.route);
+}

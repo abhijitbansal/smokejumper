@@ -135,7 +135,13 @@ export interface Obstacle {
   weight: number;
   /** the step of rubric 2 at which it was met, or `none`; labels of earlier sittings have none */
   step?: string;
+  /** it stopped an agent, cost it work or misled it (`BLOCKED`); labels of earlier sittings do not say */
+  blocked?: boolean;
 }
+
+/** When an obstacle counts as real difficulty (D638). The reviewers read this sentence in `review/blocked.json`. */
+export const BLOCKED =
+  'true when an agent, with the skill and the messages of the tool, could not finish what it was doing, lost work or had to do it again, or went on with a wrong result; false when it found its way and was only slowed or annoyed';
 
 export interface SetupLabels {
   notes: Array<{ id: string; kind: 'tool' | 'harness' | 'site' | 'none'; obstacle: number[] }>;
@@ -151,8 +157,8 @@ function stepProblems(obstacles: readonly Obstacle[], steps: readonly string[]):
     .map((o) => `setup: the obstacle ${o.n} has ${o.step === undefined ? 'no step' : `the step ${JSON.stringify(o.step)}`}; accepted: ${accepted.join(', ')}`);
 }
 
-/** `steps`: the step ids of a sitting that asks for them. Without them no step is asked, and earlier labels read as before. */
-export function problemsOfSetup(setup: SetupLabels, ids: readonly string[], steps?: readonly string[]): string[] {
+/** `steps`: the step ids of a sitting that asks for them; `asksBlocked`: it asks who was blocked. Earlier labels read as before. */
+export function problemsOfSetup(setup: SetupLabels, ids: readonly string[], steps?: readonly string[], asksBlocked = false): string[] {
   const defined = setup.obstacles.map((o) => o.n);
   return [
     ...idProblems('setup', setup.notes.map((n) => n.id), ids, 'has no label'),
@@ -162,5 +168,6 @@ export function problemsOfSetup(setup: SetupLabels, ids: readonly string[], step
     ...defined.filter((n, i) => defined.indexOf(n) !== i).map((n) => `setup: the obstacle ${n} is defined twice`),
     ...setup.obstacles.filter((o) => ![1, 2, 3].includes(o.weight)).map((o) => `setup: the obstacle ${o.n} has the weight ${o.weight}; accepted: 1, 2, 3`),
     ...(steps === undefined ? [] : stepProblems(setup.obstacles, steps)),
+    ...(asksBlocked ? setup.obstacles.filter((o) => typeof o.blocked !== 'boolean').map((o) => `setup: the obstacle ${o.n} does not say \`blocked\`; accepted: true, false`) : []),
   ];
 }

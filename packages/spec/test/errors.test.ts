@@ -40,3 +40,15 @@ describe('serializeSpec output shape', () => {
     expect(serializeSpec({ ...fm, purpose: long }, '')).toContain(`purpose: ${long}\n`);
   });
 });
+
+describe('a step that says which of several it means', () => {
+  const read = (step: string): string[] => parseSpec(`---\nroute: /x\npurpose: p\nflows:\n  - id: f\n    steps:\n      - ${step}\n---\n`, '/r/x.md', '/r').spec.frontmatter.flows[0]?.steps ?? [];
+
+  it.each(['Click "Start" (nth 1)', 'Click Start (nth 12).'])('takes %s', (step) => {
+    expect(read(step)).toEqual([step]);
+  });
+
+  it.each(['Click "Start" (nth 0)', 'Click "Start" (nth -1)', 'Click "Start" (nth 1.5)', 'Click "Start" (nth two).', 'Click "Start" (nth )'])('refuses %s, and says what to write', (step) => {
+    expect(() => read(step)).toThrow('nth is a whole number from 1');
+  });
+});

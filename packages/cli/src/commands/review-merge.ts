@@ -1,12 +1,14 @@
 import { basename } from 'node:path';
-import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
+import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type MergedReviewFinding, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown, type StoredReviewSummary } from '@smokejumper/core';
 import { applyDecisions, type Decided } from './review-decide';
 import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
+import { joinSmall } from './review-small';
 import { dropRepeats, type Dropped } from './review-repeats';
-import { isVisualAnswerName } from './review-visual';
+import { namesRoute } from './review-paths';
+import { isVisualAnswerName } from './review-job-files';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
 /** One answer file, redacted, with its `specUpdates` taken out. */
@@ -18,7 +20,7 @@ export interface AnswerPart {
 
 type SpecUpdates = Extract<ReturnType<typeof validateSpecUpdates>, { ok: true }>['updates'];
 
-export type MergedAnswer = { ok: true; answer: ReviewAnswer; updates: SpecUpdates } | { ok: false; errors: string[] };
+export type MergedAnswer = { ok: true; answer: Omit<ReviewAnswer, 'findings'> & { findings: MergedReviewFinding[] }; updates: SpecUpdates } | { ok: false; errors: string[] };
 
 export interface MergeContext {
   context: ReviewAnswerContext;
@@ -29,15 +31,17 @@ export interface MergeContext {
   codeFindings: Report['findings'];
   /** what the pack listed as known: the only findings an answer may call gone */
   known: readonly StoredReviewKnown[];
+  /** the routes whose pictures were given to several jobs (`--max-pictures`): each of them answers the questions */
+  splitRoutes?: ReadonlySet<string>;
 }
 
 /** What a judge-only pack adds to the errors of an answer: it has no page to review. */
 function judgeOnlyProblems(answer: ReviewAnswer): string[] {
   const problems: string[] = [];
   if (answer.findings.length > 0) problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
-  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack');
+  if (answer.appVersion !== undefined) problems.push('appVersion: not accepted with a judge-only pack; leave the key out');
   if ((answer.summary?.length ?? 0) > 0) problems.push('summary: a judge-only pack holds no findings to sum up; leave the key out');
-  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass');
+  if ((answer.answers?.length ?? 0) > 0) problems.push('answers: a judge-only pack has no page for a visual pass; leave the key out');
   if ((answer.instructions?.length ?? 0) > 0) problems.push('instructions: a judge-only pack asks for a verdict on each instruction, under "judgments"; leave the key out');
   if ((answer.ideas?.length ?? 0) > 0) problems.push('ideas: a judge-only pack has no routes to review; leave the key out');
   return problems;
@@ -102,13 +106,6 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
-/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
-function namesRoute(text: string, route: string): boolean {
-  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // the host of a written address is no part of a route
-  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
-}
-
 /**
  * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
  * not write it down. A finding names a page by its route or `alsoOn`, or in its detail when it is one fault on two pages.
@@ -131,15 +128,15 @@ const counts = (files: readonly string[]): string => [...new Set(files)].map((fi
  * What holds for the files together and for none of them alone: no more findings than a review holds, and each question of
  * the visual pass answered once. `found` is each file with its findings left after the drop. The error names the files.
  */
-function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>, total: number): string[] {
+function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>, total: number, split: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = [];
   if (total > MAX_REVIEW_FINDINGS) {
     const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
-    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each})`);
+    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each}); join those that are one problem with "same" in answer.json`);
   }
   const answered = new Map<string, string[]>();
   for (const { file, answers } of found) {
-    for (const a of answers ?? []) {
+    for (const a of (answers ?? []).filter(({ route }) => !split.has(route))) {
       const slot = `question ${a.question} of ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}`;
       answered.set(slot, [...(answered.get(slot) ?? []), file]);
     }
@@ -148,6 +145,17 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
     if (files.length > 1) problems.push(`answers: ${slot} is answered ${files.length} times (${counts(files)}); leave it in one file`);
   }
   return problems;
+}
+
+/** One answer to each question: a page that was split over two jobs (`--max-pictures`) has it where one of them found something. */
+function answeredOnce(answers: ReviewAnswer['answers']): ReviewAnswer['answers'] {
+  if (answers === undefined) return undefined;
+  const slots = new Map<string, NonNullable<ReviewAnswer['answers']>[number]>();
+  for (const a of answers) {
+    const slot = JSON.stringify([a.route, a.question, a.viewport]);
+    if (!slots.get(slot)?.found) slots.set(slot, a);
+  }
+  return [...slots.values()];
 }
 
 /** The lists of all files under one answer: the reviewer of the first file, and the first version any of them read. */
@@ -161,7 +169,7 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
     ideas: list((a) => a.ideas),
     judgments: list((a) => a.judgments),
     reviewed: reviewed === undefined ? undefined : [...new Map(reviewed.map((r) => [JSON.stringify(r), r])).values()],
-    answers: list((a) => a.answers),
+    answers: answeredOnce(list((a) => a.answers)),
     gone: list((a) => a.gone),
     appVersion,
   };
@@ -186,28 +194,31 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
   const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
-  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings);
+  const settled = applyDecisions(good, ctx.context.widths, ctx.codeFindings, ctx.known);
   if (!settled.ok) return settled;
   const { decided, files } = settled;
   const { kept, keptAt, dropped } = dropRepeats(files, ctx.codeFindings, ctx.context.widths);
   const leads = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.leads.has(keptAt[i]?.[j] ?? -1) === true)));
-  const { findings: onePerFault, joins, members } = joinAcrossPages(kept.flat(), leads);
-  const findings = numbered(onePerFault);
-  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes });
+  const isSmall = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.small.has(keptAt[i]?.[j] ?? -1) === true)));
+  const across = joinAcrossPages(kept.flat(), leads);
+  const { joins } = across;
+  const each = numbered(across.findings);
+  const { findings, members } = joinSmall({ findings: each, members: across.members }, (at) => across.members[at]?.every((f) => isSmall.has(f)) === true, ctx.known);
+  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes, known: ctx.known });
   if (!summed.ok) return summed;
   const summary = summed.summary === undefined ? {} : { summary: summed.summary };
   if (!several) {
-    const { answer: { same: _same, leaveOut: _leaveOut, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
+    const { answer: { same: _same, leaveOut: _leaveOut, small: _small, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
     return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings, ...summary };
   }
 
-  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length);
+  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length, ctx.splitRoutes);
   if (over.length > 0) return { ok: false, errors: over };
 
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
   // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
-  const unpaged = findings.map(({ alsoOn: _checked, ...finding }) => finding);
+  const unpaged = each.map(({ alsoOn: _checked, ...finding }) => finding);
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
   return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings, ...summary } : whole;
 }

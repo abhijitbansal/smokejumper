@@ -51,7 +51,7 @@ async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
   return {
     page,
     send({ url, type, method = 'GET', status, failure, headers = {} }, from = { newTab: false }) {
-      const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => headers, failure: () => (failure === undefined ? null : { errorText: failure }) };
+      const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => headers, failure: () => (failure === undefined ? null : { errorText: failure }), isNavigationRequest: () => false };
       page.context().emit('request', request);
       if (!from.newTab) page.emit('request', request);
       return () => {
@@ -304,5 +304,63 @@ describe('a 401', () => {
   ])('gates and shows the gating request when the same address also fails as one that does, with %s', async (_name, types) => {
     const report = reportOf(await evaluate(types.map((type) => ({ url: `${APP}/a.png`, type, status: 401 })), { anonymous: true }));
     expect(report.findings.map((f) => [f.gating, f.message])).toEqual([[true, 'GET /a.png returned 401 (image)']]);
+  });
+});
+
+describe('a 401 to the question who is signed in', () => {
+  const mainFrame = {};
+
+  /** The findings of an anonymous pass whose page answered `document` and, when it was read, showed `shows` characters. */
+  async function judged(sent: Sent, { shows = 400, document = 200, ctx = { anonymous: true } as Partial<CheckContext> } = {}): Promise<RawFinding[]> {
+    const context = emitter();
+    const page = { ...emitter(), context: () => context, mainFrame: () => mainFrame, evaluate: async () => shows };
+    const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
+    await check.setup(page as unknown as Page);
+    const navigation = { url: () => `${APP}/`, method: () => 'GET', resourceType: () => 'document', headers: () => ({}), isNavigationRequest: () => true, frame: () => mainFrame };
+    page.emit('response', { status: () => document, request: () => navigation });
+    const request = { url: () => sent.url, method: () => sent.method ?? 'GET', resourceType: () => sent.type, headers: () => sent.headers ?? {}, isNavigationRequest: () => false, frame: () => mainFrame };
+    context.emit('request', request);
+    page.emit('response', { status: () => sent.status, request: () => request });
+    await check.collect(page as unknown as Page);
+    return check.evaluate();
+  }
+  const asks = (path: string): Sent => ({ url: `${APP}${path}`, type: 'fetch', status: 401 });
+
+  it.each(['/api/me', '/api/session', '/api/whoami', '/api/user', '/api/auth/status', '/auth/session', '/api/current-user', '/api/currentUser', '/api/v2/users/me/', '/session.json', '/api/me?fields=name'])(
+    'is no finding for %s on a page that shows its content',
+    async (path) => {
+      expect(await judged(asks(path))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['another question', '/api/orders'],
+    ['a path that only holds such a word', '/api/me/orders'],
+    ['a list of sessions', '/api/sessions'],
+    ['a status that is not of the sign-in', '/api/status'],
+    ['a word that only ends so', '/api/theme'],
+  ])('stays a finding for %s', async (_name, path) => {
+    expect(gatesOf(await judged(asks(path)))).toEqual([[`GET ${path} 401`, false]]);
+  });
+
+  it.each<[string, Parameters<typeof judged>[1]]>([
+    ['the page shows nothing', { shows: 0 }],
+    ['the page shows no more than a word, as a loader that stays does', { shows: 12 }],
+    ['the page itself answered with an error', { document: 500 }],
+  ])('stays a finding when %s', async (_name, page) => {
+    expect(gatesOf(await judged(asks('/api/me'), page))).toContainEqual(['GET /api/me 401', false]);
+  });
+
+  it('stays a gating finding in a run that signs in', async () => {
+    expect(gatesOf(await judged(asks('/api/me'), { ctx: {} }))).toEqual([['GET /api/me 401', true]]);
+  });
+
+  it.each([403, 500])('stays a gating finding for a %i', async (status) => {
+    expect(gatesOf(await judged({ ...asks('/api/me'), status }))).toEqual([[`GET /api/me ${status}`, true]]);
+  });
+
+  it('stays in the report, suppressed, when the spec allows it', async () => {
+    const [finding] = await judged(asks('/api/me'), { ctx: { anonymous: true, suppressions: [{ pattern: 'GET /api/me 401', reason: 'guests' }] } });
+    expect(finding).toMatchObject({ target: 'GET /api/me 401', suppressedBy: { reason: 'guests' } });
   });
 });

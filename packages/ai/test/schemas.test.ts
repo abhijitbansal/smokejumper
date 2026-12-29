@@ -29,6 +29,7 @@ describe('LocatorSchema', () => {
     for (const loc of [
       button,
       { role: 'link', name: 'Home', exact: true },
+      { role: 'button', name: 'x', nth: 2 },
       { label: 'Email' },
       { placeholder: 'Search products' },
       { testId: 'cart-count' },
@@ -50,7 +51,9 @@ describe('LocatorSchema', () => {
       { role: 'button', name: '' },
       { role: 'button', name: 'x'.repeat(201) },
       { role: 'button', name: 'x', exact: 'yes' },
-      { role: 'button', name: 'x', nth: 2 },
+      { role: 'button', name: 'x', nth: 0 },
+      { role: 'button', name: 'x', nth: 1.5 },
+      { testId: 'a', nth: 2 },
       { label: 'Email', name: 'x' },
       { testId: 'a', text: 'b' },
       { label: '' },
@@ -282,6 +285,8 @@ describe('model output schemas', () => {
     expect(ok(ResolverStepOutputSchema, { actions: [] })).toBe(false);
     expect(ok(ResolverStepOutputSchema, { actions: Array.from({ length: 9 }, () => click) })).toBe(false);
     expect(ok(ResolverStepOutputSchema, { actions: [{ ...click, force: true }] })).toBe(false);
+    // which of several is meant is the step's to say, never a model's (D646)
+    expect(ok(ResolverStepOutputSchema, { actions: [{ kind: 'click', target: { role: 'button', name: 'x', nth: 2 } }] })).toBe(false);
     expect(ok(ResolverStepOutputSchema, [click])).toBe(false);
   });
 

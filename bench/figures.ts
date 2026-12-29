@@ -1,8 +1,9 @@
-import type { Reviewer, Role, Variant } from './config.ts';
+import { REVIEWERS, type Reviewer, type Role, type Variant } from './config.ts';
 import type { FindingLabel, Label, List, SetupLabels, SiteLabels } from './labels.ts';
 import { fixed, mean, signFlip, sum } from './numbers.ts';
 import type { CrawlFacts } from './report.ts';
 import { clarity, found, partFive, partOne, setup, totalOf, value, type Crawl, type Listed, type Row, type SetupScore, type Share } from './score.ts';
+import { foundByWeight, setupPerAgent, withoutListedSmall } from './rubric3.ts';
 import { setupSteps, type Agent, type StepsScore } from './steps.ts';
 
 /** The lead's half of a lay-out: which build is behind each letter and each finding. No reviewer sees it. */
@@ -10,6 +11,8 @@ export interface Key {
   letters: Record<string, Record<string, Role>>;
   /** per site, the builds that report a finding (rows, AI findings, anomalies, code problems) */
   findings: Record<string, Record<string, Variant[]>>;
+  /** per site, the line of the report behind the id of each AI finding that was joined with others (D650) */
+  lines?: Record<string, Record<string, string>>;
   /** per site, the group key behind the id of a row */
   rows: Record<string, Record<string, string>>;
   notes: Record<string, { site: string; variant: Variant }>;
@@ -78,7 +81,7 @@ export function nextLedger(data: Pick<ScoringData, 'sites' | 'reviewers' | 'key'
 const goneId = (site: string, list: List, item: string): string => `${site} ${list} ${item}`;
 
 /** Everything one reviewer's labels say, for any set of sites. */
-class Judged {
+export class Judged {
   readonly controls: [number, number];
   private readonly data: ScoringData;
   private readonly who: Reviewer;
@@ -109,24 +112,42 @@ class Judged {
   }
 
   one(role: Role, sites: readonly string[], once: boolean): ReturnType<typeof partOne> {
-    const crawls = [0, 1].map((n): Crawl => {
-      const rows = (must: boolean): Row[] =>
-        sites.flatMap((site) => [...this.data.crawls[role][site]![n]!.counted].filter(([, gates]) => gates === must).map(([key]) => ({ site, ...this.labels.get(`${site} ${key}`)! })));
-      return { mustFix: rows(true), advice: rows(false) };
-    });
-    return partOne(crawls, once);
+    return partOne([0, 1].map((n): Crawl => ({ mustFix: this.counted(role, sites, n, true), advice: this.counted(role, sites, n, false) })), once);
+  }
+
+  /** The labelled problems of crawl `n`: those that fail the run, or the drawn advice. */
+  counted(role: Role, sites: readonly string[], n: number, must: boolean): Array<Row & { groupKey: string }> {
+    return sites.flatMap((site) => [...this.data.crawls[role][site]![n]!.counted].filter(([, gates]) => gates === must).map(([groupKey]) => ({ site, ...this.labels.get(`${site} ${groupKey}`)!, groupKey })));
   }
 
   two(variant: Variant, sites: readonly string[], withGone = false): ReturnType<typeof found> {
+    return found(this.listed(variant, sites, withGone));
+  }
+
+  listed(variant: Variant, sites: readonly string[], withGone = false): Listed[] {
     const items = sites.flatMap((site) => this.site(site).blind.map((b): Listed => ({ site, list: b.list, item: b.item, severity: b.severity, hit: b.ids.some((id) => this.reports(site, id, variant)) })));
-    return found(withGone ? items : items.filter((i) => !this.gone.has(goneId(i.site, i.list, i.item))));
+    return withGone ? items : items.filter((i) => !this.gone.has(goneId(i.site, i.list, i.item)));
   }
 
   three(variant: Variant, sites: readonly string[], once: boolean): ReturnType<typeof value> & { labels: Record<'ai' | 'anomalies', Record<Label, number>> } {
-    const rows = (prefix: string): Row[] => sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => ({ site, ...l })));
-    const [ai, anomalies] = [rows('R'), rows('N')];
+    const [ai, anomalies] = [this.pooled('R', variant, sites), this.pooled('N', variant, sites)];
     const count = (of: Row[]): Record<Label, number> => ({ real: 0, trivial: 0, false: 0, unverified: 0, ...Object.fromEntries((['real', 'trivial', 'false', 'unverified'] as const).map((label) => [label, of.filter((r) => r.label === label).length])) });
     return { ...value(ai, anomalies, once), labels: { ai: count(ai), anomalies: count(anomalies) } };
+  }
+
+  /** The labelled findings of the AI review (`R`) or the anomalies (`N`) of a build. */
+  pooled(prefix: 'R' | 'N', variant: Variant, sites: readonly string[]): Array<Row & { id: string }> {
+    return sites.flatMap((site) => this.site(site).pool.filter((l: FindingLabel) => l.id.startsWith(prefix) && this.reports(site, l.id, variant)).map((l) => {
+      const line = this.data.key.lines?.[site]?.[l.id];
+      return { site, ...l, ...(line === undefined ? {} : { line }) };
+    }));
+  }
+
+  /** Part 3 with every finding of a joined line counted by itself (D650); absent when nothing was joined. */
+  apart(role: Role, sites: readonly string[]): { points: number; ai: Share } | undefined {
+    const ai = this.pooled('R', role, sites);
+    if (!ai.some((row) => row.line !== undefined)) return undefined;
+    return value(ai.map(({ line: _, ...row }) => row), this.pooled('N', role, sites), false);
   }
 
   four(role: Role, sites: readonly string[], shown = false): ReturnType<typeof clarity> | undefined {
@@ -147,9 +168,32 @@ class Judged {
     return labels.length === 0 ? undefined : [labels.filter((idea) => idea.label === 'real').length, labels.length];
   }
 
-  /** Parts 1 to 5 by the rubric for one site alone: what the comparison of two builds rests on. */
-  siteParts(role: Role, site: string): number[] {
-    return [this.one(role, [site], false).points, this.two(role, [site]).points, this.three(role, [site], false).points, this.four(role, [site])!.points, this.five(role, [site]).points];
+  /** Parts 1 to 5 by the rubric for some sites; for one site alone it is what the comparison of two builds rests on. */
+  siteParts(role: Role, ...sites: string[]): number[] {
+    return [this.one(role, sites, false).points, this.two(role, sites).points, this.three(role, sites, false).points, this.four(role, sites)!.points, this.five(role, sites).points];
+  }
+
+  /** Parts 1 to 5 by rubric 3 (D657): 2 by severity, 3 without the small findings that a reviewer listed too; the others as in rubric 1. */
+  partsOfThree(role: Role, sites: readonly string[], once = false, how: { withGone?: boolean; apart?: boolean } = {}): number[] {
+    const rows = this.valued(role, sites).map(({ line, ...row }) => (how.apart === true || line === undefined ? row : { ...row, line }));
+    return [
+      this.one(role, sites, once).points,
+      foundByWeight(this.listed(role, sites, how.withGone)),
+      value(rows, this.pooled('N', role, sites), once).points,
+      this.four(role, sites)!.points,
+      this.five(role, sites).points,
+    ];
+  }
+
+  /** The AI findings that part 3 of rubric 3 counts. */
+  valued(role: Role, sites: readonly string[]): Array<Row & { id: string }> {
+    const listed = new Set(sites.flatMap((site) => this.site(site).blind.flatMap((b) => b.ids.map((id) => `${site} ${id}`))));
+    return withoutListedSmall(this.pooled('R', role, sites), listed);
+  }
+
+  /** Part 6 by rubric 3 for the agent of each site; undefined when the labels do not say who was blocked. */
+  setupOfAgents(sites: readonly string[]): Record<Role, number[]> | undefined {
+    return setupPerAgent(this.data.reviewers[this.who].setup, new Map(Object.entries(this.data.key.notes)), sites);
   }
 
   setup(): SetupScore {
@@ -157,6 +201,15 @@ class Judged {
   }
 }
 
+/** Rubric 3, the headline from 0.8 on (D657), both ways of counting. */
+export interface RubricThree {
+  every: Pick<Counting, 'parts' | 'total'>;
+  once: Pick<Counting, 'parts' | 'total'>;
+  /** the total with what a site has fixed still counted */
+  withGone: string;
+  /** the total with every finding of a joined line counted by itself (D650) */
+  apart?: string;
+}
 /** One way of counting. `parts` and `total` leave out what a site has fixed; `withGone` has it in. */
 export interface Counting {
   parts: number[];
@@ -175,8 +228,12 @@ export interface BuildFigures {
   five: ReturnType<typeof partFive>;
   /** part 4 with the summary shown, and what the total would be with it: beside the score, never in it */
   shown?: { partFour: number; total: string };
+  /** absent for labels that do not say which obstacle blocked somebody */
+  rubric3?: RubricThree;
   /** part 6 of rubric 2 in the place of that of rubric 1, and the total with it; absent while its evidence is missing */
   rubric2?: { points: number; every: string; once: string };
+  /** part 3 with every finding of a joined line counted by itself, and the total with it: beside the score, never in it (D650) */
+  apart?: { partThree: number; every: string; ai: Share };
   /** usability ideas: real, of how many. Beside the score, in no part of it */
   ideas?: Share;
 }
@@ -200,6 +257,15 @@ export interface Figures {
   steps?: Record<Role, StepsScore>;
 }
 
+function rubricThree(judged: Judged, role: Role, sites: readonly string[]): RubricThree | undefined {
+  const agents = judged.setupOfAgents(sites);
+  if (agents === undefined) return undefined;
+  const parts = (once: boolean, how?: Parameters<Judged['partsOfThree']>[3]): number[] => [...judged.partsOfThree(role, sites, once, how), mean(agents[role])];
+  const [every, once] = [parts(false), parts(true)];
+  const joined = judged.apart(role, sites) !== undefined;
+  return { every: { parts: every, total: totalOf(every) }, once: { parts: once, total: totalOf(once) }, withGone: totalOf(parts(false, { withGone: true })), ...(joined ? { apart: totalOf(parts(false, { apart: true })) } : {}) };
+}
+
 function buildFigures(judged: Judged, role: Role, sites: readonly string[], steps: number | undefined): BuildFigures {
   const one = { every: judged.one(role, sites, false), once: judged.one(role, sites, true) };
   const three = { every: judged.three(role, sites, false), once: judged.three(role, sites, true) };
@@ -211,7 +277,9 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     return { parts: parts(two.points), total: totalOf(parts(two.points)), withGone: { partTwo: twoWithGone.points, total: totalOf(parts(twoWithGone.points)) } };
   };
   const [every, once] = [counting('every'), counting('once')];
+  const apart = judged.apart(role, sites);
   const [shown, ideas] = [judged.four(role, sites, true), judged.ideas(role, sites)];
+  const three3 = rubricThree(judged, role, sites);
   const withSteps = (counting: Counting): string => totalOf(counting.parts.with(5, steps!));
   return {
     every,
@@ -222,25 +290,33 @@ function buildFigures(judged: Judged, role: Role, sites: readonly string[], step
     four,
     five,
     ...(shown === undefined ? {} : { shown: { partFour: shown.points, total: totalOf(every.parts.with(3, shown.points)) } }),
+    ...(three3 === undefined ? {} : { rubric3: three3 }),
     ...(steps === undefined ? {} : { rubric2: { points: steps, every: withSteps(every), once: withSteps(once) } }),
+    ...(apart === undefined ? {} : { apart: { partThree: apart.points, every: totalOf(every.parts.with(2, apart.points)), ai: apart.ai } }),
     ...(ideas === undefined ? {} : { ideas }),
   };
 }
 
+const GAIN_BY_THREE = 'rubric 3, all six parts';
 const differenceOf = (differences: number[]): Difference => ({ differences, mean: mean(differences), p: signFlip(differences) });
 
-/** The comparisons, fixed before the first run (`PROTOCOL.md`): parts 1 to 5 together decide, parts 2 to 4 explain. */
+/** The comparisons (`PROTOCOL.md`): the first one decides, the others explain. By rubric 3 that is the whole total, for its part 6 has a figure per site. */
 function gainsOf(judged: Record<Reviewer, Judged>, sites: readonly string[]): Gain[] {
   const perSite = (who: Reviewer): number[][] => sites.map((site) => {
     const [before, after] = [judged[who].siteParts('before', site), judged[who].siteParts('after', site)];
     return after.map((points, i) => points - before[i]!);
   });
   const [a, b] = [perSite('A'), perSite('B')];
-  const gain = (name: string, take: (parts: number[]) => number): Gain => {
-    const [mine, other] = [a.map(take), b.map(take)];
+  const compare = (name: string, mine: number[], other: number[]): Gain => {
     return { name, A: differenceOf(mine), B: differenceOf(other), both: differenceOf(mine.map((d, i) => (d + other[i]!) / 2)) };
   };
-  return [gain('parts 1 to 5', sum), gain('part 2', (p) => p[1]!), gain('part 3', (p) => p[2]!), gain('part 4', (p) => p[3]!)];
+  const gain = (name: string, take: (parts: number[]) => number): Gain => compare(name, a.map(take), b.map(take));
+  const byThree = (who: Reviewer): number[] | undefined => {
+    const agents = judged[who].setupOfAgents(sites);
+    return agents && sites.map((site, i) => sum(judged[who].partsOfThree('after', [site])) + agents.after[i]! - sum(judged[who].partsOfThree('before', [site])) - agents.before[i]!);
+  };
+  const [mine, other] = [byThree('A'), byThree('B')];
+  return [...(mine === undefined || other === undefined ? [] : [compare(GAIN_BY_THREE, mine, other)]), gain('parts 1 to 5', sum), gain('part 2', (p) => p[1]!), gain('part 3', (p) => p[2]!), gain('part 4', (p) => p[3]!)];
 }
 
 function refuseUnknownGone(data: ScoringData): void {
@@ -274,4 +350,22 @@ export function verdictOf(gain: Gain): string {
   const figures = `${difference > 0 ? '+' : ''}${fixed(difference, 1)} a site, p = ${fixed(p, 3)}`;
   if (p >= P_LIMIT) return `no difference shown (${figures})`;
   return `${difference > 0 ? 'better' : 'worse'} (${figures})`;
+}
+
+/** What a release needs by D640 and D657: more than this from each reviewer, and a gain below this p, 0.05 divided by the three scorings allowed. */
+export const PASS_ABOVE = 80;
+export const PASS_P = 0.0167;
+
+/** Undefined for a sitting without rubric 3. */
+export function releaseCondition({ reviewers, gains }: Figures): { met: boolean; misses: string[] } | undefined {
+  const gain = gains.find(({ name }) => name === GAIN_BY_THREE);
+  if (gain === undefined) return undefined;
+  const { mean: difference, p } = gain.both;
+  const low = REVIEWERS.flatMap((who) => {
+    const total = reviewers[who].after.rubric3!.every.total;
+    return Number(total) > PASS_ABOVE ? [] : [`reviewer ${who} gives ${total}, more than ${fixed(PASS_ABOVE, 1)} is needed`];
+  });
+  const clear = difference > 0 && p < PASS_P;
+  const misses = [...low, ...(clear ? [] : [`no clear gain over the build before (${difference > 0 ? '+' : ''}${fixed(difference, 1)} a site, p = ${fixed(p, 3)}; p below ${PASS_P} is needed)`])];
+  return { met: misses.length === 0, misses };
 }

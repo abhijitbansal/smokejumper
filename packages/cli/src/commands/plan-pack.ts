@@ -83,14 +83,16 @@ function pageTextOf(snapshot: string): { text: string; cut: boolean } {
 }
 
 /**
- * Writes the screenshot (`plan/<n>.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
+ * Writes the screenshots (`plan/<n>.png` and `plan/<n>-narrow.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
  * entry of `pack.json`. The page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its
  * snapshots. The route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237).
  */
 export async function writePackRoute(runDir: string, n: number, page: Crawled, route: string, baseURL: string, shared: ReadonlySet<string> = new Set()): Promise<PlanPackRoute> {
   const screenshot = join('plan', `${n}.png`);
+  const narrowScreenshot = join('plan', `${n}-narrow.png`);
   const snapshot = join('plan', `${n}.yml`);
   if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
+  if (page.narrowScreenshot) await writeFile(join(runDir, narrowScreenshot), page.narrowScreenshot);
   const { text, cut } = pageTextOf(page.ariaSnapshot);
   await writeFile(join(runDir, snapshot), `${text}\n`);
   const { links, leftOut } = packLinks(page.links, baseURL, shared);
@@ -107,6 +109,7 @@ export async function writePackRoute(runDir: string, n: number, page: Crawled, r
     links,
     ...(leftOut > 0 ? { linksLeftOut: leftOut } : {}),
     ...(page.screenshot ? { screenshot } : {}),
+    ...(page.narrowScreenshot ? { narrowScreenshot } : {}),
     snapshot,
     ...(cut ? { textCut: true as const } : {}),
     ...(newTabLinks.length > 0 ? { newTabLinks } : {}),
@@ -196,7 +199,7 @@ const RULES = [
   '- Write each step in one of these forms where you can, with the exact visible text from the page text file: `Click <button or link text>`, `Fill <field label> with <value>`, `Select <option>` or `Select <option> from <field label>`, `Check <checkbox label>`, `Uncheck <checkbox label>`, `Press Enter` (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space, Backspace) and `Go to /<path>`. Put a name in double quotes when it contains "with", "as", "into", "in" or "from". `Select <option>` takes a radio button, an option that is on screen, or else the one list on screen that has an option of exactly that text: when two lists have it, name the list with `from`. A drop-down that is not a native list shows its options only once opened: write `Click <its button text>` first. Write `expect` as `shows "<exact visible text>"` or `URL contains /<path>`, joined with "and" when both apply.',
   '- A `URL contains` path is compared by whole segments with the path and query of the address: `/x` also matches `/x/42`, `/x.html` and `/x/index.html` but not `/x-error`, and a `#` part of the address counts only when the path you write has one (`/docs#install`).',
   '- A flow of one step with no `expect` shows only that the step can be taken: go on to the step that shows the result, or say the result in `expect`.',
-  '- An invariant is judged on pictures that end 12,000 px down a page, sooner on a page that scrolls inside a box: on a long page, do not write one about what is further down, or about every item.',
+  '- An invariant is judged on pictures that end 12,000 px down a page, sooner on a page that scrolls inside a box: on a long page, do not write one about what is further down, or about every item. Nor one about what only a click shows: the other slides of a carousel, a closed menu or panel.',
   '- A page text file is its page as it first loaded: what a step opens or changes is not in it. Do not guess such a text: let `expect` say what the step is sure to bring about, such as `URL contains /<path>`, or leave `expect` out.',
   '- A code such as `\\u{200B}` in a page text file stands for a hidden character of the page. Never put one into a step or an `expect`: the page does not show it, so a run would not find that text. Use other visible words.',
   '- Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real people or change account security settings. Leave a flow out rather than guess at one.',
@@ -215,7 +218,7 @@ function clickRoles(): string {
 /** How a run reads what the agent writes: how a name is matched, and at which width a flow is played. */
 function runLines(widths: readonly number[] | undefined): string[] {
   const lines = [
-    `- How a run finds the name of a \`Click\`: one visible control of that accessible name, asked as ${clickRoles()}; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken, except that several plain links (a real address that is not the page itself, no script handler) to one and the same address count as one, unless the name deletes or signs out: write a name that only one has. A switch, checkbox or radio button is not asked by a part of its name when a text of the page says the name exactly: the text is clicked.`,
+    `- How a run finds the name of a \`Click\`: one visible control of that accessible name, asked as ${clickRoles()}; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken, except that several plain links (a real address that is not the page itself, no script handler) to one and the same address count as one, unless the name deletes or signs out: write a name that only one has, or say which is meant by ending the step with \`(nth 2)\` (the second in page order, 1 is the first; a \`Fill\`, \`Select\`, \`Check\` or \`Uncheck\` takes it too). The page text cannot show a script handler: when it holds two or more links of the name, end the step with \`(nth 1)\`. A switch, checkbox or radio button is not asked by a part of its name when a text of the page says the name exactly: the text is clicked.`,
     '- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.',
   ];
   if (widths !== undefined && widths.length > 0) {
@@ -278,6 +281,14 @@ function sharedSection(pack: PlanPack, shared: readonly string[]): string[] {
   return [`# Links on every route (${shared.length}, same-origin only)`, '', ...shared.map((link) => `- ${linkLine(link, pack.routes, narrowestOf(pack))}`), ''];
 }
 
+/** The pictures of a route, each with the width it was taken at. */
+function pictureLines(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh'): string[] {
+  if (route.screenshot === undefined) return [`- Screenshot: none was saved for this route; ${verb} from the page text only.`];
+  const line = (file: string, width: number | undefined): string => `- Screenshot${width === undefined ? '' : ` at ${width} px`} (first viewport only): ${join(pack.runDir, file)}`;
+  const widest = pack.widths === undefined || pack.widths.length === 0 ? undefined : Math.max(...pack.widths);
+  return [line(route.screenshot, widest), ...(route.narrowScreenshot === undefined ? [] : [line(route.narrowScreenshot, narrowestOf(pack))])];
+}
+
 export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh' = 'draft', shared: readonly string[] = []): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [
@@ -285,7 +296,7 @@ export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft'
     '',
     `- URL: ${siteValue(route.url)}`,
     `- Title: ${route.title === '' ? '(none)' : siteValue([...route.title].slice(0, MAX_TITLE_SHOWN).join(''))}`,
-    route.screenshot === undefined ? `- Screenshot: none was saved for this route; ${verb} from the page text only.` : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
+    ...pictureLines(pack, route, verb),
     `- Page text: ${abs(route.snapshot)}${route.textCut ? ' (cut: the page holds more than this file, so a name that is not in it may still be on the page)' : ''}`,
     ...linkLines(pack, route, shared),
   ];
@@ -403,7 +414,7 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
 /**
  * `plan --pack [routes...] [--routes-file <file>] [--all]`: visits the pages as `plan` does and writes the evidence for an agent's own model to draft the
  * specs from, in a new run directory (`<run>/plan/`): `pack.md`, `pack.json`, `drafts.schema.json`, and per route the
- * screenshot (`<n>.png`) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
+ * screenshots (`<n>.png` at the widest width, `<n>-narrow.png` at the narrowest) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
  * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`. A dynamic route is given as
  * `<route>=<path>` and is packed under its pattern, read at the path (D251).
  */

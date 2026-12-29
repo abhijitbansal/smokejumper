@@ -40,7 +40,7 @@ describe('review --ingest stores the review before it touches a spec', () => {
     const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A summary of the old spec' }]));
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe(`spec pricing: not refreshed: the spec changed since the pack was built; run smokejumper review ${shellQuote(fx.dir)} again\n`);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: the spec changed since the pack was built; run npx smokejumper review ${shellQuote(fx.dir)} again\n`);
     expect(await read(fx.yamlPath)).toBe(edited);
     expect((await readJson(join(fx.dir, 'report.json'))).review.reviewer).toEqual(REVIEWER);
   });

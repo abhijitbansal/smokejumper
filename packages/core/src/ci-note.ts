@@ -15,6 +15,11 @@ export function ciNote(report: Report): string | null {
   if (ci.ai === 'no-key') parts.push('AI is on and no model key is set, so no model was called');
   const unrun = report.summary.flows.needModel ?? 0;
   // an incomplete run (exit 3) has a line of its own that names these flows
-  if (unrun > 0 && report.summary.exitCode !== 3) parts.push(`${unrun} ${unrun === 1 ? 'flow that needs' : 'flows that need'} a model did not run`);
+  if (report.summary.exitCode !== 3) {
+    const ambiguous = report.summary.flows.ambiguous ?? 0;
+    const model = unrun - ambiguous;
+    if (model > 0) parts.push(`${model} ${model === 1 ? 'flow that needs' : 'flows that need'} a model did not run`);
+    if (ambiguous > 0) parts.push(`${ambiguous} ${ambiguous === 1 ? 'flow' : 'flows'} stopped by a name that several elements have did not run`);
+  }
   return parts.length === 0 ? null : `CI did not run everything: ${parts.join('; ')}.`;
 }

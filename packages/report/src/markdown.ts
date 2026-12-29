@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -15,9 +15,12 @@ import { draftJourneys } from './html/overview-explain';
 import { failSentence } from './html/overview-health';
 import { shownReport } from './html/shown';
 import { thingOf } from './html/thing';
-import { siteProblems, siteRows, type SiteProblem } from './site-wide';
+import { firstFixes } from './first-fixes';
+import { groupedWarnings } from './warnings';
+import { siteRows, type SiteProblem } from './site-wide';
 import { incompleteCauses, joinCauses } from './incomplete';
-import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
+import { renderFixBlock } from './markdown-fixes';
+import { codeSpan, escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewBlock, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
@@ -109,20 +112,6 @@ function draftPre(text: string): { pre: string; cut: boolean } {
   // one first line longer than the limit: cut it by code points, then drop a half entity (`&`, `&am`, `&amp`)
   const head = Array.from(lines[0] as string).slice(0, MAX_DRAFT_CHARS).join('');
   return { pre: head.replace(/&[a-z]{0,3}$/, ''), cut: true };
-}
-
-/**
- * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
- * literal there, so no escaping; the fence is one backtick longer than the longest run of
- * backticks in the text, which keeps the text from ending the span. An empty text becomes one space: two bare
- * backticks are an unclosed fence that could pair with a later fence and pull the text between them out of its span.
- */
-function codeSpan(text: string): string {
-  if (text === '') return '` `';
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  if (longestRun === 0) return `\`${text}\``;
-  const fence = '`'.repeat(longestRun + 1);
-  return `${fence} ${text} ${fence}`;
 }
 
 const SHORT_COMMIT_CHARS = 7;
@@ -288,7 +277,8 @@ function flowDetail(f: FlowResult): string {
       return 'the model or time budget ran out';
     case 'skipped-no-model': {
       const step = f.steps.find((s) => s.reason !== undefined);
-      return step ? `step ${step.index + 1} "${step.text}" needs a model: ${step.reason}` : 'a step needs a model and none is configured';
+      if (step === undefined) return 'a step needs a model and none is configured';
+      return `step ${step.index + 1} "${step.text}" ${step.cause === 'ambiguous' ? 'names more than one element' : 'needs a model'}: ${step.reason}`;
     }
     case 'healed': {
       const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
@@ -396,7 +386,7 @@ function verdictSentence(report: Report, verdict: Verdict): string {
   if (verdict === 'FAIL') return `**${failing(report)}.**`;
   if (verdict === 'INCOMPLETE') return `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
   const failed = draftJourneys(report);
-  return failed === null ? '**No gating findings.**' : `**Passed. ${failed}**`;
+  return failed === null ? '**No gating findings.**' : `**${failed}**`;
 }
 
 /** Every failing problem the data names that is not fixed and does not fail now, with its id and why (D423). */
@@ -461,10 +451,10 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
 /** The routes a line of the Site-wide section names; `report.json` and the page name more. */
 const SITE_ROUTES_NAMED = 5;
 
-/** One line for each row of the page's Site-wide group (D562); the table of findings below still lists every one. */
+/** One line for each row of the page's Site-wide group (D562), which holds what the list of fixes leaves out; the table of findings below still lists every one. */
 function addSiteBlocks({ blocks, maxRows }: Sections, report: Report): void {
   const shown = shownReport(report);
-  const rows = siteRows(siteProblems(shown, groupFindings(shown.findings)));
+  const rows = siteRows(firstFixes({ report: shown, groups: groupFindings(shown.findings), extras: {} }).siteRest);
   if (rows.length === 0) return;
   const lines = rows.slice(0, maxRows).map(({ problems, routes }) => {
     const { entry } = problems[0] as SiteProblem;
@@ -472,7 +462,7 @@ function addSiteBlocks({ blocks, maxRows }: Sections, report: Report): void {
     const named = things.length === 0 ? '' : ` (${things.map(cell).join(', ')})`;
     const more = routes.length > SITE_ROUTES_NAMED ? ` ${COPY.site.morePages(routes.length - SITE_ROUTES_NAMED)}` : '';
     const pages = routes.slice(0, SITE_ROUTES_NAMED).map((route) => codeSpan(clip(route))).join(', ');
-    return `- **${cell(entry.title)}**${darkWords((problems[0] as SiteProblem).led.first)}: ${COPY.site.reach(problems.length, routes.length)}${named}. ${COPY.site.owner(COPY.site.owners[entry.owner])}. ${COPY.site.pages}: ${pages}${more}`;
+    return `- **${cell(entry.title)}**${darkWords((problems[0] as SiteProblem).led.first)}: ${COPY.site.reach(problems.length, routes.length)}${named}.${entry.owner === 'unknown' ? '' : ` ${COPY.site.owner(COPY.site.owners[entry.owner])}.`} ${COPY.site.pages}: ${pages}${more}`;
   });
   if (rows.length > maxRows) lines.push(`- …and ${rows.length - maxRows} more in report.json.`);
   blocks.push([`### ${COPY.site.title}`], lines);
@@ -535,7 +525,7 @@ function addFlowBlocks(sections: Sections, report: Report): void {
   blocks.push(['### Flows'], [`${passed}, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
   const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
   if (notPassed.length > 0) {
-    blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));
+    blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, shownStatus(x), flowDetail(x)]), maxRows));
     addMore(sections, notPassed.length, 'more flow');
   }
 }
@@ -609,9 +599,9 @@ function addNewRouteBlocks(sections: Sections, report: Report, opts: MarkdownOpt
 }
 
 function addWarningBlocks(sections: Sections, report: Report): void {
-  const warnings = [...new Set([...report.warnings, ...(report.impact?.warnings ?? [])])];
+  const warnings = groupedWarnings([...report.warnings, ...(report.impact?.warnings ?? [])]);
   if (warnings.length === 0) return;
-  sections.blocks.push(['### Warnings'], table(['Warning'], warnings.map((w) => [w]), sections.maxRows));
+  sections.blocks.push(['### Warnings'], table(['Warning'], warnings.map(({ first, others }) => [others.length === 0 ? first : { raw: `${cell(first)} (${COPY.overview.moreAlikeWarnings(others.length)})` }]), sections.maxRows));
   addMore(sections, warnings.length, 'more warning');
 }
 
@@ -640,6 +630,10 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const sections: Sections = { blocks: [], whole: new Set<string[]>(), maxRows };
 
   addHeadBlocks(sections, report, runHref, opts);
+  // one block, dropped whole by a size cut: one marker without the other would break `spliceFixes`
+  const fixes = renderFixBlock(report).split('\n');
+  sections.blocks.push(fixes);
+  sections.whole.add(fixes);
   addSiteBlocks(sections, report);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);

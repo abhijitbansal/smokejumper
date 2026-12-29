@@ -443,6 +443,7 @@ describe('the shell of report.html in a browser', () => {
       await all.close();
       const { page, close } = await open(failServer, WIDE);
       try {
+        await page.locator('#overview [data-part="details"] > summary').click();
         await page.locator('#overview [data-category="a11y"] a').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
@@ -459,6 +460,7 @@ describe('the shell of report.html in a browser', () => {
     it('a route on the Overview opens the cards of that route only, and clears the other filters', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#overview?sev=high' });
       try {
+        await page.locator('#overview [data-part="details"] > summary').click();
         await page.locator('#overview [data-part="by-route"] a[href="#findings?route=%2Fshop%2Froute-1"]').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');

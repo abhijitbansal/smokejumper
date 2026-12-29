@@ -2,7 +2,9 @@ import { join } from 'node:path';
 import { pageId } from './compare';
 import { shellQuote } from '../commands/review-pack';
 import { readRunFile } from '../commands/run-files';
+import type { Finding } from '@smokejumper/core';
 import type { JourneyLog } from './read-run';
+import { saidByChecks, type CheckSaid } from './said-by-checks';
 import type { AnalysisStats, Flag, PageStats } from './types';
 
 export { MAX_PACK_CHARACTERS, renderAnalysisPackMarkdown } from './pack-markdown';
@@ -56,6 +58,8 @@ export interface AnalysisPack {
   /** absolute */
   statsPath: string;
   flags: PackFlag[];
+  /** what the code checks said about the same things (D655); absent when they said nothing */
+  said?: CheckSaid[];
   routes: AnalysisPackRoute[];
   omittedRoutes: number;
   /** what an answer's `route` and `viewport` may name */
@@ -142,7 +146,8 @@ function citableOf(stats: AnalysisStats, journeys: readonly JourneyLog[]): strin
  * lists to it. Pure: the purposes of the routes come from the caller, which read them from the specs, and `compared` is the
  * compare run as the caller read it.
  */
-export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun, journeys: readonly JourneyLog[] = [], started = 'smokejumper'): AnalysisPack {
+export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun, journeys: readonly JourneyLog[] = [], started = 'smokejumper', findings: readonly Finding[] = []): AnalysisPack {
+  const said = saidByChecks(findings);
   const byRoute = new Map<string, PageStats[]>();
   for (const page of stats.pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
   const flagCount = (route: string): number => stats.flags.filter((f) => f.route === route).length;
@@ -156,6 +161,7 @@ export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes
     ...(compared === undefined ? {} : { compareDir: compared.dir }),
     statsPath: join(runDir, 'analysis', 'stats.json'),
     flags: stats.flags.map((flag) => packFlag(flag, stats, earlierPages(compared))),
+    ...(said.length === 0 ? {} : { said }),
     routes: ordered.slice(0, MAX_PACK_ROUTES).map((route) => ({ ...packRoute(route, byRoute.get(route) as PageStats[], stats.flags, purposes, compared), ...journeysOf(route, journeys) })),
     omittedRoutes: Math.max(0, ordered.length - MAX_PACK_ROUTES),
     runRoutes: [...byRoute.keys()].sort(byText),

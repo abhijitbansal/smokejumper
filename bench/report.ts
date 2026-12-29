@@ -22,7 +22,7 @@ export interface Report {
   pages: Array<{ route?: string; incomplete?: unknown; status?: number; metrics?: { loadMs?: number } }>;
   summary?: { exitCode?: number };
   stats?: { exitCode?: number };
-  review?: { findings?: AgentRow[]; ideas?: unknown };
+  review?: { findings?: AgentRow[]; ideas?: unknown; storedAnswers?: Array<{ job?: string }> };
   analysis?: { anomalies?: AgentRow[] };
 }
 
@@ -35,6 +35,13 @@ export function ideasOf(report: Report): AgentRow[] {
   if (!Array.isArray(ideas) || ideas.some((idea) => typeof idea?.title !== 'string')) throw new Error('the usability ideas of a report are a list, each with a title');
   return (ideas as AgentRow[]).map(({ title, page, evidence, suggestion }) => ({ title, page, evidence, suggestion }));
 }
+
+/**
+ * The findings of the AI review, each by itself (D650): those that the report joined into one line carry the kind of it as
+ * `line`. A reviewer labels each and is not told that it was joined; the count puts them together again.
+ */
+export const aiFindingsOf = (report: Report): AgentRow[] =>
+  (report.review?.findings ?? []).flatMap((row) => (Array.isArray(row.small) ? (row.small as AgentRow[]).map((small) => ({ ...small, line: row.category })) : [row]));
 
 /** Group key to its findings, in file order. One group is one problem. */
 export type Problems = Map<string, Finding[]>;
@@ -52,7 +59,8 @@ export const isMustFix = (findings: readonly Finding[]): boolean => findings.som
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
-function ruleOf(finding: Finding): string {
+/** What a finding is about, in the words of its check. */
+export function ruleOf(finding: Finding): string {
   const { ruleId, rule, kind } = finding.details ?? {};
   return text(ruleId) ?? text(rule) ?? text(kind) ?? [...finding.message].slice(0, 40).join('');
 }

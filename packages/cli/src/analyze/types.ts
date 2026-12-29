@@ -110,6 +110,7 @@ export interface PageStats {
     /** `METHOD path-without-query` of a fetch or xhr call */
     endpoint: string;
     calls: number;
+    /** the slowest one, without the time to open a connection */
     maxMs: number | null;
   }>;
   vitals: { lcpMs: number | null; cls: number | null; inpMs: number | null; ttfbMs: number | null };
@@ -120,7 +121,7 @@ export interface PageStats {
   lighthouse?: LighthouseSummary['scores'] & { formFactor: LighthouseSummary['formFactor'] };
 }
 
-/** One page whose value lies more than 3 MADs from the median of its pool, and more than the metric's floor. */
+/** One page whose value lies more than 3 MADs above the median of its pool, and more than the metric's floor. */
 export interface Outlier {
   metric: 'transfer' | 'requests' | 'lcp' | 'latency';
   /** PageStats.key */
@@ -131,7 +132,8 @@ export interface Outlier {
   median: number;
   mad: number;
   samples: number;
-  direction: 'high' | 'low';
+  /** always `high`: a value below the median costs a visitor nothing. `stats.json` has had the key from the start */
+  direction: 'high';
   /** latency only */
   endpoint?: string;
 }

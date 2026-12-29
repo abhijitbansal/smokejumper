@@ -56,6 +56,13 @@ const FAILING_CHANGED_COMMENT = [
   '',
   'Full report and screenshots: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
   '',
+  '<!-- smokejumper:fixes:start -->',
+  '### Fix these first',
+  '',
+  '1. **A request failed** (Must fix) on `/products/[id]`, 404 GET /images/missing-product.png. Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
+  '2. **Content does not fit the screen** (Should fix) on `/products`, .card. Make the content fit the screen width. Let a wide table scroll inside its own box and give long text or images a maximum width.',
+  '<!-- smokejumper:fixes:end -->',
+  '',
   '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
   '| --- | --- | --- | --- | --- | --- | --- |',
   '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
@@ -528,6 +535,15 @@ describe('renderMarkdown', () => {
     );
     expect(md).toContain('\n| /checkout | b | skipped-no-model | step 2 "Click "api"" needs a model: "api" matches 2 visible elements (link "api", link "a\\|b") |\n');
   });
+
+  it('does not say that a step needs a model when several elements have its name', () => {
+    const reason = '"api" matches 2 visible elements (link "api", link "API")';
+    const md = renderMarkdown(
+      report([], { flows: [flow({ flowId: 'b', status: 'skipped-no-model', steps: [{ index: 0, text: 'Click "api"', status: 'skipped-no-model', reason, cause: 'ambiguous' }] })] }),
+    );
+    expect(md).toContain(`\n| /checkout | b | skipped-ambiguous | step 1 "Click "api"" names more than one element: ${reason} |\n`);
+  });
+
 
   it('links the CI run when runUrl is given, and not otherwise', () => {
     expect(renderMarkdown(report(), { runUrl: 'https://ghe.example.com/o/r/actions/runs/7' })).toContain(

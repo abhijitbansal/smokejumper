@@ -1,6 +1,8 @@
 export { renderJson } from './json';
 export { cardCounts } from './card-counts';
 export { SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, summaryLines, unsaidLine } from './ai-summary';
+export { mustFixOrder } from './first-fixes';
+export { renderFixBlock, spliceFixes } from './markdown-fixes';
 export { groupFindings, type FindingGroup } from './groups';
 export { renderHtml } from './html';
 export { namedPictures, pagePicturesByName } from './html/review-picture';

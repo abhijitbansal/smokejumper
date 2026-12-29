@@ -15,6 +15,16 @@ export function cutText(text: string, max: number, keep: 'start' | 'end' = 'star
   return keep === 'start' ? `${points.slice(0, max - 1).join('')}…` : `…${points.slice(points.length - max + 1).join('')}`;
 }
 
+/** `cutText`, but at the end of a word: a sentence that stops inside one reads like a fault of the page. A word so long that half of the text would go with it is cut. */
+export function cutWords(text: string, max: number): string {
+  const cut = cutText(text, max);
+  if (cut === text) return text;
+  const kept = cut.slice(0, -1);
+  const next = text.charAt(kept.length);
+  const whole = (/\s/.test(next) ? kept : kept.replace(/\s+\S*$/, '')).replace(/[\s,;:–-]+$/, '');
+  return whole.length * 2 < kept.length ? cut : `${whole}…`;
+}
+
 export function relativeHref(path: string): string {
   return escapeHtml(encodeURI(path.replace(/^\/+/, '')));
 }

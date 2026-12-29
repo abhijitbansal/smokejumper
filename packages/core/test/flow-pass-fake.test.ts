@@ -146,6 +146,98 @@ describe('a flow pass that cannot write its files', () => {
 });
 
 
+/** Each flow of `cart()` leaves the tab on the next of `addresses`, as its last step would. */
+const endingAt = (...addresses: string[]): FlowExecutor => {
+  let next = 0;
+  return {
+    run: async (page, run) => {
+      const address = addresses[next++] as string;
+      tab.at = address.startsWith('/') ? `${site.url}${address}` : address;
+      return flows('passed').run(page, run);
+    },
+  };
+};
+
+const twoFlows = (route: string): Spec => {
+  const one = spec(route);
+  return { ...one, frontmatter: { ...one.frontmatter, flows: [{ id: 'buy', steps: [] }, { id: 'pay', steps: [] }] } } as Spec;
+};
+
+describe('where the flows ended', () => {
+  // nothing to wait for on a fake page: the settle of 500 ms would be spent twice in each test
+  const pass = async (over: Partial<FlowPassInput> & { spec: Spec }) => runFlowPass(await input({ timeouts: { settleMs: 0 }, ...over }));
+  const endedOn = async (route: string, executor: FlowExecutor): Promise<string | undefined> => (await pass({ spec: spec(route), flows: executor })).page.endedOn;
+
+  it('is the address the last flow left the tab on, when that is another page', async () => {
+    const result = await pass({ spec: twoFlows('/cart'), flows: endingAt('/checkout', '/done') });
+    expect([result.page.url, result.page.endedOn]).toEqual([`${site.url}/cart`, `${site.url}/done`]);
+  });
+
+  it.each([
+    ['another query', '/item?id=1', '/item?id=2', '/item?id=2'],
+    ['a page routed by its hash', '/#/cart', '/#/product/4', '/#/product/4'],
+    ['another page, without its in-page anchor', '/cart', '/done#receipt', '/done'],
+  ])('is recorded for %s', async (_what, route, ends, recorded) => {
+    expect(await endedOn(route, endingAt(ends))).toBe(`${site.url}${recorded}`);
+  });
+
+  it.each([
+    ['the page it started on', '/cart'],
+    ['the same page with a trailing slash', '/cart/'],
+    ['an anchor of the same page', '/cart#reviews'],
+    ['the same page', '/cart?'],
+    ['another origin', 'http://id.example/signin'],
+    ['the empty page', 'about:blank'],
+  ])('is not recorded when it is %s', async (_what, ends) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBeUndefined();
+  });
+
+  it.each([
+    ['a path', '/order-received/a8Kd93LmQ2xZ77pR', '/order-received/REDACTED'],
+    ['a path behind a hash', '/#/thanks/3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/#/thanks/REDACTED'],
+    ['a query value', '/done?order=a8Kd93LmQ2xZ77pR&step=2', '/done?order=REDACTED&step=2'],
+    ['the query behind a hash', '/#/done?order=a8Kd93LmQ2xZ77pR', '/#/done?order=REDACTED'],
+    ['an address inside a query value', '/done?next=/thanks?order=3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?next=/thanks?order=REDACTED'],
+    ['a list', '/done?ids=3f2504e0-4f89-11d3-9a0c-0305e82c3301,3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?ids=REDACTED,REDACTED'],
+    ['a path segment with a parameter', '/done/3f2504e0-4f89-11d3-9a0c-0305e82c3301;v=1', '/done/REDACTED;v=1'],
+    ['words joined by a plus', '/done?q=order+3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?q=order+REDACTED'],
+    ['an email that was encoded twice', '/done?email=bob%2540example.com', '/done?email=REDACTED'],
+    ['a base64 value with its own signs', '/done?t=abcd1234+efgh5678/ijkl9012==&step=2', '/done?t=REDACTED&step=2'],
+    ['a name', '/done?name=John%20Smith&first_name=Kim', '/done?name=REDACTED&first_name=REDACTED'],
+    ['a phone number', '/done?to=%2B4915112345678&phone=5551234', '/done?to=REDACTED&phone=REDACTED'],
+    ['a number of a person', '/#/done?id=123-45-6789', '/#/done?id=REDACTED'],
+    ['a phone number of a form', '/done?to=555+123+4567&call=%28555%29+123-4567&fax=%2B49+1511+2345678', '/done?to=REDACTED&call=REDACTED&fax=REDACTED'],
+    ['a name and a phone behind a semicolon', '/#/done;name=John%20Smith;phone=12', '/#/done;name=REDACTED;phone=REDACTED'],
+    ['the name of a customer', '/done?customer_name=Ann&customerName=Ann&user[name]=Ann&billing.first=Ann&fname=Ann', '/done?customer_name=REDACTED&customerName=REDACTED&user[name]=REDACTED&billing.first=REDACTED&fname=REDACTED'],
+    ['names written as one word or with a number', '/done?address1=Elm&addressline1=Elm&phone1=12&homephone=12&billingaddress=Elm&dateofbirth=x&useremail=x&name1=Ann', '/done?address1=REDACTED&addressline1=REDACTED&phone1=REDACTED&homephone=REDACTED&billingaddress=REDACTED&dateofbirth=REDACTED&useremail=REDACTED&name1=REDACTED'],
+    ['a list of persons and an address in parts', '/done?passengers[0][name]=Ann&address_line_1=Elm&phone_number=12', '/done?passengers[0][name]=REDACTED&address_line_1=REDACTED&phone_number=REDACTED'],
+    ['a name that holds a semicolon', '/done?name=John;Smith&step=2', '/done?name=REDACTED&step=2'],
+    ['a base64 value with no sign at its end', '/done?t=aB3dE5fG+h1Jk2Lm/Qr9sTu', '/done?t=REDACTED'],
+    ['the name of a query', '/done?3f2504e0-4f89-11d3-9a0c-0305e82c3301=', '/done?REDACTED='],
+  ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);
+  });
+
+  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`, '/list?q=wireless+headphones+2024&from=2026-12-01&page=12&sort=price-low&file=name', '/login?next=/shop/item42/details', '/list?q=iphone15+case+black+leather', '/list?q=iPhone15+case+black+leather', '/list?headphones=wireless&microphone=on&streetwear=1&isMobile=false&first=10&file_name=report', '/list?date=20261201&until=01.12.2026', '/list?q=2024+2025&sizes=10+20+30+40&between=2026-12-01+2026-12-31', '/list?customer_type=business&mobile_menu=open&phone_model=iphone15'])('keeps a long address of ordinary words as it is: %s', async (ends) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${ends}`);
+  });
+
+  it('is not recorded for a file the page made itself', async () => {
+    expect(await endedOn('/cart', endingAt(`blob:${site.url}/3f2504e0-4f89-11d3-9a0c-0305e82c3301`))).toBeUndefined();
+  });
+
+  it('is not recorded when the last flow came back to the page it started on', async () => {
+    const result = await pass({ spec: twoFlows('/cart'), flows: endingAt('/done', '/cart') });
+    expect(result.page.endedOn).toBeUndefined();
+  });
+
+  it('is where the flows left the tab, though a judge loads the spec page again before the picture', async () => {
+    const result = await pass({ spec: spec('/cart', ['the total is right']), flows: endingAt('/done'), judge });
+    // the control: the page was loaded again, and the picture is of that page
+    expect([tab.loads.length, tab.at, result.page.endedOn]).toEqual([2, `${site.url}/cart`, `${site.url}/done`]);
+  });
+});
+
 describe('an address that a flow step was not allowed to open', () => {
   it('is among the skipped paths of the pass, masked like the others', async () => {
     const refusing: FlowExecutor = {

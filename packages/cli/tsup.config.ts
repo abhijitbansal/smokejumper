@@ -42,7 +42,7 @@ export default defineConfig({
   // openai is bundled because it declares seven optional peers (ws, undici and others): as a dependency it fails
   // an install with strict peer checks in a project that has an older one of them (D403).
   noExternal: [/^@smokejumper\//, /^openai(\/|$)/],
-  // The package ships the Claude Code skill and commands, the license and the README; the copies are git-ignored.
+  // The package ships the Claude Code skill, commands and reader agent, the license and the README; the copies are git-ignored.
   // skills/ and commands/ are replaced, not merged, so a removed skill or command never lingers in the package.
   // commands/ sits beside skills/ and not inside it: `skills install` and `npx skills add` copy the whole skill folder.
   async onSuccess() {
@@ -50,6 +50,8 @@ export default defineConfig({
     await cp(rootPath('skills'), cliPath('skills'), { recursive: true, dereference: true });
     await rm(cliPath('commands'), { recursive: true, force: true });
     await cp(rootPath('commands'), cliPath('commands'), { recursive: true, dereference: true });
+    await rm(cliPath('agents'), { recursive: true, force: true });
+    await cp(rootPath('agents'), cliPath('agents'), { recursive: true, dereference: true });
     await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
     // Chart.js is in dist/ as the text report.html embeds (D415), not as a dependency: its licences ship with it
     await writeFile(cliPath('dist/THIRD-PARTY-LICENSES.txt'), [await openaiLicences(), CHART_LICENCES].join(`\n${'-'.repeat(80)}\n\n`));

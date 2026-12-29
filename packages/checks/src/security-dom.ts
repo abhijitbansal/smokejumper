@@ -118,48 +118,102 @@ function fieldSelector(): string {
   return 'input, textarea, select, [contenteditable]:not([contenteditable="false" i])';
 }
 
-/** A password, an email address, a telephone number or a file is worth protecting wherever it is asked, in a search too. */
-function isPrivate(field: Element): boolean {
-  return ['password', 'email', 'tel', 'file'].includes((field as HTMLInputElement).type);
+/** A password, a telephone number or a file is worth protecting wherever it is asked, in a search too. */
+function isSecret(field: Element): boolean {
+  return ['password', 'tel', 'file'].includes((field as HTMLInputElement).type);
+}
+
+/** What `autocomplete` asks the browser to fill in that is personal or payment data, the user name of a sign-in among it. */
+function fillsPersonal(field: Element): boolean {
+  return /(^|\s)(name|given-name|additional-name|family-name|username|current-password|new-password|one-time-code|street-address|address-line\d|address-level\d|postal-code|cc-[a-z-]+|bday(-[a-z]+)?|tel(-[a-z-]+)?)(\s|$)/i.test(attributeOf(field, 'autocomplete'));
+}
+
+/** What a field calls itself, each of its names as words apart: `billingLastName` and `billing_last_name` read alike. */
+function namesOf(field: Element): string[] {
+  return ['name', 'id', 'placeholder', 'aria-label'].map((attribute) =>
+    attributeOf(field, attribute)
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim(),
+  );
+}
+
+/** A field for personal or payment data by its own names. A bare "name" counts, "project name" does not. */
+function namesPersonal(field: Element): boolean {
+  return namesOf(field).some(
+    (name) =>
+      /\b(phone|telephone|mobile|address|street|zip|zipcode|postcode|postal|birth|birthday|birthdate|dob|cvc|cvv|iban|ssn|passport|otp|passcode|password|surname|firstname|lastname|fullname|username|login)\b/.test(name) ||
+      /^((your|my|first|last|full|given|family|user|contact|billing|shipping|customer) ?)*name$/.test(name) ||
+      /^(credit ?|debit ?)?card ?(number|num|no|holder|holder name|expiry)$/.test(name),
+  );
+}
+
+/** An email address: alone it signs up for news, beside something else it is a part of an account or a message. */
+function isEmail(field: Element): boolean {
+  if ((field as HTMLInputElement).type === 'email' || /(^|\s)email(\s|$)/i.test(attributeOf(field, 'autocomplete'))) return true;
+  return namesOf(field).some((name) => /\b(e ?mail)\b/.test(name));
 }
 
 /** A form is a search when all it asks is one: each of its fields says so, or it says so of its only one. */
 function isSearchForm(form: Element): boolean {
   const fields = fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector()));
   if (fields.length === 0) return saysSearch(form);
-  if (fields.some(isPrivate)) return false;
+  if (fields.some((field) => isSecret(field) || isEmail(field))) return false;
   return fields.every(saysSearch) || (fields.length === 1 && saysSearch(form));
 }
 
-/** A field that takes something private, or that takes something and is no search. */
-function takesInput(field: Element): boolean {
-  if (isPrivate(field)) return true;
-  if (saysSearch(field)) return false;
-  const form = Element.prototype.closest.call(field, 'form');
-  return form === null || !isSearchForm(form);
+/** A sign-up for news: an email address is all it asks, and not as the user name of a sign-in. */
+function isNewsletter(fields: Element[]): boolean {
+  return fields.length === 1 && isEmail(fields[0] as Element) && !fillsPersonal(fields[0] as Element);
 }
 
-/** A form that posts and is no search: it changes something on the server. */
+/**
+ * A button that opens another site with data the page itself wrote, such as "Open in Sandbox": the visitor gives nothing, and
+ * nothing changes on the server of this page.
+ */
+function onlyOpensAnotherSite(form: Element): boolean {
+  const given = Array.from(Element.prototype.querySelectorAll.call(form, fieldSelector())).some((field) => !['hidden', 'submit', 'button', 'image'].includes((field as HTMLInputElement).type));
+  // a button may have an address of its own
+  if (given || Element.prototype.querySelectorAll.call(form, '[formaction]').length > 0) return false;
+  try {
+    const action = attributeOf(form, 'action').trim();
+    const to = new URL(action, document.baseURI);
+    // with no address a form goes to its own page, whatever `<base>` says
+    return action !== '' && /^https?:$/.test(to.protocol) && to.origin !== location.origin;
+  } catch {
+    // an address that cannot be read says nothing of where it goes
+    return false;
+  }
+}
+
+/** A form that posts and is neither a search, a sign-up for news nor a button to another site: it changes something on the server. */
 function postsMore(form: Element): boolean {
   const posts = attributeOf(form, 'method').toLowerCase() === 'post' || Element.prototype.querySelector.call(form, '[formmethod="post" i]') !== null;
-  return posts && !isSearchForm(form);
+  return posts && !isSearchForm(form) && !onlyOpensAnotherSite(form) && !isNewsletter(fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector())));
 }
 
 /**
- * A list to pick from and a text that can be edited in place are also a theme switcher and a code sample: they count in a
- * form that posts (`postsMore`), or beside a field that counts, and never alone.
+ * A field for personal or payment data. An email address counts beside another field that is typed into and is no search:
+ * of its form, or with no form among the fields that have none, as a script builds one.
  */
-function isTypedInto(field: Element): boolean {
-  return field.localName === 'input' || field.localName === 'textarea';
+function isPersonal(field: Element, fields: Element[]): boolean {
+  if (isSecret(field) || fillsPersonal(field)) return true;
+  if (saysSearch(field)) return false;
+  if (!isEmail(field)) return namesPersonal(field);
+  const form = Element.prototype.closest.call(field, 'form');
+  return fields.some((other) => other !== field && (other.localName === 'input' || other.localName === 'textarea') && !saysSearch(other) && Element.prototype.closest.call(other, 'form') === form);
 }
 
 /**
- * Whether the page takes something from its visitor that is worth protecting. Fields count with no form too, as a script
- * builds one, and so do those of an open shadow root.
+ * Whether the page takes something from its visitor that the response headers protect: a password, a field for personal or
+ * payment data, or a form that sends. Fields count with no form too, as a script builds one, and so do those of an open
+ * shadow root.
  */
 export function hasSomethingToProtect(root: Document | ShadowRoot): boolean {
   if (allOf(root, 'form').some(postsMore)) return true;
-  if (fieldsAmong(allOf(root, fieldSelector())).filter(isTypedInto).some(takesInput)) return true;
+  const fields = fieldsAmong(allOf(root, fieldSelector()));
+  if (fields.some((field) => isPersonal(field, fields))) return true;
   return allOf(root, '*').some((el) => !!el.shadowRoot && hasSomethingToProtect(el.shadowRoot));
 }
 
@@ -198,4 +252,4 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
 }
 
 /** What `readSecurityDom` calls, in the page, by name. */
-export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isPrivate, isSearchForm, takesInput, postsMore, isTypedInto, hasSomethingToProtect];
+export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isSecret, fillsPersonal, namesOf, namesPersonal, isEmail, isSearchForm, isNewsletter, onlyOpensAnotherSite, postsMore, isPersonal, hasSomethingToProtect];

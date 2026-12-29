@@ -113,7 +113,7 @@ describe('review --ingest', () => {
     }
     const summaryOf = (dir: string) => readFile(join(dir, 'summary.md'), 'utf8');
 
-    it('a full ingest splices the line after the summary sentence and changes no other byte', async () => {
+    it('a full ingest splices the line after the summary sentence, adds the finding to the list of fixes and changes no other byte', async () => {
       const { cwd, dir, summary } = await packedWithSummary();
       expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))])).code).toBe(0);
       const after = await summaryOf(dir);
@@ -122,7 +122,8 @@ describe('review --ingest', () => {
       const head = summary.split('\n\n').slice(0, 2).join('\n\n');
       expect(head).toMatch(/^<!-- smokejumper:report -->\n## smokejumper: FAIL\n\n\*\*1 problem must be fixed \(5 findings\)\.\*\* .*7 findings \(5 new, 1 baseline, 1 suppressed\)/);
       expect(after.startsWith(`${head}\n\n${REVIEW_START}\n`)).toBe(true);
-      expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '')).toBe(summary);
+      expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '').replace(/\n2\. \*\*[^\n]*AI suggestion[^\n]*/, '')).toBe(summary);
+      expect(after).toMatch(/\n2\. \*\*[^\n]*AI suggestion/);
     });
 
     it('a second ingest replaces the line, so the file holds one block', async () => {
@@ -456,7 +457,7 @@ describe('review --ingest', () => {
       const { r, dir, unchanged } = await rejected('SECRET=abc\nTOKEN=hunter2');
       expect(r.code).toBe(2);
       // the whole line: the file, and that it is not JSON; the run directory's own name holds "abc" (RUN_ID), so no substring check on it
-      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON; write one JSON object (a quote inside a text is \\")\n`);
       expect(r.stderr).not.toContain('SECRET');
       expect(r.stderr).not.toContain('hunter2');
       expect(await unchanged()).toBe(true);
@@ -465,7 +466,7 @@ describe('review --ingest', () => {
     // V8 quotes the start of the file in its message: a file that holds the words of a position message must not be read as one
     it('does not take the position from the quoted snippet: a file that says "JSON at position 2" gets no line and column', async () => {
       const { r, dir } = await rejected('x JSON at position 2');
-      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON; write one JSON object (a quote inside a text is \\")\n`);
     });
 
     it.each([
@@ -475,7 +476,7 @@ describe('review --ingest', () => {
     ])('says where a file that is not JSON goes wrong, by line and column only: %s', async (_name, text, place) => {
       const { r } = await rejected(text);
       expect(r.code).toBe(2);
-      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\)\\n$`));
+      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\); write one JSON object`));
     });
 
     it.each([['an array', '[]'], ['null', 'null'], ['a string', '"fine"']])('rejects %s as the answer', async (_name, text) => {

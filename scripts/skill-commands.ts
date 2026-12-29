@@ -30,7 +30,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   'logs show':
     'Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.',
   review:
-    'No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.',
+    'No browser or model call: writes a pack and prints the cost of each level; show that and ask first (levels.md). `--level economy`; `--skip-unchanged`; `--judge-only`: invariants; `--ingest <file>` (`--check`: test); `--not-run <reason>`.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
   compare:
@@ -45,8 +45,8 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   comment:
     'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
   'skills install':
-    'Writes only this project\'s `.claude/skills`, `.agents/skills`, `.claude/commands`; no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user\'s yes. See `--dry-run`.',
-  'skills status': 'Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.',
+    'Only this project\'s `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user\'s yes.',
+  'skills status': 'Says whether the installed copy of this skill, its commands and its reader agent is current, outdated, modified or missing. Run it after the package is upgraded.',
 };
 
 const FENCE = '```';

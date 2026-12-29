@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { executeRun, ReportSchema, runPagePass, silentLogger, type LinkStatusCache, type PagePassInput, type PagePassResult, type RequestLogEntry } from '../src/index';
+import { executeRun, ReportSchema, runPagePass, silentLogger, type CheckPlugin, type LinkStatusCache, type PagePassInput, type PagePassResult, type RequestLogEntry } from '../src/index';
 
 const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
 
@@ -35,14 +35,38 @@ function pngSize(file: string): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-/** The RGB of the top left pixel. Every PNG filter leaves the first pixel of the first row as it is. */
-function topLeft(file: string): number[] {
-  const bytes = readFileSync(file);
+/** The image data of a PNG, inflated: each row is its filter byte and then its pixels. */
+function rowsOf(bytes: Buffer): Buffer {
   const data: Buffer[] = [];
   for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
     if (bytes.toString('ascii', at + 4, at + 8) === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
   }
-  return [...inflateSync(Buffer.concat(data)).subarray(1, 4)];
+  return inflateSync(Buffer.concat(data));
+}
+
+/** The RGB of the top left pixel. Every PNG filter leaves the first pixel of the first row as it is. */
+const topLeft = (file: string): number[] => [...rowsOf(readFileSync(file)).subarray(1, 4)];
+
+/**
+ * The RGB of the first pixel of row `y`. That pixel has no neighbour to its left, so a filter adds at most the pixel above:
+ * only the left column has to be rebuilt.
+ */
+function leftAt(file: string, y: number): number[] {
+  const bytes = readFileSync(file);
+  const channels = bytes[25] === 6 ? 4 : 3;
+  const stride = 1 + bytes.readUInt32BE(16) * channels;
+  const rows = rowsOf(bytes);
+  let pixel = [0, 0, 0];
+  for (let row = 0; row <= y; row++) {
+    const at = row * stride;
+    const filter = rows[at] as number;
+    pixel = pixel.map((above, c) => {
+      // 0 none, 1 left (nothing), 2 up, 3 half of up, 4 Paeth, which with no left neighbour is up
+      const added = filter === 2 || filter === 4 ? above : filter === 3 ? above >> 1 : 0;
+      return ((rows[at + 1 + c] as number) + added) & 255;
+    });
+  }
+  return pixel;
 }
 
 describe('the full-page picture and its slices', () => {
@@ -284,7 +308,7 @@ describe('the full-page picture and its slices', () => {
         };
       });
     };
-    const { result } = await pass(page(block(5000)), { onContext: failSecond });
+    const { result } = await pass(boxedPage(), { onContext: failSecond });
     expect(result.page.screenshotParts).toEqual(['screenshots/test@1440-part1.png']);
     expect(result.page.screenshotFull).toBe('screenshots/test@1440-full.png');
     expect(result.warnings).toEqual(['full-page slice failed: no memory left']);
@@ -438,12 +462,26 @@ describe('the full-page picture and its slices', () => {
       };
     });
   };
+  /** Runs `then` once the screenshot whose path ends in `taken` is there. */
+  const after = (taken: string, then: (p: Page) => Promise<unknown>): PagePassInput['onContext'] => async (context) => {
+    await blockNonLoopback(context);
+    context.on('page', (p) => {
+      const original = p.screenshot.bind(p);
+      (p as { screenshot: typeof p.screenshot }).screenshot = async (options) => {
+        const shot = await original(options);
+        if (options?.path?.toString().endsWith(taken)) await then(p);
+        return shot;
+      };
+    });
+  };
+  /** A page whose content scrolls in a box: its slices are pictures of their own, not cut out of the full one. */
+  const boxedPage = (): Record<string, RouteHandler> => page(`<main>${block(6000)}</main>`, 'html,body{height:100%;margin:0;overflow:hidden}main{height:100%;overflow:auto}');
   const pictures = (runDir: string): string[] => ['-full', '-part1', '-part2', '-part3', '-part4', '-part5'].filter((n) => existsSync(join(runDir, `screenshots/test@1440${n}.png`)));
 
   it.each([
     ['another path, while it is scrolled', page(`${block(6000)}<script>addEventListener('scroll', () => history.pushState({}, '', '/moved'))</script>`), undefined, 'to /moved'],
-    ['another path, between two slices', page(block(6000)), moveBefore('-part2.png', (p) => p.evaluate(() => history.pushState({}, '', '/moved'))), 'to /moved'],
-    ['another origin, after the whole page was taken', page(block(6000)), moveBefore('-part1.png', (p) => p.goto(p.url().replace('127.0.0.1', 'localhost'))), 'to another origin'],
+    ['another path, between two slices', boxedPage(), moveBefore('-part2.png', (p) => p.evaluate(() => history.pushState({}, '', '/moved'))), 'to /moved'],
+    ['another origin, after the whole page was taken', page(block(6000)), after('-full.png', (p) => p.goto(p.url().replace('127.0.0.1', 'localhost'))), 'to another origin'],
   ])('keeps no picture and no page text of a page that moved to %s', async (_name, routes, onContext, where) => {
     const { result, runDir } = await pass(routes, onContext ? { onContext } : {});
     expect(result.page.screenshotFull).toBeUndefined();
@@ -462,6 +500,132 @@ describe('the full-page picture and its slices', () => {
     const { result } = await pass(page(failing), { onContext: watch });
     expect(result.warnings).toEqual([expect.stringContaining('scroll before the full-page picture failed: ')]);
     expect(seen).toEqual([0]);
+  });
+
+  describe('content that is drawn late', () => {
+    const RED = [255, 0, 0];
+    const WHITE = [255, 255, 255];
+    /** Gives each `.reveal` the class `in` once it is scrolled into view, as many sites show their content. */
+    const REVEAL = `<script>const seen = new IntersectionObserver((all) => all.forEach((e) => { if (e.isIntersecting) e.target.classList.add('in'); })); document.querySelectorAll('.reveal').forEach((n) => seen.observe(n));</script>`;
+    const box = (cls: string): string => `<div class="${cls}" style="height:200px;background:#f00"></div>`;
+    const atFoot = (style: string): Record<string, RouteHandler> => page(`${block(5600)}${box('reveal')}${block(200)}${REVEAL}`, style);
+
+    it.each([
+      ['fades in', '.reveal{opacity:0;transition:opacity 1.5s linear}.reveal.in{opacity:1}'],
+      ['runs an animation', '.reveal{opacity:0}.reveal.in{animation:show 1.5s linear both}@keyframes show{from{opacity:0}to{opacity:1}}'],
+    ])('is in the full picture and its slice when it %s once it is scrolled to', async (_name, style) => {
+      const { result, runDir } = await pass(atFoot(style));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(RED);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual(RED);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('is in the slice of a box that scrolls inside the page', async () => {
+      const style = 'html,body{height:100%;overflow:hidden}main{height:100%;overflow:auto}.reveal{opacity:0;transition:opacity 1.5s linear}.reveal.in{opacity:1}';
+      const { runDir } = await pass(page(`<main>${block(5400)}${box('reveal')}${block(1000)}</main>${REVEAL}`, style));
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part7.png'))).toEqual(RED);
+    });
+
+    // the browser leaves such a block undrawn while it is out of view, and a picture of the whole page has it out of view
+    it.each([
+      ['by its class', '', '.skip{content-visibility:auto;contain-intrinsic-size:auto 200px}'],
+      ['by its own style', 'style="content-visibility:auto !important;contain-intrinsic-size:auto 200px"', ''],
+    ])('is in the full picture and its slice when the page draws it only in view, %s', async (_name, own, style) => {
+      const { result, runDir } = await pass(page(`${block(5600)}<section class="skip" ${own}>${box('')}</section>${block(3000)}`, style));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(RED);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual(RED);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('leaves a page that draws in view only as it was, once the pictures are taken', async () => {
+      let after: unknown;
+      const read: PagePassInput['onContext'] = async (context) => {
+        await blockNonLoopback(context);
+        const close = context.close.bind(context);
+        context.close = async (options) => {
+          after = await context.pages()[0]?.evaluate(() => ['a', 'b'].map((id) => document.getElementById(id)?.getAttribute('style')));
+          return close(options);
+        };
+      };
+      const sections = `<section id="a" class="skip">${box('')}</section><section id="b" style="content-visibility: auto !important; color: red;">${box('')}</section>${block(3000)}`;
+      const { result } = await pass(page(sections, '.skip{content-visibility:auto}'), { onContext: read });
+      expect(result.warnings).toEqual([]);
+      expect(after).toEqual([null, 'content-visibility: auto !important; color: red;']);
+    });
+
+    // each capture of the whole page tells the page that its window changed, and some pages then load their pictures anew
+    it('is in every slice that the full picture shows it in, though the page drops it once that is taken', async () => {
+      const drop = after('-full.png', (p) => p.evaluate(() => document.querySelector('.late')?.setAttribute('style', 'height:200px')));
+      const { result, runDir } = await pass(page(`${box('late')}${block(3000)}`), { onContext: drop });
+      expect(topLeft(join(runDir, result.page.screenshotFull as string))).toEqual(RED);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).toEqual(RED);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('stays out of the pictures when the page hides it with the same property', async () => {
+      const { result, runDir } = await pass(page(`${block(5600)}<section style="content-visibility:hidden;height:200px">${box('')}</section>${block(3000)}`));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(WHITE);
+    });
+
+    it('stays blank in the pictures when the page never shows it', async () => {
+      const { result, runDir } = await pass(page(`${block(5600)}${box('never')}${block(200)}`, '.never{opacity:0}'));
+      expect(leftAt(join(runDir, result.page.screenshotFull as string), 5700)).toEqual(WHITE);
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part5.png'))).toEqual(WHITE);
+    });
+
+    it('is waited for after the way back to the top too', async () => {
+      // a header that is see-through while the page is scrolled and fades back in at the top
+      const header = `<div id="head" style="height:200px;background:#f00;transition:opacity 1.5s linear"></div>${block(3000)}<script>addEventListener('scroll', () => { document.getElementById('head').style.opacity = scrollY > 0 ? '0' : '1'; })</script>`;
+      const { result, runDir } = await pass(page(header));
+      expect(topLeft(join(runDir, result.page.screenshotFull as string))).toEqual(RED);
+    });
+
+    it('leaves the picture of the first screen as a visitor first sees it', async () => {
+      const style = '.late{animation:show 2s linear both}@keyframes show{from{opacity:0}to{opacity:1}}';
+      const { result, runDir } = await pass(page(`${box('late')}${block(2000)}`, style));
+      expect(topLeft(join(runDir, result.page.screenshot as string))).not.toEqual(RED);
+      expect(topLeft(join(runDir, result.page.screenshotFull as string))).toEqual(RED);
+    });
+
+    // The page turns red 1.5 s after it last scrolled. A pass that waits for one of these animations takes its pictures
+    // only when its 3 s are up, which is more than 2 s after the last scroll.
+    const RED_SOON = `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => document.querySelectorAll('div').forEach((d) => (d.style.background = '#f00')), 1500); })</script>`;
+    it.each<[string, string, string?]>([
+      ['never ends', '.spin{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}'],
+      ['cannot end in the time there is', '.spin{animation:turn 60s linear}@keyframes turn{to{transform:rotate(1turn)}}'],
+      ['stands still at a rate of 0', '.spin{animation:turn 1s linear}@keyframes turn{to{transform:rotate(1turn)}}', '<script>document.getAnimations().forEach((a) => { a.currentTime = 500; a.playbackRate = 0; })</script>'],
+      ['is paused', '.spin{animation:turn 1s linear paused}@keyframes turn{to{transform:rotate(1turn)}}'],
+    ])('waits for no animation that %s', async (_name, style, script = '') => {
+      const { result, runDir } = await pass(page(`${block(3000)}<div class="spin" style="width:10px;height:10px"></div>${script}${RED_SOON}`, style));
+      expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).toEqual(WHITE);
+      expect(result.warnings).toEqual([]);
+    });
+
+    it('stops waiting when its time is up for a page that starts one animation after another', async () => {
+      const restless = `${block(3000)}<div id="d" style="width:10px;height:10px"></div><script>setInterval(() => document.getElementById('d').animate([{ opacity: 0 }, { opacity: 1 }], 500), 100)</script>`;
+      const { result } = await pass(page(restless));
+      expect(result.page.screenshotFull).toBeDefined();
+      expect(result.page.screenshotParts).toHaveLength(3);
+      expect(result.warnings).toEqual([]);
+    });
+
+    // the checks have their numbers before the page is scrolled for its pictures
+    it('gives the checks the page as it was before the scroll', async () => {
+      let atCollect: unknown;
+      const plugin: CheckPlugin = {
+        id: 'vitals',
+        listener: false,
+        create: () => ({
+          setup: async () => {},
+          collect: async (p) => void (atCollect = await p.evaluate(() => (window as unknown as { scrolls: number }).scrolls)),
+          evaluate: async () => [],
+        }),
+      };
+      const counting = `${block(3000)}<script>window.scrolls = 0; addEventListener('scroll', () => (window.scrolls += 1))</script>`;
+      const { result } = await pass(page(counting), { checks: [plugin] });
+      expect(atCollect).toBe(0);
+      expect(result.page.screenshotParts).toHaveLength(3);
+    });
   });
 
   it('keeps screenshotParts when a report is read back', () => {

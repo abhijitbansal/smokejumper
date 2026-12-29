@@ -70,7 +70,7 @@ describe('the slices and the time the run has left', () => {
   it('starts no slice with less than the 15 s one may take, says so and says where the slices end', async () => {
     const st = slowPage(8000, 30_000);
 
-    const taken = await takeSlices(st, { width: 1440, height: 6000 }, 6000);
+    const taken = await takeSlices(st, { width: 1440, height: 6000 }, 6000, '/run/no-picture.png');
 
     expect(taken).toEqual({ parts: ['screenshots/test@1440-part1.png', 'screenshots/test@1440-part2.png'], end: { at: 2800, of: 6000 } });
     expect(st.warnings).toEqual(['full-page slices stopped after 2: under 15 s of the run is left']);
@@ -79,7 +79,7 @@ describe('the slices and the time the run has left', () => {
   it('takes every slice with time to spare', async () => {
     const st = slowPage(8000, 600_000);
 
-    expect((await takeSlices(st, { width: 1440, height: 6000 }, 6000)).parts).toHaveLength(5);
+    expect((await takeSlices(st, { width: 1440, height: 6000 }, 6000, '/run/no-picture.png')).parts).toHaveLength(5);
     expect(st.warnings).toEqual([]);
   });
 });

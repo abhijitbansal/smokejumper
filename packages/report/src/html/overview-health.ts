@@ -91,7 +91,9 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
           ? COPY.verdict.incompleteLinks
           : why.lostSignIn
             ? COPY.verdict.incompleteSignIn
-            : COPY.verdict.incompleteNeedModel(why.needModel);
+            : why.needModel > 0 || why.ambiguous === 0
+              ? COPY.verdict.incompleteNeedModel(why.needModel)
+              : COPY.verdict.incompleteAmbiguous(why.ambiguous);
   const listed = causes.length === 0 ? incompleteCauses(report) : causes;
   return { sentence, cause: stoppedEarly || listed.length > 1 ? COPY.verdict.incompleteBecause(joinCauses(listed)) : '' };
 }
@@ -105,11 +107,12 @@ function verdictBlock(ctx: PageCtx): string {
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
   const drafts = v.cls === 'pass' ? draftsLine(report) : v.cls === 'incomplete' ? journeysLine(report) : '';
   const explained = `${drafts}${judgmentsLine(report)}`;
+  const word = v.cls === 'pass' && draftJourneys(report) !== null ? COPY.verdict.wordDrafts : COPY.verdict.word[v.cls];
   // how strong the gate was stands with the verdict it qualifies, ahead of the screen-size visits (D563)
   const gate = `<small data-field="gate">${e(COPY.overview.gate(gatePhrase(gateCounts(report))))}</small>`;
   const note = ciNote(report);
   const ci = note === null ? '' : `<p class="cause" data-field="ci">${e(note)}</p>`;
-  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span> ${gate}</div>${cause}${ci}${explained}`;
+  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(word)}</strong> <span>${e(sentence)}</span> ${gate}</div>${cause}${ci}${explained}`;
 }
 
 type SlowBand = 'warn' | 'fail';

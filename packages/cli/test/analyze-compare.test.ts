@@ -186,7 +186,7 @@ describe('comparePages: requests, endpoints, status mix and matching', () => {
   it('takes no page that did not load for an outlier of the others', () => {
     const sized = (n: number, over: Partial<PageStats> = {}) => stat({ route: `/p${n}`, path: `/p${n}`, key: `p${n}@1440`, transferBytes: 900_000 + n, ...over });
     const pages = [1, 2, 3, 4, 5, 6].map((n) => sized(n));
-    const kinds = (last: Partial<PageStats>) => buildStats({ report: richReport(), name: null, ref: null, pages: [...pages, sized(7, { transferBytes: 0, ...last })], notAnalyzed: [], compare: null }).flags.map((f) => f.kind);
+    const kinds = (last: Partial<PageStats>) => buildStats({ report: richReport(), name: null, ref: null, pages: [...pages, sized(7, { transferBytes: 9_000_000, ...last })], notAnalyzed: [], compare: null }).flags.map((f) => f.kind);
     expect(kinds({})).toEqual(['outlier-transfer']);
     expect(kinds({ didNotLoad: true })).toEqual([]);
   });
@@ -245,7 +245,7 @@ describe('buildFlags', () => {
       ['F1', 'outlier-transfer', 'transfers 2000.0 KB; the median of 6 pages at 1440 px is 425.0 KB'],
       ['F2', 'outlier-requests', 'makes 71 requests; the median of 5 pages at 1440 px is 40'],
       ['F3', 'outlier-lcp', 'LCP is 1300 ms; the median of 5 pages at 1440 px is 900 ms'],
-      ['F4', 'outlier-latency', 'GET /api/cart took 900 ms; its median over 5 page passes is 120 ms'],
+      ['F4', 'outlier-latency', 'GET /api/cart took 900 ms once connected; its median over 5 page passes is 120 ms'],
       ['F5', 'regression-transfer', 'transfer grew from 400.0 KB to 650.0 KB (+62.5 percent)'],
       ['F6', 'regression-lcp', 'LCP grew from 900 ms to 1400 ms (+55.6 percent)'],
       ['F7', 'endpoint-new', 'GET /api/extra is new (the compare run did not call it)'],

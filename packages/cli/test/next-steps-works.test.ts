@@ -13,7 +13,7 @@ import { runCli } from '../src/program';
 import { reportOf, pageOf, twoRuns, writeRun } from './analyze-fixture';
 import { overflow, writeDays } from './compare-world';
 import { fakeIo } from './fake-io';
-import { nextSteps } from '../src/next-steps';
+import { firedRules, nextSteps } from '../src/next-steps';
 import { COMMAND_NEEDS } from '../src/next-steps/needs';
 import { shellSplit } from './next-steps-shell';
 import { ALL_VARIANTS, ctxOf } from './next-steps-scenarios';
@@ -221,13 +221,12 @@ describe('the hints of the commands that read runs lead to commands that work', 
     expect(ran.some((r) => r.code === 0)).toBe(true);
   });
 
-  it('history --limit keeps the limit on the hinted history, which the real program gets from runCli (M9)', async () => {
+  it('history prints one next: line, and its command holds no placeholder', async () => {
     const { cwd } = await writeDays(THREE);
 
     const asked = await cli(cwd, ['history', '--limit', '5']);
 
-    expect(asked.stderr).toContain('next: LCP, CLS and transfer of one route, run by run: npx smokejumper history --route <route> --limit 5\n');
-    expect(asked.stderr).toContain(': npx smokejumper compare\n');
+    expect(asked.stderr).toBe('next: see what changed between two of these runs: npx smokejumper compare\n');
   });
 
   it('history of two runs of two sites offers no compare, which would exit 2 there', async () => {
@@ -253,7 +252,7 @@ describe('the hints of the commands that read runs lead to commands that work', 
 });
 
 describe('init leads to commands that have a config, and skills install works', () => {
-  it('writes the config the hinted crawl, plan and skills install need, and skills install exits 0', async () => {
+  it('writes the config the hinted crawl needs, and skills install exits 0', async () => {
     const cwd = await makeTempDir('sj-works-init-');
     await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'app', type: 'module', dependencies: {} }));
 
@@ -262,8 +261,8 @@ describe('init leads to commands that have a config, and skills install works', 
 
     expect(asked.code).toBe(0);
     expect(existsSync(join(cwd, 'smokejumper.config.yaml'))).toBe(true);
-    expect(hinted.map((argv) => argv[0])).toEqual(['crawl', 'plan', 'skills']);
-    expect((await cli(cwd, hinted[2] as string[], { CI: 'true' })).code).toBe(0);
+    expect(hinted.map((argv) => argv[0])).toEqual(['crawl']);
+    expect((await cli(cwd, ['skills', 'install'], { CI: 'true' })).code).toBe(0);
   });
 });
 
@@ -334,7 +333,7 @@ describe('every hint of every result has the state its command needs (M11)', () 
   function hinted(first: string): Array<{ where: string; outcome: (typeof ALL_VARIANTS)[number]['outcome']; words: string[] }> {
     const found = [];
     for (const { name, outcome } of ALL_VARIANTS) {
-      for (const hint of nextSteps(outcome, ctxOf())) {
+      for (const { hint } of firedRules(outcome, ctxOf())) {
         const words = (hint.command ?? '').replace('npx smokejumper ', '').split(' ');
         if (words[0] === first) found.push({ where: name, outcome, words });
       }

@@ -155,6 +155,17 @@ describe('bench', () => {
     expect(await bench('freeze', folder, 'before')).toMatchObject({ code: 0, out: expect.stringContaining('builds.before.frozen is not set, so nothing says that these runs are still those of the earlier scoring') });
   });
 
+  it('freezes no build with a stored answer, which could not be read anew afterwards', async () => {
+    const folder = sitting();
+    const run = 'runs/beta/b990/.smokejumper/runs/full/20270102-000000-bbbb/report.json';
+    const report = (storedAnswers: object[]) => ({ findings: [], pages: [{}], summary: { exitCode: 0 }, review: { findings: [], storedAnswers } });
+    put(folder, run, report([{ job: 'review/visual-2.md' }]));
+    expect(await bench('freeze', folder, 'after')).toMatchObject({ code: 1, err: expect.stringContaining('beta: a picture job of the reviewed crawl of the build after has a stored answer (review/visual-2.md)') });
+    expect(existsSync(join(folder, 'frozen-after.sha256'))).toBe(false);
+    put(folder, run, report([]));
+    expect(await bench('freeze', folder, 'after')).toMatchObject({ code: 0 });
+  });
+
   it('freezes no build that the scoring lacks', async () => {
     const folder = sitting();
     const { builds, ...rest } = JSON.parse(readFileSync(join(folder, 'scoring.json'), 'utf8'));
@@ -236,6 +247,42 @@ describe('bench', () => {
     expect(out).toContain('| part 6 of rubric 2 (10) | 9.5 | 10.0 | 9.5 | 10.0 |');
     expect(out).toContain('| total of rubric 2, every row counts | 63.5 | 90.0 | 63.5 | 90.0 |');
     expect(out).toContain('| crawl | 1/2 | 2/2 |');
+  });
+
+  it('prints setup by real difficulty beside the score, and changes no total of rubric 1', async () => {
+    const folder = stepped();
+    put(folder, 'review/blocked.json', { blocked: 'x' });
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/setup.json`, { notes: [{ id: 'S001', kind: 'tool', obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, step: 'crawl', blocked: who === 'A' }] });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    expect(out).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    expect(out).toContain('| setup by real difficulty (10) | 8.3 | 10.0 | 10.0 | 10.0 |');
+    expect(out).toContain('| total with it, every row counts | 62.3 | 90.0 | 64.0 | 90.0 |');
+    expect(out).toContain('- Blocked somebody, reviewer A, build before: one');
+  });
+
+  it('prints rubric 3 as the headline above rubric 1, and says what the release misses', async () => {
+    const folder = stepped();
+    put(folder, 'review/blocked.json', { blocked: 'x' });
+    for (const who of ['A', 'B']) put(folder, `labels/${who}/setup.json`, { notes: [{ id: 'S001', kind: 'tool', obstacle: [1] }], obstacles: [{ n: 1, name: 'one', weight: 3, step: 'crawl', blocked: who === 'A' }] });
+    await sealAll(folder);
+    const { code, out } = await bench('score', folder);
+    expect(code).toBe(0);
+    const [headline, old] = [out.indexOf('## Rubric 3, the headline'), out.indexOf('## Rubric 1, the old total')];
+    expect([headline, old > headline]).toEqual([0, true]);
+    // one agent of two met an obstacle of weight 3 that blocked it, by reviewer A alone
+    expect(out.slice(0, old)).toContain('| 6 setup is easy, per agent (10) | 8.5 | 10.0 | 10.0 | 10.0 |');
+    expect(out.slice(old)).toContain('| **every row counts** | **62.3** | **90.0** | **62.3** | **90.0** |');
+    expect(out).toContain('Release condition (D657): not met. no clear gain over the build before');
+  });
+
+  it('keeps rubric 1 as the headline for a sitting that does not say who was blocked', async () => {
+    const folder = stepped();
+    await sealAll(folder);
+    const { out } = await bench('score', folder);
+    expect(out).not.toContain('Rubric 3');
+    expect(out.startsWith('| Part (points) |')).toBe(true);
   });
 
   it('refuses the figure of rubric 2 when a log lacks a step, says which, and prints rubric 1', async () => {

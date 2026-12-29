@@ -36,7 +36,7 @@ jobs:
           node-version: 24
       - run: npm ci # installs the CLI from your devDependencies
       - run: npm run build
-      - uses: abhijitbansal/smokejumper/action@v0.7.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.0
         with:
           base-url: http://localhost:3000
           start-command: npm start # the action starts the app, waits for it and stops it
@@ -58,7 +58,7 @@ jobs:
 Pass the preview's URL as `base-url` instead of starting a server, and drop the build and start steps. The action polls the URL every 5 seconds until it answers 2xx or 3xx, for at most `wait-timeout` seconds (default 300), so the job can start before the deploy finishes. Chromium is installed before the wait, so the install overlaps the deploy.
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.7.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.0
         with:
           base-url: https://deploy-preview-${{ github.event.pull_request.number }}--my-site.netlify.app
           wait-timeout: '600'
@@ -85,7 +85,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@v0.7.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
@@ -106,7 +106,7 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 A preview behind Vercel's Deployment Protection answers 401 until a request carries the project's Protection Bypass for Automation secret in the `x-vercel-protection-bypass` header. Create the secret in the Vercel project's settings, store it as the repository secret `VERCEL_AUTOMATION_BYPASS_SECRET`, and pass it in the `headers` input:
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.7.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all

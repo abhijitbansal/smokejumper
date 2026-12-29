@@ -2,12 +2,12 @@
  * The AI summary, right under the verdict (D541): the bullets the reviewing agent wrote, each with what it rests on and links
  * to it. A model wrote the words, so the heading and each bullet say AI, and the verdict stays over it.
  */
-import { restsOn, summaryBullets, SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, UNSAID, UNSAID_NAMED, unsaidFailures, type SummaryBullet } from '../ai-summary';
+import { EARLIER, earlierNames, restsOn, summaryBullets, SUMMARY_END, SUMMARY_START, SUMMARY_TITLE, UNSAID, UNSAID_NAMED, unsaidFailures, type SummaryBullet } from '../ai-summary';
 import type { FindingGroup } from '../groups';
 import { cutText, escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { titleFor } from './overview-fix';
+import { titleFor } from './fix-cards';
 import { panel } from './parts';
 
 /** The findings a bullet links to, and the most characters of the name of one. */
@@ -24,8 +24,16 @@ function linksOf({ cards, reviewed }: SummaryBullet): string {
   return rest > 0 ? `${shown} ${e(COPY.overview.andMore(rest))}` : shown;
 }
 
+/** What stands behind a bullet: the levels with their links, then what an earlier review reported, apart from them. */
+function behindOf(bullet: SummaryBullet): string {
+  const counts = restsOn(bullet);
+  const own = counts === '' ? '' : `${e(counts)}: ${linksOf(bullet)}`;
+  const earlier = bullet.earlier.length === 0 ? '' : `${e(EARLIER)} ${earlierNames(bullet, (title) => `<a href="#review">${e(title)}</a>`)}`;
+  return [own, earlier].filter((part) => part !== '').join('; ');
+}
+
 const itemOf = (bullet: SummaryBullet): string =>
-  `<li data-summary="bullet"><p>${e(bullet.text)}</p><p class="muted"><b>${e(COPY.ai.badge)}</b> · ${e(restsOn(bullet))}: ${linksOf(bullet)}</p></li>`;
+  `<li data-summary="bullet"><p>${e(bullet.text)}</p><p class="muted"><b>${e(COPY.ai.badge)}</b> · ${behindOf(bullet)}</p></li>`;
 
 /** The failing problems no bullet names, under the bullets, each with its link. */
 function unsaidNote(cards: readonly FindingGroup[]): string {
