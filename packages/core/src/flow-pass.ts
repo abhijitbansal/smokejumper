@@ -394,7 +394,7 @@ async function runEachFlow(st: FlowPassState): Promise<void> {
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
   for (const [index, flow] of spec.frontmatter.flows.entries()) {
     if (index > 0) {
-      await restoreStartState(st.page, input.storageState, readMs).catch((e: unknown) => {
+      await restoreStartState(st.page, { origin: new URL(input.baseURL).origin, storageState: input.storageState, ms: readMs }).catch((e: unknown) => {
         st.warnings.push(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser: ${(e as Error).message.split('\n')[0]}`);
       });
     }

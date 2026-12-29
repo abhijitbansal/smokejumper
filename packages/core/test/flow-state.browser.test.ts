@@ -118,8 +118,10 @@ describe('the journeys of one spec', () => {
 
   // a browser's own error page has no storage of its own to clear: the rest is cleared all the same
   it('clear what is left also after a journey that ends on a page that did not load', async () => {
-    const { seen } = await seenBy(['add', 'check-out'], undefined, '/', (page) => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined));
+    const { seen, warnings } = await seenBy(['add', 'check-out'], undefined, '/', (page) => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined));
     expect(seen[1]).toMatchObject({ cookies: ['visit=1'], local: { theme: 'light' }, databases: [] });
+    // the session storage of the app cannot be reached from there, and the next journey may find it: that is said
+    expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
   });
 
   it('keep the saved sign-in of the spec, every one of them', async () => {
