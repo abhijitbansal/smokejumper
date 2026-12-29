@@ -1,7 +1,7 @@
 import { addressKey, measuredPasses, routeOfUrl, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { checkNamedPath, siteValue } from './review-paths';
-import { knownLines, samePage, type KnownFindings } from './review-known';
+import { knownLines, samePage, sentOnTo, type KnownFindings } from './review-known';
 
 // The pictures of the page after the journeys of a route (spec runs), and what is known of the page one of them shows.
 
@@ -10,7 +10,7 @@ export interface JourneyPage {
   url: string;
   /** the route a finding of an earlier review on that page is named by */
   route: string;
-  /** the page is that of `route` of this pack, whose own section says what is known of it */
+  /** the page is that of `route` of this pack, or the one that route is sent on to: its own section says what is known of it */
   inPack?: true;
   /** what the review of an earlier run reported on the page, under the first picture that shows it */
   known?: KnownFindings;
@@ -69,38 +69,66 @@ export function journeyPictures(report: Report, route: string): Journey[] {
 const mapPages = <T extends Placed>(routes: readonly T[], change: (page: JourneyPage, route: string) => JourneyPage): T[] =>
   routes.map((r) => (r.journeys === undefined ? r : { ...r, journeys: r.journeys.map((j) => (j.page === undefined ? j : { ...j, page: change(j.page, r.route) })) }));
 
-/** `routes` with each ended page that is one of theirs named by that route. */
-export function inPackRoutes<T extends Placed>(routes: readonly T[]): T[] {
+const pagesOf = (routes: readonly Placed[]): JourneyPage[] => routes.flatMap((r) => (r.journeys ?? []).flatMap((j) => (j.page === undefined ? [] : [j.page])));
+
+/**
+ * `routes` with each ended page that is one of theirs named by that route, and each other page by a name of its own: a
+ * known finding is named by route and title, so two pages of one route (`/item?id=1`, `/item?id=2`) cannot share it.
+ */
+export function inPackRoutes<T extends Placed>(routes: readonly T[], report: Report): T[] {
+  const ownOf = ({ url }: JourneyPage): T | undefined => routes.find((r) => samePage(r.url, url)) ?? routes.find((r) => sentOnTo(report, url).some((from) => samePage(from, r.url)));
+  const others = pagesOf(routes).filter((page) => ownOf(page) === undefined);
+  const nameOf = (page: JourneyPage): string => {
+    const key = addressKey(page.url);
+    const first = others.find((other) => addressKey(other.url) === key) ?? page;
+    const taken = new Set([...routes.map((r) => r.route), ...others.filter((other) => addressKey(other.url) !== key).map((other) => other.route)]);
+    return [first.route, key].find((name) => !taken.has(name)) ?? first.url;
+  };
   return mapPages(routes, (page) => {
-    const own = routes.find((r) => samePage(r.url, page.url));
-    return own === undefined ? page : { url: page.url, route: own.route, inPack: true };
+    const own = ownOf(page);
+    return own === undefined ? { ...page, route: nameOf(page) } : { url: page.url, route: own.route, inPack: true };
   });
 }
 
 /**
- * The pages that journey pictures show and no route of the pack does, each once: what to ask the earlier reviews about
- * beside the routes. Each stands under its own address, which no route is.
+ * The pages that journey pictures show and that are the address of no route of the pack, each once: what to ask the earlier
+ * reviews about beside the routes. Each stands under its own address, which no route is.
  */
 export function endedPages(routes: readonly Placed[]): Array<{ route: string; url: string }> {
-  const pages = routes.flatMap((r) => (r.journeys ?? []).flatMap((j) => (j.page === undefined || j.page.inPack === true ? [] : [j.page.url])));
+  const pages = pagesOf(routes).flatMap(({ url }) => (routes.some((r) => samePage(r.url, url)) ? [] : [url]));
   const once = new Map(pages.map((url) => [addressKey(url), url] as const).reverse());
   return [...once.values()].reverse().map((url) => ({ route: url, url }));
 }
 
-/** `routes` with what `found` holds for them and for the pages of `endedPages`, each list in one place. */
+/** Two lists of one page as one, what both hold once. */
+function joined(own: KnownFindings | undefined, other: KnownFindings): KnownFindings {
+  if (own === undefined) return other;
+  const more = (own.more ?? 0) + (other.more ?? 0);
+  const rest = other.findings.filter((f) => !own.findings.some((o) => o.category === f.category && o.title === f.title));
+  return { findings: [...own.findings, ...rest], ...(more > 0 ? { more } : {}) };
+}
+
+/**
+ * `routes` with what `found` holds for them and for the pages of `endedPages`, each list in one place: that of a page a route
+ * is sent on to stands with the route.
+ */
 export function withKnown<T extends Placed>(routes: readonly T[], found: ReadonlyMap<string, KnownFindings>): T[] {
   const asked = endedPages(routes);
   const listed = new Map<string, string>();
+  const ofRoute = new Map(routes.flatMap((r) => (found.has(r.route) ? [[r.route, found.get(r.route) as KnownFindings] as const] : [])));
   const placed = mapPages(routes, (page, route) => {
-    const at = asked.find((a) => page.inPack !== true && addressKey(a.url) === addressKey(page.url));
+    const at = asked.find((a) => addressKey(a.url) === addressKey(page.url));
     const known = at === undefined ? undefined : found.get(at.route);
     if (known === undefined) return page;
     const under = listed.get(addressKey(page.url));
-    if (under !== undefined) return { ...page, listedUnder: under };
-    listed.set(addressKey(page.url), route);
-    return { ...page, known };
+    if (under === undefined) listed.set(addressKey(page.url), route);
+    if (page.inPack === true) {
+      if (under === undefined) ofRoute.set(page.route, joined(ofRoute.get(page.route), known));
+      return page;
+    }
+    return under === undefined ? { ...page, known } : { ...page, listedUnder: under };
   });
-  return placed.map((r) => (found.has(r.route) ? { ...r, known: found.get(r.route) } : r));
+  return placed.map((r) => (ofRoute.has(r.route) ? { ...r, known: ofRoute.get(r.route) } : r));
 }
 
 /** Whether the pack lists a known finding for this route or for a page its journeys ended on. */

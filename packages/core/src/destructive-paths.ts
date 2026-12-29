@@ -126,6 +126,23 @@ export function maskPath(pathname: string): string {
   return maskSegmentsWhere(pathname, mayHoldToken);
 }
 
+/** `path?query` with the path and each value of the query masked by `maskPath`; the names of the query stay. */
+function maskPathAndQuery(address: string): string {
+  const cut = address.indexOf('?');
+  if (cut === -1) return maskPath(address);
+  const pairs = address.slice(cut + 1).split('&').map((pair) => {
+    const at = pair.indexOf('=');
+    return at === -1 ? maskPath(pair) : `${pair.slice(0, at)}=${maskPath(pair.slice(at + 1))}`;
+  });
+  return `${maskPath(address.slice(0, cut))}?${pairs.join('&')}`;
+}
+
+/** The address of a page a run was led to, made safe to record: its path, its query and its hash may hold the key of one visitor. */
+export function maskAddress(address: string): string {
+  const url = new URL(address);
+  return `${url.origin}${maskPathAndQuery(`${url.pathname}${url.search}`)}${maskPathAndQuery(url.hash)}`;
+}
+
 /**
  * `maskPath` for a name that has to stay readable, that of a file or of a page in a prompt: a segment that reads as
  * words stays, however long (`internationalization`, a dated post). A token of letters only, of one case and no longer

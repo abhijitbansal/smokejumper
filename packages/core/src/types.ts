@@ -502,7 +502,7 @@ export interface PageResult {
   durationMs: number;
   metrics: Record<string, number | null>;
   screenshot?: string;
-  /** The address the last flow ended on, when that is another page than the one the flows started on, on its origin; `kind: 'flows'` only. */
+  /** The address the last flow ended on, when that is another page than the one the flows started on, on its origin, masked by `maskAddress`; `kind: 'flows'` only. */
   endedOn?: string;
   /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
   screenshotFull?: string;

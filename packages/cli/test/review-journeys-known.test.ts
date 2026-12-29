@@ -21,11 +21,11 @@ const crawl = (): Report => {
   return { ...base, run: { ...base.run, id: FIRST, mode: 'crawl' } };
 };
 
-const flowsPass = (route: string): PageResult => pg(route, 1440, { kind: 'flows', specId: route.slice(1), screenshot: `screenshots/${route.slice(1)}@1440-flows.png`, snapshot: undefined, endedOn: DONE });
+const flowsPass = (route: string, endedOn = DONE): PageResult => pg(route, 1440, { kind: 'flows', specId: route.slice(1), screenshot: `screenshots/${route.slice(1)}@1440-flows.png`, snapshot: undefined, endedOn });
 
 /** A spec run of `routes`, each with a journey that ends on `/done`, and of `more` pages with none. */
 const specRun = (id: string, routes: string[] = ['/cart'], more: string[] = []): Report => {
-  const base = report([...routes, ...more].map((route) => pg(route, 1440)).concat(routes.map(flowsPass)));
+  const base = report([...routes, ...more].map((route) => pg(route, 1440)).concat(routes.map((route) => flowsPass(route))));
   const flows = routes.map((route) => ({ specId: route.slice(1), route, flowId: 'order', viewport: 1440, status: 'passed' as const, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 }));
   return { ...base, run: { ...base.run, id, mode: 'run' }, flows, judgments: [], judgeInputs: [], warnings: [] };
 };
@@ -147,5 +147,56 @@ describe('a journey that ends on a page an earlier review reported on', () => {
       expect.stringContaining('It shows another page than this one'),
       '  - What an earlier review reported on that page is listed under `/basket`, by the route `/done`: do not report it again here.',
     ]);
+  });
+
+  it('lists them once when a route of the pack is sent on to that page', async () => {
+    const next = specRun(THIRD, ['/cart'], ['/old']);
+    const { cwd, dir } = await afterCrawl({ ...next, pages: next.pages.map((p) => (p.route === '/old' ? { ...p, redirect: { to: '/done', expected: false } } : p)) });
+    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+    expect(underPicture(await packMd(dir))).toEqual([expect.stringContaining('the page of the route `/old` of this pack')]);
+    expect((await packMd(dir)).split(`\`${TITLE}\``)).toHaveLength(2);
+  });
+
+  it('names a page by one route, however its address is written', async () => {
+    const next = specRun(THIRD, ['/basket', '/cart']);
+    const { cwd, dir } = await afterCrawl({ ...next, pages: next.pages.map((p) => (p.kind === 'flows' && p.route === '/cart' ? { ...p, endedOn: `${DONE}/` } : p)) });
+    expect(await attach(cwd, dir, { gone: [{ route: '/done', title: TITLE }] })).toMatchObject({ code: 0 });
+    expect(underPicture(await packMd(dir)).at(-1)).toContain('is listed under `/basket`, by the route `/done`');
+  });
+
+  it('keeps two pages of one route apart, in the pack and in what is gone', async () => {
+    const item = (id: number, more: Partial<PageResult> = {}): PageResult => pg('/item', 1440, { url: `http://localhost:3100/item?id=${id}`, ...more });
+    const seen = (id: string, page: PageResult): Report => ({ ...crawl(), run: { ...crawl().run, id }, pages: [page] });
+    const next = specRun(THIRD, []);
+    const ends = { ...flowsPass('/item', 'http://localhost:3100/item?id=2'), url: 'http://localhost:3100/item?id=1' };
+    const flows = [{ specId: 'item', route: '/item', flowId: 'order', viewport: 1440, status: 'passed' as const, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 }];
+    const p = await project({ ...next, pages: [item(1), ends], flows }, THIRD);
+    for (const [id, page] of [[FIRST, item(1)], [SECOND, item(2)]] as const) {
+      expect(await attach(p.cwd, await folder(p.runsDir, seen(id, page)), { findings: [finding('/item', TITLE)] })).toMatchObject({ code: 0 });
+    }
+    expect(await attach(p.cwd, p.dir, { gone: [{ route: '/item?id=2', title: TITLE }] })).toMatchObject({ code: 0 });
+    expect((await knownOf(p.dir))?.map((k) => [k.route, k.url, k.gone])).toEqual([
+      ['/item', 'http://localhost:3100/item?id=1', undefined],
+      ['/item?id=2', 'http://localhost:3100/item?id=2', true],
+    ]);
+  });
+
+  it('lists again what the review before filed anew on a page that was not in its pack', async () => {
+    const p = await project(specRun(THIRD), THIRD);
+    const first = await folder(p.runsDir, crawl());
+    expect(await attach(p.cwd, first, { findings: [finding('/done', TITLE), finding('/done', 'The date is wrong')] })).toMatchObject({ code: 0 });
+    const cut = await folder(p.runsDir, specRun(SECOND, ['/cart'], ['/done']));
+    expect(await review(p.cwd, [cut, '--max-pages', '1'])).toMatchObject({ code: 0 });
+    expect((await packJson(cut)).routes.map((r) => r.route)).toEqual(['/cart']);
+    expect(await ingest(p.cwd, cut, { findings: [finding('/done', TITLE)] })).toMatchObject({ code: 0 });
+    expect((await knownOf(cut))?.map((k) => k.title)).toEqual(['The date is wrong']);
+    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    expect((await packJson(p.dir)).routes[0]?.journeys?.[0]?.page?.known?.findings.map((f) => [f.title, f.run])).toEqual([[TITLE, SECOND], ['The date is wrong', FIRST]]);
+  });
+
+  it('tells a picture job of another page what is known there', async () => {
+    const { cwd, dir } = await afterCrawl();
+    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+    expect(await readFile(join(dir, 'review', 'visual-1.md'), 'utf8')).toContain(`An earlier review also reported these on other pages. Leave one out when your page has it in its header, footer, menu, a notice or another part that the pages share:\n- \`${TITLE}\``);
   });
 });
