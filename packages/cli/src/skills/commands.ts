@@ -12,7 +12,12 @@ import { normalizeLineEndings, sha256Hex } from './tree';
  * section 5; plan review 66).
  */
 export const COMMANDS_FOLDER = '.claude/commands';
+/** The lean reader of the economy level (`agents/<name>.md` in the package), a file of the user's own `.claude/agents` in the same way. */
+export const AGENTS_FOLDER = '.claude/agents';
 export const COMMANDS_MARKER_FILE = '.smokejumper.json';
+/** Which of the two folders is meant; its marker holds the hashes under this key. */
+export type FileKind = 'commands' | 'agents';
+const FOLDER: Record<FileKind, string> = { commands: COMMANDS_FOLDER, agents: AGENTS_FOLDER };
 
 const SOURCE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 /** A name the marker may hold: the only files that install ever removes. Never a path. */
@@ -48,6 +53,8 @@ export interface CommandInstallOptions {
   version: string;
   /** Folders of the project that are links (`linkedFolders`); under `.claude` or `.claude/commands` nothing is read or written. Absent for the home directory. */
   linked?: ReadonlySet<string>;
+  /** Absent: the commands. */
+  kind?: FileKind;
 }
 
 const hashOf = (bytes: Buffer): string => sha256Hex(normalizeLineEndings(bytes));
@@ -76,7 +83,7 @@ export async function bundledCommands(sourceDir: string): Promise<Map<string, Bu
 
 /**
  * The marker of the folder: `none` when there is no file, `foreign` when `.smokejumper.json` is there and is not a marker of
- * ours (a link, not a regular file, over the size limit, not JSON, or JSON with no `commands` object), else `ours` with the
+ * ours (a link, not a regular file, over the size limit, not JSON, or JSON with no object under the kind), else `ours` with the
  * hash of each file it says install wrote. A name that is not `smokejumper-<name>.md` or a hash that is not sha256 is dropped.
  */
 interface Marker {
@@ -84,7 +91,7 @@ interface Marker {
   hashes: Map<string, string>;
 }
 
-async function readMarker(dir: string): Promise<Marker> {
+async function readMarker(dir: string, kind: FileKind): Promise<Marker> {
   const hashes = new Map<string, string>();
   const file = await readPlainFile(join(dir, COMMANDS_MARKER_FILE), MARKER_MAX_BYTES);
   if (file.kind === 'missing') return { kind: 'none', hashes };
@@ -95,9 +102,9 @@ async function readMarker(dir: string): Promise<Marker> {
   } catch {
     return { kind: 'foreign', hashes };
   }
-  const commands = (parsed as { commands?: unknown } | null)?.commands;
-  if (typeof commands !== 'object' || commands === null || Array.isArray(commands)) return { kind: 'foreign', hashes };
-  for (const [name, hash] of Object.entries(commands)) {
+  const files = (parsed as Partial<Record<FileKind, unknown>> | null)?.[kind];
+  if (typeof files !== 'object' || files === null || Array.isArray(files)) return { kind: 'foreign', hashes };
+  for (const [name, hash] of Object.entries(files)) {
     if (OURS.test(name) && typeof hash === 'string' && SHA256.test(hash)) hashes.set(name, hash);
   }
   return { kind: 'ours', hashes };
@@ -148,9 +155,9 @@ function sameHashes(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, strin
   return a.size === b.size && [...a].every(([file, hash]) => b.get(file) === hash);
 }
 
-async function writeMarker(dir: string, hashes: ReadonlyMap<string, string>, version: string): Promise<void> {
-  const commands = Object.fromEntries([...hashes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-  await writeBytes(dir, COMMANDS_MARKER_FILE, `${JSON.stringify({ version, commands }, null, 2)}\n`);
+async function writeMarker(dir: string, hashes: ReadonlyMap<string, string>, version: string, kind: FileKind): Promise<void> {
+  const files = Object.fromEntries([...hashes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  await writeBytes(dir, COMMANDS_MARKER_FILE, `${JSON.stringify({ version, [kind]: files }, null, 2)}\n`);
 }
 
 /** A file the marker names that the bundle no longer holds: removed when it is still what install wrote, else kept as the user's. */
@@ -163,7 +170,7 @@ async function retire(dir: string, file: string, recorded: string, dryRun: boole
 }
 
 /**
- * Writes the bundled commands into `<root>/.claude/commands`. An unedited older copy is updated, an edited one skipped
+ * Writes the bundled commands into `<root>/.claude/commands` (`kind: 'agents'`: the bundled agents into `.claude/agents`). An unedited older copy is updated, an edited one skipped
  * (a file with no hash that differs counts as one, `not-ours`), a link never written through, and a file the marker names
  * that the bundle dropped is removed only when unedited. `force` replaces an edited file or a link, never removes one.
  * When `.claude` or `.claude/commands` of the project is a link (`options.linked`), nothing is read, written or removed, `force` included.
@@ -171,10 +178,11 @@ async function retire(dir: string, file: string, recorded: string, dryRun: boole
  */
 export async function installCommands(bundle: CommandBundle, options: CommandInstallOptions): Promise<CommandResult[]> {
   if (bundle.size === 0) return [];
-  const through = linkAbove(options.linked, COMMANDS_FOLDER);
+  const kind = options.kind ?? 'commands';
+  const through = linkAbove(options.linked, FOLDER[kind]);
   if (through !== null) return [...bundle.keys()].sort().map((file): CommandResult => ({ file, outcome: 'skipped', reason: 'folder-linked', through }));
-  const dir = join(options.root, COMMANDS_FOLDER);
-  const found = await readMarker(dir);
+  const dir = join(options.root, FOLDER[kind]);
+  const found = await readMarker(dir, kind);
   const recorded = found.hashes;
   const next = new Map(recorded);
   const results: CommandResult[] = [];
@@ -194,17 +202,18 @@ export async function installCommands(bundle: CommandBundle, options: CommandIns
   if (sameHashes(recorded, next)) return results;
   // A `.smokejumper.json` that is not ours is the user's: left, and said so, unless `force`.
   if (found.kind === 'foreign' && !options.force) return [...results, { file: COMMANDS_MARKER_FILE, outcome: 'skipped', reason: 'foreign-marker' }];
-  if (!options.dryRun) await writeMarker(dir, next, options.version);
+  if (!options.dryRun) await writeMarker(dir, next, options.version, kind);
   return results;
 }
 
 /** Where each bundled command stands, then the files the marker names that the bundle dropped and that still exist (`obsolete`). A link to a file is read through; a linked folder of the project is not read. */
-export async function commandStatus(bundle: CommandBundle, options: { root: string; linked?: ReadonlySet<string> }): Promise<CommandStatus[]> {
+export async function commandStatus(bundle: CommandBundle, options: { root: string; linked?: ReadonlySet<string>; kind?: FileKind }): Promise<CommandStatus[]> {
   if (bundle.size === 0) return [];
-  const through = linkAbove(options.linked, COMMANDS_FOLDER);
+  const kind = options.kind ?? 'commands';
+  const through = linkAbove(options.linked, FOLDER[kind]);
   if (through !== null) return [...bundle.keys()].sort().map((file): CommandStatus => ({ file, state: 'linked', through }));
-  const dir = join(options.root, COMMANDS_FOLDER);
-  const recorded = (await readMarker(dir)).hashes;
+  const dir = join(options.root, FOLDER[kind]);
+  const recorded = (await readMarker(dir, kind)).hashes;
   const rows: CommandStatus[] = [];
   for (const [file, bytes] of bundle) {
     const seen = await observe(join(dir, file));

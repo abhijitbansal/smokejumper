@@ -315,6 +315,7 @@ describe('skills status', () => {
       ],
       obsolete: [],
       commands: [], // 0.4: the commands of the package; this source folder has none
+      agents: [], // 0.8: the same for its agent
     });
   });
 

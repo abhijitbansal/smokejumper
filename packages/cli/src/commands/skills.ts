@@ -6,6 +6,7 @@ import type { Io } from '../io';
 import { setOutcome, type SkillsFacts } from '../outcome';
 import { installCommandLines, statusCommandLines } from '../skills/command-lines';
 import {
+  AGENTS_FOLDER,
   COMMANDS_FOLDER,
   bundledCommands,
   commandStatus,
@@ -13,6 +14,7 @@ import {
   type CommandBundle,
   type CommandResult,
   type CommandStatus,
+  type FileKind,
 } from '../skills/commands';
 import {
   SKILL_AGENTS,
@@ -40,10 +42,11 @@ export interface SkillsInstallOptions extends GlobalOptions {
 export interface SkillsStatusOptions extends GlobalOptions {
   json?: boolean;
 }
-/** Tests pass these; the defaults are bundledSkillsDir(), the `commands` folder beside it, and cliVersion(). */
+/** Tests pass these; the defaults are bundledSkillsDir(), the `commands` and `agents` folders beside it, and cliVersion(). */
 export interface SkillsDeps {
   sourceDir?: string;
   commandsDir?: string;
+  agentsDir?: string;
   version?: string;
 }
 
@@ -56,6 +59,8 @@ interface Context {
   bundle: ReadonlyMap<string, SkillTree>;
   /** The Claude Code commands; empty when the package has none. */
   commands: CommandBundle;
+  /** The Claude Code agent that reads the jobs of the economy level. */
+  readers: CommandBundle;
 }
 
 /** The working directory and the bundled skills; throws when either is unusable (the message becomes the `error:` line). */
@@ -72,7 +77,8 @@ async function context(options: GlobalOptions, io: Io, deps: SkillsDeps): Promis
   const bundle = await bundledSkills(sourceDir);
   if (bundle.size === 0) throw new Error(`no bundled skills at ${sourceDir}`);
   const commands = await bundledCommands(deps.commandsDir ?? join(dirname(sourceDir), 'commands'));
-  return { cwd, version: deps.version ?? cliVersion(), bundle, commands };
+  const readers = await bundledCommands(deps.agentsDir ?? join(dirname(sourceDir), 'agents'));
+  return { cwd, version: deps.version ?? cliVersion(), bundle, commands, readers };
 }
 
 /** The home directory from the environment (never the operating system), or null when unset or empty. */
@@ -126,7 +132,7 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
       throw new Error(`--agent must be one of ${AGENT_CHOICES.join(', ')} (got "${choice}")`);
     }
     const agents: readonly SkillAgent[] = choice === 'all' ? SKILL_AGENTS : [choice as SkillAgent];
-    const { cwd, version, bundle, commands } = await context(options, io, deps);
+    const { cwd, version, bundle, commands, readers } = await context(options, io, deps);
     const home = options.global === true ? homeOf(io) : null;
     if (home !== null && home.value === null) throw new Error(`--global needs the home directory, and ${home.variable} is not set`);
     const root = home === null ? await projectRoot(cwd) : (home.value as string);
@@ -136,15 +142,17 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
     // Under a project, a folder that is a link is not written through (S1); in the home directory a link is the user's choice.
     const linked = home === null ? await linkedFolders(root) : undefined;
     const results = await settleFolderLinks(await installSkills(bundle, { root, agents, force, dryRun, version, linked }), { root, agents, bundle, linked });
-    // The commands are for Claude Code only: `.claude/commands`.
+    // The commands and the reader are for Claude Code only: `.claude/commands` and `.claude/agents`.
     const commandResults = agents.includes('claude') ? await installCommands(commands, { root, force, dryRun, version, linked }) : [];
+    const readerResults = agents.includes('claude') ? await installCommands(readers, { root, force, dryRun, version, linked, kind: 'agents' }) : [];
     const obsolete = await obsoleteSkillDirs(bundle, root, agents, linked);
-    setOutcome(io, 'skills', { changed: countChanged(results, commandResults) });
+    setOutcome(io, 'skills', { changed: countChanged(results, [...commandResults, ...readerResults]) });
     // Paths are relative to the project root, and absolute under the home directory.
     const base = home === null ? root : null;
     const lines = [
       ...results.map((result) => installLine(result, shown(result.dir, base), dryRun)),
       ...installCommandLines(commandResults, shown(join(root, COMMANDS_FOLDER), base), dryRun),
+      ...installCommandLines(readerResults, shown(join(root, AGENTS_FOLDER), base), dryRun, 'agents'),
       ...obsolete.map((dir) => obsoleteLine(shown(dir, base))),
     ];
     io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
@@ -188,6 +196,7 @@ interface StatusRow {
 
 /** The commands of one root: the project's (all rows) or the home directory's (only those that exist). */
 interface CommandRows {
+  kind: FileKind;
   scope: 'project' | 'home';
   /** The folder as shown: relative to the project root, absolute for the home directory. */
   folder: string;
@@ -216,10 +225,11 @@ function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[])
   return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome, agentOnly };
 }
 
-async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {
-  const all = await commandStatus(commands, { root, linked });
+async function commandRows(kind: FileKind, files: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {
+  const inProject = kind === 'commands' ? COMMANDS_FOLDER : AGENTS_FOLDER;
+  const all = await commandStatus(files, { root, linked, kind });
   const rows = scope === 'home' ? all.filter((row) => row.state !== 'missing') : all;
-  return { scope, folder: scope === 'home' ? join(root, COMMANDS_FOLDER) : COMMANDS_FOLDER, rows };
+  return { kind, scope, folder: scope === 'home' ? join(root, inProject) : inProject, rows };
 }
 
 function statusLine(row: SkillStatus, path: string, version: string): string {
@@ -227,7 +237,7 @@ function statusLine(row: SkillStatus, path: string, version: string): string {
   return `${row.state} ${path}${row.state === 'outdated' ? versionDetail(row.installedVersion, version) : ''}`;
 }
 
-function statusJson(version: string, rows: StatusRow[], obsolete: string[], commands: CommandRows[]): string {
+function statusJson(version: string, rows: StatusRow[], obsolete: string[], groups: CommandRows[]): string {
   const skills = rows.map(({ row, scope, path }) => ({
     skill: row.skill,
     agent: row.agent,
@@ -236,15 +246,14 @@ function statusJson(version: string, rows: StatusRow[], obsolete: string[], comm
     state: row.state,
     installedVersion: row.installedVersion,
   }));
-  const files = commands.flatMap(({ scope, folder, rows: found }) =>
-    found.map((row) => ({ file: row.file, scope, path: `${folder}/${row.file}`, state: row.state })),
-  );
-  return `${jsonText({ version, skills, obsolete, commands: files })}\n`;
+  const filesOf = (kind: FileKind) =>
+    groups.filter((g) => g.kind === kind).flatMap(({ scope, folder, rows: found }) => found.map((row) => ({ file: row.file, scope, path: `${folder}/${row.file}`, state: row.state })));
+  return `${jsonText({ version, skills, obsolete, commands: filesOf('commands'), agents: filesOf('agents') })}\n`;
 }
 
 export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: SkillsDeps = {}): Promise<number> {
   return guarded(io, async () => {
-    const { cwd, version, bundle, commands } = await context(options, io, deps);
+    const { cwd, version, bundle, commands, readers } = await context(options, io, deps);
     const root = await projectRoot(cwd);
     const linked = await linkedFolders(root);
     const rows: StatusRow[] = (await skillStatus(bundle, { root, agents: SKILL_AGENTS, linked })).map((row) => ({
@@ -253,7 +262,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
       path: shown(row.dir, root),
     }));
     const obsolete = (await obsoleteSkillDirs(bundle, root, SKILL_AGENTS, linked)).map((dir) => shown(dir, root));
-    const commandGroups = [await commandRows(commands, root, 'project', linked)];
+    const commandGroups = [await commandRows('commands', commands, root, 'project', linked), await commandRows('agents', readers, root, 'project', linked)];
 
     // A home copy is listed only when it exists, and never twice when the home directory is the project root.
     const home = homeOf(io).value;
@@ -262,7 +271,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
         if (row.state !== 'missing') rows.push({ row, scope: 'home', path: row.dir });
       }
       obsolete.push(...(await obsoleteSkillDirs(bundle, home, SKILL_AGENTS)));
-      commandGroups.push(await commandRows(commands, home, 'home'));
+      commandGroups.push(await commandRows('commands', commands, home, 'home'), await commandRows('agents', readers, home, 'home'));
     }
 
     setOutcome(io, 'skills', statusFacts(rows, commandGroups));
@@ -272,7 +281,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
     }
     const lines = [
       ...rows.map(({ row, path }) => statusLine(row, path, version)),
-      ...commandGroups.flatMap((group) => statusCommandLines(group.rows, group.folder)),
+      ...commandGroups.flatMap((group) => statusCommandLines(group.rows, group.folder, group.kind)),
       ...obsolete.map(obsoleteLine),
     ];
     io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
@@ -284,7 +293,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   const skills = program.command('skills').description('install the bundled agent skills into a project, or check the installed copies');
   skills
     .command('install')
-    .description('copy the bundled skills into .claude/skills and .agents/skills, and the Claude Code commands into .claude/commands (never overwrites a file you edited)')
+    .description('copy the bundled skills into .claude/skills and .agents/skills, and the Claude Code commands and reader agent into .claude/commands and .claude/agents (never overwrites a file you edited)')
     .option('--agent <name>', 'the agents to install for: claude, agents or all', 'all')
     .option('--global', 'install into the home directory (~/.claude/skills, ~/.agents/skills), not the project')
     .option('--force', 'replace installed files that differ from the bundled ones')
@@ -294,7 +303,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     });
   skills
     .command('status')
-    .description('compare each installed skill and command with the bundled one: current, outdated, modified or missing')
+    .description('compare each installed skill, command and agent with the bundled one: current, outdated, modified or missing')
     .option('--json', 'print the result as JSON on stdout')
     .action(async (_opts: SkillsStatusOptions, cmd: Command) => {
       setCode(await runSkillsStatus(cmd.optsWithGlobals<SkillsStatusOptions>(), io, deps));
