@@ -39,6 +39,8 @@ async function twoRuns({ change, first = crawl(FIRST), second = crawl(SECOND), .
   return { ...p, dir };
 }
 
+const threePages = (id: string) => crawl(id, { pages: pages(['/a', '/b', '/c']) });
+
 const packedRoutes = async (dir: string) => (JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ route: string }> }).routes.map((r) => r.route);
 const changeAbout = (dir: string) => writeFile(join(dir, 'snapshots', 'about@1440.yml'), '- heading "New words"\n');
 
@@ -146,6 +148,20 @@ describe('review --skip-unchanged', () => {
     it('leaves out a page when another one broke it', async () => expect(await asked('broken', [{ ...finding('/about', 'No phone number'), instruction: 'c1' }])).toEqual(['/about']));
     // else the pages that are read would make it "holds" in the new report
     it('keeps the page that broke it', async () => expect(await asked('broken', [{ ...finding('/pricing', 'No phone number'), instruction: 'c1' }])).toEqual(['/about', '/pricing']));
+    it('keeps the page that broke it when its finding was left out as a repeat of a known one', async () => {
+      const p = await project(crawl(FIRST), FIRST);
+      await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100', review: { instructions: [ASKED] } }));
+      const broken = (route: string, title: string) => ({ ...finding(route, title), instruction: 'c1' });
+      const instructions = [{ id: 'c1', result: 'broken' }];
+      await reviewed(p.cwd, p.dir, { answer: { findings: [broken('/pricing', 'No phone number here'), broken('/about', 'No phone number there')], instructions } });
+      const second = await addRun(p.runsDir, crawl(SECOND));
+      const repeat = { finding: 'answer.json#0', kind: 'repeat', of: { route: '/pricing', title: 'No phone number here' } };
+      await reviewed(p.cwd, second, { answer: { findings: [broken('/pricing', 'Phone is not shown'), broken('/about', 'Still no phone number')], leaveOut: [repeat], instructions } });
+      const third = await addRun(p.runsDir, crawl(THIRD));
+      await changeAbout(third);
+      expect(await review(p.cwd, [third, '--skip-unchanged'])).toMatchObject({ code: 0 });
+      expect(await packedRoutes(third)).toEqual(['/about', '/pricing']);
+    });
     it('keeps every page when nobody could tell', async () => expect(await asked('unsure')).toEqual(['/about', '/pricing']));
   });
 
@@ -158,6 +174,31 @@ describe('review --skip-unchanged', () => {
     await writeFile(join(dir, 'snapshots', 'a@1440.yml'), '- heading "New"\n');
     expect(await review(p.cwd, [dir, '--level', 'economy', '--skip-unchanged'])).toMatchObject({ code: 0 });
     expect(await packedRoutes(dir)).toEqual(['/a']);
+  });
+
+  // the pack holds 25 pages at most: those behind the cut are what a second review is for
+  it('takes pages behind --max-pages in the place of those it leaves out', async () => {
+    const { cwd, dir, runsDir } = await twoRuns({ args: ['--max-pages', '1'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
+    const [read] = await packedRoutes(join(runsDir, FIRST));
+    const others = ['/a', '/b', '/c'].filter((route) => route !== read);
+    expect(await review(cwd, [dir, '--skip-unchanged', '--max-pages', '1'])).toMatchObject({ code: 0 });
+    expect(await packedRoutes(dir)).toEqual([others[0]]);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as { leftOutRoutes: string[]; unchangedRoutes: Array<{ route: string }> };
+    expect([pack.leftOutRoutes, pack.unchangedRoutes.map((r) => r.route)]).toEqual([[others[1]], [read]]);
+  });
+
+  it('does not count a page as read that the list of its own helper leaves out', async () => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout, args: ['--level', 'economy'], answer: { findings: [] }, helpers: { 'review/pages-answer-1.json': { reviewed: [{ route: '/about' }] } } });
+    expect(await review(cwd, [dir, '--skip-unchanged', '--level', 'economy'])).toMatchObject({ code: 0 });
+    expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
+  });
+
+  it('does not count a page as read whose pictures a model read that sees none', async () => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout, helpers: { 'review/visual-answer-1.json': { reviewer: { model: 'text only' } } } });
+    const r = await review(cwd, [dir, '--skip-unchanged']);
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).not.toContain('answered already');
+    expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
   });
 
   it('cannot be used with --fresh, which has every picture read again', async () => {
@@ -198,6 +239,13 @@ describe('review without the flag', () => {
   it('says that there is nothing new to read when no page changed', async () => {
     const { cwd, dir } = await twoRuns();
     expect((await review(cwd, [dir])).stderr).toContain('all 2 pages of this pack are as an earlier review read them: there is nothing new to read\n');
+  });
+
+  it('does not say so when --max-pages left out pages, and says how to read them', async () => {
+    const { cwd, dir } = await twoRuns({ args: ['--max-pages', '2'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
+    const { stderr } = await review(cwd, [dir, '--max-pages', '2']);
+    expect(stderr).not.toContain('nothing new to read');
+    expect(stderr).toContain('all 2 pages of this pack are as an earlier review read them, and 1 more page was left out by --max-pages; --skip-unchanged packs pages that were not read yet in their place\n');
   });
 
   it('offers nothing when all changed, and nothing with a page of a run that signed in for one that did not', async () => {

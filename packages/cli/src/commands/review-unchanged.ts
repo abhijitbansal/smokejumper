@@ -53,16 +53,18 @@ function wasRead(review: Review, route: Route, widths: readonly number[]): boole
 
 /**
  * The page held every instruction that the owner has for it now: the earlier review was asked the same, word for word, and
- * none was broken here or left open. Else the pages that are read would make it "holds" in the report of this run.
+ * none was broken here or left open. A page with a known finding that is still open counts as broken too: the one that named the
+ * instruction may be left out as its repeat. Else the pages that are read would make it "holds" in the report of this run.
  */
 function heldAll(review: Review, pack: ReviewPack, { route }: Route): boolean {
   const ofPage = <T extends { route?: string | undefined }>(all: readonly T[] | undefined): T[] => (all ?? []).filter((one) => one.route === undefined || one.route === route);
   const texts = (all: ReadonlyArray<{ text: string }>): string => JSON.stringify(all.map((one) => one.text).sort());
   const before = ofPage(review.instructions);
   const broken = eachReviewFinding(review.findings).filter((f) => f.instruction !== undefined);
+  const isOpen = (review.known ?? []).some((k) => k.gone !== true && k.route === route);
   const held = ({ id, result }: (typeof before)[number]): boolean => {
     const naming = broken.filter((f) => f.instruction === id);
-    return result === 'holds' || (result === 'broken' && naming.length > 0 && !naming.some((f) => f.route === route || f.alsoOn?.includes(route) === true));
+    return result === 'holds' || (result === 'broken' && !isOpen && naming.length > 0 && !naming.some((f) => f.route === route || f.alsoOn?.includes(route) === true));
   };
   return texts(before) === texts(ofPage(pack.instructions)) && before.every(held);
 }
@@ -95,8 +97,11 @@ export async function unchangedRoutes(report: Report, pack: ReviewPack, place: R
 const isOne = (n: number): boolean => n === 1;
 
 /** The offer on the terminal, for a pack that holds every page. */
-export const unchangedOffer = (routes: readonly string[], all: number): string =>
-  routes.length === all ? `all ${all} pages of this pack are as an earlier review read them: there is nothing new to read` : `${routes.length} of these pages ${isOne(routes.length) ? 'is' : 'are'} as an earlier review read ${isOne(routes.length) ? 'it' : 'them'}: ${routes.join(', ')}; --skip-unchanged leaves ${isOne(routes.length) ? 'it' : 'them'} out and keeps what was reported on ${isOne(routes.length) ? 'it' : 'them'}`;
+export const unchangedOffer = (routes: readonly string[], all: number, behindCut = 0): string => {
+  if (routes.length === all && behindCut > 0) return `all ${all} pages of this pack are as an earlier review read them, and ${behindCut} more ${isOne(behindCut) ? 'page was' : 'pages were'} left out by --max-pages; --skip-unchanged packs pages that were not read yet in their place`;
+  if (routes.length === all) return `all ${all} pages of this pack are as an earlier review read them: there is nothing new to read`;
+  return `${routes.length} of these pages ${isOne(routes.length) ? 'is' : 'are'} as an earlier review read ${isOne(routes.length) ? 'it' : 'them'}: ${routes.join(', ')}; --skip-unchanged leaves ${isOne(routes.length) ? 'it' : 'them'} out and keeps what was reported on ${isOne(routes.length) ? 'it' : 'them'}`;
+};
 
 /** What `--skip-unchanged` did. */
 export const unchangedNote = (routes: readonly string[]): string =>

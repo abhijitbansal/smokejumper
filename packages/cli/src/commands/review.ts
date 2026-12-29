@@ -195,7 +195,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // a finding that an earlier review rated higher keeps that rating: its known entry leaves the list
   const { findings, raised } = keptSeverity(merged.answer.findings, judgeOnly ? [] : (packed?.known ?? []));
   const located = judgeOnly ? findings : await withPlaces(findings, placer(dir, report));
-  const review = withStoredAnswers(storedReview(raw, packed, { ...merged.answer, findings: located }, merged.summary, own, packed === undefined ? [] : readRoutes(packed, work, answerFiles, merged.answer)), jobs, answerFiles, judgeOnly ? raw.review : undefined);
+  const review = withStoredAnswers(storedReview(raw, packed, { ...merged.answer, findings: located }, merged.summary, own, packed === undefined ? [] : readRoutes(packed, work, parts.map(({ file, rest }) => ({ file, answer: rest as ReviewAnswer })), merged.answer)), jobs, answerFiles, judgeOnly ? raw.review : undefined);
   const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), ...countedSummary(raw, report, review), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
@@ -543,11 +543,12 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
 }
 
 /** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
-function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string): ReturnType<typeof buildReviewPack> {
+function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined, started: string, unchanged?: ReadonlySet<string>): ReturnType<typeof buildReviewPack> {
   const { judge, tagged } = plan;
   return buildReviewPack(plan.scoped, dir, {
     startedAs: started,
     maxPages: flags.maxPages,
+    ...(unchanged === undefined ? {} : { unchanged }),
     variants: flags.variants,
     ...(widths ? { widths } : {}),
     specs: judge.specs,
@@ -592,15 +593,17 @@ function askedWidths(flags: PackFlags, report: Report): number[] | undefined | {
   return 'problem' in screens ? screens : screens.map((s) => s.width);
 }
 
-/** The pack with `--skip-unchanged` carried out, or as it is with the offer printed; undefined when no page would be left. */
-async function withoutSame(pack: ReviewPack, report: Report, place: RunPlace, level: ReviewLevel, options: ReviewOptions, io: Io): Promise<ReviewPack | undefined> {
-  const unchanged = pack.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, pack, place, level);
-  if (unchanged.size === 0) return pack;
+/** The pack that `packed` makes (without the cut of `--max-pages` when `isWhole`) with `--skip-unchanged` carried out, or as it is with the offer printed; undefined when no page would be left. */
+async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: boolean) => ReviewPack, report: Report, place: RunPlace, level: ReviewLevel, options: ReviewOptions, io: Io): Promise<ReviewPack | undefined> {
   const isLeftOut = options.skipUnchanged === true;
-  if (isLeftOut && unchanged.size === pack.routes.length) return undefined;
+  // the cut of `--max-pages` comes after: a page behind it takes the place of one that is left out
+  const all = isLeftOut ? packed(new Set(), true) : packed();
+  const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
+  if (unchanged.size === 0) return packed();
+  if (isLeftOut && unchanged.size === all.routes.length) return undefined;
   const routes = [...unchanged.keys()];
-  if (options.quiet !== true) io.err(`${plainLine(isLeftOut ? unchangedNote(routes) : unchangedOffer(routes, pack.routes.length))}\n`);
-  return isLeftOut ? withoutUnchanged(pack, unchanged) : pack;
+  if (options.quiet !== true) io.err(`${plainLine(isLeftOut ? unchangedNote(routes) : unchangedOffer(routes, all.routes.length, all.leftOutRoutes.length))}\n`);
+  return isLeftOut ? withoutUnchanged(packed(new Set(routes)), unchanged) : all;
 }
 
 /** `review` without `--ingest` and `--not-run`: the pack of a read report. */
@@ -615,23 +618,28 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const planned = await planPack(io, options, report, dir, flags);
   if (typeof planned === 'number') return planned;
   const plan = planned.value;
-  const pack = packOf(plan, dir, flags, widths, await startedAs(io));
+  const started = await startedAs(io);
+  const pack = packOf(plan, dir, flags, widths, started);
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], pack.routes.map((r) => r.route));
-  const kept = await withoutSame({ ...pack, ...(asked.length === 0 ? {} : { instructions: asked }) }, report, place, flags.level, options, io);
+  const packed = (unchanged?: ReadonlySet<string>, isWhole = false): ReviewPack => {
+    const own = unchanged === undefined ? pack : packOf(plan, dir, isWhole ? { ...flags, maxPages: Number.POSITIVE_INFINITY } : flags, widths, started, unchanged);
+    const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], own.routes.map((r) => r.route));
+    return { ...own, ...(asked.length === 0 ? {} : { instructions: asked }) };
+  };
+  const kept = await withoutSame(packed, report, place, flags.level, options, io);
   if (kept === undefined) {
     const judge = pack.invariants.length > 0 ? '; --judge-only packs the invariants alone' : '';
-    return usageError(io, `nothing to review: all ${pack.routes.length} pages are as an earlier review read them; leave --skip-unchanged out to have them read again${judge}`);
+    return usageError(io, `nothing to review: all ${packed(new Set(), true).routes.length} pages are as an earlier review read them; leave --skip-unchanged out to have them read again${judge}`);
   }
   // the routes first: when the pack is full, it is what is known of a page shown only by a journey that is left out
   const skipped = kept.unchangedRoutes ?? [];
-  const { byRoute, leftOut } = await knownFromEarlier(report, [...kept.routes, ...skipped, ...endedPages(kept.routes), ...endedPages(skipped)], place, flags.level);
+  const { byRoute, leftOut } = await knownFromEarlier(report, [...kept.routes, ...skipped, ...endedPages(kept.routes), ...endedPages(skipped, kept.routes)], place, flags.level);
   if (leftOut > 0) {
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
-  const known: ReviewPack = { ...kept, routes: withKnown(kept.routes, byRoute, report), ...(skipped.length === 0 ? {} : { unchangedRoutes: withKnown(skipped, byRoute, report) }) };
+  const known: ReviewPack = { ...kept, routes: withKnown(kept.routes, byRoute, report), ...(skipped.length === 0 ? {} : { unchangedRoutes: withKnown(skipped, byRoute, report, kept.routes) }) };
   return writePack(known, note, plan, { report, place, level: flags.level, fresh: options.fresh, model: options.model }, io, options.quiet === true);
 }
 

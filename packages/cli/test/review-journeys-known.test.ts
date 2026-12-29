@@ -214,6 +214,51 @@ describe('a page that --skip-unchanged leaves out', () => {
     for (const page of rep.pages) if (page.snapshot !== undefined) await writeFile(join(dir, page.snapshot), `- heading "${page.route}"\n`);
   };
 
+  /** The third run, with `/other` changed and `/cart` left out, after the reviews of `before`. */
+  const leftOut = async (before: Array<{ rep: Report; title?: string; level?: string }>, next: Report) => {
+    const p = await project(next, THIRD);
+    for (const { rep, title, level = 'thorough' } of before) {
+      const dir = await folder(p.runsDir, rep);
+      await texts(dir, rep);
+      expect(await review(p.cwd, [dir, '--level', level])).toMatchObject({ code: 0 });
+      const packed = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as Record<'visualJobs' | 'pageJobs', Array<{ answer: string }> | undefined>;
+      const jobs = [...(packed.pageJobs ?? []), ...(packed.visualJobs ?? [])].map((job) => join(dir, job.answer));
+      for (const file of jobs) await writeFile(file, JSON.stringify({ reviewer: {}, findings: [] }));
+      await writeFile(join(dir, 'review', 'answer.json'), JSON.stringify({ reviewer: {}, findings: title === undefined ? [] : [finding(rep.pages[0]?.route as string, title)] }));
+      expect(await review(p.cwd, [dir, ...[...jobs, join(dir, 'review', 'answer.json')].flatMap((file) => ['--ingest', file])])).toMatchObject({ code: 0 });
+    }
+    await texts(p.dir, next);
+    await writeFile(join(p.dir, 'snapshots', 'other@1440.yml'), '- heading "New"\n');
+    expect(await review(p.cwd, [p.dir, '--skip-unchanged'])).toMatchObject({ code: 0 });
+    expect((await packJson(p.dir)).routes.map((r) => r.route)).toEqual(['/other']);
+    return p;
+  };
+  const visit = (id: string, url: string): Report => ({ ...crawl(), run: { ...crawl().run, id }, pages: [pg(new URL(url).pathname, 1440, { url })] });
+
+  it('loses nothing known of a page on which its journey and one of the pack both ended', async () => {
+    const next = specRun(THIRD, ['/cart', '/other']);
+    const { cwd, dir } = await leftOut([
+      { rep: visit(FIRST, DONE), title: 'A thorough finding' },
+      { rep: { ...next, run: { ...next.run, id: '20261203-080000-aaaa' } } },
+      { rep: visit(SECOND, DONE), title: 'An economy finding', level: 'economy' },
+    ], next);
+    expect(await ingest(cwd, dir)).toMatchObject({ code: 0 });
+    expect((await knownOf(dir))?.map((k) => k.title)).toEqual(['An economy finding', 'A thorough finding']);
+  });
+
+  it('is not said to be mended by an answer that means another page of the same route', async () => {
+    const [one, two] = ['http://localhost:3100/item?id=1', 'http://localhost:3100/item?id=2'];
+    const base = specRun(THIRD, ['/cart', '/other']);
+    const next = { ...base, pages: base.pages.map((page) => (page.kind === 'flows' ? { ...page, endedOn: page.route === '/cart' ? one : two } : page)) } as Report;
+    const { cwd, dir } = await leftOut([
+      { rep: visit(FIRST, one as string), title: TITLE },
+      { rep: visit('20261202-080000-aaaa', two as string), title: TITLE },
+      { rep: { ...next, run: { ...next.run, id: SECOND } } },
+    ], next);
+    expect(await ingest(cwd, dir, { gone: [{ route: '/item', title: TITLE }] })).toMatchObject({ code: 0 });
+    expect((await knownOf(dir))?.map((k) => [k.url, k.gone])).toEqual([[two, true]]);
+  });
+
   it('keeps in the report what is known of the page its journey ended on', async () => {
     const [before, now] = [specRun(SECOND, ['/cart'], ['/other']), specRun(THIRD, ['/cart'], ['/other'])];
     const p = await afterCrawl(now);
