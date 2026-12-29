@@ -140,22 +140,49 @@ const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsW
 /** The parts of an address between the signs that divide it: a segment, a name or a value of a query, an entry of a list. */
 const ADDRESS_PART = /[^/?&=#;,:!|$'"*+(){}[\]<>\s]+/g;
 
-/** A name of a query whose value is a person's: a name, a phone, an address, a number an office gave. */
-const PERSONAL_NAME = /^(?:(?:first|last|full|user|sur|family|given|nick)[-_]?)?name$|e-?mail|phone|mobile|^tel$|address|street|birth|^(?:dob|ssn|iban|vat|passport)$/i;
+/** A word in the name of a query whose value is a person's: a phone, an address, a birthday, a number an office gave. */
+const PERSONAL_WORD = /^(?:e?mail(?:address)?|(?:tele|mobile)?phone(?:number)?|mobile(?:number)?|tel|addr|(?:street)?address|street|birth(?:day|date|place)?|dob|ssn|iban|vat|passport|customer|(?:first|last|full|user|sur|family|given|nick|f|l)name)$/;
+/** Whose name it is, before the word `name`, `first` or `last`: a file and a product have a name too. */
+const PERSON_WORD = /^(?:first|last|full|user|sur|family|given|nick|middle|maiden|contact|guest|client|patient|member|owner|recipient|sender|buyer|billing|shipping|your|my|real|passenger|traveller|traveler|student|employee|applicant|holder|cardholder)$/;
+/** What a switch or a filter is set to, which says nothing of a person. */
+const SWITCH = /^(?:true|false|yes|no|on|off|0|1)$/i;
 /** Base64 with its own `+` and `/`, which divide an address: its pieces are too short to be known as one token. */
-const BASE64 = /^(?=.*[+/])(?=.*(?:[A-Za-z]\d|\d[A-Za-z]|[a-z][A-Z]))[A-Za-z0-9+/]{16,}={0,2}$/;
+const BASE64 = /^(?=.*[+/])[A-Za-z0-9+/]{16,}={0,2}$/;
 /** Seven digits or more with what is written between them: a phone or another number of one person. A date is none. */
 const LONG_NUMBER = /^\+?(?:[\s().-]*\d){7,}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^(?:\d{4}-\d{2}-\d{2}|\d{2}[.-]\d{2}[.-]\d{4}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$/;
+
+/** `customerName`, `user[name]` and `billing.first` as words. */
+const wordsOf = (name: string): string[] => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter((word) => word !== '');
+
+function isPersonalName(name: string): boolean {
+  const words = wordsOf(name);
+  if (words.some((word) => PERSONAL_WORD.test(word))) return true;
+  const last = words.at(-1);
+  if (last === 'name' && words.length === 1) return true;
+  return (last === 'name' || last === 'first' || last === 'last') && words.slice(0, -1).some((word) => PERSON_WORD.test(word));
+}
+
+/** Base64 ends with its own sign, or mixes capitals, small letters and digits and is mostly no words; a path and a search are not. */
+function isBase64(value: string): boolean {
+  if (!BASE64.test(value)) return false;
+  if (value.endsWith('=')) return true;
+  if (value.startsWith('/') || !/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/\d/.test(value)) return false;
+  const strange = value.split(/[+/]/).filter((piece) => !readsAsWords(piece)).join('');
+  return strange.length > value.length / 2;
+}
 
 function isPersonal(name: string, value: string): boolean {
   const said = decodeSegment(value);
   if (said === '') return false;
-  return PERSONAL_NAME.test(decodeSegment(name)) || BASE64.test(value) || BASE64.test(said) || (LONG_NUMBER.test(said) && !DATE.test(said));
+  if (isPersonalName(decodeSegment(name)) && !SWITCH.test(said)) return true;
+  // a form writes a space as a plus
+  const typed = decodeSegment(value.replace(/\+/g, ' ')).trim();
+  return isBase64(value) || isBase64(said) || (LONG_NUMBER.test(typed) && !DATE.test(typed));
 }
 
 /** The values of a query, or of one behind a hash, looked at whole, before the address is taken apart. */
-const maskValues = (rest: string): string => rest.replace(/([?&])([^=&?#]+)=([^&#]*)/g, (all, sign: string, name: string, value: string) => (isPersonal(name, value) ? `${sign}${name}=REDACTED` : all));
+const maskValues = (rest: string): string => rest.replace(/([?&#;])([^=&?#;]+)=([^&#;]*)/g, (all, sign: string, name: string, value: string) => (isPersonal(name, value) ? `${sign}${name}=REDACTED` : all));
 
 /**
  * The address of a page a run was led to, made safe to record: secrets redacted, and every part of its path, query and hash

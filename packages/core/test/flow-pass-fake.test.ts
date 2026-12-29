@@ -206,12 +206,16 @@ describe('where the flows ended', () => {
     ['a name', '/done?name=John%20Smith&first_name=Kim', '/done?name=REDACTED&first_name=REDACTED'],
     ['a phone number', '/done?to=%2B4915112345678&phone=5551234', '/done?to=REDACTED&phone=REDACTED'],
     ['a number of a person', '/#/done?id=123-45-6789', '/#/done?id=REDACTED'],
+    ['a phone number of a form', '/done?to=555+123+4567&call=%28555%29+123-4567&fax=%2B49+1511+2345678', '/done?to=REDACTED&call=REDACTED&fax=REDACTED'],
+    ['a name and a phone behind a semicolon', '/#/done;name=John%20Smith;phone=12', '/#/done;name=REDACTED;phone=REDACTED'],
+    ['the name of a customer', '/done?customer_name=Ann&customerName=Ann&user[name]=Ann&billing.first=Ann&fname=Ann', '/done?customer_name=REDACTED&customerName=REDACTED&user[name]=REDACTED&billing.first=REDACTED&fname=REDACTED'],
+    ['a base64 value with no sign at its end', '/done?t=aB3dE5fG+h1Jk2Lm/Qr9sTu', '/done?t=REDACTED'],
     ['the name of a query', '/done?3f2504e0-4f89-11d3-9a0c-0305e82c3301=', '/done?REDACTED='],
   ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);
   });
 
-  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`, '/list?q=wireless+headphones+2024&from=2026-12-01&page=12&sort=price-low&file=name'])('keeps a long address of ordinary words as it is: %s', async (ends) => {
+  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`, '/list?q=wireless+headphones+2024&from=2026-12-01&page=12&sort=price-low&file=name', '/login?next=/shop/item42/details', '/list?q=iphone15+case+black+leather', '/list?q=iPhone15+case+black+leather', '/list?headphones=wireless&microphone=on&streetwear=1&isMobile=false&first=10&file_name=report', '/list?date=20261201&until=01.12.2026'])('keeps a long address of ordinary words as it is: %s', async (ends) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${ends}`);
   });
 
