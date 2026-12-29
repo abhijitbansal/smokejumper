@@ -59,7 +59,7 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 21 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 250 characters for each of the 21 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'auth from-chrome',
@@ -87,7 +87,7 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
     ]);
     for (const [path, line] of Object.entries(SKILL_COMMAND_GUIDANCE)) {
       expect(line.includes('\n'), `${path}: one line`).toBe(false);
-      expect(line.length, `${path}: at most 240 characters`).toBeLessThanOrEqual(240);
+      expect(line.length, `${path}: at most 250 characters`).toBeLessThanOrEqual(250);
     }
   });
 

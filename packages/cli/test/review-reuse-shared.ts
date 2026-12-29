@@ -14,7 +14,7 @@ export const STORE = '.review-answers';
 export const pages = (routes: string[] = ['/pricing', '/about'], over: Partial<PageResult> = {}): PageResult[] =>
   routes.flatMap((route) => [pg(route, 375, over), pg(route, 1440, over)]);
 
-/** A crawl, which lists nothing of an earlier review, made with no sign-in. */
+/** A crawl, made with no sign-in. */
 export function crawl(id: string, over: Partial<Report> = {}, run: Partial<Report['run']> = {}): Report {
   const base = report(pages());
   return { ...base, ...over, run: { ...base.run, id, mode: 'crawl', signedIn: false, ...run } };

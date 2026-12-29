@@ -321,6 +321,7 @@ export const ReportSchema = z.object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
       ingestedAt: z.string(),
       kind: z.enum(REVIEW_KINDS).optional(),
+      level: z.literal('economy').optional(),
       findings: z.array(storedReviewFindingSchema),
       coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),

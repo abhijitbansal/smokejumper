@@ -179,7 +179,7 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
+        'answerPath', 'configPath', 'estimate', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'level', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
         'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',

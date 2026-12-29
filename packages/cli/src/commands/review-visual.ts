@@ -10,18 +10,10 @@ import { fileOfRun, siteValue, wholePicture, type WholePicture } from './review-
 import { visualPassText } from './review-visual-text';
 import { CUT_NOTE } from './review-cut';
 import { jobInstructionLines } from './review-instructions';
+import { visualAnswerFile, visualJobFile } from './review-job-files';
 
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
 const ROUTES_PER_JOB = 2;
-
-/** The files of job `n` of the visual pass in the run's `review/` folder (D443). */
-export const visualJobFile = (n: number): string => `visual-${n}.md`;
-export const visualAnswerFile = (n: number): string => `visual-answer-${n}.json`;
-
-/** A name the visual pass of this tool gives a file of `review/`, now or in 0.5.0 (`visual.md`, `visual-answer.json`). */
-// a job number as a pack writes one, 1 to 999: a new pack removes these files, so no other name of a user's may match
-export const isVisualFile = (name: string): boolean => /^(visual(-[1-9]\d{0,2})?\.md|visual-answer(-[1-9]\d{0,2})?\.json)$/.test(name);
-export const isVisualAnswerName = (name: string): boolean => /^visual-answer(-\d+)?\.json$/.test(name);
 
 interface VisualWidth {
   width: number;
@@ -133,19 +125,43 @@ export async function pagePictures(report: Report, pack: ReviewPack, cut: Readon
   return pages;
 }
 
+/** The most pictures one page has at one width: the whole page, its first screen and its slices. */
+export const MOST_PICTURES_AT_A_WIDTH = MOST_SLICES + 2;
+
+const picturesOfPage = (page: VisualPage): number => page.widths.reduce((sum, at) => sum + 1 + at.parts.length + (at.whole === undefined ? 0 : 1), 0);
+
+/** The pages of each job when none may hold more than `most` pictures: a page that has more is given out one width at a time. */
+function withinLimit(pages: readonly VisualPage[], most: number): VisualPage[][] {
+  const jobs: VisualPage[][] = [];
+  for (const page of pages) {
+    if (picturesOfPage(page) > most) {
+      jobs.push(...page.widths.map((at) => [{ ...page, widths: [at] }]));
+      continue;
+    }
+    const last = jobs.at(-1);
+    const hasRoom = last !== undefined && last.length < ROUTES_PER_JOB && [...last, page].reduce((sum, one) => sum + picturesOfPage(one), 0) <= most;
+    if (hasRoom) last.push(page);
+    else jobs.push([page]);
+  }
+  return jobs;
+}
+
 /**
  * The jobs of the visual pass: the pages at the narrowest and the widest width of the pack, in the order of the pack,
- * `ROUTES_PER_JOB` to a job. Empty when the pack has no picture.
+ * `ROUTES_PER_JOB` to a job, or fewer where they would hold more than `most` pictures (`--max-pictures`). Empty when the pack has no picture.
  */
-export function visualJobs(pictures: readonly VisualPage[], widths: readonly number[]): VisualJob[] {
+export function visualJobs(pictures: readonly VisualPage[], widths: readonly number[], most = Number.POSITIVE_INFINITY): VisualJob[] {
   const ends = new Set([widths[0], widths.at(-1)]);
   const pages = pictures.flatMap((page) => {
     const at = page.widths.filter((w) => ends.has(w.width));
     return at.length > 0 ? [{ ...page, widths: at }] : [];
   });
-  const of = Math.ceil(pages.length / ROUTES_PER_JOB);
-  return Array.from({ length: of }, (_, i) => ({ job: i + 1, of, pages: pages.slice(i * ROUTES_PER_JOB, (i + 1) * ROUTES_PER_JOB) }));
+  const jobs = withinLimit(pages, most);
+  return jobs.map((own, i) => ({ job: i + 1, of: jobs.length, pages: own }));
 }
+
+/** How many pictures a job tells its reader to open. */
+export const picturesOf = ({ pages }: VisualJob): number => pages.reduce((sum, page) => sum + picturesOfPage(page), 0);
 
 /** A job as `pack.json` records it: its file, the answer file it asks for and its routes. */
 export const jobRecord = ({ job, pages }: VisualJob): { job: string; answer: string; routes: string[] } => ({

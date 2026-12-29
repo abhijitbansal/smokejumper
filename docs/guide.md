@@ -250,6 +250,9 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `small` puts findings that only look less tidy into one line for each kind, with every place kept. What makes a visitor lose something keeps its own line.
 - A picture job gives full paths, and the whole page first where one picture of it can be read.
 - A picture job that shows what one of an earlier run showed is not read again: its earlier answer is used, and the report says so. `--fresh` has it read anew.
+- `review` says what the review will cost, in tokens, before anything is read, and the skill asks you: thorough, economy or the code checks only. `--level economy` has a small model do the reading; it finds fewer faults, and the report says which level it was.
+- `--skip-unchanged` leaves out the pages that look and read exactly as an earlier review read them, and keeps what was reported on them. `--max-pictures <n>` is for a host that takes only so many pictures at once.
+- `skills install` also writes `.claude/agents/smokejumper-reader.md`, a small helper for the economy level that can only read and write files.
 - A usability idea is dropped as a repeat only when it asks for what a finding asks for.
 - `plan --pack` shows each page at the widest and the narrowest width of your config, the widths a run uses.
 - `analyze` flags only what costs time or data, never a page that is lighter than the others, and leaves the set-up of a connection out of a call's time.

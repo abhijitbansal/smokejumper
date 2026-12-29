@@ -1,4 +1,4 @@
-import { lutimes, mkdir, readdir, readFile, rename, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
+import { lutimes, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
@@ -150,6 +150,8 @@ describe('an entry that is not what an ingest wrote is ignored with a warning', 
   it('and the next reading takes its place', async () => {
     const p = await answered();
     await (await onlyEntry(p.runsDir)).put('nothing');
+    // with the run of the broken entry gone nothing is known, so the job is the same one
+    await rm(p.dir, { recursive: true });
     const dir = await addRun(p.runsDir, crawl(SECOND));
     await pack(p.cwd, dir);
     expect(await attach(p.cwd, dir, answer('model-b'))).toMatchObject({ code: 0 });

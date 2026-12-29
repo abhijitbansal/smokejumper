@@ -1,12 +1,14 @@
 import { addressKey, eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
+import type { ReviewLevel } from './review-cost';
 import { readReport } from './run-files';
 import { namesOneFault } from './review-join';
+import { runSignedIn } from './review-pack';
 import { scanRuns } from './run-ref';
 import { siteValue } from './review-paths';
 
-// What the review of an earlier run already reported on the pages of a pack (spec runs): listed as known, so that the same
+// What the review of an earlier run already reported on the pages of a pack: listed as known, so that the same
 // pages reviewed again do not fill the report with the same findings.
 
 /** How many earlier run folders are read, the newest first. */
@@ -31,7 +33,7 @@ export interface KnownFindings {
  */
 export const samePage = (a: string, b: string): boolean => !a.includes(REDACTED) && !b.includes(REDACTED) && addressKey(a) === addressKey(b);
 
-const isSignedIn = ({ run }: Report): boolean => run.signedIn === true || run.httpAccess === true || run.crawlAuth !== undefined;
+const isSignedIn = (report: Report): boolean => report.run.signedIn === true || runSignedIn(report);
 
 /**
  * What the review of the run `ref` leaves standing on one page it was given: its own findings, and what it carried from an
@@ -82,34 +84,56 @@ async function earlierRuns(place: RunPlace) {
 }
 
 /**
- * For each route of a pack of a spec run, what the newest earlier review of its page reported there, when that was anything.
- * Only reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in
- * page said is not sent on with a pack that holds none. A report that cannot be read is passed over. A pack holds
- * `MAX_KNOWN_ENTRIES`; `leftOut` counts those past it.
+ * The reviews of earlier runs that may speak of the pages of `report`, newest first, each read when it is asked for. Only
+ * reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in page said
+ * is not sent on with a pack that holds none. A report that cannot be read is passed over.
  */
-export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace): Promise<{ byRoute: Map<string, KnownFindings>; leftOut: number }> {
-  const byRoute = new Map<string, KnownFindings>();
-  let leftOut = 0;
-  if (report.run.mode !== 'run') return { byRoute, leftOut };
-  let room = MAX_KNOWN_ENTRIES;
-  let pending = [...routes];
-  for (const run of await earlierRuns(place)) {
-    if (pending.length === 0) break;
-    const stored = await readReport(run.dir);
+export async function* earlierReviews(report: Report, place: RunPlace): AsyncGenerator<{ ref: string; dir: string; report: Report; review: NonNullable<Report['review']> }> {
+  for (const { ref, dir } of await earlierRuns(place)) {
+    const stored = await readReport(dir);
     if ('error' in stored || siteKey(stored.report.run.baseURL) !== siteKey(report.run.baseURL)) continue;
     const { review } = stored.report;
     if (review === undefined || review.kind === 'judge-only' || (isSignedIn(stored.report) && !isSignedIn(report))) continue;
+    yield { ref, dir, report: stored.report, review };
+  }
+}
+
+/**
+ * For each route of a pack, what the newest earlier review of its page reported there, when that was anything. A pack holds
+ * `MAX_KNOWN_ENTRIES`; `leftOut` counts those past it. For the thorough level an economy
+ * review does not end the search: what the newest thorough one left standing is known beside it, also when the small model
+ * called it gone or lost it since.
+ */
+export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace, level: ReviewLevel = 'thorough'): Promise<{ byRoute: Map<string, KnownFindings>; leftOut: number }> {
+  const byRoute = new Map<string, KnownFindings>();
+  let leftOut = 0;
+  let room = MAX_KNOWN_ENTRIES;
+  let pending = [...routes];
+  // what the newest economy review said of a page, while the thorough one before it is looked for
+  const small = new Map<string, Known[]>();
+  const hold = (route: string, findings: readonly Known[]): void => {
+    const kept = findings.slice(0, room);
+    const more = findings.length - kept.length;
+    room -= kept.length;
+    leftOut += more;
+    if (kept.length > 0) byRoute.set(route, { findings: kept, ...(more > 0 ? { more } : {}) });
+  };
+  for await (const { ref, report: earlier, review } of earlierReviews(report, place)) {
+    if (pending.length === 0) break;
     pending = pending.filter(({ route, url }) => {
-      const findings = saidOf(stored.report, review, url, run.ref);
+      const findings = saidOf(earlier, review, url, ref);
       if (findings === undefined) return true;
-      const kept = findings.slice(0, room);
-      const more = findings.length - kept.length;
-      room -= kept.length;
-      leftOut += more;
-      if (kept.length > 0) byRoute.set(route, { findings: kept, ...(more > 0 ? { more } : {}) });
+      if (review.level === 'economy' && level !== 'economy') {
+        if (!small.has(route)) small.set(route, findings);
+        return true;
+      }
+      const newer = small.get(route) ?? [];
+      small.delete(route);
+      hold(route, [...newer, ...findings.filter((f) => !newer.some((n) => problemKey({ ...n, route }) === problemKey({ ...f, route })))]);
       return false;
     });
   }
+  for (const [route, findings] of small) hold(route, findings);
   return { byRoute, leftOut };
 }
 
@@ -157,8 +181,10 @@ export function knownOfPack(routes: unknown): { known: StoredReviewKnown[]; tooL
       return entry.success ? [entry.data] : [];
     });
   });
-  const fitting = read.filter(fits);
-  return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: read.length - fitting.length };
+  // a page that `--skip-unchanged` left out can also be the end of a journey of one that stayed
+  const once = [...new Map(read.map((k) => [`${problemKey(k)} ${addressKey(k.url)}`, k] as const).reverse()).values()].reverse();
+  const fitting = once.filter(fits);
+  return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: once.length - fitting.length };
 }
 
 const titleKey = (route: string, title: string): string => JSON.stringify([route, title.trim().toLowerCase().replace(/\s+/g, ' ')]);

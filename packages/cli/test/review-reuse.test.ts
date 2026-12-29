@@ -112,12 +112,11 @@ describe('a picture job that shows something else is read anew', () => {
 });
 
 describe('which stored answer counts', () => {
-  /** The same job, answered by model-a in the first run and by model-b in the second. */
+  /** The same job, answered by model-a and then by model-b, and a later run that shows it again. */
   async function twoModels() {
     const p = await answered();
-    const second = await addRun(p.runsDir, crawl(SECOND));
-    await pack(p.cwd, second, ['--fresh']);
-    expect(await attach(p.cwd, second, answer('model-b', { findings: [finding({ title: 'The price is cut off' })] }))).toMatchObject({ code: 0 });
+    await pack(p.cwd, p.dir, ['--fresh']);
+    expect(await attach(p.cwd, p.dir, answer('model-b', { findings: [finding({ title: 'The price is cut off' })] }))).toMatchObject({ code: 0 });
     return { ...p, third: await addRun(p.runsDir, crawl(THIRD)) };
   }
   const titleIn = async (dir: string) => (JSON.parse(await read(dir, 'visual-answer-1.json')) as { findings: Array<{ title: string }> }).findings[0]?.title;
@@ -208,11 +207,10 @@ describe('what the report says of a stored answer', () => {
   });
 });
 
-it('a run of specs whose earlier review found something shows that list, so its job is read anew', async () => {
-  const spec = (id: string) => crawl(id, {}, { mode: 'run' });
-  const p = await answered(spec(FIRST));
-  const dir = await addRun(p.runsDir, spec(SECOND));
-  await pack(p.cwd, dir);
+it.each(['crawl', 'run'] as const)('a %s whose earlier review found something shows that list to a new reader', async (mode) => {
+  const p = await answered(crawl(FIRST, {}, { mode }));
+  const dir = await addRun(p.runsDir, crawl(SECOND, {}, { mode }));
+  await pack(p.cwd, dir, ['--fresh']);
   expect(await read(dir, 'visual-1.md')).toContain('Already reported by the review of an earlier run');
   expect(await hasAnswer(dir)).toBe(false);
 });
@@ -244,4 +242,59 @@ it('two routes with other files get the file names of the new run', async () => 
   const [got] = (JSON.parse(await read(dir, 'visual-answer-1.json')) as { findings: Array<{ evidence: string; detail: string }> }).findings;
   expect(got?.evidence).toBe('screenshots/pricing-1a2b@375.png and pricing-1a2b@1440.png, not my-pricing@375.png');
   expect(got?.detail).toBe('See pricing-1a2b@375 and pricing@375-part1.');
+});
+
+// what a small model saw is no answer for the level whose score is stated for the strongest one
+describe('the level an answer was read for', () => {
+  const ECONOMY = ['--level', 'economy'];
+
+  it('keeps the answer of an economy review out of a thorough one', async () => {
+    const p = await project(crawl(FIRST), FIRST);
+    await pack(p.cwd, p.dir, ECONOMY);
+    expect(await attach(p.cwd, p.dir, answer('small-1'))).toMatchObject({ code: 0 });
+    const dir = await addRun(p.runsDir, crawl(SECOND));
+    await pack(p.cwd, dir);
+    expect(await hasAnswer(dir)).toBe(false);
+  });
+
+  it('uses the answer of an economy review for the next economy one', async () => {
+    const p = await project(crawl(FIRST), FIRST);
+    await pack(p.cwd, p.dir, ECONOMY);
+    expect(await attach(p.cwd, p.dir, answer('small-1'))).toMatchObject({ code: 0 });
+    const dir = await addRun(p.runsDir, crawl(SECOND));
+    await pack(p.cwd, dir, ECONOMY);
+    expect(JSON.parse(await read(dir, 'visual-answer-1.json'))).toMatchObject({ reviewer: { model: 'small-1' } });
+  });
+
+  it('uses the answer of a thorough review for an economy one: it is the better one', async () => {
+    const p = await answered();
+    const dir = await addRun(p.runsDir, crawl(SECOND));
+    await pack(p.cwd, dir, ECONOMY);
+    expect(JSON.parse(await read(dir, 'visual-answer-1.json'))).toMatchObject({ reviewer: { model: 'model-a' } });
+  });
+});
+
+// the reader of the first run was told of nothing, so its answer is whole: what is known since then takes nothing from it
+describe('an answer to a job that listed nothing as known', () => {
+  it('is used for the same pictures when their findings are known by now', async () => {
+    const p = await answered();
+    const dir = await addRun(p.runsDir, crawl(SECOND));
+    await pack(p.cwd, dir);
+    const packed = JSON.parse(await read(dir, 'pack.json')) as { routes: Array<{ known?: { findings: Array<{ title: string }> } }> };
+    expect(packed.routes.flatMap((r) => r.known?.findings.map((f) => f.title) ?? [])).toEqual(['The notice covers the price']);
+    expect(await hasAnswer(dir)).toBe(true);
+  });
+
+  it('is not taken from a reader who was told what to leave out', async () => {
+    const p = await answered();
+    const second = await addRun(p.runsDir, crawl(SECOND));
+    await pack(p.cwd, second, ['--fresh']);
+    expect(await attach(p.cwd, second, answer('model-b', { answers: [], findings: [] }))).toMatchObject({ code: 0 });
+    // the first run is gone, so nothing is known, and what the second reader left out must not be lost
+    await rm(p.dir, { recursive: true });
+    await rm(second, { recursive: true });
+    const third = await addRun(p.runsDir, crawl(THIRD));
+    await pack(p.cwd, third);
+    expect(JSON.parse(await read(third, 'visual-answer-1.json'))).toMatchObject({ reviewer: { model: 'model-a' } });
+  });
 });

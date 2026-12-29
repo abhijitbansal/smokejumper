@@ -72,7 +72,9 @@ const mapPages = <T extends Placed>(routes: readonly T[], change: (page: Journey
 const pagesOf = (routes: readonly Placed[]): JourneyPage[] => routes.flatMap((r) => (r.journeys ?? []).flatMap((j) => (j.page === undefined ? [] : [j.page])));
 
 /** `routes` with each ended page that is one of theirs named by that route, and any other by one name, however its address is written. */
-export function inPackRoutes<T extends Placed>(routes: readonly T[]): T[] {
+export function inPackRoutes<T extends Placed>(given: readonly T[]): T[] {
+  // a pack that lost a route (`--skip-unchanged`) is asked again: what it said of that route holds no more
+  const routes = mapPages(given, ({ inPack: _before, ...page }) => page);
   const pages = pagesOf(routes);
   return mapPages(routes, (page) => {
     const own = routes.find((r) => samePage(r.url, page.url));

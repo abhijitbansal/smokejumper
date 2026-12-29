@@ -10,7 +10,7 @@ import { notReportedAgain, saysAgain } from './review-known';
 import type { Dropped } from './review-repeats';
 import { numberProblems, type NamedFacts } from './review-summary-numbers';
 import { pageProblems } from './review-summary-pages';
-import { isVisualAnswerName } from './review-visual';
+import { isHelperAnswerName } from './review-job-files';
 
 interface AnswerFile {
   file: string;
@@ -123,7 +123,7 @@ function factsOf(cards: readonly FindingGroup[], reviewed: readonly ReviewFindin
 function summaryFile(files: readonly AnswerFile[]): { file?: AnswerFile; errors: string[] } {
   const holding = files.filter((f) => (f.answer.summary?.length ?? 0) > 0);
   // a picture job sees its own pages only, and their words are not to be trusted with the findings of others (D540)
-  const jobs = holding.filter((f) => isVisualAnswerName(f.file));
+  const jobs = holding.filter((f) => isHelperAnswerName(f.file));
   if (jobs.length > 0) return { errors: jobs.map((f) => `${f.file}: summary: only the file of the whole review may hold one; put it into answer.json`) };
   if (holding.length > 1) return { errors: [`summary: stands in ${holding.length} files (${holding.map((f) => f.file).join(', ')}); leave it in one`] };
   return { ...(holding[0] === undefined ? {} : { file: holding[0] }), errors: [] };

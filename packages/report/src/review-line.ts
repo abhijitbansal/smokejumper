@@ -34,6 +34,7 @@ export function renderReviewLine(report: Report): string | null {
   const apart = [
     ...(known.length > gone ? [`${known.length - gone} reported by an earlier review, not checked again`] : []),
     ...(gone > 0 ? [`${gone} no longer there, says the reviewer`] : []),
+    ...(report.review?.level === 'economy' ? ['economy level, which finds fewer faults'] : []),
   ];
   const line = state === null ? state : [state, ...apart].join('; ');
   // the review's own verdicts: those of the run's judge have their table in the summary

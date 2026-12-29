@@ -42,6 +42,7 @@ async function run(file: string, args: string[], options: { cwd: string; env?: N
 
 const SKILLS_DIR = join(repoRoot, 'skills');
 const COMMANDS_DIR = join(repoRoot, 'commands');
+const AGENTS_DIR = join(repoRoot, 'agents');
 const LICENSE_FILE = join(repoRoot, 'LICENSE');
 const README_FILE = join(repoRoot, 'README.md');
 
@@ -51,7 +52,7 @@ const README_FILE = join(repoRoot, 'README.md');
  */
 async function buildInputs(): Promise<string[]> {
   const packages = await readdir(join(repoRoot, 'packages'));
-  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR, COMMANDS_DIR];
+  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR, COMMANDS_DIR, AGENTS_DIR];
   const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
   return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE, README_FILE];
 }
@@ -60,7 +61,8 @@ async function buildInputs(): Promise<string[]> {
 async function buildOutputs(): Promise<string[]> {
   const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
   const commands = (await under(COMMANDS_DIR)).map((f) => join(cliDir, 'commands', relative(COMMANDS_DIR, f)));
-  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills, ...commands];
+  const agents = (await under(AGENTS_DIR)).map((f) => join(cliDir, 'agents', relative(AGENTS_DIR, f)));
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills, ...commands, ...agents];
 }
 
 /**
@@ -163,6 +165,12 @@ describe('files the build copies into the package', () => {
     expect(Object.keys(await treeHashes(SKILLS_DIR)).filter((f) => f.split('/').slice(0, -1).includes('commands'))).toEqual([]);
   });
 
+  it('packages/cli/agents/ holds the reader agent, byte for byte', async () => {
+    const source = await treeHashes(AGENTS_DIR);
+    expect(Object.keys(source)).toEqual(['reader.md']);
+    expect(await treeHashes(join(cliDir, 'agents'))).toEqual(source);
+  });
+
   it('packages/cli/LICENSE is the root LICENSE, byte for byte', async () => {
     expect(await readFile(LICENSE_FILE, 'utf8')).toMatch(/^\s*Apache License\s+Version 2\.0, January 2004\n/);
     expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
@@ -209,9 +217,11 @@ describe('files the build copies into the package', () => {
 
     const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
     expect({ code: first.code, stderr: first.stderr }).toEqual({ code: 0, stderr: '' });
-    // positive control: one `installed` line per skill and agent folder, and one for the commands, so the comparisons below ran against real copies
-    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2 + 1);
+    // positive control: one `installed` line per skill and agent folder, one for the commands and one for the reader agent, so the comparisons below ran against real copies
+    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2 + 2);
     expect(first.stdout).toContain('installed .claude/commands (6 commands: /smokejumper-ai-review, ');
+    expect(first.stdout).toContain('installed .claude/agents (1 agent: smokejumper-reader)\n');
+    expect(await readFile(join(project, '.claude', 'agents', 'smokejumper-reader.md'), 'utf8')).toBe(await readFile(join(AGENTS_DIR, 'reader.md'), 'utf8'));
 
     for (const name of names) {
       const bundled = await treeHashes(join(SKILLS_DIR, name));
@@ -238,11 +248,12 @@ describe('files the build copies into the package', () => {
 
     const status = await run(process.execPath, [cli, 'skills', 'status', '--json'], { cwd: project, env });
     expect({ code: status.code, stderr: status.stderr }).toEqual({ code: 0, stderr: '' });
-    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }>; commands: Array<{ state: string }> };
+    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }>; commands: Array<{ state: string }>; agents: unknown[] };
     expect(doc.skills).toHaveLength(names.length * 2);
     expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
     expect(doc.commands).toHaveLength(Object.keys(bundledCommands).length);
     expect(doc.commands.map((c) => c.state)).toEqual(doc.commands.map(() => 'current'));
+    expect(doc.agents).toEqual([{ file: 'smokejumper-reader.md', scope: 'project', path: '.claude/agents/smokejumper-reader.md', state: 'current' }]);
   });
 
   it('the built CLI prints its next steps on stderr after `skills install`, and none with CI set, --quiet or --json (design 2)', async () => {
@@ -264,13 +275,14 @@ describe('files the build copies into the package', () => {
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
-    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/commands/qa.md', 'packages/cli/package.json'];
+    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/commands/qa.md', 'packages/cli/agents/reader.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
     expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual([
       'packages/cli/LICENSE',
       'packages/cli/README.md',
       'packages/cli/skills/smokejumper/SKILL.md',
       'packages/cli/commands/qa.md',
+      'packages/cli/agents/reader.md',
     ]);
   });
 });
@@ -307,7 +319,7 @@ describe('npm pack --dry-run --json', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('lists the bundles, the declaration file, the skill, the six commands, LICENSE and package.json, and nothing from src/ or test/', async () => {
+  it('lists the bundles, the declaration file, the skill, the six commands, the agent, LICENSE and package.json, and nothing from src/ or test/', async () => {
     expect({ code: pack.code, stderr: pack.stderr }).toEqual({ code: 0, stderr: '' });
     const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
     expect(others).toEqual([]);
@@ -318,6 +330,7 @@ describe('npm pack --dry-run --json', () => {
     expect(paths.filter((p) => !chunks.includes(p))).toEqual([
       'LICENSE',
       'README.md',
+      'agents/reader.md',
       'commands/ai-review.md',
       'commands/compare.md',
       'commands/crawl.md',
@@ -337,6 +350,7 @@ describe('npm pack --dry-run --json', () => {
       'skills/smokejumper/references/checklist.md',
       'skills/smokejumper/references/ci.md',
       'skills/smokejumper/references/commands.md',
+      'skills/smokejumper/references/levels.md',
       'skills/smokejumper/references/qa-change.md',
       'skills/smokejumper/references/refresh-specs.md',
       'skills/smokejumper/references/review.md',
@@ -493,11 +507,11 @@ describe('the package manifest (packages/cli/package.json)', () => {
     }
   });
 
-  it('publishes dist/, skills/ and commands/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
+  it('publishes dist/, skills/, commands/ and agents/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
     const m = await manifest();
     expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
       type: 'module',
-      files: ['dist', 'skills', 'commands', 'config.schema.json'],
+      files: ['dist', 'skills', 'commands', 'agents', 'config.schema.json'],
       bin: { smokejumper: './dist/cli.js' },
       // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
       publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },

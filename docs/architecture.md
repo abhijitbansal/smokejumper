@@ -279,6 +279,7 @@ your project/                                  made by                          
   .auth/<name>.json                            auth, or a setup script during a run     ignored by init
   .claude/skills/  .agents/skills/             skills install                           your choice
   .claude/commands/smokejumper-*.md            skills install                           your choice
+  .claude/agents/smokejumper-reader.md         skills install                           your choice
   .smokejumper/
     cache/<spec id>.json                       run and baseline: the actions of a flow  commit
     runs/                                                                               ignored by init

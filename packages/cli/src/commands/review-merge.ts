@@ -8,7 +8,7 @@ import { settleSummary } from './review-summary';
 import { joinSmall } from './review-small';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { namesRoute } from './review-paths';
-import { isVisualAnswerName } from './review-visual';
+import { isVisualAnswerName } from './review-job-files';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
 /** One answer file, redacted, with its `specUpdates` taken out. */
@@ -31,6 +31,8 @@ export interface MergeContext {
   codeFindings: Report['findings'];
   /** what the pack listed as known: the only findings an answer may call gone */
   known: readonly StoredReviewKnown[];
+  /** the routes whose pictures were given to several jobs (`--max-pictures`): each of them answers the questions */
+  splitRoutes?: ReadonlySet<string>;
 }
 
 /** What a judge-only pack adds to the errors of an answer: it has no page to review. */
@@ -126,7 +128,7 @@ const counts = (files: readonly string[]): string => [...new Set(files)].map((fi
  * What holds for the files together and for none of them alone: no more findings than a review holds, and each question of
  * the visual pass answered once. `found` is each file with its findings left after the drop. The error names the files.
  */
-function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>, total: number): string[] {
+function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>, total: number, split: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = [];
   if (total > MAX_REVIEW_FINDINGS) {
     const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
@@ -134,7 +136,7 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
   }
   const answered = new Map<string, string[]>();
   for (const { file, answers } of found) {
-    for (const a of answers ?? []) {
+    for (const a of (answers ?? []).filter(({ route }) => !split.has(route))) {
       const slot = `question ${a.question} of ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}`;
       answered.set(slot, [...(answered.get(slot) ?? []), file]);
     }
@@ -143,6 +145,17 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
     if (files.length > 1) problems.push(`answers: ${slot} is answered ${files.length} times (${counts(files)}); leave it in one file`);
   }
   return problems;
+}
+
+/** One answer to each question: a page that was split over two jobs (`--max-pictures`) has it where one of them found something. */
+function answeredOnce(answers: ReviewAnswer['answers']): ReviewAnswer['answers'] {
+  if (answers === undefined) return undefined;
+  const slots = new Map<string, NonNullable<ReviewAnswer['answers']>[number]>();
+  for (const a of answers) {
+    const slot = JSON.stringify([a.route, a.question, a.viewport]);
+    if (!slots.get(slot)?.found) slots.set(slot, a);
+  }
+  return [...slots.values()];
 }
 
 /** The lists of all files under one answer: the reviewer of the first file, and the first version any of them read. */
@@ -156,7 +169,7 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
     ideas: list((a) => a.ideas),
     judgments: list((a) => a.judgments),
     reviewed: reviewed === undefined ? undefined : [...new Map(reviewed.map((r) => [JSON.stringify(r), r])).values()],
-    answers: list((a) => a.answers),
+    answers: answeredOnce(list((a) => a.answers)),
     gone: list((a) => a.gone),
     appVersion,
   };
@@ -199,7 +212,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
     return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings, ...summary };
   }
 
-  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length);
+  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length, ctx.splitRoutes);
   if (over.length > 0) return { ok: false, errors: over };
 
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));

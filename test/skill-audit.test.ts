@@ -15,10 +15,10 @@ const lineWith = (text: string, words: string): string => text.split('\n').find(
 const upgrade = section(body, 'Check the CLI is there').split('After an upgrade of the package:')[1] ?? '';
 const installGuidance = section(reference('commands.md'), 'skills install').split('```')[0] ?? '';
 
-const SCOPE = ['`.claude/skills`', '`.agents/skills`', '`.claude/commands`', 'no system setting, service or shell profile', '`--dry-run`'];
+const SCOPE = ['`.claude/skills`', '`.agents/skills`', '`.claude/commands`', '`.claude/agents`', 'no system setting, service or shell profile', '`--dry-run`'];
 
 describe('SKILL.md, after an upgrade, says what `skills install` touches', () => {
-  it('writes into three folders of the project, changes no system setting, service or shell profile, and names --dry-run', () => {
+  it('writes into four folders of the project, changes no system setting, service or shell profile, and names --dry-run', () => {
     for (const words of [...SCOPE, 'this project']) expect(upgrade, words).toContain(words);
   });
 
@@ -32,7 +32,7 @@ describe('SKILL.md, after an upgrade, says what `skills install` touches', () =>
 });
 
 describe('the guidance of `skills install` in commands.md, one short line, says the same', () => {
-  it('writes into three folders of the project, and changes no system setting, service or shell profile', () => {
+  it('writes into four folders of the project, and changes no system setting, service or shell profile', () => {
     for (const words of [...SCOPE, "this project's"]) expect(installGuidance, words).toContain(words);
   });
 

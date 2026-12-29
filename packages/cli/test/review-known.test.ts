@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
 
-// The pack of a spec run lists what the review of an earlier run of the same pages reported, so that it is not reported again.
+// A pack lists what the review of an earlier run of the same pages reported, so that it is not reported again.
 
 const EARLIER = '20261201-080000-aaaa';
 
@@ -12,6 +12,8 @@ interface Said {
   route: string;
   title: string;
 }
+/** What a review calls gone. */
+type Gone = Said[];
 
 const runOf = (id: string, mode: 'crawl' | 'run', routes: string[], baseURL = 'http://localhost:3100'): Report => {
   const base = report(routes.map((route) => ({ ...pg(route, 1440), url: `${baseURL}${route}` })));
@@ -19,24 +21,24 @@ const runOf = (id: string, mode: 'crawl' | 'run', routes: string[], baseURL = 'h
 };
 
 /** A run folder in `runsDir` that has been reviewed: packed and ingested with the command itself. */
-async function reviewed(cwd: string, runsDir: string, rep: Report, said: Said[]): Promise<void> {
+async function reviewed(cwd: string, runsDir: string, rep: Report, said: Said[], gone: Gone = [], args: string[] = []): Promise<void> {
   const dir = join(runsDir, rep.run.id);
   await mkdir(join(dir, 'screenshots'), { recursive: true });
   await mkdir(join(dir, 'snapshots'), { recursive: true });
   await writeFile(join(dir, 'report.json'), JSON.stringify(rep));
   await writeFile(join(dir, 'report.html'), '<html></html>');
   for (const page of rep.pages) await writeFile(join(dir, page.screenshot as string), TINY_PNG);
-  expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
+  expect(await review(cwd, [dir, ...args])).toMatchObject({ code: 0 });
   const answer = join(dir, 'review', 'answer.json');
   const findings = said.map(({ route, title }) => ({ route, category: 'wording', severity: 'low', confidence: 'high', title, detail: 'd', evidence: 'e' }));
-  await writeFile(answer, JSON.stringify({ reviewer: {}, findings }));
+  await writeFile(answer, JSON.stringify({ reviewer: {}, findings, ...(gone.length > 0 ? { gone } : {}) }));
   expect(await review(cwd, [dir, '--ingest', answer])).toMatchObject({ code: 0 });
 }
 
 /** The pack of `now` after the earlier runs were reviewed. */
-async function packedAfter(now: Report, earlier: Array<[Report, Said[]]>) {
+async function packedAfter(now: Report, earlier: Array<[Report, Said[], Gone?]>) {
   const p = await project(now, now.run.id);
-  for (const [rep, said] of earlier) await reviewed(p.cwd, p.runsDir, rep, said);
+  for (const [rep, said, gone] of earlier) await reviewed(p.cwd, p.runsDir, rep, said, gone);
   expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
   const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
   const json = JSON.parse(await read('pack.json')) as { routes: Array<{ route: string; known?: unknown }> };
@@ -61,6 +63,13 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
       ['/about', undefined],
       ['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }],
     ]);
+  });
+
+  // the same pages are read again by a crawl too, and its report would name each of them a second time
+  it('and so does the pack of a crawl', async () => {
+    const { md, job, known } = await packedAfter(runOf(NOW, 'crawl', ['/pricing']), [[runOf(EARLIER, 'crawl', ['/pricing']), [typo]]]);
+    for (const text of [md, job]) expect(text).toContain(`Already reported by the review of an earlier run, \`${EARLIER}\``);
+    expect(known).toEqual([['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }]]);
   });
 
   it('says nothing of `gone` when nothing is known', async () => {
@@ -97,20 +106,26 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(known).toEqual([['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }]]);
   });
 
-  it('takes the newest earlier review of a page, also when it reported nothing there', async () => {
-    const newer = '20261203-080000-bbbb';
+  it('takes the newest earlier review of a page, also when it leaves nothing standing there', async () => {
     const { md } = await packedAfter(specRun(), [
       [runOf(EARLIER, 'crawl', ['/pricing']), [typo]],
-      [runOf(newer, 'crawl', ['/pricing']), []],
+      [runOf('20261203-080000-bbbb', 'crawl', ['/pricing']), [], [typo]],
     ]);
     expect(md).not.toContain('an earlier run');
+  });
+
+  it('keeps one that a later crawl neither found again nor called gone, under the run that found it', async () => {
+    const { known } = await packedAfter(specRun(), [
+      [runOf(EARLIER, 'crawl', ['/pricing']), [typo]],
+      [runOf('20261203-080000-bbbb', 'crawl', ['/pricing']), []],
+    ]);
+    expect(known).toEqual([['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }]]);
   });
 
   it.each<[string, Report, Report]>([
     ['of another site', specRun(), runOf(EARLIER, 'crawl', ['/pricing'], 'http://localhost:4000')],
     ['of a run that started later', specRun(), runOf('20261209-080000-cccc', 'crawl', ['/pricing'])],
     ['of another page', specRun(), runOf(EARLIER, 'crawl', ['/about'])],
-    ['for a crawl', runOf(NOW, 'crawl', ['/pricing']), runOf(EARLIER, 'crawl', ['/pricing'])],
   ])('lists nothing %s', async (_what, now, earlier) => {
     const route = earlier.pages[0]?.route as string;
     const { md, known } = await packedAfter(now, [[earlier, [{ route, title: 'Pricing is misspelled' }]]]);
@@ -187,5 +202,26 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
   it('quotes a title as data', async () => {
     const { md } = await packedAfter(specRun(), [[runOf(EARLIER, 'crawl', ['/pricing']), [{ route: '/pricing', title: 'A `tick` in it' }]]]);
     expect(md).toContain("  - wording: `A 'tick' in it`");
+  });
+});
+
+describe('what an economy review called gone', () => {
+  const said = [{ route: '/pricing', title: 'The price is misspelled' }];
+  const known = async (cwd: string, dir: string, level: string): Promise<string[]> => {
+    expect(await review(cwd, [dir, '--level', level])).toMatchObject({ code: 0 });
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ known?: { findings: Array<{ title: string }> } }> };
+    return pack.routes.flatMap((r) => (r.known?.findings ?? []).map((f) => f.title));
+  };
+
+  // a small model that did not see a fault is no proof that it was mended
+  it('stays known at the thorough level, and is gone at the economy level', async () => {
+    const now = runOf('20261205-080000-eeee', 'crawl', ['/pricing']);
+    const p = await project(now, now.run.id);
+    await reviewed(p.cwd, p.runsDir, runOf(EARLIER, 'crawl', ['/pricing']), said);
+    await reviewed(p.cwd, p.runsDir, runOf('20261202-080000-bbbb', 'crawl', ['/pricing']), [], said, ['--level', 'economy']);
+    // the next one no longer holds it, and still the thorough level does not lose it
+    await reviewed(p.cwd, p.runsDir, runOf('20261203-080000-cccc', 'crawl', ['/pricing']), [{ route: '/pricing', title: 'A date is in the past' }], [], ['--level', 'economy']);
+    expect(await known(p.cwd, p.dir, 'thorough')).toEqual(['A date is in the past', 'The price is misspelled']);
+    expect(await known(p.cwd, p.dir, 'economy')).toEqual(['A date is in the past']);
   });
 });
