@@ -10,10 +10,12 @@ import { samePage } from './review-known';
 import type { PackedJob } from './review-reuse';
 
 type Job = Pick<PackedJob, 'job' | 'answer' | 'routes'>;
+/** `elsewhere`: the sizes of its pages that were given to another reader */
+type PageJob = Job & { elsewhere?: ReadonlyArray<{ route: string; widths: readonly number[] }> | undefined };
 
 export interface PackedWork {
   pictures: readonly Job[];
-  pages: readonly Job[];
+  pages: readonly PageJob[];
 }
 
 const isAnswered = (files: readonly string[]): ((job: Job) => boolean) => {
@@ -64,16 +66,21 @@ export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonl
   const files = given.map(({ file }) => file);
   // the pictures of a job whose reader saw none were read by nobody
   const seen = given.filter((one) => !isTextOnly(one.answer)).map(({ file }) => file);
-  // without helpers the pages are read by the one who writes the answer of the whole review; a pack for helpers says so itself, whatever its list of jobs holds
-  const isByJobs = packed.level === 'economy' || packed.readers === true;
-  // `--max-pictures` gave the sizes of a page to several readers, so none of them can say that it saw all
-  const widthsOf = (route: string): readonly number[] => (packed.readers === true && work.pictures.filter((job) => job.routes.includes(route)).length > 1 ? [] : packed.offered.widths);
+  // without helpers the pages are read by the one who writes the answer of the whole review; a pack for helpers says so itself, also when its list of jobs is damaged
+  const isByJobs = packed.level === 'economy' || packed.readers === true || work.pages.length > 0;
+  // a reader looks at the pictures too: one that saw none did not read the page as asked
+  const readBy = packed.readers === true ? seen : files;
+  // a reader is asked for the sizes it was given: `--max-pictures` may have sent the others to another one
+  const widthsOf = (route: string): number[] => {
+    const others = new Set(work.pages.flatMap(({ elsewhere = [] }) => elsewhere.filter((page) => page.route === route).flatMap((page) => page.widths)));
+    return packed.offered.widths.filter((width) => !others.has(width));
+  };
   if (!isByJobs && files.every((file) => isHelperAnswerName(basename(file)))) return [];
   const covers = (jobs: readonly Job[], route: string, by: readonly string[]): boolean => {
     const own = jobs.filter((job) => job.routes.includes(route));
     return own.length > 0 && own.every(isAnswered(by));
   };
   return packed.offered.routes
-    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, widthsOf(offer.route)))) && saysRead(answer.reviewed, offer, widthsOf(offer.route), isByJobs))
+    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, readBy) && helperRead(work.pages, given, offer, widthsOf(offer.route)))) && saysRead(answer.reviewed, offer, widthsOf(offer.route), isByJobs))
     .map((offer) => offer.route);
 }

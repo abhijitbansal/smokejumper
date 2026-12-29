@@ -35,8 +35,8 @@ export interface Reader {
   /** the picture jobs of its pages that an earlier run answered */
   answered: number[];
   page?: PageJob;
-  /** the pictures its page part names and its picture job did not show */
-  unseen: string[];
+  /** the pictures its page part names and its picture job did not show: those of the pages, and those that only a rule needs */
+  unseen: { pages: string[]; rules: string[] };
   /** the sizes of its pages that another reader looks at, when `--max-pictures` split a page */
   elsewhere: Array<{ route: string; widths: number[] }>;
 }
@@ -47,17 +47,17 @@ const shows = (job: VisualJob, route: string): number[] => (job.pages.find((page
 const filesAt = ({ screen, parts }: VisualWidth): string[] => [screen, ...parts];
 
 /** The pictures that a page part names beside those of its picture job: other sizes and addresses, the ends of journeys, and what a rule is judged against. */
-function unseenOf({ pack }: PageJob, job: VisualJob | undefined, pictures: readonly VisualPage[]): string[] {
-  const named = [
-    ...pack.routes.flatMap((route) => [
-      ...pictures.filter((page) => page.route === route.route).flatMap((page) => page.widths.filter((at) => route.screenshots[String(at.width)] !== undefined).flatMap(filesAt)),
-      ...(route.variants ?? []).flatMap((variant) => Object.values(variant.screenshots)),
-      ...(route.journeys ?? []).map((journey) => journey.screenshot),
-    ]),
-    ...pack.invariants.flatMap(({ screenshot, narrow }) => [screenshot, ...(narrow === undefined ? [] : [narrow.screenshot, ...(narrow.slices?.screenshots ?? [])])]),
-  ].map((file) => basename(file));
+function unseenOf({ pack }: PageJob, job: VisualJob | undefined, pictures: readonly VisualPage[]): Reader['unseen'] {
+  const ofPages = pack.routes.flatMap((route) => [
+    ...pictures.filter((page) => page.route === route.route).flatMap((page) => page.widths.filter((at) => route.screenshots[String(at.width)] !== undefined).flatMap(filesAt)),
+    ...(route.variants ?? []).flatMap((variant) => Object.values(variant.screenshots)),
+    ...(route.journeys ?? []).map((journey) => journey.screenshot),
+  ]);
+  const ofRules = pack.invariants.flatMap(({ screenshot, narrow }) => [screenshot, ...(narrow === undefined ? [] : [narrow.screenshot, ...(narrow.slices?.screenshots ?? [])])]);
   const seen = new Set((job?.pages ?? []).flatMap((page) => page.widths.flatMap((at) => [...filesAt(at), ...(at.whole === undefined ? [] : [at.whole])])).map((file) => basename(file)));
-  return [...new Set(named)].filter((name) => !seen.has(name));
+  const notSeen = (files: readonly string[]): string[] => [...new Set(files.map((file) => basename(file)))].filter((name) => !seen.has(name));
+  const pages = notSeen(ofPages);
+  return { pages, rules: notSeen(ofRules).filter((name) => !pages.includes(name)) };
 }
 
 /**
@@ -78,7 +78,7 @@ export function readersOf(pack: ReviewPack, jobs: readonly VisualJob[], stored: 
     const answered = jobs.filter((one) => stored.has(one.job) && own.some(({ route }) => shows(one, route).length > 0)).map((one) => one.job);
     const elsewhere = [...others].flatMap(([route, widths]) => (widths.length === 0 ? [] : [{ route, widths }]));
     const left = own.map((route) => ({ ...route, screenshots: Object.fromEntries(Object.entries(route.screenshots).filter(([width]) => !others.get(route.route)?.includes(Number(width)))) }));
-    work.push({ reader: { n, answered, unseen: [], elsewhere, ...(job === undefined ? {} : { pictures: job }) }, routes: left });
+    work.push({ reader: { n, answered, unseen: { pages: [], rules: [] }, elsewhere, ...(job === undefined ? {} : { pictures: job }) }, routes: left });
   };
   const shownBy = (job: VisualJob): Routes => pack.routes.filter(({ route }) => shows(job, route).length > 0);
   for (const job of open) give(job.job, shownBy(job), job);
@@ -102,12 +102,17 @@ export function readerLead({ pictures, answered, unseen, elsewhere, page }: Read
   if (pictures === undefined) return `An earlier run answered the picture job of these pages. Open the pictures below all the same, and read the page text file of each route beside them. First ${known}`;
   return [
     'You did the picture job of these pages before this one. The pictures it showed are in this conversation: do not open those again.',
-    ...(unseen.length === 0 ? [] : [`It did not show these: open them now, and report how they look too: ${unseen.map(siteValue).join(', ')}.`]),
+    ...(unseen.pages.length === 0 ? [] : [`It did not show these: open them now, and report how they look too: ${unseen.pages.map(siteValue).join(', ')}.`]),
+    ...(unseen.rules.length === 0 ? [] : [`It did not show these either: open them now, only to judge the rules below: ${unseen.rules.map(siteValue).join(', ')}.`]),
     `Now read the page text file of each route and go through the checklist with the pictures in mind. Report what you see only now, also how a page looks: \`visual\` and \`layout\` count as much as the rest. What ${answerOf(pictures.job)} holds is reported: do not repeat it.`,
     ...(answered.length === 0 ? [] : [`An earlier run answered another picture job of these pages: ${known}`]),
     ...elsewhere.map(({ route, widths }) => `Another reader looks at ${siteValue(route)} at ${widths.join(' and ')} px and reports how it looks there.`),
   ].join(' ');
 }
+
+/** The page jobs of `pack.json`, with the sizes of a page that another reader looks at: the attach asks each reader for its own. */
+export const readerPageRecords = (readers: readonly Reader[]): NonNullable<ReviewPack['pageJobs']> =>
+  readers.flatMap(({ page, elsewhere }) => (page === undefined ? [] : [{ ...pageJobRecord(page), ...(elsewhere.length === 0 ? {} : { elsewhere }) }]));
 
 /** What the example of an answer says of who answers: a name there would be copied, and the agent that joins checks it. */
 export const READER_IS = '{ "model": "the model you are", "harness": "the program you run in" }';

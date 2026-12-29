@@ -101,7 +101,7 @@ export interface ReviewPack {
    */
   visualJobs?: Array<{ job: string; answer: string; routes: string[] } & ReuseRecord>;
   /** the page jobs, as `visualJobs`: of the economy level, or of the readers of D665. Additive in `pack.json`, absent when the agent that asked for the pack reads the pages. */
-  pageJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  pageJobs?: Array<{ job: string; answer: string; routes: string[]; /** the sizes that another reader looks at, of a page that `--max-pictures` split */ elsewhere?: Array<{ route: string; widths: number[] }> }>;
   /** the pages were given to readers at the thorough level (D665), so the agent that asked for the pack read none. Additive in `pack.json`. */
   readers?: true;
   /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */

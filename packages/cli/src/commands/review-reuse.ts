@@ -216,7 +216,12 @@ const jobSchema = z.object({
 });
 export type PackedJob = z.infer<typeof jobSchema>;
 
-const pageJobSchema = z.object({ job: z.string().regex(/^review\/pages-[1-9]\d{0,2}\.md$/), answer: z.string().regex(/^review\/pages-answer-[1-9]\d{0,2}\.json$/), routes: z.array(z.string()) });
+const pageJobSchema = z.object({
+  job: z.string().regex(/^review\/pages-[1-9]\d{0,2}\.md$/),
+  answer: z.string().regex(/^review\/pages-answer-[1-9]\d{0,2}\.json$/),
+  routes: z.array(z.string()),
+  elsewhere: z.array(z.object({ route: z.string(), widths: z.array(z.number()) })).optional(),
+});
 
 /** The picture jobs and the page jobs of `review/pack.json`; an entry that is not in the shape a pack writes is left out. */
 export async function packedJobs(runDir: string): Promise<{ pictures: PackedJob[]; pages: Array<z.infer<typeof pageJobSchema>> }> {
