@@ -200,6 +200,8 @@ describe('where the flows ended', () => {
     ['an address inside a query value', '/done?next=/thanks?order=3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?next=/thanks?order=REDACTED'],
     ['a list', '/done?ids=3f2504e0-4f89-11d3-9a0c-0305e82c3301,3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?ids=REDACTED,REDACTED'],
     ['a path segment with a parameter', '/done/3f2504e0-4f89-11d3-9a0c-0305e82c3301;v=1', '/done/REDACTED;v=1'],
+    ['words joined by a plus', '/done?q=order+3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?q=order+REDACTED'],
+    ['an email that was encoded twice', '/done?email=bob%2540example.com', '/done?email=REDACTED'],
     ['the name of a query', '/done?3f2504e0-4f89-11d3-9a0c-0305e82c3301=', '/done?REDACTED='],
   ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);

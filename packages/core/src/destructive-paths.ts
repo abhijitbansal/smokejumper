@@ -138,7 +138,7 @@ export function maskPathKeepingWords(pathname: string): string {
 const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsWords(decodeSegment(segment));
 
 /** The parts of an address between the signs that divide it: a segment, a name or a value of a query, an entry of a list. */
-const ADDRESS_PART = /[^/?&=#;,:!|$'"*(){}[\]<>\s]+/g;
+const ADDRESS_PART = /[^/?&=#;,:!|$'"*+(){}[\]<>\s]+/g;
 
 /**
  * The address of a page a run was led to, made safe to record: secrets redacted, and every part of its path, query and hash
@@ -147,7 +147,7 @@ const ADDRESS_PART = /[^/?&=#;,:!|$'"*(){}[\]<>\s]+/g;
  */
 export function maskPageAddress(address: string): string {
   const { origin, pathname, search, hash } = new URL(address);
-  return `${origin}${redactText(`${pathname}${search}${hash}`).replace(ADDRESS_PART, (part) => (isToken(part) ? 'REDACTED' : part))}`;
+  return `${origin}${redactText(`${pathname}${search}${hash}`).replace(ADDRESS_PART, (part) => (isToken(part) || isToken(decodeSegment(part)) ? 'REDACTED' : part))}`;
 }
 
 const IMAGE_FILE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
