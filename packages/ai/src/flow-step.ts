@@ -163,7 +163,8 @@ async function askModel(ctx: FlowRunCtx, trace: StepTrace, st: StepState, o: Out
   const strayed = ctx.guard.foreignOrigin(ctx.page);
   if (strayed !== null) return o.leftApp(strayed, o.resolvedBy());
   // what the step means may be on that site: the model would only find another thing of the app (D645)
-  const elsewhere = await neededElsewhere(ctx, text);
+  // but a step whose actions were found on the app, now or in an earlier run, is one of the app
+  const elsewhere = st.healedFrom === undefined && st.lastError === '' ? await neededElsewhere(ctx, text) : undefined;
   if (elsewhere !== undefined) {
     trace.offOrigin = true;
     return o.done('failed', undefined, elsewhere);
