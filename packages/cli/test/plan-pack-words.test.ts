@@ -26,7 +26,7 @@ describe('the rules of a plan pack', () => {
   it('say how a Click name is matched, with the controls in the order a run asks them', async () => {
     const { lines } = await packOf([planned('/a')]);
     expect(lines).toContain(
-      '- How a run finds the name of a `Click`: one visible control of that accessible name, asked as button, link, menu item, tab, switch, checkbox and radio; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken, except that several plain links (a real address that is not the page itself, no script handler) to one and the same address count as one, unless the name deletes or signs out: write a name that only one has, or say which is meant by ending the step with `(nth 2)` (the second in page order, 1 is the first). A switch, checkbox or radio button is not asked by a part of its name when a text of the page says the name exactly: the text is clicked.',
+      '- How a run finds the name of a `Click`: one visible control of that accessible name, asked as button, link, menu item, tab, switch, checkbox and radio; a name that is exactly yours first, then a name that holds it, in any case. Only when no control has it, the text of the page. When two or more controls answer, the step is not taken, except that several plain links (a real address that is not the page itself, no script handler) to one and the same address count as one, unless the name deletes or signs out: write a name that only one has, or say which is meant by ending the step with `(nth 2)` (the second in page order, 1 is the first; a `Fill`, `Select`, `Check` or `Uncheck` takes it too). The page text cannot show a script handler: when it holds two or more links of the name, end the step with `(nth 1)`. A switch, checkbox or radio button is not asked by a part of its name when a text of the page says the name exactly: the text is clicked.',
     );
     expect(lines).toContain('- How a run checks `shows "<text>"`: any visible text of the page that holds it, in any case, one or many.');
   });
@@ -45,7 +45,7 @@ describe('the rules of a plan pack', () => {
   it('say what a weak flow and a rule that cannot be judged are (D592)', async () => {
     const { lines } = await packOf([planned('/a')]);
     expect(lines).toContain('- A flow of one step with no `expect` shows only that the step can be taken: go on to the step that shows the result, or say the result in `expect`.');
-    expect(lines).toContain('- An invariant is judged on pictures that end 12,000 px down a page, sooner on a page that scrolls inside a box: on a long page, do not write one about what is further down, or about every item.');
+    expect(lines).toContain('- An invariant is judged on pictures that end 12,000 px down a page, sooner on a page that scrolls inside a box: on a long page, do not write one about what is further down, or about every item. Nor one about what only a click shows: the other slides of a carousel, a closed menu or panel.');
   });
 
   it('say when a Select must name its list', async () => {

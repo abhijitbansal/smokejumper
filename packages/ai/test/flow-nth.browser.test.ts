@@ -26,6 +26,9 @@ const PAGES: Record<string, string> = {
   '/inline-differs': twins(GO, 'onclick="event.preventDefault()"'),
   '/inline-one': twins(GO, ''),
   '/docs': '<h1>Docs</h1>',
+  '/fields': ['one', 'two']
+    .map((which) => `<label>Date <input oninput="fetch('/pressed/${which}?' + this.value)"></label><label>Color <select onchange="fetch('/pressed/${which}?' + this.value)"><option>Blue</option><option>Red</option></select></label><label><input type="checkbox" onchange="fetch('/pressed/${which}?' + this.checked)">Agree</label>`)
+    .join(''),
 };
 
 describe('a step that names one of several', () => {
@@ -77,6 +80,16 @@ describe('a step that names one of several', () => {
     server.requests.length = 0;
     const again = await run(url, step, first.dir);
     expect(again.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'cache' }]);
+    expect(pressed()).toEqual([expected]);
+  });
+
+  it.each([
+    ['fills', 'Fill "Date" with "2027-01-02" (nth 2)', '/pressed/two?2027-01-02'],
+    ['chooses in', 'Select "Red" from "Color" (nth 2)', '/pressed/two?Red'],
+    ['ticks', 'Check "Agree" (nth 2)', '/pressed/two?true'],
+  ])('%s the second of two fields of one name', async (_what, step, expected) => {
+    const { result } = await run('/fields', step);
+    expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
     expect(pressed()).toEqual([expected]);
   });
 

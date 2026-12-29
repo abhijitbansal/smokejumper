@@ -80,6 +80,23 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(stored.review?.coverage?.offered.map((o) => o.route)).toEqual(['/pricing']);
   });
 
+  it('finds the page again under the address that the earlier run was sent on to', async () => {
+    const earlier = runOf(EARLIER, 'crawl', ['/plans']);
+    const sentOn = { ...earlier, pages: earlier.pages.map((page) => ({ ...page, redirect: { to: '/pricing', expected: false } })) };
+    const { known } = await packedAfter(specRun(['/pricing', '/about']), [[sentOn, [{ route: '/plans', title: 'Pricing is misspelled' }]]]);
+    expect(known).toEqual([
+      ['/about', undefined],
+      ['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }],
+    ]);
+  });
+
+  it('takes the review of the page itself before one that was only sent on to it', async () => {
+    const earlier = runOf(EARLIER, 'crawl', ['/plans', '/pricing']);
+    const sentOn = { ...earlier, pages: earlier.pages.map((page) => (page.route === '/plans' ? { ...page, redirect: { to: '/pricing', expected: false } } : page)) };
+    const { known } = await packedAfter(specRun(['/pricing']), [[sentOn, [{ route: '/plans', title: 'Said of the other' }, typo]]]);
+    expect(known).toEqual([['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }]]);
+  });
+
   it('takes the newest earlier review of a page, also when it reported nothing there', async () => {
     const newer = '20261203-080000-bbbb';
     const { md } = await packedAfter(specRun(), [
