@@ -1,11 +1,11 @@
 /** What an ingest says of the findings it was given, and what `review --ingest --check` prints of them (D532). */
-import { MAX_SUMMARY_BULLETS, measuredPasses, MIN_SUMMARY_BULLETS, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
+import { MAX_SUMMARY_BULLETS, measuredPasses, REVIEW_LEVELS, type Report, type ReviewFinding } from '@smokejumper/core';
 import { levelOf, SUMMARY_TITLE, summaryLines, unsaidLine, type FindingGroup } from '@smokejumper/report';
 import { plainLine } from '../text';
 import { pagesSaid } from './review-join';
 import type { LeftOut } from './review-decide';
 import type { mergeAnswers } from './review-merge';
-import { liveMembers, problemCards } from './review-summary';
+import { earlierRepeated, leastBullets, liveMembers, problemCards } from './review-summary';
 import { mayBeOne } from './review-pairs';
 import { listed, SEVERITY_RANK, type Placed } from './review-repeats';
 import { narrowTitle } from './review-same';
@@ -105,11 +105,11 @@ function codeLines(cards: readonly FindingGroup[]): string[] {
   return ['problems of the code checks:', ...lines.slice(0, MAX_CODE_LINES), ...(more > 0 ? [`and ${more} more, in report.json`] : []), ''];
 }
 
-/** What the summary is, or that it is the step that is left; nothing for a run with no problem to name. */
-function summaryNote({ summary }: Merged, problems: number): string[] {
+/** What the summary is, or that it is the step that is left; nothing for a run with nothing to name. */
+function summaryNote({ summary, decided }: Merged, problems: number): string[] {
   if (summary !== undefined) return [`summary: ${counted(summary.length, 'bullet')}`];
-  if (problems === 0) return [];
-  const least = Math.min(MIN_SUMMARY_BULLETS, problems);
+  const least = leastBullets(problems, earlierRepeated(decided));
+  if (least === undefined) return [];
   return [`no summary yet: when the findings are settled, add "summary" to answer.json, ${least} to ${MAX_SUMMARY_BULLETS} bullets that name findings of these lists`];
 }
 

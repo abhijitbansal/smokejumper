@@ -227,8 +227,11 @@ export const MAX_SUMMARY_FINDINGS = 50;
 /** A bullet of the summary as the answer writes it. What it names and counts is checked by the ingest, which knows the run. */
 export const reviewSummarySchema = z.object({ text: z.string().trim().min(1).max(MAX_SUMMARY_TEXT), findings: z.array(reviewNameSchema).min(1).max(MAX_SUMMARY_FINDINGS) }).strict();
 
-/** A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`. */
-export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)) });
+/**
+ * A bullet as `report.json` stores it: `findings` are ids of the report's findings, `review` places in `review.findings`,
+ * `known` places in `review.known` (a fault of an earlier review; absent when the bullet names none).
+ */
+export const storedReviewSummarySchema = z.object({ text: z.string(), findings: z.array(z.string()), review: z.array(z.number().int().min(0)), known: z.array(z.number().int().min(0)).optional() });
 
 export const reviewAnswerSchema = z
   .object({

@@ -202,7 +202,7 @@ const problemKey = (of: Said, route = of.route): string => `${of.category} ${tit
 const problemKeys = (of: Said): string[] => [of.route, ...(of.alsoOn ?? [])].map((route) => problemKey(of, route));
 
 /** The finding says the entry again, on a page it names: the same title on another page is no more than a likeness. */
-const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
+export const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
 
 /**
  * For each finding that says no entry again: the first entry of another page with its title, when that says enough to be
