@@ -148,7 +148,8 @@ async function animationsEnded(st: PagePassState, until: number, read: <T>(work:
             const at = Number(animation.currentTime ?? 0);
             const end = Number(animation.effect?.getComputedTiming().endTime);
             const rate = animation.playbackRate;
-            return (rate > 0 ? (end - at) / rate : at / -rate) <= ms;
+            // at a rate of 0 it stands still and ends never
+            return rate !== 0 && (rate > 0 ? (end - at) / rate : at / -rate) <= ms;
           }).length,
         ],
         left,
@@ -211,6 +212,18 @@ export async function drawSkipped(st: PagePassState): Promise<Drawn | undefined>
     if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
     else if (!st.stalled) st.warnings.push(`what the page draws only in view may be blank in its full-page picture: ${firstLineOf(e)}`);
     return undefined;
+  }
+}
+
+/** Whether `drawSkipped` found a block to draw, so that the page may be laid out in another way than before. */
+export async function hasDrawn(st: PagePassState, drawn: Drawn | undefined): Promise<boolean> {
+  if (drawn === undefined || st.stalled) return false;
+  try {
+    return (await bounded(drawn.evaluate((changed) => changed.length), st.readMs)) > 0;
+  } catch (e) {
+    // a page that moved on is told by the caller, as for `undraw`
+    if (e instanceof ReadTimeout) await stall(st, 'what the page draws only in view');
+    return false;
   }
 }
 

@@ -151,6 +151,13 @@ describe('the places of the texts of a page', () => {
     expect(texts.find((t) => t.text === 'Still')?.box).toBeDefined(); // control
   });
 
+  // the browser draws such a block when it is within some thousand px of the screen. Drawn for the pictures at its real height, such a block moves what stands below it: the page reads it elsewhere than they show it
+  it('has no box in a wrong place below a block that the page draws only in view', async () => {
+    const block = '<section style="content-visibility:auto;contain-intrinsic-size:0 200px"><div style="height:900px"></div></section>';
+    const places = await placesOf(`<div style="height:6000px"></div>${block}${pink('display:block')}`);
+    expect(places.texts.find((t) => t.text === 'Target')).toEqual({ text: 'Target' });
+  });
+
   it('masks the texts as it masks the page text', async () => {
     const { texts } = await placesOf('<p>mail https://ann:hunter2@shop.test/a</p><p>for kim</p>', { scrub: (text) => text.replaceAll('kim', 'REDACTED') });
     const said = JSON.stringify(texts);

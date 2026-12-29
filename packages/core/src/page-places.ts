@@ -210,6 +210,12 @@ export function steadyTexts(first: PlacesRead, last: PlacesRead): PlacedText[] {
   return [...steady, ...gone];
 }
 
+/** The first read, without the boxes that a read between it and the last one does not have at the same place. */
+export function steadyRead(first: PlacesRead | undefined, between: PlacesRead | undefined): PlacesRead | undefined {
+  if (first === undefined || between === undefined) return first;
+  return { ...first, capped: first.capped || between.capped, unread: first.unread || between.unread, texts: steadyTexts(first, between) };
+}
+
 /** Writes the places of a pass beside its page text. `screenshot` is the picture of the first screen, `pictures` those taken later. */
 export async function savePlaces(
   st: PagePassState,

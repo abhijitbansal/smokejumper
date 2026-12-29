@@ -590,12 +590,13 @@ describe('the full-page picture and its slices', () => {
     // The page turns red 1.5 s after it last scrolled. A pass that waits for one of these animations takes its pictures
     // only when its 3 s are up, which is more than 2 s after the last scroll.
     const RED_SOON = `<script>let t; addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => document.querySelectorAll('div').forEach((d) => (d.style.background = '#f00')), 1500); })</script>`;
-    it.each([
+    it.each<[string, string, string?]>([
       ['never ends', '.spin{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}'],
       ['cannot end in the time there is', '.spin{animation:turn 60s linear}@keyframes turn{to{transform:rotate(1turn)}}'],
+      ['stands still at a rate of 0', '.spin{animation:turn 1s linear}@keyframes turn{to{transform:rotate(1turn)}}', '<script>document.getAnimations().forEach((a) => { a.currentTime = 500; a.playbackRate = 0; })</script>'],
       ['is paused', '.spin{animation:turn 1s linear paused}@keyframes turn{to{transform:rotate(1turn)}}'],
-    ])('waits for no animation that %s', async (_name, style) => {
-      const { result, runDir } = await pass(page(`${block(3000)}<div class="spin" style="width:10px;height:10px"></div>${RED_SOON}`, style));
+    ])('waits for no animation that %s', async (_name, style, script = '') => {
+      const { result, runDir } = await pass(page(`${block(3000)}<div class="spin" style="width:10px;height:10px"></div>${script}${RED_SOON}`, style));
       expect(topLeft(join(runDir, 'screenshots/test@1440-part1.png'))).toEqual(WHITE);
       expect(result.warnings).toEqual([]);
     });
