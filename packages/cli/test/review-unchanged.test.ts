@@ -258,7 +258,12 @@ describe('review without the flag', () => {
     const { cwd, dir } = await twoRuns({ args: ['--max-pages', '2'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
     const { stderr } = await review(cwd, [dir, '--max-pages', '2']);
     expect(stderr).not.toContain('nothing new to read');
-    expect(stderr).toContain('all 2 pages of this pack are as an earlier review read them, and 1 more page, left out by --max-pages, was not read yet; --skip-unchanged packs it in their place\n');
+    expect(stderr).toContain('all 2 pages of this pack are as an earlier review read them, and 1 more page, left out by --max-pages, was not read yet; --skip-unchanged packs such pages in their place\n');
+  });
+
+  it('speaks of one page as one', async () => {
+    const { cwd, dir } = await twoRuns({ args: ['--max-pages', '1'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
+    expect((await review(cwd, [dir, '--max-pages', '1'])).stderr).toContain('the one page of this pack is as an earlier review read it, and 2 more pages, left out by --max-pages, were not read yet; --skip-unchanged packs such pages in their place\n');
   });
 
   it('promises no page to read when those behind --max-pages were read too', async () => {
