@@ -1,7 +1,6 @@
 import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
 import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
-import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { NPX_PREFIX } from '../next-steps/launcher';
 import { plainLine } from '../text';
@@ -10,6 +9,7 @@ import { DARK_NOTE, renderCodeFinding, type CodeFindingLine } from './review-fin
 import { sharedLines, splitCodeFindings, type SharedCodeFinding } from './review-shared-findings';
 import type { VisualPage } from './review-visual';
 import { knownLines, type KnownFindings } from './review-known';
+import { inPackRoutes, journeyLines, journeyPictures, listsKnown, type Journey } from './review-journeys';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
@@ -35,7 +35,7 @@ export interface ReviewRoute {
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
   unusableName?: true;
   /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended; absent with none */
-  journeys?: Array<{ viewport: number; screenshot: string }>;
+  journeys?: Journey[];
   /** set when the run checked the page in dark alone */
   dark?: true;
 }
@@ -324,33 +324,6 @@ function packWidths(opts: PackOptions, all: number[]): number[] {
   return [...new Set([all[0], all[all.length - 1]].filter((w): w is number => w !== undefined))];
 }
 
-/**
- * Whether the picture of a flow pass shows where its journeys ended. It does not when no journey ran (the page did not load,
- * or landed elsewhere), when one went to another origin (the picture may be of another site), or when a model judged the
- * spec: the judge loads the page again before the picture is taken. When that load or the judge failed, only a warning may
- * say so.
- */
-function showsJourneyEnd(report: Report, pass: Page): boolean {
-  const flows = report.flows.filter((f) => f.specId === pass.specId && f.viewport === pass.viewport);
-  if (!flows.some((f) => f.attempts > 0) || flows.some((f) => saysOffOrigin(f.error ?? ''))) return false;
-  // the words of the flow pass of core: the load for the judge failed (`skipped`), or the judge threw and nothing was saved
-  const marks = [`judge skipped for ${pass.specId}: `, `judge failed for ${pass.specId}: `];
-  if (report.warnings.some((w) => marks.some((mark) => w.includes(mark)))) return false;
-  const ofSpec = (entry: { specId: string }): boolean => entry.specId === pass.specId;
-  return !report.judgments.some(ofSpec) && !(report.judgeInputs ?? []).some((input) => ofSpec(input) && input.reason !== 'no model');
-}
-
-/** The pictures of the journeys of a route, narrowest first; a name the tool does not write is left out. */
-function journeyPictures(report: Report, route: string): NonNullable<ReviewRoute['journeys']> {
-  return measuredPasses(report.pages)
-    .filter((p) => p.kind === 'flows' && p.route === route && showsJourneyEnd(report, p))
-    .flatMap((p) => {
-      const shot = checkNamedPath(p.screenshot, 'screenshot');
-      return shot !== undefined && 'path' in shot ? [{ viewport: p.viewport, screenshot: shot.path }] : [];
-    })
-    .sort((a, b) => byNumber(a.viewport, b.viewport) || byText(a.screenshot, b.screenshot));
-}
-
 /** The entry of one route: one of its URLs (more with `--variants`), the code findings of the route and the pages of each URL. */
 function reviewableRoute(report: Report, route: string, shots: CheckedPage[], routePages: CheckedPage[], widths: number[], variants: number): ReviewRoute {
   // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them (more with
@@ -452,7 +425,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     run: { id: report.run.id, mode: report.run.mode, baseURL: report.run.baseURL },
     widths,
     runWidths: all,
-    routes: kept.map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
+    routes: inPackRoutes(kept).map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
     ...(shared.length === 0 ? {} : { sharedCodeFindings: shared }),
     notReviewable,
     leftOutRoutes: leftOut,
@@ -596,17 +569,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
     lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${textFile(variant.snapshot)}`);
   }
-  for (const journey of route.journeys ?? []) {
-    // ingest refuses a finding's `viewport` that is no width of the run, and a `reviewed` width that is none of the pack's
-    const w = journey.viewport;
-    const leaveOut = !pack.runWidths.includes(w)
-      ? `; ${w} px is not a width of this run, so leave \`viewport\` out of a finding seen on it, and ${w} out of \`reviewed\``
-      : pack.widths.includes(w)
-        ? ''
-        : `; ${w} px is not a width of this pack, so leave ${w} out of \`reviewed\``;
-    lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
-    lines.push('  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.');
-  }
+  for (const journey of route.journeys ?? []) lines.push(...journeyLines(journey, abs(journey.screenshot), { pack: pack.widths, run: pack.runWidths }));
   if (route.codeFindings.length > 0) lines.push('- Already reported by the code checks (do not repeat):', ...route.codeFindings.map(renderCodeFinding));
   else lines.push(`- Already reported by the code checks: ${pack.sharedCodeFindings?.some((line) => line.routes.includes(route.route)) ? 'only the lines above' : 'none'}.`);
   lines.push(...knownLines(route.known));
@@ -635,7 +598,7 @@ function attachLines(pack: ReviewPack): string[] {
     '## Attach the answer',
     '',
     ...(!pack.judgeOnly
-      ? attachSteps(jobs.length > 0, pack.routes.some((r) => r.known !== undefined))
+      ? attachSteps(jobs.length > 0, pack.routes.some(listsKnown))
       : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
     '',
     '```sh',
@@ -718,7 +681,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- `at` (optional) is the visible text of the one element the finding is about, copied from the page exactly, up to 200 characters. The report then draws a box round it. Leave it out when no single text names the element.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     ...(asksVersion ? [APP_VERSION_ASK] : []),
-    ...(pack.routes.some((r) => r.known !== undefined) ? [GONE_ASK] : []),
+    ...(pack.routes.some(listsKnown) ? [GONE_ASK] : []),
     '',
     '## Rules',
     '',
@@ -763,7 +726,7 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
       : 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
-  if (pack.routes.some((r) => r.known !== undefined)) out.push(KNOWN_ELSEWHERE, '');
+  if (pack.routes.some(listsKnown)) out.push(KNOWN_ELSEWHERE, '');
   for (const paragraph of leftOutParagraph(pack)) out.push(paragraph, '');
   if (pack.notReviewable.length > 0) {
     out.push('Not reviewable:', '');

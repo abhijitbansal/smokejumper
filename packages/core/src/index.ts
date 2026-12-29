@@ -110,7 +110,7 @@ export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } fr
 export { buildReport, exitCodeFor } from './report-builder';
 export { isCheckId, LOST_SIGN_IN, REFUSED, UNREAD_LINKS } from './pass-warnings';
 export { REFUSAL_PREFIX } from './refusal';
-export { addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+export { addressKey, addressPaths, hashQueryListed, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
 export { loadDocument } from './load-document';
 export { applyRunRules, cappedMarks, lookedOf, needsPage, type PageShowed } from './coverage';
 export { lookedAfter, runAfterChecks, type AfterRuns } from './run-after';

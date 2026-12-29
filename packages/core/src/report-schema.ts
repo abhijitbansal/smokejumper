@@ -147,6 +147,7 @@ const pageResult = z.object({
   redirect: z.object({ to: reportName, expected: z.boolean() }).optional(),
   colorScheme: z.literal('dark').optional(),
   screenshot: reportName.optional(),
+  endedOn: z.string().optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),
   innerScroller: z.literal(true).optional(),

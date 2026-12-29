@@ -55,6 +55,17 @@ describe('flow pass', () => {
     }
   });
 
+  it('records the page a flow ended on, when the app moved there without a load', async () => {
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        await page.evaluate(() => history.pushState({}, '', '/shop/done?order=1'));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const { outcome } = await run(spec('  - id: buy\n    steps: [Click buy]\n'), flows);
+    expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => [p.url, p.endedOn])).toEqual([[`${server.url}/shop`, `${server.url}/shop/done?order=1`]]);
+  });
+
   it('runs each flow once at the widest viewport on a fresh page, in order, and keeps the results', async () => {
     const order: string[] = [];
     const phases: string[] = [];

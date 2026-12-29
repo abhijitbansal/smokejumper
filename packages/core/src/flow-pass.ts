@@ -10,6 +10,7 @@ import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landingFinding, type LandingProblem } from './landing';
 import { loadDocument } from './load-document';
 import { restoreStartState } from './flow-state';
+import { addressKey, pageUrl } from './hash-page';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
@@ -160,6 +161,9 @@ interface FlowPassState extends FlowPassEnv {
   /** The page ended on the redirect its spec expects: nothing is measured there (D571). Decided before any flow moves it. */
   sentOn: boolean;
   flows: FlowResult[];
+  /** Where the tab stood when the first flow started, and where the last one left it (`PageResult.endedOn`). */
+  startedOn?: string;
+  endedOn?: string;
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   judgeReason?: JudgeInput['reason'];
@@ -363,7 +367,11 @@ async function settleLanding(st: FlowPassState): Promise<void> {
 async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   const { input, spec } = st;
   st.phase.value = 'judge';
-  if (st.flows.length !== 0 && !(await reloadSpecPage(st, 'judge skipped'))) return;
+  if (st.flows.length !== 0) {
+    // the reload leaves the page the flows ended on, so it is read now
+    st.endedOn = st.page.url();
+    if (!(await reloadSpecPage(st, 'judge skipped'))) return;
+  }
   // why no model verdict was made, when none was (D236); null when the model judged
   let reason: JudgeInput['reason'] | null = null;
   try {
@@ -416,6 +424,7 @@ async function runFlows(st: FlowPassState): Promise<void> {
       noteThrown(st, plugin.id, 'collect', e);
     }
   }
+  st.startedOn = st.page.url();
   await runEachFlow(st);
   if (input.judge && spec.frontmatter.invariants.length > 0) {
     await runJudge(st, input.judge);
@@ -579,6 +588,13 @@ async function settleAfterFlows(st: FlowPassState): Promise<void> {
   await pause(st.page, st.settleMs);
 }
 
+/** The page the flows ended on, as the result records it: none for the page they started on, or one of another origin. */
+function otherPageEnded({ flows, startedOn, endedOn }: FlowPassState): string | undefined {
+  if (flows.length === 0 || startedOn === undefined || endedOn === undefined) return undefined;
+  const [started, ended] = [new URL(pageUrl(startedOn)), new URL(pageUrl(endedOn))];
+  return ended.origin === started.origin && addressKey(ended.href) !== addressKey(started.href) ? ended.href : undefined;
+}
+
 /**
  * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
  * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
@@ -623,6 +639,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   if (stopped !== undefined) st.warnings.push(stopped);
 
   await settleAfterFlows(st);
+  st.endedOn ??= st.page.url();
   const screenshot = await takeScreenshot(st);
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
@@ -649,6 +666,8 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   };
   if (logSaved) result.requestLog = requestLogRel;
   if (screenshot) result.screenshot = screenshot;
+  const endedOn = otherPageEnded(st);
+  if (endedOn !== undefined) result.endedOn = endedOn;
   if (traceSaved) result.trace = traceRel;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
   const skipped = st.skippedPaths.list();
