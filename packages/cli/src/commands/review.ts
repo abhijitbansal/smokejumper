@@ -696,7 +696,7 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   if (leftOut > 0) {
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
-  const routes = withKnown(pack.routes, byRoute);
+  const routes = withKnown(pack.routes, byRoute, report);
   const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], routes.map((r) => r.route));
   return writePack({ ...pack, routes, ...(asked.length === 0 ? {} : { instructions: asked }) }, note, plan, { report, place, fresh: options.fresh, model: options.model }, io, options.quiet === true);
 }

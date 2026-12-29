@@ -45,7 +45,7 @@ export function placeOf(address: string): string {
 export function addressKey(address: string): string {
   try {
     const url = new URL(placeOf(address));
-    return `${withoutTrailingSlashes(url.pathname)}${url.search}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
+    return `${withoutTrailingSlashes(url.pathname)}${url.search}${isHashPage(url) ? url.hash : ''}`;
   } catch {
     return address;
   }

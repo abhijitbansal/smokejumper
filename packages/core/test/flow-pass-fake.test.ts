@@ -197,8 +197,16 @@ describe('where the flows ended', () => {
     ['a path behind a hash', '/#/thanks/3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/#/thanks/REDACTED'],
     ['a query value', '/done?order=a8Kd93LmQ2xZ77pR&step=2', '/done?order=REDACTED&step=2'],
     ['the query behind a hash', '/#/done?order=a8Kd93LmQ2xZ77pR', '/#/done?order=REDACTED'],
+    ['an address inside a query value', '/done?next=/thanks?order=3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?next=/thanks?order=REDACTED'],
+    ['a list', '/done?ids=3f2504e0-4f89-11d3-9a0c-0305e82c3301,3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?ids=REDACTED,REDACTED'],
+    ['a path segment with a parameter', '/done/3f2504e0-4f89-11d3-9a0c-0305e82c3301;v=1', '/done/REDACTED;v=1'],
+    ['the name of a query', '/done?3f2504e0-4f89-11d3-9a0c-0305e82c3301=', '/done?REDACTED='],
   ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);
+  });
+
+  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`])('keeps a long address of ordinary words as it is: %s', async (ends) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${ends}`);
   });
 
   it('is not recorded for a file the page made itself', async () => {

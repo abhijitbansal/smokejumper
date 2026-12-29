@@ -149,12 +149,18 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     ]);
   });
 
-  it('lists them once when a route of the pack is sent on to that page', async () => {
-    const next = specRun(THIRD, ['/cart'], ['/old']);
-    const { cwd, dir } = await afterCrawl({ ...next, pages: next.pages.map((p) => (p.route === '/old' ? { ...p, redirect: { to: '/done', expected: false } } : p)) });
-    expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
-    expect(underPicture(await packMd(dir))).toEqual([expect.stringContaining('the page of the route `/old` of this pack')]);
-    expect((await packMd(dir)).split(`\`${TITLE}\``)).toHaveLength(2);
+  it('lists only what the route that is sent on to that page does not list already', async () => {
+    const sentOn = (rep: Report): Report => ({ ...rep, pages: rep.pages.map((p) => (p.route === '/old' ? { ...p, redirect: { to: '/done', expected: false } } : p)) });
+    const p = await project(sentOn(specRun(THIRD, ['/cart'], ['/old'])), THIRD);
+    const seen = (id: string, route: string, titles: string[]) => folder(p.runsDir, { ...crawl(), run: { ...crawl().run, id }, pages: [pg(route, 1440)] }).then((dir) => attach(p.cwd, dir, { findings: titles.map((title) => finding(route, title)) }));
+    expect(await seen(FIRST, '/done', [TITLE, 'The date is wrong'])).toMatchObject({ code: 0 });
+    expect(await seen(SECOND, '/old', [TITLE])).toMatchObject({ code: 0 });
+    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    const { routes } = await packJson(p.dir);
+    expect(routes.map((r) => [r.route, r.known?.findings.map((f) => f.title), r.journeys?.[0]?.page?.known?.findings.map((f) => f.title)])).toEqual([
+      ['/cart', undefined, ['The date is wrong']],
+      ['/old', [TITLE], undefined],
+    ]);
   });
 
   it('names a page by one route, however its address is written', async () => {
@@ -164,7 +170,7 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     expect(underPicture(await packMd(dir)).at(-1)).toContain('is listed under `/basket`, by the route `/done`');
   });
 
-  it('keeps two pages of one route apart, in the pack and in what is gone', async () => {
+  it('lists nothing for a second page of a route of the pack: `gone` could not tell the two apart', async () => {
     const item = (id: number, more: Partial<PageResult> = {}): PageResult => pg('/item', 1440, { url: `http://localhost:3100/item?id=${id}`, ...more });
     const seen = (id: string, page: PageResult): Report => ({ ...crawl(), run: { ...crawl().run, id }, pages: [page] });
     const next = specRun(THIRD, []);
@@ -174,11 +180,12 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     for (const [id, page] of [[FIRST, item(1)], [SECOND, item(2)]] as const) {
       expect(await attach(p.cwd, await folder(p.runsDir, seen(id, page)), { findings: [finding('/item', TITLE)] })).toMatchObject({ code: 0 });
     }
-    expect(await attach(p.cwd, p.dir, { gone: [{ route: '/item?id=2', title: TITLE }] })).toMatchObject({ code: 0 });
-    expect((await knownOf(p.dir))?.map((k) => [k.route, k.url, k.gone])).toEqual([
-      ['/item', 'http://localhost:3100/item?id=1', undefined],
-      ['/item?id=2', 'http://localhost:3100/item?id=2', true],
-    ]);
+    expect(await attach(p.cwd, p.dir, { gone: [{ route: '/item', title: TITLE }] })).toMatchObject({ code: 0 });
+    expect((await knownOf(p.dir))?.map((k) => [k.route, k.url, k.gone])).toEqual([['/item', 'http://localhost:3100/item?id=1', true]]);
+    // the fault of the other page is not lost: a later run that opens it lists it again
+    const later = await folder(p.runsDir, { ...next, run: { ...next.run, id: '20261208-080000-cccc' }, pages: [item(2)], flows: [] });
+    expect(await review(p.cwd, [later])).toMatchObject({ code: 0 });
+    expect((await packJson(later)).routes[0]?.known?.findings).toEqual([{ category: 'wording', severity: 'medium', title: TITLE, run: SECOND }]);
   });
 
   it('lists again what the review before filed anew on a page that was not in its pack', async () => {

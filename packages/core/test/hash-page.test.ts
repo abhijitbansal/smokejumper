@@ -24,6 +24,7 @@ describe('addressKey', () => {
     ['/cart', '/cart/', true],
     ['/#/cart', '/#/cart/', true],
     ['/#/cart/?step=1', '/#/cart?step=1', true],
+    ['/', '/#/', true],
     ['/item?id=1', '/item?id=2', false],
     ['/#/cart', '/#/done', false],
   ])('%s and %s are one page: %s', (a, b, same) => {
