@@ -95,7 +95,7 @@ Widths in CSS pixels only; a spec takes no screen names. The height of a width c
 
 ### `sources`
 
-Globs that select this spec when a changed file matches one, in addition to what the import graph finds. They are matched against paths relative to the config's directory, dot files included, and parentheses and brackets also match literally, so `app/(shop)/checkout/**` works as written. With the generic adapter, `sources` is the only way a code change selects a spec without escalating to all of them. See [impact.md](impact.md).
+Globs that select this spec when a changed file matches one, in addition to what the import graph finds. They are matched against paths relative to the config's directory, dot files included, and parentheses and brackets also match literally, so `app/(shop)/checkout/**` works as written. An entry that starts with `!` takes back what the entries before it matched: with `[lib/**, "!lib/format.ts"]`, `lib/format.ts` does not match. Quote it, because YAML reads a bare `!` as a tag. A list of only such entries matches nothing. `!(a|b)` stays a pattern, so write an exception for a route group at the start of a path as `"!\\(shop)/**"`. With the generic adapter, `sources` is the only way a code change selects a spec without escalating to all of them. See [impact.md](impact.md).
 
 ### `flows` and `invariants`
 

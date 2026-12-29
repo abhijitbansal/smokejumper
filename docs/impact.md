@@ -92,7 +92,7 @@ middleware.*  src/middleware.*  instrumentation.*  .env*  tsconfig*.json  smokej
 
 So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`*.module.*`), and any file the adapter classifies as root-level: for `nextjs-app`, the root layout family and `global-error` in the app directory, and `middleware`, `proxy`, `instrumentation`, `instrumentation-client` and `mdx-components` at the project root or in `src/`.
 
-Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written.
+Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written. An entry that starts with `!` takes back what the entries before it matched: with `[lib/**, "!lib/format.ts"]`, `lib/format.ts` does not match. Quote it, because YAML reads a bare `!` as a tag. A list of only such entries matches nothing. `!(a|b)` stays a pattern, so write an exception for a route group at the start of a path as `"!\\(shop)/**"`.
 
 A file that one of these files imports is global too: the walk of step 5 stops at the first importer that matches a global glob, so a change to a helper that `tailwind.config.ts`, `next.config.mjs` or `astro.config.mjs` (a remark plugin, say) imports escalates (rule `global`), however many pages also import it. This holds for the adapters that walk the import graph (`nextjs-app`, `astro`).
 

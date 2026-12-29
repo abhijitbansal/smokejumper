@@ -54,6 +54,16 @@ export const HINT_CASES: GoldenCase[] = [
     expected: { affected: ['about'], escalated: false, ignored: [] },
   },
   {
+    name: 'an exception in ignore takes back a built-in entry, and hides no other change',
+    ignore: ['lib/**', '!docs/**'],
+    setup: (r) => writeFile(r, 'docs/openapi.json', '{}\n'),
+    edit: (r) => {
+      append(r, 'docs/openapi.json', '\n');
+      append(r, 'README.md', '\nMore words.\n');
+    },
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: ['README.md'] },
+  },
+  {
     name: 'a test file nothing imports is still ignored (control)',
     setup: (r) => writeFile(r, 'components/__tests__/Lonely.test.tsx', 'export const lonely = 1;\n'),
     edit: (r) => append(r, 'components/__tests__/Lonely.test.tsx'),
