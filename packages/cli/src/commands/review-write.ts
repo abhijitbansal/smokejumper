@@ -14,7 +14,7 @@ import { knownCount } from './review-journeys';
 import { judgedPictures } from './review-judge';
 import { asksAppVersion, renderPackMarkdown, type buildReviewPack } from './review-pack';
 import type { withoutLinkedFiles } from './review-paths';
-import { READER_IS, readerLead, READERS_ESTIMATE, readersOf, renderReader, renderReadersMarkdown, type Reader } from './review-readers';
+import { READER_IS, readerLead, readerPageRecords, READERS_ESTIMATE, readersOf, renderReader, renderReadersMarkdown, type Reader } from './review-readers';
 import { reuseJobs, unchangedAnswers, type Reuse } from './review-reuse';
 import { answeredJobMarkdown, answeredNotes } from './review-reuse-text';
 import { jobRecord, pagePictures, picturesOf, renderJobMarkdown, visualJobs } from './review-visual';
@@ -112,7 +112,7 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   const looked = jobs.length > 0 ? { ...sized, visualJobs: records } : sized;
   const readers = plan.readers ? readersOf(looked, jobs, new Set(jobs.flatMap((job, i) => (records[i]?.stored === undefined ? [] : [job.job]))), pictures) : [];
   const pageWork = plan.level === 'economy' ? pageJobs(looked) : readers.flatMap(({ page }) => (page === undefined ? [] : [page]));
-  const whole = pageWork.length > 0 ? { ...looked, pageJobs: pageWork.map(pageJobRecord), ...(readers.length > 0 ? { readers: true as const } : {}) } : looked;
+  const whole = readers.length > 0 ? { ...looked, pageJobs: readerPageRecords(readers), readers: true as const } : pageWork.length > 0 ? { ...looked, pageJobs: pageWork.map(pageJobRecord) } : looked;
   const jobFiles = jobs.map((job, i) => {
     const { routes, stored } = records[i] as (typeof records)[number];
     return [visualJobFile(job.job), stored === undefined ? renderJobMarkdown(job, pack, told, pack.instructions) : answeredJobMarkdown({ ...job, routes, stored })] as const;

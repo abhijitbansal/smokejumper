@@ -275,17 +275,30 @@ describe('the answers of the readers', () => {
     expect((await stored(p.dir))?.coverage?.read).toEqual(['/a', '/b']);
   });
 
-  it('count a split page as read when its reader lists the size it was given', async () => {
+  it.each([
+    ['the size it was given', [{ route: '/a', viewports: [375] }], ['/a']],
+    ['only the size of the other reader', [{ route: '/a', viewports: [1440] }], []],
+    ['no size', [{ route: '/a', viewports: [] }], []],
+    ['no page', [], []],
+  ])('count a split page as read by what its reader lists: %s', async (_what, reviewed, read) => {
     const p = await packed(report(sliced('/a', 6)), ['--max-pictures', '12']);
-    const page = await p.put('pages-answer-1.json', { reviewer: strong, findings: [], reviewed: [{ route: '/a', viewports: [375] }] });
+    const page = await p.put('pages-answer-1.json', { reviewer: strong, findings: [], reviewed });
     const rest = await Promise.all(['answer.json', 'visual-answer-1.json', 'visual-answer-2.json'].map((name) => p.put(name, { reviewer: strong, findings: [] })));
     expect(await review(p.cwd, [p.dir, ...page, ...rest.flat()])).toMatchObject({ code: 0 });
-    expect((await stored(p.dir))?.coverage?.read).toEqual(['/a']);
+    expect((await stored(p.dir))?.coverage?.read ?? []).toEqual(read);
+  });
+
+  it('count no page as read when a pack lost the mark of the readers and a page answer is missing', async () => {
+    const p = await packed(report(both(['/a'])));
+    await p.put('pack.json', { ...(JSON.parse(await p.read('pack.json')) as object), readers: undefined });
+    const files = [await p.put('answer.json', { reviewer: strong, findings: [] }), await p.put('visual-answer-1.json', { reviewer: strong, answers: [], findings: [] })];
+    expect(await review(p.cwd, [p.dir, ...files.flat()])).toMatchObject({ code: 0 });
+    expect((await stored(p.dir))?.coverage?.read ?? []).toEqual([]);
   });
 
   it.each([
     ['lists one size of two', { reviewed: [{ route: '/a', viewports: [375] }, { route: '/b', viewports: [375, 1440] }] }],
-    ['saw no picture of either page', { reviewer: { model: 'strong-1 (text only)' }, reviewed: [] }],
+    ['saw no picture of either page', { reviewer: { model: 'strong-1 (text only)' } }],
   ])('do not count a whole page as read when its reader %s', async (_what, page) => {
     const p = await packed(report(both(['/a', '/b'])));
     expect(await review(p.cwd, [p.dir, ...(await answers(p, { page }))])).toMatchObject({ code: 0 });
@@ -368,9 +381,10 @@ describe('the specs of the pages', () => {
     expect(await read('pack.md')).not.toContain('refreshes no spec');
   });
 
-  it('have the pictures of a rule opened that the picture job did not show, also of a page that is not in the pack', async () => {
+  it('have the pictures of a rule opened that the picture job did not show, for the rule alone, also of a page that is not in the pack', async () => {
     const { read } = await withSpecs(['--max-pages', '2']);
-    expect(await lead(read)).toContain('It did not show these: open them now, and report how they look too: `a-judge.png`, `b-judge.png`, `c-judge.png`.');
+    expect(await lead(read)).toContain('It did not show these either: open them now, only to judge the rules below: `a-judge.png`, `b-judge.png`, `c-judge.png`.');
+    expect(await lead(read)).not.toContain('report how they look too');
   });
 
   it('take the update that a reader proposes', async () => {
@@ -396,7 +410,7 @@ it('a rule of a split page has its picture opened, although another reader looks
   expect(await review(p.cwd, [p.dir, '--max-pictures', '12'])).toMatchObject({ code: 0 });
   const { read } = inReview(p.dir);
   expect(await read('pages-1.md')).toContain('The first rule');
-  expect(await lead(read)).toContain('It did not show these: open them now, and report how they look too: `a@1440.png`.');
+  expect(await lead(read)).toContain('It did not show these either: open them now, only to judge the rules below: `a@1440.png`.');
 });
 
 it('a read file names files by their full path, so that a reader finds them from any folder', async () => {
