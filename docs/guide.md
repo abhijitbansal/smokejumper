@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0** or **New in 0.7.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0**, **New in 0.7.0** or **New in 0.8.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -87,6 +87,11 @@ npx smokejumper run --changed --base origin/main
 - A step is matched against the names of buttons and links first, a whole name before a part of one, then against plain text. A step that is skipped says why.
 - The summary counts user journeys by how they ended. A run that passes only because its specs are drafts says what would fail an approved spec.
 
+**New in 0.8.0.**
+
+- Each later flow of a spec starts clean, with empty cookies and storage and the saved sign-in put back. A flow that relied on an earlier one must be joined with it.
+- A step can say which of several it means: `Click "Start" (nth 2)`, also for `Fill`, `Select`, `Check` and `Uncheck`. A step that stops because a name stands twice says so.
+
 Reference: [cli.md, run](cli.md#run), [ai.md](ai.md#flows), [impact.md](impact.md).
 
 ## 4. Draft and refresh specs: `plan` and `spec`
@@ -162,6 +167,11 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 - `colorSchemes: [light, dark]` checks each page in dark mode too, at its narrowest and widest screen.
 - A link that answers 429, and a page that turns automated visits away with 405, read "not checked" and fail nothing.
 
+**New in 0.8.0.**
+
+- Missing headers are reported only where a password, personal data, a form that sends or a session is at stake. A box the visitor can close is not `covered`, and the 401 of a signed-out visitor is no problem.
+- The full-page pictures wait for what scrolling starts, such as a fade-in, and a slice shows what the full picture shows.
+
 Reference: [checks.md](checks.md).
 
 ## 8. The report
@@ -205,6 +215,11 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 - A problem of most pages or of the server is one row, with the likely owner and the pages. Those that cost a visitor nothing are in the closed "Site-wide and platform".
 - Beside the verdict stands how strong the gate was: pages checked of pages tried, approved specs, journeys, the judge and draft failures.
 - A missing header finding shows the headers the page did send, never the value of a cookie or a sign-in.
+
+**New in 0.8.0.**
+
+- "Fix these first" is one list: the problems of the checks and what the AI review saw, in the order of what a visitor loses, with a picture of the marked element where the run has one. `summary.md`, the pull request comment and the terminal use the same order.
+- Small polish, problems that cost a visitor nothing, the setup of the run, the counts and the warnings are closed lines below it.
 
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
