@@ -124,6 +124,14 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   }
 }
 
+/** Why the step looks for something that is not on the app, after a tab on another origin was closed; undefined when that is not so. */
+async function neededElsewhere(ctx: FlowRunCtx, text: string): Promise<string | undefined> {
+  const note = ctx.elsewhere?.();
+  const alternatives = note === undefined ? null : parseStepRule(text);
+  const why = alternatives ? await whyUnresolved(ctx, alternatives) : undefined;
+  return why !== undefined && 'absent' in why ? `${why.reason}; ${note}` : undefined;
+}
+
 /** A step that needs a model and has none: what the rules could not do with it (D437). */
 async function skippedWithReason(ctx: FlowRunCtx, trace: StepTrace, o: Outcomes, text: string): Promise<StepResult> {
   const alternatives = parseStepRule(text);
@@ -154,6 +162,12 @@ async function askModel(ctx: FlowRunCtx, trace: StepTrace, st: StepState, o: Out
   // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
   const strayed = ctx.guard.foreignOrigin(ctx.page);
   if (strayed !== null) return o.leftApp(strayed, o.resolvedBy());
+  // what the step means may be on that site: the model would only find another thing of the app (D645)
+  const elsewhere = await neededElsewhere(ctx, text);
+  if (elsewhere !== undefined) {
+    trace.offOrigin = true;
+    return o.done('failed', undefined, elsewhere);
+  }
   const shown = {
     mode: 'step' as const,
     text,
