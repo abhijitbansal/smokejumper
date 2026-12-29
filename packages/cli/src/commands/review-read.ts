@@ -47,9 +47,16 @@ function saysRead(reviewed: ReviewAnswer['reviewed'], { route, urls }: PackedJud
   });
 }
 
+/** The answer that a helper wrote for a job. */
+const answerOf = (job: Job, given: readonly AnswerFile[]): AnswerFile['answer'] | undefined => given.find(({ file }) => basename(file) === basename(job.answer))?.answer;
+
 /** Each helper that was given the page has it in the list of its own answer, when that has a list. */
 const helperRead = (jobs: readonly Job[], given: readonly AnswerFile[], offer: PackedJudge['offered']['routes'][number], widths: readonly number[]): boolean =>
-  jobs.filter((job) => job.routes.includes(offer.route)).every((job) => saysRead(given.find(({ file }) => basename(file) === basename(job.answer))?.answer.reviewed, offer, widths, false));
+  jobs.filter((job) => job.routes.includes(offer.route)).every((job) => saysRead(answerOf(job, given)?.reviewed, offer, widths, false));
+
+/** The same of the pictures, at any width: a job may hold those of some widths only. */
+const picturesRead = (jobs: readonly Job[], given: readonly AnswerFile[], route: string): boolean =>
+  jobs.filter((job) => job.routes.includes(route)).every((job) => answerOf(job, given)?.reviewed?.some((entry) => entry.route === route) ?? true);
 
 /** The routes of the pack that were read, pictures and text: `given` are the answer files, `answer` what they say together. */
 export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonly AnswerFile[], answer: ReviewAnswer): string[] {
@@ -65,6 +72,6 @@ export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonl
     return own.length > 0 && own.every(isAnswered(by));
   };
   return packed.offered.routes
-    .filter((offer) => covers(work.pictures, offer.route, seen) && (!isEconomy || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, packed.offered.widths))) && saysRead(answer.reviewed, offer, packed.offered.widths, isEconomy))
+    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isEconomy || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, packed.offered.widths))) && saysRead(answer.reviewed, offer, packed.offered.widths, isEconomy))
     .map((offer) => offer.route);
 }

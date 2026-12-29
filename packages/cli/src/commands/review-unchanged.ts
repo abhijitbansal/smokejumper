@@ -96,9 +96,9 @@ export async function unchangedRoutes(report: Report, pack: ReviewPack, place: R
 
 const isOne = (n: number): boolean => n === 1;
 
-/** The offer on the terminal, for a pack that holds every page. */
-export const unchangedOffer = (routes: readonly string[], all: number, behindCut = 0): string => {
-  if (routes.length === all && behindCut > 0) return `all ${all} pages of this pack are as an earlier review read them, and ${behindCut} more ${isOne(behindCut) ? 'page was' : 'pages were'} left out by --max-pages; --skip-unchanged packs pages that were not read yet in their place`;
+/** The offer on the terminal, for a pack that holds every page; `unread` are the pages behind the cut of `--max-pages` that no earlier review read so. */
+export const unchangedOffer = (routes: readonly string[], all: number, unread = 0): string => {
+  if (routes.length === all && unread > 0) return `all ${all} pages of this pack are as an earlier review read them, and ${unread} more ${isOne(unread) ? 'page' : 'pages'}, left out by --max-pages, ${isOne(unread) ? 'was' : 'were'} not read yet; --skip-unchanged packs ${isOne(unread) ? 'it' : 'them'} in their place`;
   if (routes.length === all) return `all ${all} pages of this pack are as an earlier review read them: there is nothing new to read`;
   return `${routes.length} of these pages ${isOne(routes.length) ? 'is' : 'are'} as an earlier review read ${isOne(routes.length) ? 'it' : 'them'}: ${routes.join(', ')}; --skip-unchanged leaves ${isOne(routes.length) ? 'it' : 'them'} out and keeps what was reported on ${isOne(routes.length) ? 'it' : 'them'}`;
 };
