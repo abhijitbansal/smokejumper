@@ -202,12 +202,16 @@ describe('where the flows ended', () => {
     ['a path segment with a parameter', '/done/3f2504e0-4f89-11d3-9a0c-0305e82c3301;v=1', '/done/REDACTED;v=1'],
     ['words joined by a plus', '/done?q=order+3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/done?q=order+REDACTED'],
     ['an email that was encoded twice', '/done?email=bob%2540example.com', '/done?email=REDACTED'],
+    ['a base64 value with its own signs', '/done?t=abcd1234+efgh5678/ijkl9012==&step=2', '/done?t=REDACTED&step=2'],
+    ['a name', '/done?name=John%20Smith&first_name=Kim', '/done?name=REDACTED&first_name=REDACTED'],
+    ['a phone number', '/done?to=%2B4915112345678&phone=5551234', '/done?to=REDACTED&phone=REDACTED'],
+    ['a number of a person', '/#/done?id=123-45-6789', '/#/done?id=REDACTED'],
     ['the name of a query', '/done?3f2504e0-4f89-11d3-9a0c-0305e82c3301=', '/done?REDACTED='],
   ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);
   });
 
-  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`])('keeps a long address of ordinary words as it is: %s', async (ends) => {
+  it.each(['/products/wireless-headphones-2024', '/blog/2026-12-01-what-changed-in-our-winter-release', `/docs/${'chapter/'.repeat(40)}end`, '/list?q=wireless+headphones+2024&from=2026-12-01&page=12&sort=price-low&file=name'])('keeps a long address of ordinary words as it is: %s', async (ends) => {
     expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${ends}`);
   });
 
