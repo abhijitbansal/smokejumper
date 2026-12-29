@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
-import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning } from './destructive-paths';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning, maskAddress } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
@@ -588,11 +588,12 @@ async function settleAfterFlows(st: FlowPassState): Promise<void> {
   await pause(st.page, st.settleMs);
 }
 
-/** The page the flows ended on, as the result records it: none for the page they started on, or one of another origin. */
+/** The page the flows ended on, masked, as the result records it: none for the page they started on, one of another origin or a `blob:`. */
 function otherPageEnded({ flows, startedOn, endedOn }: FlowPassState): string | undefined {
   if (flows.length === 0 || startedOn === undefined || endedOn === undefined) return undefined;
   const [started, ended] = [new URL(pageUrl(startedOn)), new URL(pageUrl(endedOn))];
-  return ended.origin === started.origin && addressKey(ended.href) !== addressKey(started.href) ? ended.href : undefined;
+  const isPage = ended.protocol === started.protocol && ended.origin === started.origin;
+  return isPage && addressKey(ended.href) !== addressKey(started.href) ? maskAddress(ended.href) : undefined;
 }
 
 /**

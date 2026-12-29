@@ -43,19 +43,23 @@ function reportedOn(review: NonNullable<Report['review']>, address: string, ref:
   const held = (review.known ?? []).filter((k) => isIt(k.url));
   const carried = held.filter((k) => k.gone !== true).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   const offered = review.coverage?.offered.find((o) => o.urls.some(isIt));
-  // a page the review saw only in a picture of a journey is not among those offered: what it carried of it, or called gone, stands
-  if (offered === undefined) return held.length > 0 ? carried : undefined;
+  const asKnown = (f: (typeof review.findings)[number]): Known => ({ category: f.category, severity: f.severity, title: f.title, run: ref });
+  // a page the review saw only in a picture of a journey is not among those offered: what it carried of it, called gone or filed anew stands
+  if (offered === undefined) {
+    const anew = eachReviewFinding(review.findings).filter((f) => held.some((k) => k.route === f.route) && (f.url === undefined || isIt(f.url)));
+    return held.length > 0 ? [...anew.map(asKnown), ...carried] : undefined;
+  }
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
   // a route of `alsoOn` has no URL of its own, so it counts only when the review saw one page of it
   const single = offered.urls.length === 1;
   const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : isIt(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
-  const own = eachReviewFinding(review.findings).filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
+  const own = eachReviewFinding(review.findings).filter(onIt).map(asKnown);
   return [...own, ...carried];
 }
 
 /** The addresses of `report` that were sent on to `address`: what was said of one was seen on the page that `address` opens. */
-function sentOnTo(report: Report, address: string): string[] {
-  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && addressKey(new URL(redirect.to, url).href) === addressKey(address) ? [url] : []));
+export function sentOnTo(report: Report, address: string): string[] {
+  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && samePage(new URL(redirect.to, url).href, address) ? [url] : []));
   return [...new Set(from)];
 }
 

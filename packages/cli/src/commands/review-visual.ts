@@ -174,8 +174,8 @@ function pageLines(page: VisualPage, own: readonly CodeFindingLine[], hasShared:
 export interface Told {
   /** `siteWide` of the report */
   siteWide: Report['siteWide'];
-  /** every route of the pack, with what an earlier review reported on it */
-  routes: ReadonlyArray<{ route: string; known?: KnownFindings }>;
+  /** every route of the pack, with what an earlier review reported on it and on the pages its journeys ended on */
+  routes: ReadonlyArray<{ route: string; known?: KnownFindings; journeys?: ReadonlyArray<{ page?: { known?: KnownFindings } }> }>;
 }
 
 /** The most titles one list of `Told` prints: a job is read as a whole. */
@@ -193,7 +193,7 @@ function toldLines(job: VisualJob, { siteWide, routes }: Told): string[] {
   const site = [...new Set((siteWide ?? []).filter((entry) => !UNSEEN.has(entry.source)).map((entry) => entry.title))];
   const own = new Set(job.pages.map((page) => page.route));
   const listed = new Set(job.pages.flatMap((page) => page.known?.findings.map((f) => f.title) ?? []));
-  const others = routes.filter((r) => !own.has(r.route)).flatMap((r) => r.known?.findings.map((f) => f.title) ?? []);
+  const others = routes.flatMap((r) => [own.has(r.route) ? undefined : r.known, ...(r.journeys ?? []).map((j) => j.page?.known)]).flatMap((known) => known?.findings.map((f) => f.title) ?? []);
   return [
     ...toldList('Reported once for the whole site (leave these out on every page):', site),
     ...toldList(

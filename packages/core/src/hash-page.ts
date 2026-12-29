@@ -39,12 +39,12 @@ export function placeOf(address: string): string {
 }
 
 /**
- * What tells two pages of a site apart: the path without a trailing slash, the query (`/item?id=1` is not `/item?id=2`)
+ * What tells two pages of a site apart: the path without a trailing slash (behind a hash too), the query (`/item?id=1` is not `/item?id=2`)
  * and the hash of a page that is routed by it (`#/`, `#!/`). The origin does not; an address that is none is itself.
  */
 export function addressKey(address: string): string {
   try {
-    const url = new URL(address);
+    const url = new URL(placeOf(address));
     return `${withoutTrailingSlashes(url.pathname)}${url.search}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
   } catch {
     return address;

@@ -185,10 +185,24 @@ describe('where the flows ended', () => {
     ['the page it started on', '/cart'],
     ['the same page with a trailing slash', '/cart/'],
     ['an anchor of the same page', '/cart#reviews'],
+    ['the same page', '/cart?'],
     ['another origin', 'http://id.example/signin'],
     ['the empty page', 'about:blank'],
   ])('is not recorded when it is %s', async (_what, ends) => {
     expect(await endedOn('/cart', endingAt(ends))).toBeUndefined();
+  });
+
+  it.each([
+    ['a path', '/order-received/a8Kd93LmQ2xZ77pR', '/order-received/REDACTED'],
+    ['a path behind a hash', '/#/thanks/3f2504e0-4f89-11d3-9a0c-0305e82c3301', '/#/thanks/REDACTED'],
+    ['a query value', '/done?order=a8Kd93LmQ2xZ77pR&step=2', '/done?order=REDACTED&step=2'],
+    ['the query behind a hash', '/#/done?order=a8Kd93LmQ2xZ77pR', '/#/done?order=REDACTED'],
+  ])('masks what may be the key of one visitor in %s', async (_what, ends, recorded) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBe(`${site.url}${recorded}`);
+  });
+
+  it('is not recorded for a file the page made itself', async () => {
+    expect(await endedOn('/cart', endingAt(`blob:${site.url}/3f2504e0-4f89-11d3-9a0c-0305e82c3301`))).toBeUndefined();
   });
 
   it('is not recorded when the last flow came back to the page it started on', async () => {
