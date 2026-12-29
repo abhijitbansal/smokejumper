@@ -91,6 +91,7 @@ describe('the title of a joined finding that names one page or section while the
 
   it.each([
     ['is about a part that every page has', finding({ title: 'Header navigation does not mark the current section' }), other],
+    ['says "the section" and names none', finding({ title: 'The arrow points down while the section is open' }), other],
     ['is about several such parts', finding({ title: 'The header, content and footer start at different left lines' }), other],
     ['names none', finding({}), other],
     ['names a part all of them are of', finding({ title: 'Links in the footer touch' }), finding({ route: '/about', title: 'The footer links touch' })],
