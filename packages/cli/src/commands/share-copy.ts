@@ -58,9 +58,14 @@ interface Candidate {
   size: number;
 }
 
+/** A text of the run folder as the one who gets the copy may read it. */
+type Clean = (text: string) => string;
+
 interface Source {
   runDir: string;
   reportJson: string;
+  /** what else is taken out of a masked text before it is packed: no later look at the page sees into it */
+  clean: Clean;
 }
 
 const isMissing = (e: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
@@ -105,7 +110,7 @@ async function elementOf(source: Source, file: Candidate): Promise<ShareFile | S
     const type = PICTURE_TYPES.find(([, starts]) => starts(read))?.[0];
     return type === undefined ? 'never' : { kind: 'picture', element: shareElement(file.path, type, read.toString('base64')) };
   }
-  const content = isMaskedText(file) ? maskedBytes(file.path, read) : read;
+  const content = isMaskedText(file) ? source.clean(maskedBytes(file.path, read).toString('utf8')) : read;
   const type = LOG_TYPES[file.path.slice(file.path.lastIndexOf('.') + 1)] ?? 'text/plain';
   return { kind: 'log', element: shareElement(file.path, type, (await packed(content)).toString('base64'), true) };
 }
@@ -201,9 +206,10 @@ export async function shareCopyOf(
   reportJson: string,
   limit = SHARE_COPY_LIMIT_BYTES,
   readLimit = SHARE_READ_LIMIT_BYTES,
+  clean: Clean = (text) => text,
 ): Promise<ShareCopy> {
   try {
-    return await build({ runDir, reportJson }, page, report, limit, readLimit);
+    return await build({ runDir, reportJson, clean }, page, report, limit, readLimit);
   } catch (e) {
     const warning = `the pictures and logs could not be added to the shareable copy: ${plainLine(firstLine((e as Error).message))}`;
     try {
@@ -222,10 +228,10 @@ async function redrawnReport(runDir: string, text: string | undefined): Promise<
   return { report: parsed.report, json: `${JSON.stringify(parsed.raw, null, 2)}\n` };
 }
 
-async function redrawnCopy(runDir: string, page: string, json: string | undefined): Promise<ShareCopy> {
+async function redrawnCopy(runDir: string, page: string, json: string | undefined, clean?: Clean): Promise<ShareCopy> {
   try {
     const { report, json: redacted } = await redrawnReport(runDir, json);
-    return await shareCopyOf(runDir, page, report, redacted);
+    return await shareCopyOf(runDir, page, report, redacted, undefined, undefined, clean);
   } catch (e) {
     const warning = `the pictures and logs could not be added to the shareable copy: ${plainLine(firstLine((e as Error).message))}`;
     return { html: renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [], failed: true }), held: 0, warning };
@@ -235,19 +241,20 @@ async function redrawnCopy(runDir: string, page: string, json: string | undefine
 /**
  * `files` with every shareable copy the run folder holds drawn again beside `report.html` (before `report.json`, which stays
  * last), and `report.html` naming the copy to send. Nothing is added when `files` holds no `report.html`; a copy that is not
- * in the folder is never made here (D339).
+ * in the folder is never made here (D339). `clean` goes over each text file that the copy packs.
  */
 export async function withShareCopies(
   runDir: string,
   runId: string,
   files: ReadonlyArray<readonly [name: string, text: string]>,
   warn?: (text: string) => void,
+  clean?: Clean,
 ): Promise<Array<readonly [name: string, text: string]>> {
   const page = files.find(([name]) => name === 'report.html');
   const names = page === undefined ? [] : await shareCopies(runDir, runId);
   const [first] = names;
   if (page === undefined || first === undefined) return [...files];
-  const copy = await redrawnCopy(runDir, page[1], files.find(([name]) => name === 'report.json')?.[1]);
+  const copy = await redrawnCopy(runDir, page[1], files.find(([name]) => name === 'report.json')?.[1], clean);
   if (copy.warning !== undefined) warn?.(copy.warning);
   const drawn = [['report.html', withSendNote(page[1], first, bytes(copy.html), copy.held > 0)] as const, ...names.map((name) => [name, copy.html] as const)];
   return files.flatMap((file) => (file[0] === 'report.html' ? drawn : [file]));

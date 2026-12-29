@@ -44,7 +44,7 @@
   - Changed: `plan --pack` and `plan --refresh` take pictures at the widest and the narrowest width of `viewports` (`<n>.png`, `<n>-narrow.png`) instead of 1440 px.
   - Fixed: `analyze` no longer flags a page that is lighter than the others, and compares the time of a call without the set-up of its connection. Its pack lists what the code checks already said about requests and loading.
   - Changed: every command ends with at most one `next:` line, and every printed command starts the way you started the tool.
-  - Fixed: `report --zip` no longer holds the folder of your machine, in the report and its pages too: the run folder is written as `.` and your home folder as `~`.
+  - Fixed: `report --zip` no longer holds the folder of your machine, in the report, its pages and the logs inside the file to send too: the run folder is written as `.` and your home folder as `~`.
   - Fixed: in `impact.ignore`, `impact.global` and the `sources` of a spec, an entry that starts with `!` takes back what the entries before it matched. A route folder such as `(shop)` is found beside a pattern group.
   - New, optional keys of `report.json`: `endedOn` on a page result of journeys, `cause` on a journey step, `ambiguous` in the counts of the journeys, `known` on a summary bullet, `small` on a finding of the review, `review.storedAnswers`, `review.level`, and `review.coverage.read` and `unchanged`. `schemaVersion` stays 1.
 
