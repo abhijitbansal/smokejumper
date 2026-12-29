@@ -1,7 +1,7 @@
 /** The AI summary on top of the page, in summary.md and as plain lines (D541). */
 import { describe, expect, it } from 'vitest';
 import type { Report, ReviewFinding } from '@smokejumper/core';
-import { renderHtml, renderMarkdown, renderReviewBlock, spliceReview, summaryLines } from '../src/index';
+import { renderHtml, renderMarkdown, renderReviewBlock, spliceReview, summaryLines, unsaidLine } from '../src/index';
 import { CSS } from '../src/html/css';
 import { finding, report, textOf } from './helpers';
 import { exitWith, overviewOf, partOf, partsOf, secretFinding, T } from './html-overview-shared';
@@ -183,5 +183,57 @@ describe('the words of a bullet are text', () => {
     expect(md).not.toMatch(/<script|\u202E/);
     // one real end marker: the one in the text is escaped, so a splice cannot stop there
     expect(md.split('<!-- smokejumper:review:end -->')).toHaveLength(2);
+  });
+});
+
+describe('a bullet that rests on a fault an earlier review reported', () => {
+  const entry = (title: string, over: { gone?: true } = {}) => ({ route: '/b', url: 'http://localhost:3100/b', category: 'layout' as const, severity: 'high' as const, title, run: '20261201-080000-aaaa', ...over });
+  const named = (known: ReturnType<typeof entry>[], places: number[], findings: string[] = [], review: number[] = []): Report => {
+    const base = withSummary([{ text: 'Fix the footer.', findings, review, known: places }]);
+    return { ...base, review: { ...base.review!, known } };
+  };
+  const ONE = named([entry('The footer covers the price')], [0]);
+
+  it('says so, with the title, beside what else it rests on', () => {
+    expect(summaryLines(ONE)).toEqual(['Fix the footer. (reported by an earlier review: “The footer covers the price”)']);
+    expect(summaryLines(named([entry('The footer covers the price'), entry('The tabs are dead')], [1, 0], [MUST.id], [0]))).toEqual([
+      'Fix the footer. (1 must fix, 1 AI suggestion; reported by an earlier review: “The tabs are dead”, “The footer covers the price”)',
+    ]);
+  });
+
+  it('names three titles and counts the rest', () => {
+    const many = [1, 2, 3, 4, 5].map((n) => entry(`Fault ${n}`));
+    expect(summaryLines(named(many, [0, 1, 2, 3, 4]))).toEqual(['Fix the footer. (reported by an earlier review: “Fault 1”, “Fault 2”, “Fault 3” and 2 more)']);
+  });
+
+  it.each([
+    ['that the reviewer called gone', named([entry('x', { gone: true })], [0])],
+    ['at a place the report does not have', named([entry('x')], [3])],
+  ])('shows nothing for a known finding %s', (_what, r) => {
+    expect(summaryLines(r)).toEqual([]);
+    expect(renderMarkdown(r)).not.toContain('AI summary');
+  });
+
+  it('is linked on the page to the Review tab, with the words', () => {
+    expect(partOf(overviewOf(ONE), 'ai-summary')).toContain('reported by an earlier review: <a href="#review">The footer covers the price</a>');
+    // beside the links of the findings of this run, and not cut off by their limit of three
+    const more = [1, 2, 3, 4].map((n) => finding({ id: `bbbbbbbbbbb${n}`, groupKey: `more ${n}`, gating: false }));
+    const base = withSummary([{ text: 'Many.', findings: more.map((f) => f.id), review: [], known: [0] }], more);
+    const many = partOf(overviewOf({ ...base, review: { ...base.review!, known: [entry('Old fault')] } }), 'ai-summary');
+    expect(textOf(many)).toContain('and 1 more');
+    expect(many).toContain('<a href="#review">Old fault</a>');
+  });
+
+  it('stands in summary.md with the title as text, whatever it holds', () => {
+    const evil = named([entry('<script>alert(1)</script> [x](https://evil.example) <!-- smokejumper:review:end -->')], [0]);
+    const md = renderMarkdown(evil);
+    expect(md).toContain('(reported by an earlier review: “&lt;script&gt;');
+    expect(md).not.toContain('<script');
+    expect(md.split('<!-- smokejumper:review:end -->')).toHaveLength(2);
+    expect(partOf(overviewOf(evil), 'ai-summary').split('smokejumper:summary:end')[0]).not.toContain('<script');
+  });
+
+  it('does not hide a failing problem that no bullet names', () => {
+    expect(unsaidLine(ONE)).toContain('Also fails the run, not in this summary:');
   });
 });

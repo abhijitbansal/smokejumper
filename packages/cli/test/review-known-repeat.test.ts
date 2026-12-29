@@ -56,11 +56,10 @@ describe('`leaveOut` of a finding that repeats a known one of an earlier run', (
     ]);
   });
 
-  it('takes a summary bullet that names it for an error that says what to name', () => {
+  it('may be named in a summary bullet, which is stored as resting on that known finding', () => {
     const summary = [{ text: 'Fix the menu first.', findings: ['answer.json#0'] }];
-    expect(errorsOf(merged({ ...repeatOf({ route: '/a', title: 'The menu covers the title' }), summary }))).toEqual([
-      'answer.json: summary[0].findings[0]: "answer.json#0" repeats a finding of an earlier run, which a summary cannot name; name a finding of this run',
-    ]);
+    const result = merged({ ...repeatOf({ route: '/a', title: 'The menu covers the title' }), summary });
+    expect(result.ok && result.summary).toEqual([{ text: 'Fix the menu first.', findings: [], review: [], known: [0] }]);
   });
 });
 

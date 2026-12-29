@@ -127,7 +127,8 @@ The last thing you write, when the findings are settled: what was found and what
 
 - 3 to 5 bullets. A run with one or two problems takes that many or more; a run with none takes no summary.
 - `text` is 1 to 300 characters, one line, plain text: a link or a mark such as `**` is shown as typed. Say what a visitor meets and what to do.
-- `findings` holds 1 to 50 names, as `--check` prints them: `answer.json#0` for a finding of an answer file, `3f9a1c0b2d4e` for a problem of the code checks. A name you joined with `same` stands for the joined finding; one you left out cannot be named.
+- `findings` holds 1 to 50 names, as `--check` prints them: `answer.json#0` for a finding of an answer file, `3f9a1c0b2d4e` for a problem of the code checks. A name you joined with `same` stands for the joined finding; one you left out as `wrong` cannot be named.
+- A fault that an earlier review reported, and that is still there, is named by a finding you left out as its `repeat`: write it in `findings`, leave it out in `leaveOut` with `of` as its route and title, and name it (`answer.json#2`). It counts as one problem, so a run with no other problem may take 1 bullet or more. The report shows the earlier title, said to be of an earlier review. One you call `gone` cannot be named.
 - The first bullet names a problem marked `must fix` when there is one.
 - A count is checked. "2 problems" (or findings, issues, faults, bugs, defects) must be the number of problems the bullet names, "on 3 pages" the number of their pages; "3 of 12 pages" may add the pages of the run. A problem of the code checks on many pages is one problem. Any other number in digits must stand in one of those findings.
 - A page named by its path (`/checkout`) must be a page of the run or stand in one of those findings.

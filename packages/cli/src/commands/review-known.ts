@@ -1,4 +1,4 @@
-import { eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
+import { addressKey, eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
 import { readReport } from './run-files';
@@ -26,42 +26,36 @@ export interface KnownFindings {
 }
 
 /**
- * What tells two pages of a site apart: the path, the query (`/item?id=1` is not `/item?id=2`: a fault of one, listed as
- * known for the other, would be left out there), and the hash of a page that is routed by it (`#/`, `#!/`).
+ * Whether two addresses open one page (`addressKey`: a fault of `/item?id=1`, listed as known for `/item?id=2`, would be
+ * left out there). Two pages can become one address once a part of it is masked, so a masked address is no page's.
  */
-function pageKey(address: string): string {
-  try {
-    const url = new URL(address);
-    return `${url.pathname.replace(/\/+$/, '')}${url.search}${/^#!?\//.test(url.hash) ? url.hash : ''}`;
-  } catch {
-    return address;
-  }
-}
+export const samePage = (a: string, b: string): boolean => !a.includes(REDACTED) && !b.includes(REDACTED) && addressKey(a) === addressKey(b);
 
 const isSignedIn = ({ run }: Report): boolean => run.signedIn === true || run.httpAccess === true || run.crawlAuth !== undefined;
 
 /**
  * What the review of the run `ref` leaves standing on one page it was given: its own findings, and what it carried from an
- * earlier run and did not say is gone, each under the run that wrote it. `undefined` when the page was not offered to it.
+ * earlier run and did not say is gone, each under the run that wrote it. `undefined` when the page was not offered to it
+ * and it carried nothing for it.
  */
 function reportedOn(review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
-  const key = pageKey(address);
-  // two pages can become one address once a part of it is masked: what one had must not count for the other
-  const samePage = (url: string): boolean => !address.includes(REDACTED) && !url.includes(REDACTED) && pageKey(url) === key;
-  const offered = review.coverage?.offered.find((o) => o.urls.some(samePage));
-  if (offered === undefined) return undefined;
+  const isIt = (url: string): boolean => samePage(address, url);
+  const held = (review.known ?? []).filter((k) => isIt(k.url));
+  const carried = held.filter((k) => k.gone !== true).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  const offered = review.coverage?.offered.find((o) => o.urls.some(isIt));
+  // a page the review saw only in a picture of a journey is not among those offered: what it carried of it, or called gone, stands
+  if (offered === undefined) return held.length > 0 ? carried : undefined;
   // a finding that names no URL is of this page only when the review saw one page of the route: in doubt it is left to be said again
   // a route of `alsoOn` has no URL of its own, so it counts only when the review saw one page of it
   const single = offered.urls.length === 1;
-  const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : samePage(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
+  const onIt = (f: (typeof review.findings)[number]): boolean => (f.route === offered.route && (f.url === undefined ? single : isIt(f.url))) || (single && f.alsoOn?.includes(offered.route) === true);
   const own = eachReviewFinding(review.findings).filter(onIt).map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
-  const carried = (review.known ?? []).filter((k) => k.gone !== true && samePage(k.url)).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   return [...own, ...carried];
 }
 
 /** The addresses of `report` that were sent on to `address`: what was said of one was seen on the page that `address` opens. */
 function sentOnTo(report: Report, address: string): string[] {
-  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && pageKey(new URL(redirect.to, url).href) === pageKey(address) ? [url] : []));
+  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && addressKey(new URL(redirect.to, url).href) === addressKey(address) ? [url] : []));
   return [...new Set(from)];
 }
 
@@ -138,16 +132,23 @@ const packedKnownSchema = storedReviewKnownSchema.omit({ gone: true });
 /** The limits of the text an entry was taken from. */
 const fits = (k: StoredReviewKnown): boolean => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000;
 
+/** What of a route of a `pack.json` can list known findings: the route itself, and the page each of its journeys ended on. */
+function placesOf(item: unknown): unknown[] {
+  if (!isRecord(item)) return [];
+  const journeys: unknown[] = Array.isArray(item.journeys) ? item.journeys : [];
+  return [item, ...journeys.map((journey) => (isRecord(journey) ? journey.page : undefined))];
+}
+
 /**
  * What `routes` of a `pack.json` listed as known, as `review.known` stores it. The run folder is input: an entry that is not
  * in the shape a pack writes is left out. `run` is only ever shown as text. `tooLong` counts those of the right shape that
  * are left out for their length: `pack.md` said the report would list them, so the ingest warns.
  */
 export function knownOfPack(routes: unknown): { known: StoredReviewKnown[]; tooLong: number } {
-  const read = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
-    if (!isRecord(item) || !isRecord(item.known) || !Array.isArray(item.known.findings)) return [];
-    const { route, url } = item;
-    return item.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
+  const read = (Array.isArray(routes) ? routes : []).flatMap(placesOf).flatMap((place: unknown) => {
+    if (!isRecord(place) || !isRecord(place.known) || !Array.isArray(place.known.findings)) return [];
+    const { route, url } = place;
+    return place.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
       const entry = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
       return entry.success ? [entry.data] : [];
     });
@@ -201,7 +202,7 @@ const problemKey = (of: Said, route = of.route): string => `${of.category} ${tit
 const problemKeys = (of: Said): string[] => [of.route, ...(of.alsoOn ?? [])].map((route) => problemKey(of, route));
 
 /** The finding says the entry again, on a page it names: the same title on another page is no more than a likeness. */
-const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
+export const saysAgain = (finding: Said, entry: StoredReviewKnown): boolean => problemKeys(finding).includes(problemKey(entry));
 
 /**
  * For each finding that says no entry again: the first entry of another page with its title, when that says enough to be

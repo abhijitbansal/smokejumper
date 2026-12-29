@@ -27,6 +27,7 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { attachedSummary, checkLines, decisionLines, droppedLines, joinedLines, levelsOf, unseenLines } from './review-check';
 import { alreadyKnown, keptSeverity, namedElsewhere, knownFromEarlier, MAX_KNOWN_ENTRIES } from './review-known';
+import { endedPages, knownCount, withKnown } from './review-journeys';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -657,7 +658,7 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
 function packedLine(pack: ReturnType<typeof buildReviewPack>, jobs: number): string {
   const all = pack.routes.length + pack.leftOutRoutes.length;
   const routes = all > pack.routes.length ? `${pack.routes.length} of ${counted(all, 'route')}` : counted(pack.routes.length, 'route');
-  const known = pack.routes.reduce((sum, r) => sum + (r.known?.findings.length ?? 0), 0);
+  const known = pack.routes.reduce((sum, r) => sum + knownCount(r), 0);
   const parts = [
     ...(pack.routes.length > 0 ? [routes] : []),
     ...(jobs > 0 ? [counted(jobs, 'picture job')] : []),
@@ -690,11 +691,12 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  const { byRoute, leftOut } = await knownFromEarlier(report, pack.routes, place);
+  // the routes first: when the pack is full, it is what is known of a page shown only by a journey that is left out
+  const { byRoute, leftOut } = await knownFromEarlier(report, [...pack.routes, ...endedPages(pack.routes)], place);
   if (leftOut > 0) {
     io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
   }
-  const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
+  const routes = withKnown(pack.routes, byRoute);
   const asked = plan.judgeOnly ? [] : packInstructions(plan.own?.instructions ?? [], plan.tagged ?? plan.own?.specs ?? [], routes.map((r) => r.route));
   return writePack({ ...pack, routes, ...(asked.length === 0 ? {} : { instructions: asked }) }, note, plan, { report, place, fresh: options.fresh, model: options.model }, io, options.quiet === true);
 }

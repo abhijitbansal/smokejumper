@@ -191,7 +191,7 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const { joins } = across;
   const each = numbered(across.findings);
   const { findings, members } = joinSmall({ findings: each, members: across.members }, (at) => across.members[at]?.every((f) => isSmall.has(f)) === true, ctx.known);
-  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes });
+  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes, known: ctx.known });
   if (!summed.ok) return summed;
   const summary = summed.summary === undefined ? {} : { summary: summed.summary };
   if (!several) {

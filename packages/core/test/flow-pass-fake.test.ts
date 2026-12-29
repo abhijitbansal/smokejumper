@@ -146,6 +146,63 @@ describe('a flow pass that cannot write its files', () => {
 });
 
 
+/** Each flow of `cart()` leaves the tab on the next of `addresses`, as its last step would. */
+const endingAt = (...addresses: string[]): FlowExecutor => {
+  let next = 0;
+  return {
+    run: async (page, run) => {
+      const address = addresses[next++] as string;
+      tab.at = address.startsWith('/') ? `${site.url}${address}` : address;
+      return flows('passed').run(page, run);
+    },
+  };
+};
+
+const twoFlows = (route: string): Spec => {
+  const one = spec(route);
+  return { ...one, frontmatter: { ...one.frontmatter, flows: [{ id: 'buy', steps: [] }, { id: 'pay', steps: [] }] } } as Spec;
+};
+
+describe('where the flows ended', () => {
+  // nothing to wait for on a fake page: the settle of 500 ms would be spent twice in each test
+  const pass = async (over: Partial<FlowPassInput> & { spec: Spec }) => runFlowPass(await input({ timeouts: { settleMs: 0 }, ...over }));
+  const endedOn = async (route: string, executor: FlowExecutor): Promise<string | undefined> => (await pass({ spec: spec(route), flows: executor })).page.endedOn;
+
+  it('is the address the last flow left the tab on, when that is another page', async () => {
+    const result = await pass({ spec: twoFlows('/cart'), flows: endingAt('/checkout', '/done') });
+    expect([result.page.url, result.page.endedOn]).toEqual([`${site.url}/cart`, `${site.url}/done`]);
+  });
+
+  it.each([
+    ['another query', '/item?id=1', '/item?id=2', '/item?id=2'],
+    ['a page routed by its hash', '/#/cart', '/#/product/4', '/#/product/4'],
+    ['another page, without its in-page anchor', '/cart', '/done#receipt', '/done'],
+  ])('is recorded for %s', async (_what, route, ends, recorded) => {
+    expect(await endedOn(route, endingAt(ends))).toBe(`${site.url}${recorded}`);
+  });
+
+  it.each([
+    ['the page it started on', '/cart'],
+    ['the same page with a trailing slash', '/cart/'],
+    ['an anchor of the same page', '/cart#reviews'],
+    ['another origin', 'http://id.example/signin'],
+    ['the empty page', 'about:blank'],
+  ])('is not recorded when it is %s', async (_what, ends) => {
+    expect(await endedOn('/cart', endingAt(ends))).toBeUndefined();
+  });
+
+  it('is not recorded when the last flow came back to the page it started on', async () => {
+    const result = await pass({ spec: twoFlows('/cart'), flows: endingAt('/done', '/cart') });
+    expect(result.page.endedOn).toBeUndefined();
+  });
+
+  it('is where the flows left the tab, though a judge loads the spec page again before the picture', async () => {
+    const result = await pass({ spec: spec('/cart', ['the total is right']), flows: endingAt('/done'), judge });
+    // the control: the page was loaded again, and the picture is of that page
+    expect([tab.loads.length, tab.at, result.page.endedOn]).toEqual([2, `${site.url}/cart`, `${site.url}/done`]);
+  });
+});
+
 describe('an address that a flow step was not allowed to open', () => {
   it('is among the skipped paths of the pass, masked like the others', async () => {
     const refusing: FlowExecutor = {

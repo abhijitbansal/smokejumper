@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildReport, ReportSchema, type ReportMeta, type RunOutcome } from '../src/index';
-import { build, meta, outcome, spec } from './report-builder-helpers';
+import { build, meta, outcome, pageOf, spec } from './report-builder-helpers';
 
 describe('impact escalation rules in the report schema', () => {
   const withRule = (rule: string) =>
@@ -58,6 +58,15 @@ describe('impact warnings in report.warnings (Task 3.4)', () => {
   it('adds nothing when the impact has no warnings or the run has no impact (positive control)', () => {
     expect(withImpact([], {}, ['a run warning']).warnings).toEqual(['a run warning']);
     expect(build([]).warnings).toEqual([]);
+  });
+});
+
+describe('the page a flows pass ended on', () => {
+  it('is kept in the report, redacted as the address of the page is', () => {
+    const address = 'http://ci:hunter2secret@localhost:3100/done?token=s3cretvalue';
+    const report = build([], [spec('a', 'approved')], null, { pages: [pageOf({ kind: 'flows', specId: 'a', url: address, endedOn: address })] });
+    const masked = 'http://REDACTED@localhost:3100/done?token=REDACTED';
+    expect([report.pages[0]?.url, report.pages[0]?.endedOn]).toEqual([masked, masked]);
   });
 });
 
