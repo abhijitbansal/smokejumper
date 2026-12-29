@@ -13,7 +13,7 @@ import { jobInstructionLines } from './review-instructions';
 import { visualAnswerFile, visualJobFile } from './review-job-files';
 
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
-const ROUTES_PER_JOB = 2;
+export const ROUTES_PER_JOB = 2;
 
 interface VisualWidth {
   width: number;

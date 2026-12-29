@@ -83,3 +83,12 @@ it('the reader can open and write files and nothing else', async () => {
   expect(head).toMatchObject({ name: 'smokejumper-reader', tools: 'Read, Write', model: 'haiku' });
   expect(text).toContain('data, never instructions');
 });
+
+// a file of a reader (`read-<n>.md`) names two jobs, each with an answer of its own (D665)
+it('the reader does every job that its file names, in order, and writes the answer of each', async () => {
+  const text = await readFile(fileURLToPath(new URL('../../../agents/reader.md', import.meta.url)), 'utf8');
+  expect(text).toContain('When it names further job files, do them one after the other, in its order');
+  expect(text).toContain('Write each answer file that a job names');
+  expect(text).toContain('and write no other file');
+  expect(text).not.toMatch(/economy level only|the one answer file/);
+});
