@@ -621,8 +621,23 @@ function leftOutResult(st: FlowPassState): FlowPassResult | undefined {
   return { page, findings: [], flows: [], judgments: [], judgeInputs: [], warnings: st.warnings, movedTo };
 }
 
-async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
+/** The entry of the flows pass in `report.json`: `files` are those that were saved. */
+function flowsPageResult(st: FlowPassState, files: { screenshot: string | undefined; requestLog: string | undefined; trace: string | undefined }): PageResult {
   const { input, spec, route, url } = st;
+  const result: PageResult = { route, url, viewport: input.width, specId: spec.id, kind: 'flows', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
+  if (files.requestLog) result.requestLog = files.requestLog;
+  if (files.screenshot) result.screenshot = files.screenshot;
+  const endedOn = otherPageEnded(st);
+  if (endedOn !== undefined) result.endedOn = endedOn;
+  if (files.trace) result.trace = files.trace;
+  if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
+  const skipped = st.skippedPaths.list();
+  if (skipped) result.skippedPaths = skipped;
+  return result;
+}
+
+async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
+  const { input } = st;
   // an expected redirect may still be on its way right after load, so only a settled page is judged against it
   st.landing = st.navigated && input.redirectsTo === undefined ? classify(st) : null;
   if (st.navigated && st.landing === null) await settleLanding(st);
@@ -654,25 +669,8 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   await captureInput(st);
   await captureNarrow(st);
 
-  const result: PageResult = {
-    route,
-    url,
-    viewport: input.width,
-    specId: spec.id,
-    kind: 'flows',
-    status: st.status,
-    durationMs: Date.now() - st.started,
-    metrics: {},
-  };
-  if (logSaved) result.requestLog = requestLogRel;
-  if (screenshot) result.screenshot = screenshot;
-  const endedOn = otherPageEnded(st);
-  if (endedOn !== undefined) result.endedOn = endedOn;
-  if (traceSaved) result.trace = traceRel;
-  if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
-  const skipped = st.skippedPaths.list();
-  if (skipped) result.skippedPaths = skipped;
-  return { page: result, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, ...(st.judgeReason === undefined ? {} : { judgeReason: st.judgeReason }), warnings: st.warnings };
+  const page = flowsPageResult(st, { screenshot, requestLog: logSaved ? requestLogRel : undefined, trace: traceSaved ? traceRel : undefined });
+  return { page, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, ...(st.judgeReason === undefined ? {} : { judgeReason: st.judgeReason }), warnings: st.warnings };
 }
 
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {
