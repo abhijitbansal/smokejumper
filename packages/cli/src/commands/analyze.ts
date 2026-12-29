@@ -312,7 +312,7 @@ async function writeAnalysis(
   if (!print) {
     const journeys = await readJourneyLogs(run.dir, report);
     for (const text of journeys.warnings) io.err(`warning: ${plainLine(text)}\n`);
-    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs, await startedAs(io));
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined, journeys.logs, await startedAs(io), report.findings);
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],
