@@ -33,7 +33,36 @@ describe('withoutMachinePaths', () => {
     expect(withoutMachinePaths(`file://${RUN}/report.html`, places)).toBe('file://./report.html');
   });
 
-  it('leaves the text alone when the home folder is the root of the disk', () => {
-    expect(withoutMachinePaths('/shop and /cart', { runDirs: [], home: '/' })).toBe('/shop and /cart');
+  it.each([
+    ['a file that a dev server serves from outside its root', 'http://localhost:5173/@fs/Users/pat/lib/x.js', 'http://localhost:5173/@fs~/lib/x.js'],
+    ['the same with one slash more', '/@fs//Users/pat/x.js', '/@fs/~/x.js'],
+    ['a link into another editor', 'cursor://file/Users/pat/x.ts', 'cursor://file~/x.ts'],
+    ['a source map', 'webpack:///Users/pat/lib/x.js and webpack-internal:////Users/pat/y.js', 'webpack://~/lib/x.js and webpack-internal:///~/y.js'],
+    ['a link into an editor', 'vscode://file/Users/pat/x.ts:3', 'vscode://file~/x.ts:3'],
+    ['a file address with a host', 'file://localhost/Users/pat/x', 'file://localhost~/x'],
+    ['an encoded value', '/__open-in-editor?file=%2FUsers%2Fpat%2Fx.ts and %2fUsers%2fpat%2fx', '/__open-in-editor?file=~%2Fx.ts and ~%2fx'],
+    ['a coloured line of a terminal', '\u001b[31m/Users/pat/x\u001b[0m', '\u001b[31m~/x\u001b[0m'],
+    ['the same as JSON writes it', JSON.stringify('\u001b[31m/Users/pat/x'), JSON.stringify('\u001b[31m~/x')],
+  ])('finds a path in %s', (_what, text, clean) => {
+    expect(withoutMachinePaths(text, places)).toBe(clean);
+  });
+
+  it('finds a Windows path with the slashes of an address', () => {
+    const windows = { runDirs: [], home: 'C:\\Users\\pat' };
+    expect(withoutMachinePaths('/@fs/C:/Users/pat/x.js file:///C:/Users/pat/y C:/Users/pat/z ?file=C%3A%2FUsers%2Fpat%2Fv', windows)).toBe('/@fs/~/x.js file:///~/y ~/z ?file=~%2Fv');
+  });
+
+  it('finds the home folder also when it is given with a slash at its end', () => {
+    expect(withoutMachinePaths('/Users/pat/x and /Users/pat', { runDirs: [], home: '/Users/pat/' })).toBe('~/x and ~');
+  });
+
+  it('finds a folder with a space as an address writes it', () => {
+    expect(withoutMachinePaths('file:///Users/pat%20lee/x', { runDirs: [], home: '/Users/pat lee' })).toBe('file://~/x');
+  });
+
+  // such a home names no user, and an app has pages of the same name
+  it.each(['/', '/app', '/root', 'C:\\'])('leaves the text alone when the home folder is %s', (home) => {
+    const text = '/app and /app/settings, /root/x, C:\\shop';
+    expect(withoutMachinePaths(text, { runDirs: [], home })).toBe(text);
   });
 });

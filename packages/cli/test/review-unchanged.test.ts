@@ -193,11 +193,24 @@ describe('review --skip-unchanged', () => {
     expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
   });
 
+  it.each([[['--level', 'economy']], [[]]])('does not count a page as read that the list of its picture helper leaves out, with %j', async (args) => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout, args, answer: { findings: [] }, helpers: { 'review/visual-answer-1.json': { reviewed: [{ route: '/about' }] } } });
+    expect(await review(cwd, [dir, '--skip-unchanged', ...args])).toMatchObject({ code: 0 });
+    expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
+  });
+
+  it('keeps no picture answer of a model that sees none for the next run', async () => {
+    const { cwd, dir } = await twoRuns({ helpers: { 'review/visual-answer-1.json': { reviewer: { model: 'text only' } } } });
+    expect((await review(cwd, [dir])).stderr).not.toContain('answered already');
+    // the control: the same runs with a reader that saw them
+    const seen = await twoRuns();
+    expect((await review(seen.cwd, [seen.dir])).stderr).toContain('answered already');
+  });
+
   it('does not count a page as read whose pictures a model read that sees none', async () => {
     const { cwd, dir } = await twoRuns({ change: changeAbout, helpers: { 'review/visual-answer-1.json': { reviewer: { model: 'text only' } } } });
     const r = await review(cwd, [dir, '--skip-unchanged']);
     expect(r).toMatchObject({ code: 0 });
-    expect(r.stderr).not.toContain('answered already');
     expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
   });
 
@@ -245,7 +258,17 @@ describe('review without the flag', () => {
     const { cwd, dir } = await twoRuns({ args: ['--max-pages', '2'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
     const { stderr } = await review(cwd, [dir, '--max-pages', '2']);
     expect(stderr).not.toContain('nothing new to read');
-    expect(stderr).toContain('all 2 pages of this pack are as an earlier review read them, and 1 more page was left out by --max-pages; --skip-unchanged packs pages that were not read yet in their place\n');
+    expect(stderr).toContain('all 2 pages of this pack are as an earlier review read them, and 1 more page, left out by --max-pages, was not read yet; --skip-unchanged packs such pages in their place\n');
+  });
+
+  it('speaks of one page as one', async () => {
+    const { cwd, dir } = await twoRuns({ args: ['--max-pages', '1'], first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
+    expect((await review(cwd, [dir, '--max-pages', '1'])).stderr).toContain('the one page of this pack is as an earlier review read it, and 2 more pages, left out by --max-pages, were not read yet; --skip-unchanged packs such pages in their place\n');
+  });
+
+  it('promises no page to read when those behind --max-pages were read too', async () => {
+    const { cwd, dir } = await twoRuns({ first: threePages(FIRST), second: threePages(SECOND), answer: { findings: [] } });
+    expect((await review(cwd, [dir, '--max-pages', '2'])).stderr).toContain('all 2 pages of this pack are as an earlier review read them: there is nothing new to read\n');
   });
 
   it('offers nothing when all changed, and nothing with a page of a run that signed in for one that did not', async () => {

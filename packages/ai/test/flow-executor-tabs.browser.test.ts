@@ -22,6 +22,8 @@ const later = (url: string): string => `setTimeout(() => window.open('${url}'), 
 let browser: Browser;
 let site: TestServer;
 let other: TestServer;
+/** The name of the button of `/partner-renamed`. */
+let askName = 'Ask';
 
 beforeAll(async () => {
   browser = await connectBrowser();
@@ -40,6 +42,7 @@ beforeAll(async () => {
       '/go-gone': respond.redirect(`${other.url}/nothing`),
       '/partner-form': respond.html(page(`<h1>Shop</h1><form method="post" action="${other.url}/x" target="_blank"><button>Partner</button></form>`)),
       '/partner-stays': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank">Partner</a><button onclick="this.after('Sent')">Ask</button>`)),
+      '/partner-renamed': (req, res) => respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank">Partner</a><button onclick="this.after('Sent')">${askName}</button>`))(req, res),
       // the tab is opened while the page loads, by no step
       '/startup': respond.html(page('<h1>Shop</h1><button>Stay</button><script>window.open(\'/help\');</script>')),
       // the second step fails (a disabled button), so the flow is retried: the tab of the first attempt must be gone
@@ -98,8 +101,8 @@ const tabSpec = (url: string, steps: string[], expectation?: string): Spec =>
   ).spec;
 
 /** `untracked` opens one more page before the flow: a tab that no step of the flow is heard to open. */
-async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false, timeouts: Partial<typeof QUICK & { tabClaimMs: number }> = {}) {
-  const dir = await makeTempDir('sj-tabs-');
+async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false, timeouts: Partial<typeof QUICK & { tabClaimMs: number }> = {}, cacheDir?: string) {
+  const dir = cacheDir ?? (await makeTempDir('sj-tabs-'));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await blockNonLoopback(context);
   const first = await context.newPage();
@@ -157,6 +160,18 @@ describe('a flow click that opens a new tab', () => {
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toMatchObject([{ status: 'passed' }, { status: 'failed', error: expect.stringContaining(NOTE()) }]);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  // the step was done on the app before, so what it means is not on the closed site
+  it('still asks the model for a step whose cached button has another name now', async () => {
+    const dir = await makeTempDir('sj-tabs-cached-');
+    const spec = tabSpec('/partner-renamed', ['Click Partner', 'Click Ask'], 'shows "Sent"');
+    askName = 'Ask';
+    expect((await run(spec, null, QUICK.settleMs, false, {}, dir)).result).toMatchObject({ status: 'passed' });
+    askName = 'Send';
+    const fake = fakeModel([{ when: 'Click Ask', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Send' } }] } }]);
+    const { result } = await run(spec, client(fake), QUICK.settleMs, false, {}, dir);
+    expect(result).toMatchObject({ status: 'healed', modelCalls: 1 });
   });
 
   it('goes on in the first page, and says in a warning that the other page was not checked', async () => {

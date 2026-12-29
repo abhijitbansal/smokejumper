@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderJson } from '@smokejumper/report';
-import { report } from '../../report/test/helpers';
+import { finding as reported, report } from '../../report/test/helpers';
 import { runReportZip } from '../src/commands/report-zip';
 import { fakeIo } from './fake-io';
 import { heldFiles } from './share-copy-helpers';
@@ -70,7 +70,7 @@ describe('report --zip, a run folder that is input', () => {
     const inHome = join(homedir(), 'a & b', 'shop.config.yaml');
     const base = report([]);
     const finding = { route: '/', severity: 'medium', confidence: 'high', category: 'visual', title: 'Cut off', detail: 'd', evidence: `${dir}/screenshots/home@375.png shows it` };
-    const own = { ...base, run: { ...base.run, id: RUN_ID }, warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
+    const own = { ...base, run: { ...base.run, id: RUN_ID }, findings: [reported({ details: { files: { [inHome]: 1 } } })], warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
     await put(dir, 'report.json', JSON.stringify(own));
     expect((await cli(cwd, ['--zip'])).code).toBe(0);
     const texts = (await filesIn(zip)).map((f) => [f.name, f.data.toString('utf8')] as const);
@@ -82,6 +82,22 @@ describe('report --zip, a run folder that is input', () => {
     expect([stored.warnings[0], stored.review.findings[0]?.evidence]).toEqual(['could not read ~/a & b/shop.config.yaml', './screenshots/home@375.png shows it']);
     const copy = texts.find(([name]) => name === inRun(COPY))?.[1] ?? '';
     expect(heldFiles(copy).get('report.json')?.toString('utf8')).not.toContain(homedir());
+  });
+
+  // the copy holds its logs packed, where no search of the finished file sees into them
+  it('names no folder of this machine in the logs and page texts that the copy holds', async () => {
+    const { cwd, dir, zip } = await project({ [COPY]: 'old copy' });
+    const base = report([]);
+    const shown = { route: '/', url: 'http://localhost:3100/', viewport: 375, kind: 'page', status: 200, durationMs: 9, metrics: { lcpMs: 1, cls: 0, inpMs: null, ttfbMs: 5 }, requestLog: 'requests/a@375.json', snapshot: 'snapshots/a@375.yml' };
+    await put(dir, 'report.json', JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, pages: [shown] }));
+    await put(dir, 'requests/a@375.json', JSON.stringify([{ url: `http://localhost:3100/@fs${homedir()}/shop/app.js`, failure: `ENOENT ${homedir()}/shop/app.js` }]));
+    await put(dir, 'snapshots/a@375.yml', `- text: Error in ${dir}/app.tsx\n`);
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const files = await filesIn(zip);
+    const held = heldFiles(files.find((f) => f.name === inRun(COPY))?.data.toString('utf8') ?? '');
+    expect(JSON.parse(held.get('requests/a@375.json')?.toString('utf8') ?? '')).toEqual([{ url: 'http://localhost:3100/@fs~/shop/app.js', failure: 'ENOENT ~/shop/app.js' }]);
+    expect(held.get('snapshots/a@375.yml')?.toString('utf8')).toBe('- text: Error in ./app.tsx\n');
+    for (const [name, bytes] of [...held, ...files.map((f) => [f.name, f.data] as const)]) expect(bytes.toString('utf8'), name).not.toContain(homedir());
   });
 
   it('draws report.html and the copy again from the redacted report.json, never taking the pages that the folder holds', async () => {

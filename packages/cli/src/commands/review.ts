@@ -602,7 +602,10 @@ async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: b
   if (unchanged.size === 0) return packed();
   if (isLeftOut && unchanged.size === all.routes.length) return undefined;
   const routes = [...unchanged.keys()];
-  if (options.quiet !== true) io.err(`${plainLine(isLeftOut ? unchangedNote(routes) : unchangedOffer(routes, all.routes.length, all.leftOutRoutes.length))}\n`);
+  // whether something is left to read behind the cut is asked only when nothing is left in front of it
+  const whole = !isLeftOut && routes.length === all.routes.length ? packed(new Set(), true) : undefined;
+  const unread = whole === undefined ? 0 : whole.routes.length - (await unchangedRoutes(report, whole, place, level)).size;
+  if (options.quiet !== true) io.err(`${plainLine(isLeftOut ? unchangedNote(routes) : unchangedOffer(routes, all.routes.length, unread))}\n`);
   return isLeftOut ? withoutUnchanged(packed(new Set(routes)), unchanged) : all;
 }
 
