@@ -77,6 +77,12 @@ describe('the title of a joined finding that names one page or section while the
     ]);
   });
 
+  it('says so when the finding covers another part of the same page, which the title is not about', () => {
+    expect(titleLines(finding({ title: 'Header links are cut' }), finding({ title: 'A card is cut', detail: 'Here too.' }))).toEqual([
+      'the title "Header links are cut" names the header, and the joined finding also covers other parts of the page: put answer.json#1 "A card is cut" first in "same", or change the title of answer.json#0 to one that is true of every page',
+    ]);
+  });
+
   it('asks for another title when every one of them names its own page', () => {
     expect(titleLines(finding({ title: 'A card of /pricing is cut' }), finding({ route: '/about', title: 'A card of /about is cut' }))).toEqual([
       'the title "A card of /pricing is cut" names /pricing, and the joined finding also covers /about: change the title of answer.json#0 to one that is true of every page',
@@ -84,6 +90,8 @@ describe('the title of a joined finding that names one page or section while the
   });
 
   it.each([
+    ['is about a part that every page has', finding({ title: 'Header navigation does not mark the current section' }), other],
+    ['is about several such parts', finding({ title: 'The header, content and footer start at different left lines' }), other],
     ['names none', finding({}), other],
     ['names a part all of them are of', finding({ title: 'Links in the footer touch' }), finding({ route: '/about', title: 'The footer links touch' })],
     ['names a section all of them are of', finding({ title: 'The plans section is cut' }), finding({ route: '/about', title: 'Its last card is cut', detail: 'The plans section again.' })],

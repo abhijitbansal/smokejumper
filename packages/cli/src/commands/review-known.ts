@@ -59,6 +59,21 @@ function reportedOn(review: NonNullable<Report['review']>, address: string, ref:
   return [...own, ...carried];
 }
 
+/** The addresses of `report` that were sent on to `address`: what was said of one was seen on the page that `address` opens. */
+function sentOnTo(report: Report, address: string): string[] {
+  const from = report.pages.flatMap(({ kind, url, redirect }) => (kind === 'page' && redirect !== undefined && URL.canParse(redirect.to, url) && pageKey(new URL(redirect.to, url).href) === pageKey(address) ? [url] : []));
+  return [...new Set(from)];
+}
+
+/** What the review of `report` says of the page at `address`, else of the first page that was sent on to it. */
+function saidOf(report: Report, review: NonNullable<Report['review']>, address: string, ref: string): Known[] | undefined {
+  for (const at of [address, ...sentOnTo(report, address)]) {
+    const said = reportedOn(review, at, ref);
+    if (said !== undefined) return said;
+  }
+  return undefined;
+}
+
 /** The earlier runs of the runs directory, newest first; none for a run folder that is not one of them. */
 async function earlierRuns(place: RunPlace) {
   const { id, name } = place;
@@ -87,7 +102,7 @@ export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ r
     const { review } = stored.report;
     if (review === undefined || review.kind === 'judge-only' || (isSignedIn(stored.report) && !isSignedIn(report))) continue;
     pending = pending.filter(({ route, url }) => {
-      const findings = reportedOn(review, url, run.ref);
+      const findings = saidOf(stored.report, review, url, run.ref);
       if (findings === undefined) return true;
       const kept = findings.slice(0, room);
       const more = findings.length - kept.length;

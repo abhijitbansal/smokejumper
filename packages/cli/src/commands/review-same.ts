@@ -125,8 +125,10 @@ function narrowPart(lead: ReviewFinding, others: readonly ReviewFinding[], elsew
     if (page !== null) return `the ${page[0].toLowerCase()}`;
   }
   const textOf = (f: ReviewFinding): string => `${f.title}\n${f.detail}\n${f.evidence}`.toLowerCase();
-  const section = /(?<!\b(?:a|the|this|that|each|every|one|same|first|last|next)) ?\b([\p{L}\p{N}-]+) section\b/iu.exec(title)?.[0]?.trim().toLowerCase();
-  const parts = [...(section === undefined ? [] : [section]), ...regionsOf(title)];
+  const section = /(?<!\b(?:a|the|this|that|each|every|one|same|first|last|next)) ?\b(?!(?:current|active|selected|open|visible|whole|other) )([\p{L}\p{N}-]+) section\b/iu.exec(title)?.[0]?.trim().toLowerCase();
+  // "Header links are cut" on several pages is one fault of what they share; "a card in the footer" is of one place
+  const shared = elsewhere.length > 0 && [...regionsOf(title)].some((part) => new RegExp(`^(?:the |a )?${part}\\b`, 'i').test(title));
+  const parts = [...(section === undefined ? [] : [section]), ...(shared ? [] : regionsOf(title))];
   const missing = parts.find((part) => others.some((other) => !textOf(other).includes(part)));
   return missing === undefined ? undefined : `the ${missing}`;
 }

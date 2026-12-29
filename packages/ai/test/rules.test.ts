@@ -223,3 +223,22 @@ describe('a click that says which of several it means', () => {
     expect(parseStepRule('Click "Start"')?.at(-1)).toEqual({ kind: 'click', target: { text: 'Start' } });
   });
 });
+
+describe('(nth N) of a step that is no click', () => {
+  it.each([
+    ['Fill "Choose a date" with "1/1/2027" (nth 2)', { kind: 'fill', target: { label: 'Choose a date', nth: 2 }, value: '1/1/2027' }],
+    ['Type "a@b.co" into the Email field (nth 3).', { kind: 'fill', target: { label: 'Email', nth: 3 }, value: 'a@b.co' }],
+    ['Select "Red" from "Color" (nth 2)', { kind: 'select', target: { label: 'Color', nth: 2 }, value: 'Red' }],
+    ['Check "Agree" (nth 2)', { kind: 'check', target: { role: 'checkbox', name: 'Agree', nth: 2 } }],
+    ['Uncheck the Agree checkbox (nth 2)', { kind: 'uncheck', target: { role: 'checkbox', name: 'Agree', nth: 2 } }],
+  ])('%s says which, and is no part of the value or the name', (step, first) => {
+    const alternatives = parseStepRule(step) ?? [];
+    expect(alternatives[0]).toEqual(first);
+    expect(alternatives.every((alt) => 'target' in alt && alt.target !== undefined && 'nth' in alt.target)).toBe(true);
+    expect(JSON.stringify(alternatives)).not.toContain('(nth');
+  });
+
+  it.each(['Press Enter (nth 2)', 'Go to /cart (nth 2)'])('%s names nothing that could be the second of several', (step) => {
+    expect(parseStepRule(step)).toBeNull();
+  });
+});
