@@ -149,6 +149,7 @@ describe('the picture jobs of review', () => {
     const md = await read('pack.md');
     const at = (file: string) => join(dir, 'review', file);
     expect(md).toContain(`3 jobs of pictures, at most 2 routes each: \`${at('visual-1.md')}\` to \`visual-3.md\` beside it.`);
+    expect(md).toContain('Use your strongest model that reads images for the pictures: a weaker one misses many small faults.');
     expect(md).toContain('Without helpers, finish and save one job before you open the next.');
     expect(md).toContain('Write `answer.json` first');
     const command = md.split('\n').find((l) => l.startsWith('npx smokejumper review '));

@@ -624,7 +624,7 @@ function visualLines(pack: ReviewPack, all: NonNullable<ReviewPack['visualJobs']
   const where = one
     ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
     : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} ${answered.length === 0 ? `to \`${basename(jobs.at(-1)?.job ?? '')}\`` : `and ${jobs.slice(1).map((job) => `\`${basename(job.job)}\``).join(', ')}`} beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
-  return [head, '', ...answered, `${where} Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
+  return [head, '', ...answered, `${where} Use your strongest model that reads images for the pictures: a weaker one misses many small faults. When the user wants a cheaper review, a smaller model does it too. Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
 }
 
 function attachLines(pack: ReviewPack): string[] {

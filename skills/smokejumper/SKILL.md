@@ -106,7 +106,7 @@ What is a yes and what is not:
 2. else your own model
 3. else a text-only review of the page snapshots
 
-Write the model that did the review into the answer's `reviewer.model`; for the text-only review write `text only`. The ladder picks a model. It never replaces the yes.
+Write the model that did the review into the answer's `reviewer.model`; for the text-only review write `text only`. The ladder picks a model. It never replaces the yes. Picture jobs take your strongest model.
 
 ## Browser runs at a time
 

@@ -31,6 +31,11 @@ describe('the skill runs the visual pass as a job of its own', () => {
     expect(pass()).toContain('finish and save one job before you open the next');
   });
 
+  it('gives the picture jobs to the strongest model, and names the cheaper way', () => {
+    expect(pass()).toContain('on your strongest model that reads images (in Claude, Opus 5.6, `claude-opus-5-6`)');
+    expect(pass()).toContain('When the user wants a cheaper review, a smaller model does these jobs too, and finds less');
+  });
+
   it('says what to do without sub-agents and without a model that reads images', () => {
     expect(pass()).toContain('Without sub-agents');
     expect(pass()).toContain('With no model that reads images, skip it');

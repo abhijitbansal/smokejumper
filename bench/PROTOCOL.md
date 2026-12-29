@@ -31,11 +31,12 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 | Work | Model and effort | Runs |
 |---|---|---|
 | Site agent, one per site | Sonnet, high | 9, and 2 repeats |
-| Its picture readers, one per picture job of a pack | Sonnet, high | about 6 per site agent |
+| Its picture readers, one per picture job of a pack | what the pack of the build advises: Opus, medium, from 0.8.0 on (D658); Sonnet, high, before | about 6 per site agent |
 | Unseen sites, the same | Sonnet, high | 5 agents, about 7 runs each |
 | Blind reviewers | Opus, medium | 2, and 2 for the unseen sites |
 | Reader of what a site has fixed | Opus, medium | 1 |
 
+- A build is read the way it tells its users to, so 0.7.0 keeps its answers by Sonnet. Every text about the score of 0.8.0 says that part of a gain in the parts 2 and 3 comes from the stronger model, and gives the figures of the trial (D658).
 - At most 135 agent runs: 90 for the nine sites, 40 for the five unseen ones, 5 for the readers and reviewers. The exact ids of the models go into the settlement.
 - Two sites have their AI part done twice, from a copy of the same crawl and the same spec pack. Their difference is the chance in parts 2 and 3; it is printed beside the score.
 - Each site agent gets `briefs/site-agent.md` and the prompts of `README.md` word for word, whatever the build. A better wording is a new brief and a new protocol.
