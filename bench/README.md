@@ -1,6 +1,6 @@
 # The benchmark
 
-Every release of smokejumper is scored the same way: by `RUBRIC.md` (what counts) and `PROTOCOL.md` (how). Rubric 1 is the headline; rubric 2 differs in part 6 only and stands beside it for both builds (D554). Read both files first. This page gives the steps. Nobody writes a new rubric for a release.
+Every release of smokejumper is scored the same way: by `RUBRIC.md` (what counts) and `PROTOCOL.md` (how). Rubric 3 is the headline from 0.8.0 on (D657); rubric 1, the old total, and rubric 2 (D554) are printed under it for both builds. Read both files first. This page gives the steps. Nobody writes a new rubric for a release: only the owner changes one.
 
 The scripts are here, and everything about the sites is in a private folder outside the repository: their names, their faults, the blind lists, the labels and the keys. Nothing of it goes into this repository, into a commit message or into a pull request (D450). The scripts refuse a private folder that lies inside any git repository.
 
@@ -140,6 +140,7 @@ For the unseen sites there is only `BRIEF.md`.
 | `labels.ts`, `material.ts` | checks of the files of a reviewer, and reading a sealed sitting |
 | `loop.ts`, `loop-lost.ts`, `loop-ask.ts`, `loop-print.ts` | the loop: its figures, every lost point, what a reader is asked, the print |
 | `verdicts.ts` | the labels of the last scoring by the words of a finding |
+| `rubric3.ts` | the parts 2, 3 and 6 of rubric 3 |
 | `steps.ts` | part 6 of rubric 2: which line of a log is which step |
 | `report.ts`, `score.ts`, `figures.ts`, `numbers.ts`, `print.ts` | the figures |
 | `unseen.ts` | the unseen sites |

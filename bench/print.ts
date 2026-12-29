@@ -1,5 +1,5 @@
 import { REVIEWERS, type Role } from './config.ts';
-import { verdictOf, type BuildFigures, type Figures } from './figures.ts';
+import { releaseCondition, verdictOf, type BuildFigures, type Figures } from './figures.ts';
 import { fixed } from './numbers.ts';
 import { totalOf, type Share, type Tally } from './score.ts';
 import { STEPS, type StepsScore } from './steps.ts';
@@ -17,6 +17,34 @@ const list = (values: readonly number[]): string => values.map((v) => fixed(v, 1
 
 const SMALL_CHECK = '**A small check, not a score: it proves no gain.** It may stop or narrow a change, and its labels never enter the ledger (D554).';
 
+const PARTS_BY_THREE = PARTS.with(1, '2 real problems are found, by severity (20)').with(5, '6 setup is easy, per agent (10)');
+
+/** Rubric 3 on top (D657), and the heading of the old total under it. Nothing for a sitting without its evidence. */
+function rubricThree(figures: Figures, goneCount: number): string[] {
+  const condition = releaseCondition(figures);
+  if (condition === undefined) return [];
+  const cells = (take: (rubric3: NonNullable<BuildFigures['rubric3']>) => string): string[] => COLUMNS.map(({ who, role }) => take(figures.reviewers[who][role].rubric3!));
+  const bold = (values: string[]): string[] => values.map((value) => `**${value}**`);
+  const joined = COLUMNS.some(({ who, role }) => figures.reviewers[who][role].rubric3!.apart !== undefined);
+  return [
+    '## Rubric 3, the headline',
+    '',
+    '| Part (points) | before, A | after, A | before, B | after, B |',
+    '|---|---|---|---|---|',
+    ...PARTS_BY_THREE.map((name, i) => row(name, cells((r) => fixed(r.every.parts[i]!, 1)))),
+    row('**every row counts**', bold(cells((r) => r.every.total))),
+    row('**a repeat counts as trivial**', bold(cells((r) => r.once.total))),
+    ...(joined ? [row('every joined finding by itself (D650): total', cells((r) => r.apart ?? r.every.total))] : []),
+    '',
+    `With the ${goneCount} listed problems that their site has fixed, every row: ${cells((r) => r.withGone).join(', ')}.`,
+    '',
+    `Release condition (D657): ${condition.met ? 'met.' : `not met. ${condition.misses.join('; ')}.`}`,
+    '',
+    '## Rubric 1, the old total',
+    '',
+  ];
+}
+
 /** Part 6 of rubric 2 and its totals, then the ten steps: how many site agents did each without trouble. */
 function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildFigures) => string) => string[]): string[] {
   const figure = (take: (rubric2: NonNullable<BuildFigures['rubric2']>) => string): string[] => cells((b) => (b.rubric2 === undefined ? 'no figure' : take(b.rubric2)));
@@ -24,7 +52,7 @@ function rubricTwo(steps: Record<Role, StepsScore>, cells: (take: (build: BuildF
   return [
     '## Rubric 2, beside the score',
     '',
-    'Rubric 1 above is the headline. Rubric 2 has its parts 1 to 5 and another part 6: ten setup steps, one point each, times the share of the site agents that did the step without trouble.',
+    'Rubric 2 has parts 1 to 5 of rubric 1 and another part 6: ten setup steps, one point each, times the share of the site agents that did the step without trouble.',
     '',
     '| | before, A | after, A | before, B | after, B |',
     '|---|---|---|---|---|',
@@ -47,7 +75,7 @@ function realDifficulty(figures: Figures): string[] {
   return [
     '## Setup by real difficulty, beside the score',
     '',
-    'The headline is rubric 1 above. Here part 6 counts only an obstacle that stopped an agent, cost it work or misled it, at the same weights.',
+    'Rubric 1 with another part 6: it counts only an obstacle that stopped an agent, cost it work or misled it, at the same weights.',
     '',
     '| | before, A | after, A | before, B | after, B |',
     '|---|---|---|---|---|',
@@ -79,6 +107,7 @@ export function printed(figures: Figures, goneCount: number, smallCheck = false)
   const shown = cells((b) => (b.shown === undefined ? 'none' : `${fixed(b.shown.partFour, 1)} (total ${b.shown.total})`));
   return [
     ...(smallCheck ? [SMALL_CHECK, ''] : []),
+    ...rubricThree(figures, goneCount),
     '| Part (points) | before, A | after, A | before, B | after, B |',
     '|---|---|---|---|---|',
     ...PARTS.map((name, i) => row(name, cells((b) => fixed(b.every.parts[i]!, 1)))),

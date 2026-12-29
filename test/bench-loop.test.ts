@@ -26,7 +26,7 @@ function looped(): { judged: string; loop: string } {
       put(judged, `labels/${who}/${site}.json`, {
         rows: rows.map(({ id }, i) => ({ id, label: i % 2 === 0 ? 'real' : 'trivial', defect: 2000 + i })),
         pool: [...pool.ai.map(({ id }, i) => ({ id, label: i % 3 === 0 ? 'trivial' : 'real', defect: 10 + i, code: false })), ...pool.anomaly.map(({ id }, i) => ({ id, label: 'real', defect: 50 + i, code: false, explained: true }))],
-        blind: ['A', 'B'].flatMap((list) => items(list).map((item, i) => ({ list, item, ids: i === 0 ? pool.ai.slice(0, 3).map(({ id }) => id) : [], severity: 'low' }))),
+        blind: ['A', 'B'].flatMap((list) => items(list).map((item, i) => ({ list, item, ids: i === 0 ? pool.ai.slice(0, 3).map(({ id }) => id) : [], severity: i === 1 ? 'high' : 'low' }))),
         ...(pool.idea === undefined ? {} : { ideas: pool.idea.map(({ id }) => ({ id, label: 'real' })) }),
         clarity: { X: [2, 2, 2, 2, 2], Y: [3, 1, 3, 3, 3] },
       });
@@ -107,10 +107,10 @@ describe('loopOf', () => {
     expect([reviewers.A.after.parts[3], reviewers.B.after.parts[3], notRead]).toEqual([15, 14.5, []]);
   });
 
-  it('gives every lost point a cause, and they add up to what is lost', () => {
+  it('gives every lost point by rubric 3 a cause, and they add up to what is lost', () => {
     const { loop } = looped();
     const { lost, reviewers } = loopOf(readScoring(loop));
-    const both = [0, 1, 2, 3, 4].map((i) => (reviewers.A.after.parts[i]! + reviewers.B.after.parts[i]!) / 2);
+    const both = [0, 1, 2, 3, 4].map((i) => (reviewers.A.after.rubric3[i]! + reviewers.B.after.rubric3[i]!) / 2);
     const max = [30, 20, 15, 15, 10];
     for (const [i, got] of both.entries()) expect(lost.filter((l) => l.part === i + 1).reduce((sum, l) => sum + l.points, 0)).toBeCloseTo(max[i]! - got, 6);
     expect(lost.every((l) => l.cause.length > 0 && l.what.length > 0)).toBe(true);

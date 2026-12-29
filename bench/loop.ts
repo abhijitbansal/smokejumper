@@ -104,6 +104,8 @@ function sealedSitting(loop: Scoring): { scoring: Scoring; data: ScoringData } {
 
 export interface PartsOf {
   parts: number[];
+  /** parts 1 to 5 by rubric 3, the headline (D657) */
+  rubric3: number[];
   /** of 90; absent while a finding has no label */
   total?: string;
   /** part 3 with every finding of a joined line counted by itself (D650) */
@@ -154,7 +156,7 @@ export function loopOf(loop: Scoring, { write = false }: { write?: boolean } = {
   const partsOf = (who: Reviewer, role: Role): PartsOf => {
     const parts = judged[who].siteParts(role, ...sites);
     const apart = judged[who].apart(role, sites);
-    return { parts, ...(apart === undefined ? {} : { apart: apart.points }), ...(asked.some((e) => e.variant === role) ? {} : { total: totalOf(parts) }) };
+    return { parts, rubric3: judged[who].partsOfThree(role, sites), ...(apart === undefined ? {} : { apart: apart.points }), ...(asked.some((e) => e.variant === role) ? {} : { total: totalOf(parts) }) };
   };
   const mean = (role: Role, site: string): number[] => judged.A.siteParts(role, site).map((points, i) => (points + judged.B.siteParts(role, site)[i]!) / 2);
   if (write) for (const { site, runs, hider, entries } of found) writeAsk(loop, { site, runs, hider, entries, asked: entries.filter((e) => counted.has(at(e.site, e.key))), known, listed: sealed.scoring });

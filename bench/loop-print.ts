@@ -1,6 +1,7 @@
 import { REVIEWERS, type Role } from './config.ts';
 import type { LoopFigures } from './loop.ts';
 import { fixed, sum } from './numbers.ts';
+import { totalOf } from './score.ts';
 
 /** The figures of the loop as Markdown. They are for work between releases and no score. */
 
@@ -25,6 +26,7 @@ export function printedLoop({ reviewers, sites, asked, lost, notRead }: LoopFigu
     '|---|---|---|---|---|',
     ...PARTS.map((name, i) => row([name, ...COLUMNS.map(({ who, role }) => fixed(reviewers[who][role].parts[i]!, 1))])),
     row(['**total**', ...COLUMNS.map(({ who, role }) => (reviewers[who][role].total === undefined ? `none: ${unlabelled(role)} without a label` : `**${reviewers[who][role].total}**`))]),
+    row(['the same by rubric 3 (D657): parts 1 to 5', ...COLUMNS.map(({ who, role }) => (reviewers[who][role].total === undefined ? 'none' : totalOf(reviewers[who][role].rubric3)))]),
     ...(COLUMNS.some(({ who, role }) => reviewers[who][role].apart !== undefined) ? [row(['part 3, every joined finding by itself (D650)', ...COLUMNS.map(({ who, role }) => fixed(reviewers[who][role].apart ?? reviewers[who][role].parts[2]!, 1))])] : []),
     '',
     ...(notRead.length === 0 ? [] : [`Part 4 is still that of the build before on: ${notRead.join(', ')}.`, '']),
@@ -32,7 +34,7 @@ export function printedLoop({ reviewers, sites, asked, lost, notRead }: LoopFigu
     '|---|---|---|',
     ...sites.map(({ site, before, after }) => row([site, of(before), of(after)])),
     '',
-    '## Where the points go',
+    '## Where the points go, by rubric 3',
     '',
     '| Part | Cause | Points | Times | Sites |',
     '|---|---|---|---|---|',

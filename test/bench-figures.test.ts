@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { figuresOf, verdictOf, type Gain, type ScoringData } from '../bench/figures';
+import { figuresOf, releaseCondition, verdictOf, type Figures, type Gain, type ScoringData } from '../bench/figures';
 import type { SiteLabels } from '../bench/labels';
 import { STEPS } from '../bench/steps';
 
@@ -181,6 +181,63 @@ describe('figuresOf rubric 2', () => {
     expect(figures).not.toHaveProperty('steps');
     expect(figures.reviewers.A.after).not.toHaveProperty('rubric2');
   });
+});
+
+describe('figuresOf rubric 3 (D657)', () => {
+  const judged = (): ScoringData => {
+    const d = data();
+    for (const who of ['A', 'B'] as const) d.reviewers[who].setup.obstacles = [{ n: 1, name: 'one', weight: 3, blocked: true }];
+    return d;
+  };
+
+  it('is there for both builds beside an unchanged rubric 1', () => {
+    const { before, after } = figuresOf(judged()).reviewers.A;
+    // list A holds a high and a low problem per site: 3 + 3 of 8 before, one low more after; list B is found whole.
+    // The trivial finding R2 names a listed problem on alpha only, so it costs on beta alone: 2 of 3 after.
+    expect(before.rubric3!.every.parts).toEqual([9, 10 * (6 / 8 + 1), 15, 10, 10, 8.5]);
+    expect(after.rubric3!.every.parts.map((p) => Number(p.toFixed(3)))).toEqual([30, 18.75, 11.667, 15, 10, 10]);
+    expect(before.rubric3!.every.total).toBe('70.0');
+    expect(after.rubric3!.every.total).toBe('95.5');
+    expect(after.every).toEqual(figuresOf(data()).reviewers.A.after.every);
+  });
+
+  it('counts a repeat as trivial in its second total', () => {
+    const d = judged();
+    d.reviewers.A.sites.alpha!.pool[1] = { id: 'R2', label: 'real', defect: 1, code: false };
+    const { every, once } = figuresOf(d).reviewers.A.after.rubric3!;
+    // alpha gives R1 and its repeat R2, beta R1 and the trivial R2
+    expect([every.parts[2], once.parts[2]]).toEqual([10 * (3 / 4) + 5, 10 * (2 / 4) + 5]);
+  });
+
+  it('compares the builds over all six parts of each site, before the lines of rubric 1', () => {
+    const [first, second] = figuresOf(judged()).gains;
+    expect([first!.name, second!.name]).toEqual(['rubric 3, all six parts', 'parts 1 to 5']);
+    // beta: the same in parts 1, 2 and 6; part 3 falls from 15 to 10, part 4 rises from 10 to 15
+    expect(first!.A.differences[1]).toBe(0);
+    // alpha: part 1 +21, part 2 from 17.5 to 20, part 3 the same, part 4 +5, part 6 from 7 to 10
+    expect(first!.A.differences[0]).toBeCloseTo(21 + 2.5 + 0 + 5 + 3, 9);
+  });
+
+  it('is not there for a sitting that does not say who was blocked', () => {
+    const figures = figuresOf(data());
+    expect(figures.reviewers.A.after).not.toHaveProperty('rubric3');
+    expect(figures.gains[0]!.name).toBe('parts 1 to 5');
+    expect(releaseCondition(figures)).toBeUndefined();
+  });
+});
+
+describe('releaseCondition (D657)', () => {
+  const figures = (totals: [string, string], mean: number, p: number): Figures => {
+    const one = { differences: [], mean, p };
+    const reviewer = (total: string) => ({ after: { rubric3: { every: { total } } } });
+    return { reviewers: { A: reviewer(totals[0]), B: reviewer(totals[1]) }, gains: [{ name: 'rubric 3, all six parts', A: one, B: one, both: one }] } as unknown as Figures;
+  };
+  it.each([
+    [['80.1', '84.0'], 2, 0.016, []],
+    [['80.0', '84.0'], 2, 0.016, ['reviewer A gives 80.0, more than 80.0 is needed']],
+    [['81.0', '79.9'], 2, 0.0167, ['reviewer B gives 79.9, more than 80.0 is needed', 'no clear gain over the build before (+2.0 a site, p = 0.017; p below 0.0167 is needed)']],
+    [['81.0', '81.0'], -2, 0.004, ['no clear gain over the build before (-2.0 a site, p = 0.004; p below 0.0167 is needed)']],
+  ] as Array<[[string, string], number, number, string[]]>)('totals %j, a mean of %d and p %d miss: %j', (totals, mean, p, misses) => expect(releaseCondition(figures(totals, mean, p))).toEqual({ met: misses.length === 0, misses }));
 });
 
 describe('verdictOf', () => {

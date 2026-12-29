@@ -1,9 +1,10 @@
 import { REVIEWERS, type Reviewer, type Role } from './config.ts';
 import type { Judged, ScoringData } from './figures.ts';
 import type { Entry } from './loop.ts';
+import { SEVERITY_WEIGHT, weightOf } from './rubric3.ts';
 import { linesAsOne, type Row } from './score.ts';
 
-/** Every point that a build does not get, with its cause (D639): the parts 1 to 5 of rubric 1, the mean of both reviewers. */
+/** Every point that a build does not get, with its cause (D639): the parts 1 to 5 of rubric 3, the mean of both reviewers. */
 export interface Lost {
   part: 1 | 2 | 3 | 4 | 5;
   site: string;
@@ -32,9 +33,9 @@ function ofReviewer(judged: Judged, data: ScoringData, who: Reviewer, entries: r
   })));
   const items = judged.listed(role, sites);
   const lists = (['A', 'B'] as const).map((list) => items.filter((i) => i.list === list)).filter((of) => of.length > 0);
-  const two = lists.flatMap((of) => of.filter((i) => !i.hit).map((i): Lost => ({ part: 2, site: i.site, points: 20 / lists.length / of.length, cause: `not found, ${i.severity}`, what: `list ${i.list}, ${i.item}` })));
+  const two = lists.flatMap((of) => of.filter((i) => !i.hit).map((i): Lost => ({ part: 2, site: i.site, points: (20 / lists.length) * (SEVERITY_WEIGHT[i.severity] / weightOf(of)), cause: `not found, ${i.severity}`, what: `list ${i.list}, ${i.item}` })));
   const three = ([['R', 10], ['N', 5]] as const).flatMap(([kind, most]) => {
-    const rows = linesAsOne(judged.pooled(kind, role, sites));
+    const rows = linesAsOne(kind === 'R' ? judged.valued(role, sites) : judged.pooled(kind, role, sites));
     const name = kind === 'R' ? 'AI finding' : 'anomaly';
     if (!rows.some((row) => row.label !== 'unverified')) return [{ part: 3, site: 'all', points: most, cause: `no ${name}`, what: 'none was given' } as Lost];
     return wrong(rows, most, (row) => row.label === 'real' && row.code !== true && (kind === 'R' || row.explained === true)).map(({ row, points }): Lost => {
