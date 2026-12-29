@@ -140,14 +140,31 @@ const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsW
 /** The parts of an address between the signs that divide it: a segment, a name or a value of a query, an entry of a list. */
 const ADDRESS_PART = /[^/?&=#;,:!|$'"*+(){}[\]<>\s]+/g;
 
+/** A name of a query whose value is a person's: a name, a phone, an address, a number an office gave. */
+const PERSONAL_NAME = /^(?:(?:first|last|full|user|sur|family|given|nick)[-_]?)?name$|e-?mail|phone|mobile|^tel$|address|street|birth|^(?:dob|ssn|iban|vat|passport)$/i;
+/** Base64 with its own `+` and `/`, which divide an address: its pieces are too short to be known as one token. */
+const BASE64 = /^(?=.*[+/])(?=.*(?:[A-Za-z]\d|\d[A-Za-z]|[a-z][A-Z]))[A-Za-z0-9+/]{16,}={0,2}$/;
+/** Seven digits or more with what is written between them: a phone or another number of one person. A date is none. */
+const LONG_NUMBER = /^\+?(?:[\s().-]*\d){7,}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isPersonal(name: string, value: string): boolean {
+  const said = decodeSegment(value);
+  if (said === '') return false;
+  return PERSONAL_NAME.test(decodeSegment(name)) || BASE64.test(value) || BASE64.test(said) || (LONG_NUMBER.test(said) && !DATE.test(said));
+}
+
+/** The values of a query, or of one behind a hash, looked at whole, before the address is taken apart. */
+const maskValues = (rest: string): string => rest.replace(/([?&])([^=&?#]+)=([^&#]*)/g, (all, sign: string, name: string, value: string) => (isPersonal(name, value) ? `${sign}${name}=REDACTED` : all));
+
 /**
  * The address of a page a run was led to, made safe to record: secrets redacted, and every part of its path, query and hash
- * that may be the key of one visitor replaced by `REDACTED`. Ordinary words stay, so that the page is found again by it.
+ * that may be the key of one visitor or say who it is replaced by `REDACTED`. Ordinary words stay, so that the page is found again by it.
  * Never cut: a cut address would be that of another page.
  */
 export function maskPageAddress(address: string): string {
   const { origin, pathname, search, hash } = new URL(address);
-  return `${origin}${redactText(`${pathname}${search}${hash}`).replace(ADDRESS_PART, (part) => (isToken(part) || isToken(decodeSegment(part)) ? 'REDACTED' : part))}`;
+  return `${origin}${maskValues(redactText(`${pathname}${search}${hash}`)).replace(ADDRESS_PART, (part) => (isToken(part) || isToken(decodeSegment(part)) ? 'REDACTED' : part))}`;
 }
 
 const IMAGE_FILE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;

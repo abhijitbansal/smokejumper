@@ -131,6 +131,8 @@ export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): b
 };
 
 export interface PackOptions {
+  /** the routes that an earlier review read as they are now: held beside `maxPages`, for `withoutUnchanged` */
+  unchanged?: ReadonlySet<string>;
   maxPages: number;
   /** the first words of a command, as the tool was started (`startedAs`); `npx smokejumper` without it */
   startedAs?: string;
@@ -417,7 +419,10 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const taggedRoutes = opts.taggedSpecs === undefined ? undefined : new Set(opts.taggedSpecs.map((s) => s.frontmatter.route));
   const { reviewable, notReviewable, leftOutByTag } = sortRoutes(report, pages, widths, opts, taggedRoutes);
 
-  const kept = withStartPage(reviewable, opts.maxPages, report.run.startRoute);
+  // the pages that `--skip-unchanged` takes out again do not count: the cut is of those to read
+  const isSame = (r: ReviewRoute): boolean => opts.unchanged?.has(r.route) === true;
+  const toRead = withStartPage(reviewable.filter((r) => !isSame(r)), opts.maxPages, report.run.startRoute);
+  const kept = opts.unchanged === undefined ? toRead : reviewable.filter((r) => isSame(r) || toRead.includes(r));
   const { shared, own } = splitCodeFindings(kept.map((r) => r.route), report.findings);
   const leftOut = [...reviewable.filter((r) => !kept.includes(r)).map((r) => r.route), ...leftOutByTag];
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null, opts.judgeOnly ? (opts.instructions ?? []) : undefined);

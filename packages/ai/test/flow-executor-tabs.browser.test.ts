@@ -150,6 +150,15 @@ describe('a flow click that opens a new tab', () => {
     expect(other.requests).toEqual([]);
   });
 
+  // what the model would find on the app instead is another thing than the step means
+  it('fails the step that needs the closed site also with a model, which is not asked', async () => {
+    const fake = fakeModel([]);
+    const { result } = await run(tabSpec('/partner', ['Click Partner', 'Click Ask']), client(fake));
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toMatchObject([{ status: 'passed' }, { status: 'failed', error: expect.stringContaining(NOTE()) }]);
+    expect(fake.requests).toHaveLength(0);
+  });
+
   it('goes on in the first page, and says in a warning that the other page was not checked', async () => {
     const { result, warnings } = await run(tabSpec('/partner-stays', ['Click Partner', 'Click Ask'], 'shows "Sent"'));
     expect(result.error).toBeUndefined();

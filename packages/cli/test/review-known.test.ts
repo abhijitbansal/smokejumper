@@ -160,6 +160,14 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
   const signedIn = (rep: Report): Report => ({ ...rep, run: { ...rep.run, signedIn: true } });
 
   // what a signed-in page said must not go to a model with the pack of a run that did not sign in
+  it('lists nothing of a run whose sign-in is not known for one that did not sign in', async () => {
+    const unknown = runOf(EARLIER, 'crawl', ['/pricing']);
+    const { signedIn: _none, ...run } = unknown.run;
+    const now = specRun();
+    const { md } = await packedAfter({ ...now, run: { ...now.run, signedIn: false } }, [[{ ...unknown, run }, [typo]]]);
+    expect(md).not.toContain('Pricing is misspelled');
+  });
+
   it.each<[string, Report, boolean]>([
     ['not for a run that did not sign in', specRun(), false],
     ['for a run that signed in too', signedIn(specRun()), true],

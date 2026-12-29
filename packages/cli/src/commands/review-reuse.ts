@@ -6,13 +6,14 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { redactDeep, validateReviewAnswer, type Instruction, type Report, type StoredReviewStoredAnswer } from '@smokejumper/core';
+import { redactDeep, validateReviewAnswer, type Instruction, type Report, type ReviewAnswer, type StoredReviewStoredAnswer } from '@smokejumper/core';
 import { z } from 'zod';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import type { RunPlace } from './report-previous';
 import { runSignedIn, type ReviewPack } from './review-pack';
 import { isInside } from './review-paths';
+import { isTextOnly } from './review-read';
 import type { ReadBy } from './review-reuse-text';
 import { cleanStore, isModel, jobAnswerSchema, jobFilesSchema, keepReading, keySchema, readReadings, STORE_FORMAT, type Reading } from './review-store';
 import { visualAnswerFile } from './review-job-files';
@@ -283,6 +284,8 @@ export async function keepAnswers({ dir, place, report, jobs, parts, instruction
       const at = await realpath(file).catch(() => file);
       const job = jobs.find((one) => join(real, one.answer) === at);
       if (job?.key === undefined || job.files === undefined || job.stored !== undefined) continue;
+      // the next run would take the word of a reader who saw no picture for a look at them
+      if (isTextOnly(rest as ReviewAnswer)) continue;
       const answer = toKeep(rest, [dir, real]);
       const problem = jobProblem(answer, job.routes, widths, idsOf(instructions, job.routes));
       const failed = problem ?? (await keepReading(runsDir, job.key, { run, readAt: new Date(now).toISOString(), files: job.files, answer: answer as JobAnswer }, now));

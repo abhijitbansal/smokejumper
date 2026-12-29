@@ -2,6 +2,7 @@
 // command must not change the folder or leave half a zip behind.
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderJson } from '@smokejumper/report';
@@ -62,6 +63,25 @@ describe('report --zip, a run folder that is input', () => {
     const text = async (rel: string) => (await filesIn(zip)).find((file) => file.name === inRun(rel))?.data.toString('utf8');
     expect(await text('review/visual-1.md')).toBe('- screen: ./screenshots/home@375.png\n');
     expect(await text('review/pack.json')).toBe(`${JSON.stringify({ runDir: '.' }, null, 2)}\n`);
+  });
+
+  it('names no folder of this machine in the report and its pages, where a reader or a warning wrote one', async () => {
+    const { cwd, dir, zip } = await project({ [COPY]: 'old copy' });
+    const inHome = join(homedir(), 'a & b', 'shop.config.yaml');
+    const base = report([]);
+    const finding = { route: '/', severity: 'medium', confidence: 'high', category: 'visual', title: 'Cut off', detail: 'd', evidence: `${dir}/screenshots/home@375.png shows it` };
+    const own = { ...base, run: { ...base.run, id: RUN_ID }, warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
+    await put(dir, 'report.json', JSON.stringify(own));
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const texts = (await filesIn(zip)).map((f) => [f.name, f.data.toString('utf8')] as const);
+    for (const [name, text] of texts) {
+      expect(text, name).not.toContain(dir);
+      expect(text, name).not.toContain(homedir());
+    }
+    const stored = JSON.parse(texts.find(([name]) => name === inRun('report.json'))?.[1] ?? '') as { warnings: string[]; review: { findings: Array<{ evidence: string }> } };
+    expect([stored.warnings[0], stored.review.findings[0]?.evidence]).toEqual(['could not read ~/a & b/shop.config.yaml', './screenshots/home@375.png shows it']);
+    const copy = texts.find(([name]) => name === inRun(COPY))?.[1] ?? '';
+    expect(heldFiles(copy).get('report.json')?.toString('utf8')).not.toContain(homedir());
   });
 
   it('draws report.html and the copy again from the redacted report.json, never taking the pages that the folder holds', async () => {

@@ -17,6 +17,20 @@ const order = (r: Report): string[] => [...fixList(ctxOf(r)).matchAll(/<h3><a[^>
 const request = (url: string, resourceType: string, over: Partial<Finding> = {}): Finding =>
   mustFix({ source: 'failed-requests', url: 'https://www.shop.example/', message: `GET ${url} failed`, request: { method: 'GET', url, failure: 'net::ERR_FAILED', resourceType }, ...over });
 
+// a card is named by its first finding, so one that fails the run must never go into the card of one that does not
+describe('a problem that fails the run beside advice that reads the same', () => {
+  const pairs: Array<[string, (over: Partial<Finding>) => Finding]> = [
+    ['requests of one other host', (over) => request(`https://cdn.other.example/${over.id}.js`, 'script', over)],
+    ['pages that did not load', (over) => mustFix({ source: 'page', message: 'did not load', route: `/${over.id}`, url: `http://localhost:3100/${over.id}`, details: { kind: 'load-failed' }, ...over })],
+    ['boxes with one right edge', (over) => mustFix({ source: 'overflow', selector: `.${over.id}`, message: 'too wide', details: { kind: 'page-scroll', tag: 'div', viewportWidth: 375, rightEdge: 420 }, ...over })],
+  ];
+  it.each(pairs.flatMap(([what, make]) => [[what, 'a', 'b', make], [what, 'b', 'a', make]] as const))('stays in the list as what must be fixed: %s, with the ids %s and %s', (_what, fails, advises, make) => {
+    const r = report([make({ id: fails }), make({ id: advises, gating: false, severity: 'high' })]);
+    expect(mustFixOrder(r)).toMatchObject([{ first: { id: fails }, findings: 1 }]);
+    expect(dataValues(fixList(ctxOf(r)), 'fix')).toContain(fails);
+  });
+});
+
 describe('the order of the one list', () => {
   const link = (over: Partial<Finding> = {}): Finding => mustFix({ id: 'link', source: 'broken-links', message: 'dead link /x', ...over });
 

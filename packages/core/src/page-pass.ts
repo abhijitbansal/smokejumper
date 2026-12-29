@@ -13,7 +13,7 @@ import { pageUrl } from './hash-page';
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { probeSessions } from './page-pass-probe';
-import { readPlaces, savePlaces } from './page-places';
+import { readPlaces, savePlaces, steadyRead } from './page-places';
 import { readSite, siteOf } from './site-mark';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
@@ -472,7 +472,7 @@ async function readPage(st: PagePassState) {
   const full = await takeFullPageScreenshot(st);
   // a page that moved on while it was pictured is not the one asked for: its text is not taken either
   const snapshot = full.moved ? undefined : await takeSnapshot(st);
-  if (snapshot !== undefined) await savePlaces(st, { first, last: await readPlaces(st) }, { snapshot, screenshot, pictures: full.pictured ?? [] });
+  if (snapshot !== undefined) await savePlaces(st, { first: steadyRead(first, full.drawnPlaces), last: await readPlaces(st) }, { snapshot, screenshot, pictures: full.pictured ?? [] });
   return { ...links, screenshot, ...full, snapshot };
 }
 

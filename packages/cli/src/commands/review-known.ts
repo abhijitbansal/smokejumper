@@ -4,7 +4,7 @@ import type { RunPlace } from './report-previous';
 import type { ReviewLevel } from './review-cost';
 import { readReport } from './run-files';
 import { namesOneFault } from './review-join';
-import { runSignedIn } from './review-pack';
+import { wasSignedIn } from '../screens-note';
 import { scanRuns } from './run-ref';
 import { siteValue } from './review-paths';
 
@@ -33,7 +33,8 @@ export interface KnownFindings {
  */
 export const samePage = (a: string, b: string): boolean => !a.includes(REDACTED) && !b.includes(REDACTED) && addressKey(a) === addressKey(b);
 
-const isSignedIn = (report: Report): boolean => report.run.signedIn === true || runSignedIn(report);
+/** 0 for a run with no sign-in, 2 for one that signed in, and 1 for one of which that is not known. */
+const signInRank = (report: Report): number => ({ false: 0, unknown: 1, true: 2 })[String(wasSignedIn(report)) as 'false' | 'unknown' | 'true'];
 
 /**
  * What the review of the run `ref` leaves standing on one page it was given: its own findings, and what it carried from an
@@ -86,14 +87,14 @@ async function earlierRuns(place: RunPlace) {
 /**
  * The reviews of earlier runs that may speak of the pages of `report`, newest first, each read when it is asked for. Only
  * reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in page said
- * is not sent on with a pack that holds none. A report that cannot be read is passed over.
+ * is not sent on with a pack that holds none. A run of which that is not known may have signed in, so it counts for no public one. A report that cannot be read is passed over.
  */
 export async function* earlierReviews(report: Report, place: RunPlace): AsyncGenerator<{ ref: string; dir: string; report: Report; review: NonNullable<Report['review']> }> {
   for (const { ref, dir } of await earlierRuns(place)) {
     const stored = await readReport(dir);
     if ('error' in stored || siteKey(stored.report.run.baseURL) !== siteKey(report.run.baseURL)) continue;
     const { review } = stored.report;
-    if (review === undefined || review.kind === 'judge-only' || (isSignedIn(stored.report) && !isSignedIn(report))) continue;
+    if (review === undefined || review.kind === 'judge-only' || signInRank(stored.report) > signInRank(report)) continue;
     yield { ref, dir, report: stored.report, review };
   }
 }

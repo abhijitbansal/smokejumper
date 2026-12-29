@@ -2,14 +2,14 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { matchesExcludeGlobs } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
-import type { PlacedPicture } from './page-places';
+import { readPlaces, type PlacedPicture, type PlacesRead } from './page-places';
 import { savedPageText } from './page-text';
 import { cleanAppVersion } from './app-version';
 import { destructiveRoute, maskPath } from './destructive-paths';
 import { addressPaths, isHashPage, routeOfUrl } from './hash-page';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
-import { drawSkipped, findScroller, FULL_PAGE_MAX_HEIGHT, hiddenIn, scrollThrough, sliceHeightOf, takeScrollerSlices, takeSlices, undraw, type Slices } from './page-slices';
+import { drawSkipped, findScroller, FULL_PAGE_MAX_HEIGHT, hiddenIn, scrollThrough, sliceHeightOf, takeScrollerSlices, takeSlices, hasDrawn, undraw, type Slices } from './page-slices';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
@@ -140,6 +140,8 @@ export interface FullPageCapture {
   slicesEnd?: Slices['end'];
   /** the part of the page that each picture shows; none when a box scrolls inside the page, whose slices are of the box */
   pictured?: PlacedPicture[];
+  /** where the texts stood while the pictures were taken, when blocks were drawn for them that the page draws only in view */
+  drawnPlaces?: PlacesRead;
   /** the page is no longer the one that was asked for: no picture of it was kept, and its text is not taken either */
   moved?: true;
 }
@@ -191,6 +193,7 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   let screenshotFull: string | undefined;
   let taken: Slices = { parts: [] };
   let pictured: PlacedPicture[] = [];
+  let drawnPlaces: PlacesRead | undefined;
   await st.recorder.settle();
   const frozenLog = structuredClone(st.recorder.entries);
   const before = new URL(st.page.url());
@@ -211,6 +214,8 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
     if (!short && atAnEnd(input)) taken = box ? await takeScrollerSlices(st, box) : await takeSlices(st, shown, shown.pageHeight, join(input.runDir, fullRel));
     const high = sliceHeightOf(st);
     const slices = taken.parts.map((path, i) => ({ path, x: 0, y: i * high, width: shown.width, height: Math.min(high, shown.height - i * high) }));
+    // a block at its real height moves what stands below it: the places in the pictures are those of now
+    if (await hasDrawn(st, drawn)) drawnPlaces = await readPlaces(st);
     if (!box) pictured = [...slices, { path: fullRel, x: 0, y: 0, width: shown.width, height: shown.height }];
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the size of the page');
@@ -222,7 +227,7 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   const away = movedTo(before, st.page.url());
   if (away !== undefined) return dropMoved(st, away, [...(screenshotFull === undefined ? [] : [screenshotFull]), ...taken.parts], frozenLog);
   const boxed = box ? { innerScroller: true as const } : {};
-  return { screenshotFull, screenshotParts: taken.parts, frozenLog, pictured, ...boxed, ...(taken.end === undefined ? {} : { slicesEnd: taken.end }) };
+  return { screenshotFull, screenshotParts: taken.parts, frozenLog, pictured, ...(drawnPlaces === undefined ? {} : { drawnPlaces }), ...boxed, ...(taken.end === undefined ? {} : { slicesEnd: taken.end }) };
 }
 
 /**

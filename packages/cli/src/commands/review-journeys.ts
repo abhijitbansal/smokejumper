@@ -87,10 +87,11 @@ export function inPackRoutes<T extends Placed>(given: readonly T[]): T[] {
  * The pages that journey pictures show and no route of the pack does, each once: what to ask the earlier reviews about
  * beside the routes. Each stands under its own address, which no route is. A known finding is named by its route and title,
  * so of two pages with one route (`/item?id=1`, `/item?id=2`) only the first is asked about: an answer could not tell them
- * apart. What was reported on the other stays with the run that reported it.
+ * apart. What was reported on the other stays with the run that reported it. `before` are routes whose own list comes first (those
+ * of the pack, for the ones it left out): a name that they use is not asked about again.
  */
-export function endedPages(routes: readonly Placed[]): Array<{ route: string; url: string }> {
-  const named = new Set(routes.map((r) => r.route));
+export function endedPages(routes: readonly Placed[], before: readonly Placed[] = []): Array<{ route: string; url: string }> {
+  const named = new Set([...before.map((r) => r.route), ...pagesOf(before).map((page) => page.route), ...routes.map((r) => r.route)]);
   return pagesOf(routes).flatMap(({ url, route, inPack }) => {
     if (inPack === true || named.has(route)) return [];
     named.add(route);
@@ -107,8 +108,8 @@ function notListed(known: KnownFindings, url: string, { routes, found, report }:
 }
 
 /** `routes` with what `found` holds for them and for the pages of `endedPages`, each list in one place. */
-export function withKnown<T extends Placed>(routes: readonly T[], found: ReadonlyMap<string, KnownFindings>, report: Report): T[] {
-  const asked = endedPages(routes);
+export function withKnown<T extends Placed>(routes: readonly T[], found: ReadonlyMap<string, KnownFindings>, report: Report, before: readonly Placed[] = []): T[] {
+  const asked = endedPages(routes, before);
   const listed = new Map<string, string>();
   const placed = mapPages(routes, (page, route) => {
     const at = asked.find((a) => addressKey(a.url) === addressKey(page.url));

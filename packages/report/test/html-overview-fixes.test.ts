@@ -71,8 +71,8 @@ describe('the fix list', () => {
     expect(dataValues(html, 'fix')).toEqual(['s']);
   });
 
-  it('on a fail is titled Fix these first, has no suggestions list, and leaves out the Should fix findings (control)', () => {
-    const html = fixList(ctxOf(report([mustFix({ id: 'm' }), finding({ id: 's', gating: false, severity: 'high' })])));
+  it('on a fail is titled Fix these first, has no suggestions list, and leaves out the Should fix findings that cost a visitor nothing known (control)', () => {
+    const html = fixList(ctxOf(report([mustFix({ id: 'm' }), finding({ id: 's', source: 'layout', gating: false, severity: 'high' })])));
     expect(html).not.toContain('data-list');
     expect(textOf(html)).toContain(COPY.overview.fixTitle);
     expect(dataValues(html, 'fix')).toEqual(['m']);
