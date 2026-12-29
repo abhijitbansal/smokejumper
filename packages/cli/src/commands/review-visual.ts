@@ -15,7 +15,7 @@ import { visualAnswerFile, visualJobFile } from './review-job-files';
 /** How many routes one picture job holds: a reader that had all the pictures at once missed problems it was asked about. */
 export const ROUTES_PER_JOB = 2;
 
-interface VisualWidth {
+export interface VisualWidth {
   width: number;
   /** relative to the run folder: the first screen, then the slices */
   screen: string;

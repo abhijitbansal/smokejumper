@@ -7,7 +7,7 @@ import { withoutEstimate } from './attached-line';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
 import { addRun, answer as pictureAnswer, crawl, FIRST, pages, SECOND } from './review-reuse-shared';
-import { pg, project, report } from './review-shared';
+import { pg, project, report, TINY_PNG } from './review-shared';
 
 // SMOKEJUMPER_REVIEW_READERS=1: at the thorough level each reader gets the pictures and the texts of two pages, and the agent only joins (D665).
 
@@ -43,7 +43,7 @@ async function packed(rep: Report = report(both(FIVE)), args: string[] = [], env
   return { ...p, ...r, ...inReview(p.dir) };
 }
 
-const PICTURE = /[\w-]+@\d+(?:-part\d+|-flows|-judge)?\.png/g;
+const PICTURE = /[\w-]+@\d+(?:-part\d+|-flows|-full|-judge(?:-narrow)?)?\.png/g;
 const namesIn = (text: string, pattern: RegExp): string[] => [...new Set(text.match(pattern) ?? [])].sort();
 
 /** What each reader is sent to: the pictures and the page texts that the files named by its `read-<n>.md` name. */
@@ -128,7 +128,7 @@ describe('what each reader gets', () => {
     expect(readers).toHaveLength(2);
     expect(all).toHaveLength(4);
     expect(new Set(all).size).toBe(4);
-    expect(await lead(p.read)).toContain('No picture job shows the pictures of the further addresses of a route: open those now, and report how they look too.');
+    expect(await lead(p.read)).toContain('It did not show these: open them now, and report how they look too: `p-id-2@1440.png`.');
   });
 
   it('leaves the picture jobs word for word as they are without the switch', async () => {
@@ -141,8 +141,31 @@ describe('what each reader gets', () => {
   it('a split page: its text goes to one reader, who is told which size somebody else sees', async () => {
     const p = await packed(report(sliced('/a', 6)), ['--max-pictures', '12']);
     expect((await given(p)).map(({ jobs }) => jobs)).toEqual([['pages-1.md', 'visual-1.md'], ['visual-2.md']]);
-    expect(await lead(p.read)).toContain('Another reader looks at the pictures of `/a` at 1440 px.');
+    expect(await lead(p.read)).toContain('Another reader looks at `/a` at 1440 px and reports how it looks there.');
     expect(await p.read('read-2.md')).not.toContain('pages-');
+  });
+
+  it('a split page whose other half an earlier run answered: its reader opens those pictures too, and knows that answer', async () => {
+    const rep = (id: string) => crawl(id, { pages: sliced('/a', 6) });
+    const withParts = async (dir: string) => {
+      for (const width of [375, 1440]) for (let i = 1; i <= 6; i++) await writeFile(join(dir, 'screenshots', `a@${width}-part${i}.png`), TINY_PNG);
+    };
+    const args = ['--max-pictures', '12'];
+    const p = await project(rep(FIRST), FIRST);
+    await withParts(p.dir);
+    expect(await review(p.cwd, [p.dir, ...args])).toMatchObject({ code: 0 });
+    const first = inReview(p.dir);
+    const files = [await first.put('answer.json', { reviewer: strong, findings: [] }), await first.put('visual-answer-2.json', { reviewer: strong, answers: [], findings: [] })];
+    expect(await review(p.cwd, [p.dir, ...files.flat()])).toMatchObject({ code: 0 });
+    const dir = await addRun(p.runsDir, rep(SECOND));
+    await withParts(dir);
+    expect(await review(p.cwd, [dir, ...args])).toMatchObject({ code: 0 });
+    const next = inReview(dir);
+    expect((await given(next)).map(({ jobs }) => jobs)).toEqual([['pages-1.md', 'visual-1.md']]);
+    const text = await lead(next.read);
+    expect(text).toContain('It did not show these: open them now, and report how they look too: `a@1440.png`, `a@1440-part1.png`, `a@1440-part2.png`, `a@1440-part3.png`, `a@1440-part4.png`, `a@1440-part5.png`, `a@1440-part6.png`.');
+    expect(text).toContain(`\`${join(dir, 'review', 'visual-answer-2.json')}\``);
+    expect(text).not.toContain('Another reader');
   });
 });
 
@@ -150,7 +173,7 @@ describe('the page part of a reader', () => {
   it('has the look of the pages reported again, and what the picture answer holds left out', async () => {
     const p = await packed();
     const text = await lead(p.read);
-    expect(text).toContain('its pictures are in this conversation: do not open them again');
+    expect(text).toContain('The pictures it showed are in this conversation: do not open those again');
     expect(text).toContain('also how a page looks');
     expect(text).toContain(`What \`${join(p.dir, 'review', 'visual-answer-1.json')}\` holds is reported: do not repeat it.`);
     expect(await p.read('pages-1.md')).not.toContain('Report nothing of the categories');
@@ -164,7 +187,7 @@ describe('the page part of a reader', () => {
 
   it('has the pictures opened when no picture job was written', async () => {
     const { read } = await packed(undefined, ['--no-visual']);
-    expect(await lead(read)).not.toMatch(/do not open them again|visual-answer/);
+    expect(await lead(read)).not.toMatch(/do not open those again|visual-answer/);
     expect(await read('read-1.md')).not.toContain('visual-');
   });
 
@@ -194,6 +217,14 @@ describe('pack.md of the agent that joins', () => {
     expect(md).not.toMatch(/\.png|\.yml|visual-\d+\.md|pages-\d+\.md/);
     const at = (name: string) => `--ingest '${join(dir, 'review', name)}'`;
     expect(md).toContain([at('answer.json'), ...[1, 2, 3].map((n) => at(`pages-answer-${n}.json`)), ...[1, 2, 3].map((n) => at(`visual-answer-${n}.json`))].join(' '));
+  });
+
+  it('says for each reader which pages it looks at and which answers it writes, also of a split page', async () => {
+    const { read, dir } = await packed(report([...sliced('/a', 6), pg('/b', 375), pg('/b', 1440)]), ['--max-pictures', '12']);
+    const md = await read('pack.md');
+    const at = (n: number) => join(dir, 'review', `read-${n}.md`);
+    expect(md).toContain(`- \`${at(1)}\`: \`/a\`; answers \`visual-answer-1.json\`, \`pages-answer-1.json\`\n- \`${at(2)}\`: \`/a, /b\`; answers \`visual-answer-2.json\`, \`pages-answer-2.json\`\n`);
+    expect(md).toContain('leave its files out of the line at the end');
   });
 
   it('asks for the strongest model by name at the start, says what to do without the agent, and has the model checked before the attach', async () => {
@@ -244,6 +275,31 @@ describe('the answers of the readers', () => {
     expect((await stored(p.dir))?.coverage?.read).toEqual(['/a', '/b']);
   });
 
+  it('count a split page as read when its reader lists the size it was given', async () => {
+    const p = await packed(report(sliced('/a', 6)), ['--max-pictures', '12']);
+    const page = await p.put('pages-answer-1.json', { reviewer: strong, findings: [], reviewed: [{ route: '/a', viewports: [375] }] });
+    const rest = await Promise.all(['answer.json', 'visual-answer-1.json', 'visual-answer-2.json'].map((name) => p.put(name, { reviewer: strong, findings: [] })));
+    expect(await review(p.cwd, [p.dir, ...page, ...rest.flat()])).toMatchObject({ code: 0 });
+    expect((await stored(p.dir))?.coverage?.read).toEqual(['/a']);
+  });
+
+  it.each([
+    ['lists one size of two', { reviewed: [{ route: '/a', viewports: [375] }, { route: '/b', viewports: [375, 1440] }] }],
+    ['saw no picture of either page', { reviewer: { model: 'strong-1 (text only)' }, reviewed: [] }],
+  ])('do not count a whole page as read when its reader %s', async (_what, page) => {
+    const p = await packed(report(both(['/a', '/b'])));
+    expect(await review(p.cwd, [p.dir, ...(await answers(p, { page }))])).toMatchObject({ code: 0 });
+    expect((await stored(p.dir))?.coverage?.read ?? []).not.toContain('/a');
+  });
+
+  it.each([['damaged', [{ job: 'review/other.md' }]], ['null', null], ['gone', undefined]])('count no page as read when the list of page jobs is %s', async (_what, pageJobs) => {
+    const p = await packed(report(both(['/a'])));
+    await p.put('pack.json', { ...(JSON.parse(await p.read('pack.json')) as object), pageJobs });
+    const files = [await p.put('answer.json', { reviewer: strong, findings: [] }), await p.put('visual-answer-1.json', { reviewer: strong, answers: [], findings: [] })];
+    expect(await review(p.cwd, [p.dir, ...files.flat()])).toMatchObject({ code: 0 });
+    expect((await stored(p.dir))?.coverage?.read ?? []).toEqual([]);
+  });
+
   it('may not decide about the findings of others', async () => {
     const p = await packed(report(both(['/a', '/b'])));
     const r = await review(p.cwd, [p.dir, ...(await answers(p, { page: { leaveOut: [{ finding: 'visual-answer-1.json#0', kind: 'wrong', checked: 'x' }] } }))]);
@@ -286,7 +342,7 @@ describe('the specs of the pages', () => {
   const spec = (route: string, invariant: string) => `---\nroute: ${route}\npurpose: It works\nstatus: draft\ninvariants:\n  - ${invariant}\n---\n`;
   const RULES = { a: 'The first rule', b: 'The second rule', c: 'The third rule' };
 
-  async function withSpecs() {
+  async function withSpecs(args: string[] = []) {
     const judged = (id: string) => ({ specId: id, route: `/${id}`, url: `http://localhost:3100/${id}`, viewport: 1440, screenshot: `screenshots/${id}-judge.png`, snapshot: `snapshots/${id}-judge.yml`, reason: 'no model' as const });
     const ids = Object.keys(RULES);
     const rep = { ...report(ids.map((id) => pg(`/${id}`, 1440, { specId: id }))), judgeInputs: ids.map(judged) } as Report;
@@ -298,7 +354,7 @@ describe('the specs of the pages', () => {
       await writeFile(join(p.dir, 'screenshots', `${id}-judge.png`), 'x');
       await writeFile(join(p.dir, 'snapshots', `${id}-judge.yml`), '- text\n');
     }
-    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    expect(await review(p.cwd, [p.dir, ...args])).toMatchObject({ code: 0 });
     return { ...p, ...inReview(p.dir) };
   }
 
@@ -310,6 +366,11 @@ describe('the specs of the pages', () => {
     const toJudge = texts.map((text) => text.slice(text.indexOf('## Invariants to judge')));
     expect(toJudge.map((text) => Object.values(RULES).filter((rule) => text.includes(rule)))).toEqual([['The first rule', 'The second rule'], ['The third rule']]);
     expect(await read('pack.md')).not.toContain('refreshes no spec');
+  });
+
+  it('have the pictures of a rule opened that the picture job did not show, also of a page that is not in the pack', async () => {
+    const { read } = await withSpecs(['--max-pages', '2']);
+    expect(await lead(read)).toContain('It did not show these: open them now, and report how they look too: `a-judge.png`, `b-judge.png`, `c-judge.png`.');
   });
 
   it('take the update that a reader proposes', async () => {
@@ -324,6 +385,18 @@ describe('the specs of the pages', () => {
     expect(r).toMatchObject({ code: 0 });
     expect(await readFile(join(p.cwd, 'smokejumper', 'specs', 'a.md'), 'utf8')).toContain('Lists the prices.');
   });
+});
+
+it('a rule of a split page has its picture opened, although another reader looks at that size', async () => {
+  const rep = { ...report(sliced('/a', 6)), judgeInputs: [{ specId: 'a', route: '/a', url: 'http://localhost:3100/a', viewport: 1440, screenshot: 'screenshots/a@1440.png', snapshot: 'snapshots/a@1440.yml', reason: 'no model' as const }] } as Report;
+  const p = await project({ ...rep, run: { ...rep.run, mode: 'run' } });
+  await mkdir(join(p.cwd, 'smokejumper', 'specs'), { recursive: true });
+  await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100' }));
+  await writeFile(join(p.cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: It works\nstatus: draft\ninvariants:\n  - The first rule\n---\n');
+  expect(await review(p.cwd, [p.dir, '--max-pictures', '12'])).toMatchObject({ code: 0 });
+  const { read } = inReview(p.dir);
+  expect(await read('pages-1.md')).toContain('The first rule');
+  expect(await lead(read)).toContain('It did not show these: open them now, and report how they look too: `a@1440.png`.');
 });
 
 it('a read file names files by their full path, so that a reader finds them from any folder', async () => {

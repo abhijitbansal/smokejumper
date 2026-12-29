@@ -87,7 +87,7 @@ const LOOKS_ELSEWHERE =
   'Other helpers look at the pictures of these pages and report how they look. Read the page text file of each route first, and open a screenshot only to settle what the text leaves open, or where a rule below is to be judged against it. Report nothing of the categories `visual` and `layout`.';
 
 /** The pictures that no picture job shows, in words: those jobs hold the first address of a route, at the narrowest and the widest size. */
-export function shownByNoJob({ routes, widths }: ReviewPack): string | undefined {
+function shownByNoJob({ routes, widths }: ReviewPack): string | undefined {
   const middle = widths.slice(1, -1);
   const which = [
     ...(middle.length === 0 ? [] : [`at ${middle.join(' and ')} px`]),

@@ -64,14 +64,16 @@ export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonl
   const files = given.map(({ file }) => file);
   // the pictures of a job whose reader saw none were read by nobody
   const seen = given.filter((one) => !isTextOnly(one.answer)).map(({ file }) => file);
-  // with no page jobs the pages are read by the one who writes the answer of the whole review; an economy pack always had some
-  const isByJobs = packed.level === 'economy' || work.pages.length > 0;
+  // without helpers the pages are read by the one who writes the answer of the whole review; a pack for helpers says so itself, whatever its list of jobs holds
+  const isByJobs = packed.level === 'economy' || packed.readers === true;
+  // `--max-pictures` gave the sizes of a page to several readers, so none of them can say that it saw all
+  const widthsOf = (route: string): readonly number[] => (packed.readers === true && work.pictures.filter((job) => job.routes.includes(route)).length > 1 ? [] : packed.offered.widths);
   if (!isByJobs && files.every((file) => isHelperAnswerName(basename(file)))) return [];
   const covers = (jobs: readonly Job[], route: string, by: readonly string[]): boolean => {
     const own = jobs.filter((job) => job.routes.includes(route));
     return own.length > 0 && own.every(isAnswered(by));
   };
   return packed.offered.routes
-    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, packed.offered.widths))) && saysRead(answer.reviewed, offer, packed.offered.widths, isByJobs))
+    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, widthsOf(offer.route)))) && saysRead(answer.reviewed, offer, widthsOf(offer.route), isByJobs))
     .map((offer) => offer.route);
 }

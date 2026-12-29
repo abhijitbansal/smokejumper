@@ -7,14 +7,14 @@ import type { Io } from '../io';
 import { plainLine } from '../text';
 import { estimateLines, reviewEstimate, type ReviewLevel } from './review-cost';
 import { cutSnapshots } from './review-cut';
-import { economyLead, pageJobCount, pageJobRecord, pageJobs, renderEconomyMarkdown, renderPageJob } from './review-economy';
+import { economyLead, pageJobCount, pageJobRecord, pageJobs, renderEconomyMarkdown, renderPageJob, type PageJob, type PageJobText } from './review-economy';
 import { isHelperAnswerName, isJobFile, isVisualFile, pageAnswerFile, pageJobFile, readFileName, visualAnswerFile, visualJobFile } from './review-job-files';
 import { askedSchema, type OwnSources } from './review-instructions';
 import { knownCount } from './review-journeys';
 import { judgedPictures } from './review-judge';
 import { asksAppVersion, renderPackMarkdown, type buildReviewPack } from './review-pack';
 import type { withoutLinkedFiles } from './review-paths';
-import { READER_IS, readerLead, READERS_ESTIMATE, readersOf, renderReader, renderReadersMarkdown } from './review-readers';
+import { READER_IS, readerLead, READERS_ESTIMATE, readersOf, renderReader, renderReadersMarkdown, type Reader } from './review-readers';
 import { reuseJobs, unchangedAnswers, type Reuse } from './review-reuse';
 import { answeredJobMarkdown, answeredNotes } from './review-reuse-text';
 import { jobRecord, pagePictures, picturesOf, renderJobMarkdown, visualJobs } from './review-visual';
@@ -110,20 +110,15 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   const estimate = pack.judgeOnly || plan.readers ? undefined : reviewEstimate({ pages, pageJobs: pageJobCount(pack.routes.length), pictures: toLook });
   const sized = pack.judgeOnly ? checked : { ...checked, level: plan.level, ...(estimate === undefined ? {} : { estimate }) };
   const looked = jobs.length > 0 ? { ...sized, visualJobs: records } : sized;
-  const readers = plan.readers ? readersOf(looked, jobs, new Set(jobs.flatMap((job, i) => (records[i]?.stored === undefined ? [] : [job.job])))) : [];
+  const readers = plan.readers ? readersOf(looked, jobs, new Set(jobs.flatMap((job, i) => (records[i]?.stored === undefined ? [] : [job.job]))), pictures) : [];
   const pageWork = plan.level === 'economy' ? pageJobs(looked) : readers.flatMap(({ page }) => (page === undefined ? [] : [page]));
-  const whole = pageWork.length > 0 ? { ...looked, pageJobs: pageWork.map(pageJobRecord) } : looked;
+  const whole = pageWork.length > 0 ? { ...looked, pageJobs: pageWork.map(pageJobRecord), ...(readers.length > 0 ? { readers: true as const } : {}) } : looked;
   const jobFiles = jobs.map((job, i) => {
     const { routes, stored } = records[i] as (typeof records)[number];
     return [visualJobFile(job.job), stored === undefined ? renderJobMarkdown(job, pack, told, pack.instructions) : answeredJobMarkdown({ ...job, routes, stored })] as const;
   });
   const asksVersion = asksAppVersion(plan.linked.report, plan.judgeOnly);
-  const shownTo = { asksVersion, cut, pictures, ...(marks === undefined ? {} : { marks }) };
-  const pageFiles = pageWork.map((job) => {
-    const reader = readers.find(({ page }) => page === job);
-    const lead = reader !== undefined ? readerLead(reader) : jobs.length > 0 ? economyLead(job.pack) : undefined;
-    return [pageJobFile(job.job), renderPageJob(job, { ...shownTo, ...(lead === undefined ? {} : { lead }), ...(reader === undefined ? {} : { reviewer: READER_IS }) })] as const;
-  });
+  const pageFiles = pageTexts(pageWork, readers, jobs.length > 0, { asksVersion, cut, pictures, ...(marks === undefined ? {} : { marks }) });
   const readFiles = readers.map((reader) => [readFileName(reader.n), renderReader(reader, readers.length, pack)] as const);
   const packText = readers.length > 0 ? renderReadersMarkdown(whole, readers, note) : pageWork.length > 0 ? renderEconomyMarkdown(whole, pageWork, note) : renderPackMarkdown(whole, note, marks, asksVersion, cut, pictures);
   const unchanged = await unchangedAnswers(pack.runDir, reused);
@@ -153,6 +148,15 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   if (!quiet) for (const line of [packedLine(pack, jobs.length, pageWork.length, readers.length), ...answeredNotes(records), ...costs]) io.err(`${line}\n`);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
+}
+
+/** The text of each page job, with what its reader or helper is told of the pictures. */
+function pageTexts(pageWork: readonly PageJob[], readers: readonly Reader[], hasPictureJobs: boolean, shown: PageJobText): Array<readonly [string, string]> {
+  return pageWork.map((job) => {
+    const reader = readers.find(({ page }) => page === job);
+    const lead = reader !== undefined ? readerLead(reader) : hasPictureJobs ? economyLead(job.pack) : undefined;
+    return [pageJobFile(job.job), renderPageJob(job, { ...shown, ...(lead === undefined ? {} : { lead }), ...(reader === undefined ? {} : { reviewer: READER_IS }) })];
+  });
 }
 
 /** What the pack holds, in numbers: the size of the work before the file is opened (D533). */
