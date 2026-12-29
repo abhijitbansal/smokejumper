@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderJson } from '@smokejumper/report';
-import { report } from '../../report/test/helpers';
+import { finding as reported, report } from '../../report/test/helpers';
 import { runReportZip } from '../src/commands/report-zip';
 import { fakeIo } from './fake-io';
 import { heldFiles } from './share-copy-helpers';
@@ -70,7 +70,7 @@ describe('report --zip, a run folder that is input', () => {
     const inHome = join(homedir(), 'a & b', 'shop.config.yaml');
     const base = report([]);
     const finding = { route: '/', severity: 'medium', confidence: 'high', category: 'visual', title: 'Cut off', detail: 'd', evidence: `${dir}/screenshots/home@375.png shows it` };
-    const own = { ...base, run: { ...base.run, id: RUN_ID }, warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
+    const own = { ...base, run: { ...base.run, id: RUN_ID }, findings: [reported({ details: { files: { [inHome]: 1 } } })], warnings: [`could not read ${inHome}`], review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', kind: 'pages', findings: [finding] } };
     await put(dir, 'report.json', JSON.stringify(own));
     expect((await cli(cwd, ['--zip'])).code).toBe(0);
     const texts = (await filesIn(zip)).map((f) => [f.name, f.data.toString('utf8')] as const);

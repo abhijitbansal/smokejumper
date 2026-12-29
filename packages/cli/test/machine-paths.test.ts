@@ -35,6 +35,8 @@ describe('withoutMachinePaths', () => {
 
   it.each([
     ['a file that a dev server serves from outside its root', 'http://localhost:5173/@fs/Users/pat/lib/x.js', 'http://localhost:5173/@fs~/lib/x.js'],
+    ['the same with one slash more', '/@fs//Users/pat/x.js', '/@fs/~/x.js'],
+    ['a link into another editor', 'cursor://file/Users/pat/x.ts', 'cursor://file~/x.ts'],
     ['a source map', 'webpack:///Users/pat/lib/x.js and webpack-internal:////Users/pat/y.js', 'webpack://~/lib/x.js and webpack-internal:///~/y.js'],
     ['a link into an editor', 'vscode://file/Users/pat/x.ts:3', 'vscode://file~/x.ts:3'],
     ['a file address with a host', 'file://localhost/Users/pat/x', 'file://localhost~/x'],
@@ -43,6 +45,15 @@ describe('withoutMachinePaths', () => {
     ['the same as JSON writes it', JSON.stringify('\u001b[31m/Users/pat/x'), JSON.stringify('\u001b[31m~/x')],
   ])('finds a path in %s', (_what, text, clean) => {
     expect(withoutMachinePaths(text, places)).toBe(clean);
+  });
+
+  it('finds a Windows path with the slashes of an address', () => {
+    const windows = { runDirs: [], home: 'C:\\Users\\pat' };
+    expect(withoutMachinePaths('/@fs/C:/Users/pat/x.js file:///C:/Users/pat/y C:/Users/pat/z ?file=C%3A%2FUsers%2Fpat%2Fv', windows)).toBe('/@fs/~/x.js file:///~/y ~/z ?file=~%2Fv');
+  });
+
+  it('finds the home folder also when it is given with a slash at its end', () => {
+    expect(withoutMachinePaths('/Users/pat/x and /Users/pat', { runDirs: [], home: '/Users/pat/' })).toBe('~/x and ~');
   });
 
   it('finds a folder with a space as an address writes it', () => {

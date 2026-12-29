@@ -226,12 +226,12 @@ function withoutOtherRuns<T>(value: T): T {
   return { ...value, analysisStats: own };
 }
 
-/** Every text in `value` without the folders of this machine, before a page writes one with its `&` as `&amp;`. */
+/** Every text in `value`, a key too, without the folders of this machine, before a page writes one with its `&` as `&amp;`. */
 function withoutPlaces(value: unknown, places: MachinePlaces): unknown {
   if (typeof value === 'string') return withoutMachinePaths(value, places);
   if (Array.isArray(value)) return value.map((one) => withoutPlaces(one, places));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, withoutPlaces(one, places)]));
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [withoutMachinePaths(key, places), withoutPlaces(one, places)]));
 }
 
 /** The report of the folder, redacted and without the names of other runs and the folders of this machine, and its text; or why `report` would not read it. */
