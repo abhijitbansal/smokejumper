@@ -100,8 +100,10 @@ export interface ReviewPack {
    * (`ReuseRecord`). Additive in `pack.json`, absent without a visual pass.
    */
   visualJobs?: Array<{ job: string; answer: string; routes: string[] } & ReuseRecord>;
-  /** the page jobs of the economy level, as `visualJobs`. Additive in `pack.json`, absent at the thorough level. */
+  /** the page jobs, as `visualJobs`: of the economy level, or of the readers of D665. Additive in `pack.json`, absent when the agent that asked for the pack reads the pages. */
   pageJobs?: Array<{ job: string; answer: string; routes: string[] }>;
+  /** the pages were given to readers at the thorough level (D665), so the agent that asked for the pack read none. Additive in `pack.json`. */
+  readers?: true;
   /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
   instructions?: Instruction[];
   /** absolute: where the agent writes its answer */
@@ -457,15 +459,17 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
 }
 
 /** The example answer; with specs on offer it also shows one `specUpdates` entry, for the first spec the pack offers (an id that the ingest accepts). */
-const exampleAnswer = (pack: ReviewPack): string => {
+const exampleAnswer = (pack: ReviewPack, reviewer = EXAMPLE_REVIEWER): string => {
   const first = pack.refreshable[0];
-  if (first === undefined) return EXAMPLE_ANSWER;
+  const example = EXAMPLE_ANSWER.replace(EXAMPLE_REVIEWER, reviewer);
+  if (first === undefined) return example;
   const update = `{ "specId": ${JSON.stringify(plainLine(first.specId))}, "summary": "One sentence on what the page is for." }`;
-  return `${EXAMPLE_ANSWER.slice(0, -2)},\n  "specUpdates": [\n    ${update}\n  ]\n}`;
+  return `${example.slice(0, -2)},\n  "specUpdates": [\n    ${update}\n  ]\n}`;
 };
 
+const EXAMPLE_REVIEWER = '{ "model": "claude-haiku-5-5", "harness": "claude-code" }';
 const EXAMPLE_ANSWER = `{
-  "reviewer": { "model": "claude-haiku-5-5", "harness": "claude-code" },
+  "reviewer": ${EXAMPLE_REVIEWER},
   "findings": [
     {
       "route": "/pricing",
@@ -675,8 +679,8 @@ export function introLines(pack: ReviewPack, sliced: boolean): string[] {
 
 const GONE_ASK = '- `gone` (optional): `{ route, title }` of a known one that is no longer there, with both written as the pack lists them, without the code quotes. Only for one whose page you looked at; leave the others out.';
 
-/** The "Answer" and "Rules" sections: what to write, where, and what makes a finding. */
-export function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
+/** The "Answer" and "Rules" sections: what to write, where, and what makes a finding. `reviewer`: what the example says of who answers, in place of a name. */
+export function answerLines(pack: ReviewPack, asksVersion: boolean, reviewer?: string): string[] {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const refreshing = pack.refreshable.length > 0;
   return [
@@ -685,7 +689,7 @@ export function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`findings\`${pack.invariants.length > 0 ? ' (and \`judgments\`, see "Invariants to judge" at the end)' : ''}${refreshing ? ' (and \`specUpdates\`, see "Specs you may refresh" below)' : ''}. At most 200 findings; unknown keys are rejected. One finding${refreshing ? ' and one spec update' : ''}:`,
     '',
     '```json',
-    exampleAnswer(pack),
+    exampleAnswer(pack, reviewer),
     '```',
     '',
     '- `route` is one of the routes in this pack, written as below. `viewport` (optional) is a width of this run: ' + pack.runWidths.join(', ') + '. The screenshots of this pack are at ' + pack.widths.join(' and ') + '.',

@@ -21,7 +21,7 @@ const isAnswered = (files: readonly string[]): ((job: Job) => boolean) => {
   return ({ answer }) => names.has(basename(answer));
 };
 
-/** The page jobs of an economy pack with no answer among `files`: nobody read their pages. */
+/** The page jobs of a pack with no answer among `files`: nobody read their pages. */
 export const unansweredPages = ({ pages }: PackedWork, files: readonly string[]): Job[] => pages.filter((job) => !isAnswered(files)(job));
 
 /** Whether the one who wrote an answer says that they saw no picture. */
@@ -34,8 +34,8 @@ export interface AnswerFile {
 }
 
 /**
- * The reviewer's own list names the page at every width of the pack; with no list nothing speaks against it. Each helper of the
- * economy level is asked by its own list (`helperRead`), so there a page that the joined lists do not name is no page left out (`isEach`).
+ * The reviewer's own list names the page at every width of the pack; with no list nothing speaks against it. Each helper that
+ * was given pages is asked by its own list (`helperRead`), so there a page that the joined lists do not name is no page left out (`isEach`).
  */
 function saysRead(reviewed: ReviewAnswer['reviewed'], { route, urls }: PackedJudge['offered']['routes'][number], widths: readonly number[], isEach: boolean): boolean {
   if (reviewed === undefined) return true;
@@ -64,14 +64,16 @@ export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonl
   const files = given.map(({ file }) => file);
   // the pictures of a job whose reader saw none were read by nobody
   const seen = given.filter((one) => !isTextOnly(one.answer)).map(({ file }) => file);
-  // at the thorough level the pages are read by the one who writes the answer of the whole review
-  const isEconomy = packed.level === 'economy';
-  if (!isEconomy && files.every((file) => isHelperAnswerName(basename(file)))) return [];
+  // without helpers the pages are read by the one who writes the answer of the whole review; a pack for helpers says so itself, whatever its list of jobs holds
+  const isByJobs = packed.level === 'economy' || packed.readers === true;
+  // `--max-pictures` gave the sizes of a page to several readers, so none of them can say that it saw all
+  const widthsOf = (route: string): readonly number[] => (packed.readers === true && work.pictures.filter((job) => job.routes.includes(route)).length > 1 ? [] : packed.offered.widths);
+  if (!isByJobs && files.every((file) => isHelperAnswerName(basename(file)))) return [];
   const covers = (jobs: readonly Job[], route: string, by: readonly string[]): boolean => {
     const own = jobs.filter((job) => job.routes.includes(route));
     return own.length > 0 && own.every(isAnswered(by));
   };
   return packed.offered.routes
-    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isEconomy || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, packed.offered.widths))) && saysRead(answer.reviewed, offer, packed.offered.widths, isEconomy))
+    .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, files) && helperRead(work.pages, given, offer, widthsOf(offer.route)))) && saysRead(answer.reviewed, offer, widthsOf(offer.route), isByJobs))
     .map((offer) => offer.route);
 }

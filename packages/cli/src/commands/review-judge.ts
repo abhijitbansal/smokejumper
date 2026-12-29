@@ -366,6 +366,8 @@ export interface PackedJudge {
   judgeOnly: boolean;
   /** the pack was one of the economy level */
   level?: 'economy';
+  /** its pages were given to readers (D665) */
+  readers?: true;
   /** what the pack listed as reported by an earlier run's review, for `review.known` */
   known: StoredReviewKnown[];
   /** how many of them are left out of `known` for their length, which the ingest warns of */
@@ -455,5 +457,5 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[], ...entryIds(item.instructions, item.invariants.length) });
   }
   const { known, tooLong } = knownOfPack([...(Array.isArray(pack.routes) ? (pack.routes as unknown[]) : []), ...(Array.isArray(pack.unchangedRoutes) ? (pack.unchangedRoutes as unknown[]) : [])]);
-  return { judgeOnly: pack.judgeOnly === true, ...(pack.level === 'economy' ? { level: 'economy' as const } : {}), entries, instructions: instructionsOf(pack.instructions), offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known, knownTooLong: tooLong };
+  return { judgeOnly: pack.judgeOnly === true, ...(pack.level === 'economy' ? { level: 'economy' as const } : {}), ...(pack.readers === true ? { readers: true as const } : {}), entries, instructions: instructionsOf(pack.instructions), offered: offeredOf(pack), unreviewed: unreviewedOf(pack), known, knownTooLong: tooLong };
 }
