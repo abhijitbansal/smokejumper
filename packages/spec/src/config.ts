@@ -425,6 +425,9 @@ const hiddenSelector = z
   // an open bracket or quote would take in the rules of the selectors after it
   .refine((text) => isClosed(text), 'must be a CSS selector that closes each bracket and quote it opens');
 
+/** A glob of the impact map. An entry with no path would match nothing, and an empty one cannot be read as a glob. */
+const impactGlob = z.string().refine((glob) => /[^!\s]/.test(glob), 'must name a path (put an entry that starts with ! in quotes)');
+
 const pathText = z
   .string()
   .min(1)
@@ -490,7 +493,7 @@ export const ConfigSchema = z.object({
     .prefault({}),
   baseline: z.object({ file: pathText.default('smokejumper/baseline.json') }).prefault({}),
   impact: z
-    .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
+    .object({ ignore: z.array(impactGlob).default([]), global: z.array(impactGlob).default([]) })
     .prefault({}),
   capture: z.object({ fullPage: z.boolean().default(true), hide: z.array(hiddenSelector).max(20).default([]) }).prefault({}),
   checks: checksSchema,

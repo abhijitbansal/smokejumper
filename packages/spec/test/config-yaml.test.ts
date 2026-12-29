@@ -104,6 +104,10 @@ describe('a YAML config', () => {
     expect(config.impact).toEqual({ ignore: ['a.md'], global: ['a.md'] });
   });
 
+  it.each(['["!"]', '[""]'])('refuses an impact.ignore entry that names no path: %s', async (list) => {
+    expect(await refused(withBase(`impact:\n  ignore: ${list}\n`))).toContain('must name a path (put an entry that starts with ! in quotes)');
+  });
+
   it('is found by the lookup and reads the variables of the environment it is given', async () => {
     const file = await write('baseURL: ${SJ_ADDRESS}\n');
 
