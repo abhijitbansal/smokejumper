@@ -31,9 +31,8 @@ describe('the skill runs the visual pass as a job of its own', () => {
     expect(pass()).toContain('finish and save one job before you open the next');
   });
 
-  it('gives the picture jobs to the strongest model, and names the cheaper way', () => {
-    expect(pass()).toContain('on your strongest model that reads images (in Claude, Opus 5.6, `claude-opus-5-6`)');
-    expect(pass()).toContain('When the user wants a cheaper review, a smaller model does these jobs too, and finds less');
+  it('takes the model of the picture jobs from the table', () => {
+    expect(pass()).toContain('on the model that the table under "Which model" in [SKILL.md](../SKILL.md) names for the level');
   });
 
   it('says what to do without sub-agents and without a model that reads images', () => {
@@ -45,6 +44,40 @@ describe('the skill runs the visual pass as a job of its own', () => {
     expect(lineOf(review, '9. **Attach it.**')).toContain("--ingest '<run directory>/review/visual-answer-1.json'");
     expect(lineOf(review, '8. **Write the answer**')).toContain('Do not take repeats out of an answer file by hand: the attach drops');
     expect(lineOf(review, '9. **Attach it.**')).toContain('It prints a line `dropped ...` for each repeat it left out');
+  });
+});
+
+// D660: which model reads what stands in one table, so that no file can say something else, and nobody pays for a level unseen
+describe('the table of models in SKILL.md', () => {
+  const skill = read('SKILL.md');
+  const levels = read('references/levels.md');
+  const section = (): string => skill.slice(skill.indexOf('**Which model.**'));
+  const row = (work: string): string[] => lineOf(skill, `| ${work}`).split('|').map((cell) => cell.trim()).slice(2, 4);
+
+  it('is the only place that names a model for a job', () => {
+    const files = ['SKILL.md', ...readdirSync(join(skillDir, 'references')).map((name) => `references/${name}`)];
+    const naming = files.filter((file) => /(Opus|Haiku|Sonnet) \d/.test(read(file)));
+    expect(naming).toEqual(['SKILL.md']);
+  });
+
+  it('gives the pictures to the strongest model at the thorough level and to the small one at the economy level', () => {
+    expect(row('Picture jobs')).toEqual(['your strongest model that reads images', 'small model']);
+    expect(row('Pages')[0]).toBe('your own model');
+    expect(row('Joining')).toEqual(['your own model', 'your own model']);
+    expect(section()).toContain('the strongest is Opus 5.6 (`claude-opus-5-6`) and the small one Haiku 5.5 (`claude-haiku-5-5`)');
+  });
+
+  it('has the user see the estimate and choose, also for a public site', () => {
+    expect(section()).toContain('After the yes only, show the user the cost of each level and let them choose ([references/levels.md](references/levels.md))');
+    expect(levels).toContain('Show the user those lines as printed: in tokens, never as money. Then ask: "Thorough, economy, or the code checks only?"');
+    expect(levels).toContain('Ask also for a public site.');
+    expect(levels).toContain('All of it comes after the yes to send pages, and never replaces it.');
+  });
+
+  it('allows no silent change of the model', () => {
+    expect(levels).toContain('Never fall back in silence.');
+    expect(levels).toContain('Never say that a model was switched unless the host shows it.');
+    expect(levels).toContain('It is no answer to a sign-in page, a picture that is missing or a file the attach refused');
   });
 });
 

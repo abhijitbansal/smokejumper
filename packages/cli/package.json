@@ -41,6 +41,7 @@
     "dist",
     "skills",
     "commands",
+    "agents",
     "config.schema.json"
   ],
   "exports": {

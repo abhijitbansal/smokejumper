@@ -901,6 +901,8 @@ export interface Report {
     ingestedAt: string;
     /** `pages`: a review of a pack of routes; `judge-only`: verdicts only, no page reviewed (D314). Absent in a review stored before 0.3.0. */
     kind?: 'pages' | 'judge-only';
+    /** a small model read the pages and the pictures (`review --level economy`); absent for the thorough level and in a review of before 0.8.0 */
+    level?: 'economy';
     findings: StoredReviewFinding[];
     /** what the pack offered and what the reviewer said it looked at (D314); absent for a judge-only review and when the run had no readable `review/pack.json` */
     coverage?: StoredReviewCoverage;

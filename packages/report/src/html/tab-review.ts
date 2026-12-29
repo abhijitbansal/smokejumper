@@ -41,8 +41,9 @@ function statePanel(report: Report): string {
   const model = report.review?.reviewer.model;
   const recorded = state === 'not-recorded' ? `<p class="muted">${e(COPY.review.notRecorded)}</p>` : '';
   const reviewer = model === undefined ? '' : `<p class="muted">${e(COPY.review.model(model))}</p>`;
+  const economy = report.review?.level === 'economy' ? `<p class="muted">${e(COPY.review.economy)}</p>` : '';
   const how = [COPY.review.who, COPY.review.looks, COPY.review.difference].map((line) => `<li>${e(line)}</li>`).join('');
-  const body = `<div data-part="review" data-state="${state}"${reason === undefined ? '' : ` data-reason="${reason}"`}><p><strong>${e(sentenceOf(state, report))}</strong></p>${recorded}${reviewer}<ul class="how">${how}</ul></div>`;
+  const body = `<div data-part="review" data-state="${state}"${reason === undefined ? '' : ` data-reason="${reason}"`}><p><strong>${e(sentenceOf(state, report))}</strong></p>${recorded}${reviewer}${economy}<ul class="how">${how}</ul></div>`;
   return panel(COPY.review.title, body, { hint: COPY.hint.reviewStatus });
 }
 
@@ -59,6 +60,7 @@ function coverageLines(c: Coverage, stored: NonNullable<Review['storedAnswers']>
     lines.push(coverageItem('reviewed', COPY.ai.reviewed, `${e(COPY.review.routes(facts.reviewedRoutes, facts.reviewedUrls))}${note}`));
   }
   if (c.leftOut.length + c.leftOutMore > 0) lines.push(coverageItem('left-out', null, e(COPY.review.leftOut(c.leftOut, c.leftOutMore))));
+  if (c.unchanged !== undefined && c.unchanged.length > 0) lines.push(coverageItem('unchanged', null, e(COPY.review.unchanged(c.unchanged))));
   if (c.notReviewable.length > 0) lines.push(coverageItem('not-reviewable', null, e(COPY.review.notReviewable(c.notReviewable))));
   if (stored.length > 0) lines.push(coverageItem('stored-answers', null, e(COPY.review.storedAnswers(stored.length, [...new Set(stored.map(({ run }) => run))]))));
   return lines;

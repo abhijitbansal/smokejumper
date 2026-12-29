@@ -15,7 +15,9 @@ import { runSignedIn, type ReviewPack } from './review-pack';
 import { isInside } from './review-paths';
 import type { ReadBy } from './review-reuse-text';
 import { cleanStore, isModel, jobAnswerSchema, jobFilesSchema, keepReading, keySchema, readReadings, STORE_FORMAT, type Reading } from './review-store';
-import { renderJobMarkdown, UNSEEN, visualAnswerFile, type Told, type VisualJob, type VisualPage } from './review-visual';
+import { visualAnswerFile } from './review-job-files';
+import type { ReviewLevel } from './review-cost';
+import { renderJobMarkdown, UNSEEN, type Told, type VisualJob, type VisualPage } from './review-visual';
 import { readRunBytes, readRunFile } from './run-files';
 
 type JobAnswer = Reading['answer'];
@@ -71,18 +73,25 @@ interface Shown {
 /**
  * The key of a job: a hash of its words, of the bytes of every file it names, and of `STORE_FORMAT`. Its words are written as
  * for a job alone in a folder of a fixed name, so they hold no run, no number and no file name; the instructions of the owner
- * are among them. Lines of a check that no picture shows are left out: they hold times, which no two runs share. None when a
- * file cannot be read.
+ * are among them. What a small model saw for the economy level has a key of its own, so that it is never taken for an answer of
+ * the thorough one. `good` is every key whose answer will do, the best group first and the newest of a group: an answer of the thorough level does for the economy
+ * one, and one whose reader was told of no known finding is whole, whatever is known by now. Lines of a check that no picture
+ * shows are left out: they hold times, which no two runs share. None when a file cannot be read.
  */
-async function keyOf(job: VisualJob, { pack, told }: Shown): Promise<{ key: string; files: string[] } | undefined> {
+async function keysOf(job: VisualJob, { pack, told }: Shown, level: ReviewLevel): Promise<{ key: string; files: string[]; good: string[][] } | undefined> {
   const files: string[] = [];
   const pages = job.pages.map((page) => neutralPage(page, (file) => `file-${files.push(file)}`));
-  const words = renderJobMarkdown({ job: 1, of: 1, pages }, { runDir: '/run', sharedCodeFindings: seen(pack.sharedCodeFindings ?? []) }, told, pack.instructions);
+  const wordsOf = (shown: VisualPage[], said: Told): string =>
+    renderJobMarkdown({ job: 1, of: 1, pages: shown }, { runDir: '/run', sharedCodeFindings: seen(pack.sharedCodeFindings ?? []) }, said, pack.instructions);
+  const untold = wordsOf(pages.map(({ known: _known, ...page }) => page), { siteWide: told.siteWide, routes: [] });
   const sha = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
   try {
     const bytes: string[] = [];
     for (const file of files) bytes.push(sha(await readRunBytes(pack.runDir, file)));
-    return { key: sha(JSON.stringify([STORE_FORMAT, words, bytes])), files };
+    const both = [wordsOf(pages, told), untold];
+    const thorough = both.map((words) => sha(JSON.stringify([STORE_FORMAT, words, bytes])));
+    const own = level === 'thorough' ? thorough : both.map((words) => sha(JSON.stringify([STORE_FORMAT, words, bytes, level])));
+    return { key: own[0] as string, files, good: (level === 'thorough' ? [thorough] : [thorough, own]).map((keys) => [...new Set(keys)]) };
   } catch {
     // a picture that cannot be read is said by the job itself; it only means that nothing can be compared
     return undefined;
@@ -144,6 +153,7 @@ export interface JobReuse {
 export interface Reuse extends ReuseOptions {
   report: Report;
   place: RunPlace;
+  level: ReviewLevel;
 }
 
 async function storedAnswer(runsDir: string, key: string, { files, routes, model, pack, now, warn }: { files: string[]; routes: string[]; model: string | undefined; pack: Shown['pack']; now: number; warn: (text: string) => void }): Promise<{ stored: ReadBy; text: string } | undefined> {
@@ -165,7 +175,7 @@ async function storedAnswer(runsDir: string, key: string, { files, routes, model
 }
 
 /** For each job of a pack: its key, and the stored answer when there is one and the flags allow it. */
-export async function reuseJobs(jobs: readonly VisualJob[], shown: Shown, { report, place, fresh, model }: Reuse, io: Io): Promise<JobReuse[]> {
+export async function reuseJobs(jobs: readonly VisualJob[], shown: Shown, { report, place, fresh, model, level }: Reuse, io: Io): Promise<JobReuse[]> {
   const none = jobs.map((): JobReuse => ({ record: {} }));
   const runsDir = jobs.length === 0 ? undefined : await storeOf(report, place, shown.pack.runDir);
   if (runsDir === undefined) return none;
@@ -173,9 +183,17 @@ export async function reuseJobs(jobs: readonly VisualJob[], shown: Shown, { repo
   const now = Date.now();
   const out: JobReuse[] = [];
   for (const job of jobs) {
-    const known = await keyOf(job, shown);
+    const hashed = await keysOf(job, shown, level);
+    const known = hashed === undefined ? {} : { key: hashed.key, files: hashed.files };
     const routes = job.pages.map((page) => page.route);
-    const found = known === undefined || fresh === true ? undefined : await storedAnswer(runsDir, known.key, { files: known.files, routes, model, pack: shown.pack, now, warn });
+    let found: Awaited<ReturnType<typeof storedAnswer>>;
+    for (const keys of hashed === undefined || fresh === true ? [] : hashed.good) {
+      if (found !== undefined) break;
+      for (const key of keys) {
+        const next = await storedAnswer(runsDir, key, { files: hashed?.files ?? [], routes, model, pack: shown.pack, now, warn });
+        if (next !== undefined && (found === undefined || Date.parse(next.stored.readAt) > Date.parse(found.stored.readAt))) found = next;
+      }
+    }
     out.push({ record: { ...known, ...(found === undefined ? {} : { stored: found.stored }) }, ...(found === undefined ? {} : { answer: [visualAnswerFile(job.job), found.text] as const }) });
   }
   return out;
@@ -197,17 +215,26 @@ const jobSchema = z.object({
 });
 export type PackedJob = z.infer<typeof jobSchema>;
 
-/** The picture jobs of `review/pack.json`; an entry that is not in the shape a pack writes is left out. */
-export async function packedJobs(runDir: string): Promise<PackedJob[]> {
+const pageJobSchema = z.object({ job: z.string().regex(/^review\/pages-[1-9]\d{0,2}\.md$/), answer: z.string().regex(/^review\/pages-answer-[1-9]\d{0,2}\.json$/), routes: z.array(z.string()) });
+
+/** The picture jobs and the page jobs of `review/pack.json`; an entry that is not in the shape a pack writes is left out. */
+export async function packedJobs(runDir: string): Promise<{ pictures: PackedJob[]; pages: Array<z.infer<typeof pageJobSchema>> }> {
   let pack: unknown;
   try {
     pack = JSON.parse(await readRunFile(runDir, 'review/pack.json'));
   } catch {
     // the ingest has read the same file before and has said what is wrong with it
-    return [];
+    return { pictures: [], pages: [] };
   }
-  const jobs = (pack as { visualJobs?: unknown } | null)?.visualJobs;
-  return (Array.isArray(jobs) ? jobs : []).flatMap((job: unknown) => jobSchema.safeParse(job).data ?? []);
+  const { visualJobs, pageJobs } = (pack ?? {}) as { visualJobs?: unknown; pageJobs?: unknown };
+  const read = <T>(jobs: unknown, schema: z.ZodType<T>): T[] => (Array.isArray(jobs) ? jobs : []).flatMap((job: unknown) => schema.safeParse(job).data ?? []);
+  return { pictures: read(visualJobs, jobSchema), pages: read(pageJobs, pageJobSchema) };
+}
+
+/** The routes that more than one job of the pack shows: `--max-pictures` gave their widths to several readers. */
+export function splitRoutes(jobs: readonly PackedJob[]): Set<string> {
+  const all = jobs.flatMap((job) => [...new Set(job.routes)]);
+  return new Set(all.filter((route, i) => all.indexOf(route) !== i));
 }
 
 /**

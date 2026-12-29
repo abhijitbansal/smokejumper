@@ -553,7 +553,7 @@ export const install = {
       {
         label: 'Later: give your agent the skill',
         lines: ['npx smokejumper skills install'],
-        note: 'Copies the skill into .claude/skills and .agents/skills, and the six slash commands into .claude/commands. It never overwrites a file you edited.',
+        note: 'Copies the skill into .claude/skills and .agents/skills, the six slash commands into .claude/commands and the reader agent into .claude/agents. It never overwrites a file you edited.',
       },
     ] satisfies InstallStep[],
   },

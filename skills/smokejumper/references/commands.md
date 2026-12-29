@@ -414,7 +414,7 @@ Options:
 
 ## review
 
-No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers (`--check`: test); `--no-visual`; `--fresh`; `--variants <n>`; `--tag <tag>`: specs; `--not-run <reason>`; `--no-spec-refresh`.
+No browser or model call: writes a pack and prints the cost of each level; show that and ask first (levels.md). `--level economy`; `--skip-unchanged`; `--judge-only`: invariants; `--ingest <file>` (`--check`: test); `--not-run <reason>`.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -447,6 +447,14 @@ Options:
                       also one that shows what an earlier run showed
   --model <name>      use a stored answer only when this model gave it, as
                       reviewer.model of the answer says (default: the newest)
+  --level <name>      who reads: thorough (your strongest model the pictures,
+                      you the pages) or economy (helpers on a small model read,
+                      you join their answers; default: thorough)
+  --max-pictures <n>  the most pictures one picture job holds, 12 or more, for a
+                      host that takes only so many (default: no limit)
+  --skip-unchanged    leave out the pages whose pictures and text are exactly
+                      those an earlier review read; what it reported on them
+                      stays in the report
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
@@ -624,13 +632,14 @@ Options:
 
 ## skills install
 
-Writes only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`; no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes. See `--dry-run`.
+Only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes.
 
 ```text
 Usage: smokejumper skills install [options]
 
 copy the bundled skills into .claude/skills and .agents/skills, and the Claude
-Code commands into .claude/commands (never overwrites a file you edited)
+Code commands and reader agent into .claude/commands and .claude/agents (never
+overwrites a file you edited)
 
 Options:
   --agent <name>  the agents to install for: claude, agents or all (default:
@@ -644,12 +653,12 @@ Options:
 
 ## skills status
 
-Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.
+Says whether the installed copy of this skill, its commands and its reader agent is current, outdated, modified or missing. Run it after the package is upgraded.
 
 ```text
 Usage: smokejumper skills status [options]
 
-compare each installed skill and command with the bundled one: current,
+compare each installed skill, command and agent with the bundled one: current,
 outdated, modified or missing
 
 Options:

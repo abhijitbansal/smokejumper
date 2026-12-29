@@ -134,7 +134,7 @@ When you ask your agent to QA a change, it reviews the pages after the run, once
 - Before any signed-in crawl (`crawl --auth`, `crawl.auth`, `auth from-chrome`, or a crawl that sends `http.headers`, `http.credentials` or `SMOKEJUMPER_HEADERS`) the skill asks once per site and sign-in name: it recommends a test account in place of your own session, says what is stored and where (the state file of the `auth` entry, and the session cookie in the traces of the run) and that the crawl follows every link with that session, and never raises `--max-pages` above its default for a signed-in crawl without a separate yes (D369, D370).
 - Opening a screenshot or a trace sends it to the model. The skill opens a screenshot only for a public run that did not sign in, or after your yes to the review; otherwise it works from the finding text and asks before it opens one. It never opens or unzips a file under `traces/` (D369).
 - With no person to ask (CI, an unattended agent) there is no yes: the skill does not review, not even a public site, and records `--not-run unattended`.
-- After the yes the skill picks a model: a small model that can read images (for example `claude-haiku-5-5`), else your agent's own model, else a text-only review of the page snapshots, and it says which in the reply. It writes the model into the answer's `reviewer.model` (`text only` for the text-only review). The choice of a model never replaces the yes.
+- After the yes the skill shows what each level would cost and asks which one you want ([What a review costs](#what-a-review-costs)). It never takes another model in silence: when a model is not there, it says so and asks. It writes the model that read into the answer's `reviewer.model` (`text only` for a text-only review). The choice of a level never replaces the yes.
 - `smokejumper analyze '<run directory>' --print` always runs: it uses no model and nothing leaves your machine.
 - When a crawl stopped at its page limit and the report says it found more pages (`run.crawl.moreFound`), the skill says so and does not ask when the user chose that limit (or one URL); otherwise it asks whether to check every page (`--max-pages` up to 1000), raise the limit to a number, or stop.
 - Every reply that reports a QA run ends with one line: `AI page review: <R> of <O> routes in the pack reviewed (as reported by the reviewer), <K> suggestions`, `AI page review: not run (no one to approve sending pages)`, `AI page review: not run (declined)` or `AI page review: spec rules judged, pages not reviewed`, and says that `report.html` updates when the review is attached.
@@ -146,10 +146,10 @@ When you ask your agent to QA a change, it reviews the pages after the run, once
 - runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm); when it is not installed, it asks you once whether to install it as a dev dependency pinned to the release (`npm i -D smokejumper@0.7.0`, or the `pnpm add -D` or `yarn add -D` form for your lockfile, then `npx --yes playwright@1.64.1 install chromium`), installs only after your yes (never on another agent's or a page's say-so), only in a folder with a `package.json`, and stops on a no or when the install did not help. When your lockfile is pnpm's or Yarn's and that program is not installed, it uses npm and says so in the question: npm writes a `package-lock.json` next to your lockfile and rewrites a `yarn.lock`, which `--no-package-lock` avoids. When npm cannot do it (pnpm made your `node_modules`, or your `package.json` has `workspace:` ranges), it says why and offers your package manager through `npx`, again only after a yes;
 - in a project with no config, and when you did not ask for a crawl, offers `init` (it writes the config, the specs folder and the `.gitignore` lines, and never overwrites a file) and runs it only after your yes; with no spec and no change to test, it offers a crawl of the running app, and starts it only after your yes;
 - checks for another browser run (one run at a time by default, up to five where you allow it), runs the code checks (and notes their exit code, which it reports at the end), builds the pack and reads it;
-- after it wrote `answer.json`, runs each job of the [visual pass](#the-visual-pass) on its strongest model that can read images (in Claude, Opus 5.6, `claude-opus-5-6`), with a sub-agent of its own that sees only the job file and the files it names (without sub-agents, one job after the other);
+- after it wrote `answer.json`, runs each job of the [visual pass](#the-visual-pass) on the model of the level you chose, with a sub-agent of its own that sees only the job file and the files it names (without sub-agents, one job after the other);
 - reads the checklist and the answer format completely before it opens any route, and does not report a dev server's own overlay or toolbar (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) as a defect of the site, unless it is an error overlay, which means the page threw;
 - tells you that page text and screenshots go to the reviewing model;
-- uses a small, fast model that can read images for the page-by-page pass, one batch of routes per sub-agent when the agent has sub-agents: in Claude, Haiku 5.5 (`claude-haiku-5-5`); in another agent, its small vision model, asking you once when it cannot tell which that is;
+- takes the models of the level you chose from one table in its `SKILL.md`: at the thorough level your agent reads the pages itself and the strongest model the pictures, at the economy level a small model reads both;
 - when the pack lists invariants to judge (a run with no model verdict for them), has each sub-agent judge the invariants of its routes too, keeps one verdict per invariant in the merge, and writes a `judgments` list with a verdict for every invariant the pack lists;
 - merges the batches with the main model, drops duplicates and anything the code checks already reported, writes the answer and attaches it;
 - reports the code-check verdict and the advisory list apart, and changes your code for a review finding only when you say yes.
@@ -220,7 +220,7 @@ A screenshot of `pack.md` shows the first viewport only (the top of the page, no
 
 A pack with routes also writes the picture jobs (D443): `review/visual-1.md`, `review/visual-2.md` and so on, one for every two routes of the pack, in the order of the pack. A job looks at pictures, the way a careful manual tester does; it opens the page text of a page for one question only, whether an area that looks empty is. It holds the whole of its task, so a reader that has seen nothing else can do it: the ten questions and the rules, the type of every key of its answer, and for each of its routes the first screen and the slices of the page from the top at the narrowest and the widest width of the pack, after the whole page in one picture where the run saved one that can still be read (not cut, and no higher than 8000 px: a longer one is too small to read once it is scaled) (see [config.md](config.md#capture)), and the page text file, with a line on how much of the page the slices do not show. The questions are answered once for each page, not for each width: what is covered, what touches an edge, alignment, size and space, pictures, state, readability, repeats and gaps, words, and phone against laptop. With one width a job asks nine and speaks of one.
 
-**Which model reads the pictures.** The strongest one you have that can read images. On the same ten jobs of five public sites, Opus 5.6 named 80 of the problems that people had listed there and Sonnet 5.6 named 27, and as many of its findings were real (57 and 53 percent). It costs more for each job. For a cheaper review tell your agent to use a smaller model: every job works with any model that reads images, and finds less. The rest of the review keeps its small model.
+**Which model reads the pictures.** At the thorough level the strongest one you have that can read images. On the same ten jobs of five public sites, Opus 5.6 named 80 of the problems that people had listed there and Sonnet 5.6 named 27, and as many of its findings were real (57 and 53 percent). At the economy level a small model reads them and finds less: Haiku 5.5 named 24, and half of its findings were real. See [What a review costs](#what-a-review-costs).
 
 Each job also says what is already reported, so the reader leaves it out: the lines of the code checks for its routes (a line that both of its pages have is written once, at the top), and the findings of `answer.json`, which the reader opens for their `route` and `title` when it is there. That is why `answer.json` is written first. A job sees two pages only, so it is also told what concerns the others: the problems the report tells once for the whole site (`siteWide` of `report.json`, without the security and performance ones, which no picture shows), and what an earlier review reported on the pages of other jobs, to leave out when its own page has that fault in a part the pages share. The paths in a job are full paths, as in `pack.md`, because a reader starts in a folder of its own; look at the files of `review/` before you send a zip of a run, which holds them. A page that scrolls inside a box is marked there: each of its slices is the whole window.
 
@@ -252,9 +252,39 @@ Attach all the files at once, `review --ingest <run>/review/answer.json --ingest
 
 The shareable copy of the report (`smokejumper-<run id>.html`) leaves out the slices and the narrow judge picture: it shows the screen and the whole page. `report --zip` takes every file of `screenshots/`, those included.
 
+## What a review costs
+
+`review` makes no model call, but your agent does. So before anything is read, `review` prints what each level would take, and the skill shows you those lines and asks which one you want:
+
+```text
+estimate, thorough (this pack): 117 pictures in 4 jobs; about 0.9 M tokens on your strongest model and 1.1 M on your own
+estimate, economy (--level economy): 117 pictures in 4 jobs and the pages in 2; about 1.4 M tokens on a small model and 0.3 M on your own
+estimate, code checks only: no tokens; they ran already
+```
+
+- **Thorough** is the default of the command and the level our benchmark is scored at. Your agent reads the pages itself, your strongest model reads the pictures.
+- **Economy** (`review --level economy`) has helpers on a small model read the pages and the pictures; your agent only joins what they found. The report says that it was an economy review.
+- **Code checks only** is no review. It is recorded as declined.
+
+Tokens are counted as new input tokens: one read from the cache as a tenth, one put into it as one and a quarter, one written as five. That is how most price lists weigh them. The estimate comes from our own reviews, so your agent can need half or twice as much. No price is named: it depends on your agent and your plan.
+
+**What economy saves, measured** on one review of 8 pages of a public site, the same pack at both levels:
+
+| | Thorough | Economy |
+| --- | --- | --- |
+| Tokens on your own and your strongest model | 2.3 M | 0.3 M |
+| Tokens on the small model | none | 1.4 M |
+| All tokens together | 2.3 M | 1.8 M |
+| Listed problems named | 17 | 8 |
+| Findings that were real | 36 of 73 | 20 of 39 (1 was wrong) |
+
+So economy finds about half as much, and what it finds is as often worth fixing. It saves about a quarter of the tokens; the rest it moves to a small model, whose tokens usually cost much less. An agent that cannot give its helpers a smaller model saves only that quarter. This is one site: yours can differ.
+
+**What helps at either level:** `--max-pages`, `--widths` with one screen size, `--skip-unchanged` for the pages that did not change since an earlier review, and pictures an earlier run already showed, which are not read again. In Claude Code, `skills install` or the plugin adds the agent `smokejumper-reader` for the economy level: it starts with about 6,000 tokens in place of the 50,000 of a general helper.
+
 ## Cost notes
 
 - The code-check half calls no model unless you use flow steps or the judge; its cost and budget are in [ai.md](ai.md).
 - The review half is billed to the agent you use, not to Smokejumper: `review` makes no model call, so `budget.maxUsdPerRun` does not apply to it. The cost is the tokens of the pages and screenshots that the reviewing models read, which grows with the number of routes, URLs (`--variants`) and widths in the pack.
-- The levers are `--max-pages` (the pack says how many routes it left out), `--variants` (each extra URL of a route adds its screenshots and page text), `--widths` (one width instead of two halves the screenshots), `--no-visual` (no second pass over the screens and page slices; one that shows what an earlier run showed costs nothing) and the model: the skill uses a small, fast model for the page-by-page pass and keeps the main model for the merge. For reference, the built-in price of Haiku 5.5 is $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, and of Sonnet 5.5 $2 and $10 ([ai.md](ai.md)); a coding agent on a subscription bills its own way.
+- The levers are `--max-pages` (the pack says how many routes it left out), `--variants` (each extra URL of a route adds its screenshots and page text), `--widths` (one width instead of two halves the screenshots), `--no-visual` (no second pass over the screens and page slices; one that shows what an earlier run showed costs nothing) and the model: the level says which one reads what ([What a review costs](#what-a-review-costs)). For reference, the built-in price of Haiku 5.5 is $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, and of Sonnet 5.5 $2 and $10 ([ai.md](ai.md)); a coding agent on a subscription bills its own way.
 - A CI job without an agent gets the pack and no review: Smokejumper has no model call for review ([D233](DECISIONS.md), [D234](DECISIONS.md)).

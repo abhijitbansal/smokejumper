@@ -42,6 +42,7 @@ export const MAX_RUN_FILE_BYTES = 20 * 1024 * 1024;
  * a caller can tell "missing" from "refused". Never reads through a link, so what a link points at is not copied into an output.
  */
 export async function readRunFile(runDir: string, rel: string): Promise<string> {
+  if (rel.split(/[\\/]/).includes('..')) throw new Error('it is not inside the run folder');
   const file = join(runDir, rel);
   const info = await lstat(file);
   if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
@@ -58,6 +59,7 @@ export async function runFileInfo(
   rel: string,
   maxBytes = MAX_RUN_FILE_BYTES,
 ): Promise<{ path: string; size: number; mtime: Date; dev: number; ino: number }> {
+  if (rel.split(/[\\/]/).includes('..')) throw new Error('it is not inside the run folder');
   const file = join(runDir, rel);
   const info = await lstat(file);
   if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');

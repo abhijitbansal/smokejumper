@@ -170,6 +170,10 @@ export const storedReviewCoverageSchema = z.object({
   notReviewable: z.array(z.string()),
   leftOut: z.array(z.string()),
   leftOutMore: z.number().int().min(0),
+  /** the routes that were read, pictures and text: every job that shows them was answered. Absent when there is none, and before 0.8. */
+  read: z.array(z.string()).optional(),
+  /** the routes `--skip-unchanged` left out, because an earlier review had read the same pictures and text */
+  unchanged: z.array(z.string()).optional(),
   reviewed: z.array(z.object({ route: z.string(), url: z.string().optional(), viewports: z.array(z.number()).optional() })).optional(),
 });
 

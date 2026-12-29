@@ -609,6 +609,7 @@ export const COPY = {
       'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
     model: (model: string) => `Reviewer: ${model}`,
+    economy: 'Economy level: a small model read the pages and the pictures. It finds fewer faults than the thorough level.',
     loss: 'What the visitor loses:',
     smallThings: (n: number) => `Small things (${n})`,
     onlySmall: 'Every finding of this review is a small thing: they are under the line at the end of this tab.',
@@ -629,6 +630,7 @@ export const COPY = {
     /** Picture jobs that nobody read for this run; `runs` are those they were read in. */
     storedAnswers: (jobs: number, runs: readonly string[]) =>
       `Not read again: ${plural(jobs, 'picture job')} showed what an earlier run showed, so the answer given then was used (run ${runs.join(', ')})`,
+    unchanged: (routes: readonly string[]) => `Not read again, because an earlier review read the same pictures and text: ${listOf(routes.length, 'route', routes)}`,
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
   },
 

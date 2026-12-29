@@ -6,7 +6,7 @@ import { join } from 'node:path';
  * commit any of them as a link to a folder outside the project, so under a project root none is read, written or
  * deleted through (S1 of the 0.4.0 security review). In the home directory a link is the user's own choice and is followed.
  */
-export const PROJECT_LINK_FOLDERS: readonly string[] = ['.claude', '.claude/commands', '.claude/skills', '.agents', '.agents/skills'];
+export const PROJECT_LINK_FOLDERS: readonly string[] = ['.claude', '.claude/agents', '.claude/commands', '.claude/skills', '.agents', '.agents/skills'];
 
 /** Which of `PROJECT_LINK_FOLDERS` under `root` are links (or cannot be told apart from one: any error but "missing"). */
 export async function linkedFolders(root: string): Promise<ReadonlySet<string>> {

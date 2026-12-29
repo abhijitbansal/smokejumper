@@ -18,6 +18,12 @@ describe('openRunFile', () => {
     expect((await readRunBytes(await folder(), 'requests/a.json')).toString()).toBe('[1,2,3]');
   });
 
+  it('refuses a name that leads out of the run, also when the file is there', async () => {
+    const dir = await folder();
+    await mkdir(join(dir, 'run'));
+    await expect(readRunBytes(join(dir, 'run'), '../requests/a.json')).rejects.toThrow('it is not inside the run folder');
+  });
+
   it('refuses a file that grows after it was checked, in a read of the whole file', async () => {
     const dir = await folder();
     const file = await openRunFile(dir, 'requests/a.json');

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
 import { knownOfPack, MAX_KNOWN_ENTRIES } from '../src/commands/review-known';
 import { runCli } from '../src/program';
+import { withoutEstimate } from './attached-line';
 import { fakeIo } from './fake-io';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
 
@@ -80,7 +81,7 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     const { cwd, dir } = await afterCrawl();
     const packed = fakeIo(cwd);
     expect(await runCli(['review', dir], packed.io)).toBe(0);
-    expect(packed.stderr()).toBe('packed 1 route, 1 picture job, 1 known finding\n');
+    expect(withoutEstimate(packed.stderr())).toBe('packed 1 route, 1 picture job, 1 known finding\n');
     const md = await packMd(dir);
     expect(underPicture(md)).toEqual([
       `  - It shows another page than this one, \`${DONE}\`: file what you see there under this route, and name that page in the \`detail\`.`,
@@ -205,5 +206,31 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     const { cwd, dir } = await afterCrawl();
     expect(await review(cwd, [dir])).toMatchObject({ code: 0 });
     expect(await readFile(join(dir, 'review', 'visual-1.md'), 'utf8')).toContain(`An earlier review also reported these on other pages. Leave one out when your page has it in its header, footer, menu, a notice or another part that the pages share:\n- \`${TITLE}\``);
+  });
+});
+
+describe('a page that --skip-unchanged leaves out', () => {
+  const texts = async (dir: string, rep: Report) => {
+    for (const page of rep.pages) if (page.snapshot !== undefined) await writeFile(join(dir, page.snapshot), `- heading "${page.route}"\n`);
+  };
+
+  it('keeps in the report what is known of the page its journey ended on', async () => {
+    const [before, now] = [specRun(SECOND, ['/cart'], ['/other']), specRun(THIRD, ['/cart'], ['/other'])];
+    const p = await afterCrawl(now);
+    const second = await folder(p.runsDir, before);
+    await texts(second, before);
+    expect(await review(p.cwd, [second])).toMatchObject({ code: 0 });
+    const looked = join(second, 'review', 'visual-answer-1.json');
+    await writeFile(looked, JSON.stringify({ reviewer: {}, findings: [] }));
+    const own = join(second, 'review', 'answer.json');
+    await writeFile(own, JSON.stringify({ reviewer: {}, findings: [] }));
+    expect(await review(p.cwd, [second, '--ingest', own, '--ingest', looked])).toMatchObject({ code: 0 });
+
+    await texts(p.dir, now);
+    await writeFile(join(p.dir, 'snapshots', 'other@1440.yml'), '- heading "New"\n');
+    expect(await review(p.cwd, [p.dir, '--skip-unchanged'])).toMatchObject({ code: 0 });
+    expect((await packJson(p.dir)).routes.map((r) => r.route)).toEqual(['/other']);
+    expect(await ingest(p.cwd, p.dir)).toMatchObject({ code: 0 });
+    expect(await knownOf(p.dir)).toEqual([entry()]);
   });
 });
