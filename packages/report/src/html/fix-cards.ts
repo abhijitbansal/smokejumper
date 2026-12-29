@@ -92,13 +92,14 @@ function sameEdge(g: FindingGroup): string | null {
 
 /**
  * The groups as cards, in their order: a later group that reads like the first of an earlier card, failed like it or ends at the
- * same edge, joins that card (D447). Only the first group of a card is compared with, so a card never grows through its later ones.
+ * same edge, joins that card (D447). What fails the run and what does not never share a card: it is named by its first group, and
+ * a failure behind advice would be gone from the list. Only the first group of a card is compared with, so a card never grows through its later ones.
  */
 export function cardsOf(sorted: readonly FindingGroup[]): Card[] {
   const cards: Card[] = [];
   const byKey = new Map<string, Card>();
   for (const g of sorted) {
-    const keys = [sameAs(g), sameHost(g), sameEdge(g)].filter((key): key is string => key !== null);
+    const keys = [sameAs(g), sameHost(g), sameEdge(g)].filter((key) => key !== null).map((key) => `${g.gating}\u0000${key}`);
     const card = keys.map((key) => byKey.get(key)).find((found) => found !== undefined);
     if (card === undefined) {
       const own = { group: g, groups: [g] };
