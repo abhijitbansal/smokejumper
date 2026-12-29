@@ -126,23 +126,6 @@ export function maskPath(pathname: string): string {
   return maskSegmentsWhere(pathname, mayHoldToken);
 }
 
-/** `path?query` with the path and each value of the query masked by `maskPath`; the names of the query stay. */
-function maskPathAndQuery(address: string): string {
-  const cut = address.indexOf('?');
-  if (cut === -1) return maskPath(address);
-  const pairs = address.slice(cut + 1).split('&').map((pair) => {
-    const at = pair.indexOf('=');
-    return at === -1 ? maskPath(pair) : `${pair.slice(0, at)}=${maskPath(pair.slice(at + 1))}`;
-  });
-  return `${maskPath(address.slice(0, cut))}?${pairs.join('&')}`;
-}
-
-/** The address of a page a run was led to, made safe to record: its path, its query and its hash may hold the key of one visitor. */
-export function maskAddress(address: string): string {
-  const url = new URL(address);
-  return `${url.origin}${maskPathAndQuery(`${url.pathname}${url.search}`)}${maskPathAndQuery(url.hash)}`;
-}
-
 /**
  * `maskPath` for a name that has to stay readable, that of a file or of a page in a prompt: a segment that reads as
  * words stays, however long (`internationalization`, a dated post). A token of letters only, of one case and no longer
@@ -153,6 +136,19 @@ export function maskPathKeepingWords(pathname: string): string {
 }
 
 const isToken = (segment: string): boolean => mayHoldToken(segment) && !readsAsWords(decodeSegment(segment));
+
+/** The parts of an address between the signs that divide it: a segment, a name or a value of a query, an entry of a list. */
+const ADDRESS_PART = /[^/?&=#;,:!|$'"*(){}[\]<>\s]+/g;
+
+/**
+ * The address of a page a run was led to, made safe to record: secrets redacted, and every part of its path, query and hash
+ * that may be the key of one visitor replaced by `REDACTED`. Ordinary words stay, so that the page is found again by it.
+ * Never cut: a cut address would be that of another page.
+ */
+export function maskPageAddress(address: string): string {
+  const { origin, pathname, search, hash } = new URL(address);
+  return `${origin}${redactText(`${pathname}${search}${hash}`).replace(ADDRESS_PART, (part) => (isToken(part) ? 'REDACTED' : part))}`;
+}
 
 const IMAGE_FILE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
 const PIXEL_DENSITY = /@\d+(?:\.\d+)?x(?=\.)/i;

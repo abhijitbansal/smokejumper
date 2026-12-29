@@ -425,7 +425,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     run: { id: report.run.id, mode: report.run.mode, baseURL: report.run.baseURL },
     widths,
     runWidths: all,
-    routes: inPackRoutes(kept, report).map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
+    routes: inPackRoutes(kept).map((r, i) => ({ ...r, codeFindings: own[i] ?? [] })),
     ...(shared.length === 0 ? {} : { sharedCodeFindings: shared }),
     notReviewable,
     leftOutRoutes: leftOut,

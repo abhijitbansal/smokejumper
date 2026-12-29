@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
-import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning, maskAddress } from './destructive-paths';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning, maskPageAddress } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
@@ -593,7 +593,7 @@ function otherPageEnded({ flows, startedOn, endedOn }: FlowPassState): string | 
   if (flows.length === 0 || startedOn === undefined || endedOn === undefined) return undefined;
   const [started, ended] = [new URL(pageUrl(startedOn)), new URL(pageUrl(endedOn))];
   const isPage = ended.protocol === started.protocol && ended.origin === started.origin;
-  return isPage && addressKey(ended.href) !== addressKey(started.href) ? maskAddress(ended.href) : undefined;
+  return isPage && addressKey(ended.href) !== addressKey(started.href) ? maskPageAddress(ended.href) : undefined;
 }
 
 /**
