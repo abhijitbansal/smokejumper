@@ -136,6 +136,11 @@ export interface CheckSession {
    * Called only when the page was loaded and did not stall. A probe that throws is a warning, never an incomplete page.
    */
   probe?(page: Page): Promise<ProbeResult>;
+  /**
+   * The browser was put back to how a flow starts (D648): what a listener check learned about the visitor from earlier
+   * requests, such as a sign-in, no longer holds. What it found stays.
+   */
+  reset?(): void;
 }
 export interface ProbeResult {
   findings: RawFinding[];
@@ -350,6 +355,11 @@ export interface FlowExecutor {
       noteSkipped?(route: string): void;
       /** `crawl.excludeQuery` (D438): of several links to an address that one of these names, a step takes none */
       excludeQuery?: string[];
+      /**
+       * Puts the browser back to how the flow started, before a second attempt of it (D648). False when nothing more may be
+       * run there: then none is made.
+       */
+      restart?(): Promise<boolean>;
     },
   ): Promise<FlowResult>;
   /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */

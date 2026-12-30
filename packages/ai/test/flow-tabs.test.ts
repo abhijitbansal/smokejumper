@@ -269,3 +269,53 @@ describe('how long after an action a tab counts as its own', () => {
     expect(tabs.elsewhere()).toEqual([]);
   });
 });
+
+describe('what was to be sent to another origin', () => {
+  const OTHER = 'http://other.test';
+  const inFrame = (first: Page) => ({ ...request(`${OTHER}/pay`), method: () => 'POST', frame: () => ({ parentFrame: () => ({}), page: () => first }) });
+  const tabPost = { ...request(`${OTHER}/x`), method: () => 'POST' };
+
+  /** After what `earlier` emits, a step that clicks a plain link to the other origin in a new tab, which the guard stops. */
+  async function plainLinkAfter(earlier: (quiet: ReturnType<typeof quietContext>) => void) {
+    const quiet = quietContext(OTHER);
+    earlier(quiet);
+    quiet.tabs.mark();
+    const ended = quiet.tabs.acting();
+    quiet.tabs.acted('can-open');
+    ended();
+    quiet.emit('request', request(`${OTHER}/x`));
+    quiet.stop();
+    quiet.emit('page', stoppedTab);
+    const current = await quiet.tabs.follow(quiet.first);
+    return { current, first: quiet.first, elsewhere: quiet.tabs.elsewhere() };
+  }
+
+  it('is not the form that a frame of the page sent: a later plain link to that origin passes', async () => {
+    const { current, first, elsewhere } = await plainLinkAfter(({ emit, first }) => emit('request', inFrame(first)));
+    expect([current === first, elsewhere]).toEqual([true, ['other.test']]);
+  });
+
+  it('is forgotten with the step that sent it', async () => {
+    const { current, first, elsewhere } = await plainLinkAfter(({ emit }) => emit('request', tabPost));
+    expect([current === first, elsewhere]).toEqual([true, ['other.test']]);
+  });
+
+  it('is kept for a late tab of the last click that is heard before the next step: that step still fails', async () => {
+    const { tabs, first, emit, stop } = quietContext(OTHER);
+    tabs.mark();
+    const ended = tabs.acting();
+    tabs.acted('can-open');
+    ended();
+    emit('request', tabPost);
+    stop();
+    emit('page', stoppedTab);
+    tabs.mark();
+    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test, and the form it sends there was stopped');
+  });
+
+  it('is not the error of a tab of an earlier step either', async () => {
+    const answered = { status: () => 404, request: () => request(`${OTHER}/gone`) };
+    const { current, first, elsewhere } = await plainLinkAfter(({ emit }) => emit('response', answered));
+    expect([current === first, elsewhere]).toEqual([true, ['other.test']]);
+  });
+});

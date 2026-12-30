@@ -225,6 +225,8 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
   const flowWatch = watchStoppedNavigation(page, { anyPage: true });
   try {
     for (let attempt = 1; attempt <= 2; attempt++) {
+      // a second attempt starts as the first did, with nothing the first left (a closed notice); none where that cannot be
+      if (attempt > 1 && (await input.restart?.()) === false) break;
       attempts = attempt;
       // before the first goto, so that a tab the page opens while it loads is heard of
       const tabs = watchTabs(page, guard, env.timeouts.actionMs, undefined, env.timeouts.tabClaimMs);
