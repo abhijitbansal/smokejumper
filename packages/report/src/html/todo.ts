@@ -17,15 +17,16 @@ export const TODO = {
 
 // React's numbers for a page that differs from the server's, and the words of React and Vue in development
 const HYDRATION = /Minified React error #(?:418|422|423|425)\b|\bHydration (?:failed|completed but contains mismatches)|does not match server-rendered HTML/i;
-// "unauthorized domain", "origin" or "client" is a service that was not set up for the site, not a visitor who is not signed in
-const SIGNED_OUT = /\bUnauthorized\b(?![-_ ](?:domain|origin|client))|\b(?:status(?: code)?:? ?|HTTP |error )401\b/i;
+const SIGNED_OUT = /\bUnauthorized\b|\b(?:status(?: code)?:? ?|HTTP |error )401\b/i;
+// these are a service that was not set up for the site, not a visitor who is not signed in, whatever status comes with them
+const NOT_SET_UP = /\bUnauthorized[-_ ](?:domain|origin|client|redirect|API[-_ ]?key)/i;
 const MISSING_VALUE = /Cannot read propert(?:y|ies) of (undefined|null) \(reading '([^']{1,40})'\)/;
 
 function consoleTodo(message: string): string | undefined {
   if (HYDRATION.test(message)) return TODO.hydration;
   const [, value, name] = MISSING_VALUE.exec(message) ?? [];
   if (value !== undefined && name !== undefined) return TODO.missingValue(name, value);
-  return SIGNED_OUT.test(message) ? TODO.signedOut : undefined;
+  return SIGNED_OUT.test(message) && !NOT_SET_UP.test(message) ? TODO.signedOut : undefined;
 }
 
 /** By the element that ends past the edge of the screen; none when the finding does not name one, or is of text that is cut off. */

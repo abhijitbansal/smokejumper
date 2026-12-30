@@ -38,6 +38,9 @@ describe('what to do about a console error', () => {
     ['a number that only holds 401', 'console.error: order 14012 has no lines'],
     ['a domain that a sign-in service was not set up for', 'console.error: Firebase: Error (auth/unauthorized-domain). Unauthorized domain.'],
     ['an origin that a service refuses', 'console.error: Unauthorized origin'],
+    ['such a domain under its status', 'console.error: Request failed with status 401: Unauthorized domain'],
+    ['a redirect address that a sign-in service does not know', 'console.error: Unauthorized redirect URI'],
+    ['a key that a service refuses', 'console.error: HTTP 401 Unauthorized API key'],
     ['any other error', 'console.error: boom'],
   ])('keeps the sentence of every error for %s (control)', (_name, message) => {
     expect(consoleError(message)).toBe(GENERIC);

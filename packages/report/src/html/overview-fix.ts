@@ -41,7 +41,8 @@ function tellingApart(shown: readonly FirstFix[]): ReadonlyMap<FirstFix, string>
     titled.flatMap(({ fix, f, title }): Array<[FirstFix, string]> => {
       const alike = titled.filter((other) => other.title === title);
       if (alike.length < 2) return [];
-      const which = new Set(alike.map((other) => other.f.route)).size > 1 ? f.route : thingOf(f)?.shown;
+      const onOnePage = alike.filter((other) => other.f.route === f.route).length > 1;
+      const which = onOnePage ? thingOf(f)?.shown : f.route;
       return which === undefined ? [] : [[fix, which]];
     }),
   );

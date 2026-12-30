@@ -79,6 +79,7 @@ describe('what a page shows the run', () => {
     ['a consent cookie that no script can read', { cookie: 'cookie_consent=all; HttpOnly' }],
     ['a language cookie that no script can read', { cookie: 'NEXT_LOCALE=en; HttpOnly' }],
     ['a theme cookie whose value looks like a token', { cookie: `theme=${'0f'.repeat(20)}` }],
+    ['such a cookie whose name only holds the letters of "session" inside a word', { cookie: `theme_possession=${'0f'.repeat(20)}` }],
     ['the HttpOnly cookie of a bot wall', { cookie: 'ak_bmsc=1; HttpOnly' }],
     ['a cookie of no known use that no script can read, which a CDN or a counter sets too', { cookie: 'k=1; Path=/; HttpOnly' }],
     ['such a cookie the browser already holds', { held: { name: 'k', value: '1', httpOnly: true } }],
