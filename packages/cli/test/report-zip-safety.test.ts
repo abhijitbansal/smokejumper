@@ -1,7 +1,7 @@
 // `report --zip` takes a run folder as input (D270): what a hostile, old or edited folder holds must not reach the zip, and the
 // command must not change the folder or leave half a zip behind.
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -82,6 +82,18 @@ describe('report --zip, a run folder that is input', () => {
     expect([stored.warnings[0], stored.review.findings[0]?.evidence]).toEqual(['could not read ~/a & b/shop.config.yaml', './screenshots/home@375.png shows it']);
     const copy = texts.find(([name]) => name === inRun(COPY))?.[1] ?? '';
     expect(heldFiles(copy).get('report.json')?.toString('utf8')).not.toContain(homedir());
+  });
+
+  it('names no project folder that lies outside the home folder', async () => {
+    const { cwd, zip, dir } = await project({});
+    const named = await realpath(cwd);
+    const base = report([]);
+    await put(dir, 'report.json', JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, warnings: [`could not read ${join(cwd, 'shop.config.yaml')}`, `no file ${named}/app.ts`] }));
+    expect((await cli(cwd, ['--zip'])).code).toBe(0);
+    const files = await filesIn(zip);
+    const stored = JSON.parse(files.find((f) => f.name === inRun('report.json'))?.data.toString('utf8') ?? '') as { warnings: string[] };
+    expect(stored.warnings).toEqual(['could not read [project]/shop.config.yaml', 'no file [project]/app.ts']);
+    for (const file of files) expect(file.data.toString('utf8'), file.name).not.toContain(cwd);
   });
 
   // the copy holds its logs packed, where no search of the finished file sees into them

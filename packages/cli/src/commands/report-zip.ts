@@ -20,6 +20,7 @@ import { writeZip, type ZipEntry } from '../zip';
 import { withoutMachinePaths, type MachinePlaces } from './machine-paths';
 import { maskedText, MAX_MASKED_BYTES } from './masked-file';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { loadProjectConfig } from '../project-config';
 import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
 import { withShareCopies } from './share-copy';
@@ -259,10 +260,24 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
   return { contents, memory, refusal: zipRefusal([...contents.files, ...memory], LIMITS) };
 }
 
+/** The project's folder and the one the command stands in: a warning or an error text may hold their full paths. */
+async function projectFolders(io: Io, options: ZipOptions): Promise<string[]> {
+  const here = resolve(io.cwd, options.cwd ?? '.');
+  let root = here;
+  try {
+    root = (await loadProjectConfig(io, { ...options, quiet: true })).config?.root ?? here;
+  } catch {
+    // a config that does not load names no folder; the one the command stands in is still taken out
+  }
+  // the project's first, so that a folder below it is named from it
+  const folders = [root, here];
+  return [...folders, ...(await Promise.all(folders.map((folder) => realpath(folder).catch(() => folder))))];
+}
+
 /** Writes the zip of the run in `found` and prints where it is. */
 export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io): Promise<number> {
   const runDir = found.dir;
-  const places = { runDirs: [resolve(runDir), await realpath(runDir)], home: homedir() };
+  const places = { runDirs: [resolve(runDir), await realpath(runDir)], home: homedir(), projects: await projectFolders(io, options) };
   const own = await redactedReportOf(runDir, places);
   if (typeof own === 'string') return refused(io, own);
   const name = runName(own.report, runDir);
