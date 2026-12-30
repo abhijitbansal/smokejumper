@@ -31,7 +31,8 @@ function emitter() {
 
 function fakePage() {
   const context = emitter();
-  return { ...emitter(), context: () => context };
+  const frame = {};
+  return { ...emitter(), context: () => context, mainFrame: () => frame };
 }
 
 interface Session {
@@ -44,6 +45,8 @@ interface Session {
   findings(): Promise<RawFinding[]>;
   /** The browser was put back to how a journey starts. */
   reset(): void;
+  /** The tab leaves for a new document; the returned function ends its load. */
+  open(): () => void;
 }
 
 async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
@@ -63,6 +66,11 @@ async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
     },
     findings: () => check.evaluate(),
     reset: () => check.reset?.(),
+    open() {
+      const request = { url: () => `${APP}/shop`, method: () => 'GET', resourceType: () => 'document', headers: () => ({}), isNavigationRequest: () => true, frame: () => page.mainFrame() };
+      page.context().emit('request', request);
+      return () => page.emit('load', page);
+    },
   };
 }
 
@@ -301,6 +309,44 @@ describe('a 401', () => {
       phase = 'judge';
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    // telemetry, a guest session or a GraphQL query: the page posts by itself, and nobody has acted on it
+    const track: Sent = { url: `${APP}/api/track`, type: 'fetch', method: 'POST', status: 204 };
+
+    it('is advisory in a journey after what the page posted by itself while the pass loaded it', async () => {
+      let phase = 'load';
+      const s = await session({ anonymous: true, phase: () => phase });
+      s.send(track)();
+      phase = 'flow:buy:0';
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it.each(['flow:buy:0', 'judge'])('is advisory in %s after what the page posted by itself while it loaded', async (phase) => {
+      const s = await session(later(phase));
+      const loaded = s.open();
+      s.send(track)();
+      loaded();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it('gates after a POST of the first step, once the first page of the journey is loaded', async () => {
+      const s = await session(later('flow:buy:0'));
+      s.open()();
+      s.send(login)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    // a later step may act on a page that still loads its pictures
+    it('gates after a POST of a later step while a page is still loading', async () => {
+      const s = await session(later('flow:buy:2'));
+      s.open();
+      s.send(login)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
     });
 
     it('gates after a sign-in that is made again, after the reset', async () => {

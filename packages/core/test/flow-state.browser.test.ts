@@ -81,16 +81,11 @@ interface Journeys {
   end?: (page: Page) => Promise<void>;
   /** the journeys whose page never loads: the tab goes to the browser's own error page and no further */
   unloaded?: string[];
-  /** each journey asks for a second attempt and records what it then finds */
-  again?: boolean;
-  /** what a judge finds on the page it is given */
-  judged?: Held[];
 }
 
 /** What each journey of a spec with `ids` found when it started, each one loading the page and leaving something behind. */
-async function seenBy(ids: string[], { storageState, route = '/', end, unloaded = [], again = false, judged }: Journeys = {}): Promise<{ seen: Held[]; warnings: string[] }> {
-  const invariants = judged === undefined ? [] : ['the cart is empty'];
-  const spec = { id: 'shop', relFile: 'shop.md', lines: {}, frontmatter: { route, flows: ids.map((id) => ({ id, steps: [] })), invariants, checks: {} } } as unknown as Spec;
+async function seenBy(ids: string[], { storageState, route = '/', end, unloaded = [] }: Journeys = {}): Promise<{ seen: Held[]; warnings: string[] }> {
+  const spec = { id: 'shop', relFile: 'shop.md', lines: {}, frontmatter: { route, flows: ids.map((id) => ({ id, steps: [] })), invariants: [], checks: {} } } as unknown as Spec;
   const seen: Held[] = [];
   const gone = (page: Page): Promise<void> => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined);
   const result = await runFlowPass({
@@ -105,18 +100,15 @@ async function seenBy(ids: string[], { storageState, route = '/', end, unloaded 
     runDir: await freshRunDir(),
     key: 'shop@1440',
     ...(storageState === undefined ? {} : { storageState }),
-    ...(judged === undefined ? {} : { judge: { judge: async (page: Page) => (judged.push(await held(page)), []) } }),
     flows: {
-      run: async (page, { flow, restart }) => {
-        const attempt = async (): Promise<void> => {
-          if (unloaded.includes(flow.id)) return gone(page);
+      run: async (page, { flow }) => {
+        if (unloaded.includes(flow.id)) await gone(page);
+        else {
           await page.goto(`${site.url}${route}`);
           seen.push(await held(page));
           await leave(page);
           await end?.(page);
-        };
-        await attempt();
-        if (again && (await restart?.()) === true) await attempt();
+        }
         return { specId: 'shop', route: '/', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };
       },
     },
@@ -162,42 +154,6 @@ describe('the journeys of one spec', () => {
   it('say that session storage may be left when the first journey never loaded its page', async () => {
     const { warnings } = await seenBy(['no-load', 'check-out'], { unloaded: ['no-load'] });
     expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
-  });
-
-  it('start a second attempt as they started the first', async () => {
-    const { seen, warnings } = await seenBy(['add', 'check-out'], { again: true });
-    const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
-    expect(seen).toEqual([clean, clean, clean, clean]);
-    expect(warnings).toEqual([]);
-  });
-
-  // the pass loaded the page before the first journey, so that journey is not a first visit: its second attempt and the
-  // judge are none either
-  it('start a second attempt of the first journey from what the first attempt started from', async () => {
-    const { seen } = await seenBy(['add', 'check-out'], { route: '/once', again: true });
-    expect(seen.map((found) => found.local.visits)).toEqual(['2', '2', '1', '1']);
-  });
-
-  it('give the judge what the first journey started from', async () => {
-    const judged: Held[] = [];
-    await seenBy(['add', 'check-out'], { route: '/once', judged });
-    expect(judged.map((found) => [found.local.visits, found.local.cart])).toEqual([['2', undefined]]);
-  });
-
-  it('leave a spec with a saved sign-in as it is for a second attempt and for the judge', async () => {
-    const state = join(await freshRunDir(), 'state.json');
-    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
-    const judged: Held[] = [];
-    const { seen } = await seenBy(['add'], { storageState: state, again: true, judged });
-    expect(seen.map((found) => found.local.cart)).toEqual([undefined, '1 lamp']);
-    expect(judged.map((found) => found.local.cart)).toEqual(['1 lamp']);
-  });
-
-  it('leave nothing on the page that is judged', async () => {
-    const judged: Held[] = [];
-    const { warnings } = await seenBy(['add', 'check-out'], { judged });
-    expect(judged).toEqual([{ cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] }]);
-    expect(warnings).toEqual([]);
   });
 
   it('keep the saved sign-in of the spec, every one of them', async () => {

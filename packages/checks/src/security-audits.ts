@@ -225,7 +225,7 @@ const PREFERENCE_WORDS = new Set(['theme', 'consent', 'gdpr', 'ccpa', 'lang', 'l
 /** A name that speaks of a session is no preference, whatever else it says: `lang_session`. */
 const isPreference = (name: string): boolean => {
   const words = name.split(WORD_BREAK).map((word) => word.toLowerCase());
-  return /consent/i.test(name) || (!words.includes('sess') && !words.includes('session') && words.some((word) => PREFERENCE_WORDS.has(word)));
+  return /consent/i.test(name) || (!words.some((word) => /^sess(?:ions?|(?:ion)?ids?)?$/.test(word)) && words.some((word) => PREFERENCE_WORDS.has(word)));
 };
 
 /**

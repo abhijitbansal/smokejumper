@@ -23,6 +23,7 @@ describe('what to do about a console error', () => {
 
   it.each([
     ['an object', 'console.error: ERROR {message: Unauthorized}'],
+    ['a redirect to the sign-in', 'console.error: 401 Unauthorized redirecting to /login'],
     ['a status', 'Uncaught (in promise) Error: Request failed with status code 401'],
   ])('says that the app asked for what only a signed-in visitor gets: %s', (_name, message) => {
     expect(consoleError(message)).toBe(TODO.signedOut);
