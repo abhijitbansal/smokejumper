@@ -197,6 +197,7 @@ export const report = {
   categories: ['Accessibility', 'Layout', 'Errors', 'Network', 'Links', 'Performance', 'Security', 'Could not be checked'],
   cards: [
     { capture: 'report-overview', title: 'Overview', body: 'The verdict and how much was checked, then one list of what to fix first, each with the element, the amount and a picture where there is one. After an AI review its strongest findings stand in the same list, marked AI.' },
+    { capture: 'ai-summary', title: 'AI summary', body: 'After an AI review, a few lines say what to fix first, each with the findings behind it. It is advice: the verdict above it comes from the code checks.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
     { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
@@ -228,7 +229,7 @@ export const specs = {
   refresh: {
     kicker: 'AI spec refresh',
     title: { a: 'It drafts. It ', em: 'proposes', b: '.' } satisfies Head,
-    body: 'The same review pass can refresh your specs. A draft has its tool-written fields rewritten in place. An approved spec never changes without your yes, one proposal at a time. Flows are never written in place: every change to a flow is a proposal.',
+    body: 'With your yes, the same review pass can refresh your specs. A draft has its tool-written fields rewritten in place. An approved spec never changes without your yes, one proposal at a time. Flows are never written in place: every change to a flow is a proposal.',
     commands: [
       { label: 'Refresh the specs that exist', command: 'npx smokejumper plan --refresh' },
       { label: 'Read what the review proposed', command: 'npx smokejumper spec proposals' },
@@ -623,6 +624,7 @@ export type CaptureId =
   | 'cli-run'
   | 'cli-summary'
   | 'spec-legend'
+  | 'ai-summary'
   | 'ai-review'
   | 'report-compare'
   | 'report-setup'
@@ -664,28 +666,28 @@ export const captures: Record<CaptureId, Capture> = {
   'report-routes': {
     id: 'report-routes',
     ratio: 1.6,
-    alt: 'The Routes tab: a route with a result box at each of the four screen sizes (375, 768, 1536 and 1728 px) and a thumbnail of the page at each size.',
+    alt: 'The Routes tab: 46 routes and 184 page passes. The first route, /perf/slow-load, has 2 must fix and a picture at each of the four screen sizes; over each picture stand its width, the screen (phone, tablet, 16-inch Windows laptop, 16-inch MacBook Pro) and that there is a problem to fix.',
     shows: 'The Routes tab: a route with the result at each of the four screen sizes (375, 768, 1536, 1728) and a thumbnail.',
     src: './captures/report-routes.png',
   },
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" says that of 156 checks in both runs none got slower or heavier than the limits. "Slow pages and requests" shows a page that took 12.0 s, then 12.0 s on a second load, and its request, which fail the run, then pages and requests that took 7 s and only warn. Below it the page measures with Google\u2019s limits.',
+    alt: 'The Performance tab: "Since the previous run" says that of 184 checks in both runs none got slower or heavier than the limits. "Slow pages and requests" shows a page that took 12.0 s, then 12.0 s on a second load, and its request, which fail the run, then pages and requests that took 7 s and only warn. Below it the page measures with Google\u2019s limits.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
   'report-a11y': {
     id: 'report-a11y',
     ratio: 1.6,
-    alt: 'The Findings tab filtered to Accessibility, under Should fix: a form field with no label on /checkout, with the element (#email), the axe how-to-fix link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
+    alt: 'The Findings tab filtered to Accessibility, 6 findings under Should fix. The first is open: a form field with no label on /checkout, with what to do (add a label, or aria-label), the element (#email), the axe guide link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
     shows: 'The Findings tab filtered to Accessibility with one finding open: importance, element, HTML, the axe help link, the four picture folds and the Ignore button.',
     src: './captures/report-a11y.png',
   },
   'cli-run': {
     id: 'cli-run',
     ratio: 1.45,
-    alt: 'A recording of a crawl of the fixture shop in a dark terminal, sped up four times: the banner (smokejumper 0.4.0, the target URL, four screen sizes, the git commit and branch with one file not committed), finished passes scrolling above, the live progress bar with the passes now running, and at the end the summary box with the compare line and the next steps.',
+    alt: 'A recording of a crawl of the fixture shop in a dark terminal, sped up four times: the banner (smokejumper 0.8.1, the target URL, four screen sizes, the git commit and branch), finished passes scrolling above, the live progress bar with the passes now running, and at the end the summary box with the compare line and the next steps.',
     shows: 'A real terminal recording (video or still) of a crawl of the fixture shop at four screen sizes: banner, finished passes, live progress bar, summary box. Dark terminal.',
     src: './captures/cli-run.mp4',
     kind: 'video',
@@ -694,7 +696,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-summary': {
     id: 'cli-summary',
     ratio: 1.45,
-    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, 36 routes at 4 screen sizes, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit, the line that compares with the previous run (1 new, 1 fixed, 27 still there), the next steps and the report link. Under the box, a warning that the copy of a signed-in run shows what that account saw.',
+    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, 46 of 46 pages checked, 46 routes at 4 screen sizes, Must fix 7 and Should fix 19, the first three fixes, the three slowest pages, the git commit, the line that compares with the previous run (0 new, 0 fixed, 39 still there), the next step and the report link. Under the box, a note that the copy to send shows the screens of the app.',
     shows: 'The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, slowest pages, the report link.',
     src: './captures/cli-summary.png',
   },
@@ -705,18 +707,25 @@ export const captures: Record<CaptureId, Capture> = {
     shows: 'A spec file in an editor: the legend block at the top and at least one each of # from: you, # from: plan skeleton and # from: ai.',
     src: './captures/spec-legend.png',
   },
+  'ai-summary': {
+    id: 'ai-summary',
+    ratio: 1.6,
+    alt: 'The Overview tab after an AI review: the FAIL verdict with 5 problems that must be fixed, a line that says 8 of 8 routes were reviewed with 21 suggestions, and the AI summary (advisory). Its four lines say what to fix first: the table that runs past the edge of a phone, two products that show the specification of a backpack, a product page and a cart with no way to buy or to remove an item, and a missing product picture. Under each line stand the findings it rests on, and a last line names three more that fail the run. Below it the list Fix these first begins.',
+    shows: 'The Overview tab after an AI review: the verdict of the code checks, how many routes the AI looked at, and the AI summary with the findings behind each line.',
+    src: './captures/ai-summary.png',
+  },
   'ai-review': {
     id: 'ai-review',
     ratio: 1.6,
-    alt: 'The AI review (advisory) section of the report: what the AI looked at (25 routes in the pack, 25 reported as reviewed, 11 left out of the pack) and the first findings with route, kind, title, detail and evidence.',
-    shows: 'The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings.',
+    alt: 'A finding of the AI review, on /cart: the cart lines have no control to change the quantity or remove an item. It has its kind and severity, what was seen, what the visitor loses (a wrong item or amount cannot be corrected before paying), a suggestion (a quantity field and a Remove button), and the two pictures it rests on, with a red box round the cart line on the phone picture. The next finding, on /compare, begins below it.',
+    shows: 'Findings of the AI review on the Review tab: for each what was seen, what the visitor loses, a suggestion, and the pictures with a box round the place.',
     src: './captures/ai-review.png',
   },
   // The `card` of the three below is drawn only while `src` is missing.
   'report-compare': {
     id: 'report-compare',
     ratio: 1.6,
-    alt: 'The Compare tab of a run that passes after a failing run. A headline says: passes now, but it checked less and judged more softly than the earlier run. Below it: one route was left out by exclude, a flow lost its expectation and a budget was removed. Three problems that failed the earlier run are listed as no longer failing it and not fixed: a broken link whose page was left out, and a flow and a transfer budget that the specs no longer ask for.',
+    alt: 'The Compare tab of a run that passes after a failing run. A headline says: passes now, but it checked less and judged more softly than the earlier run. Below it: one route was left out by exclude, a flow lost its expectation and a budget was removed. Three findings that failed the earlier run are listed as no longer failing it and not fixed: a broken link whose page was left out, and a flow and a transfer budget that the specs no longer ask for.',
     shows:
       'The Compare tab of a run that passes after a failing run because less is checked (a route left out by exclude, a flow expectation removed, a budget removed): the headline, the lists "Checked less" and "Judged more softly", and the problems that are not fixed and no longer fail.',
     src: './captures/report-compare.png',
@@ -728,9 +737,9 @@ export const captures: Record<CaptureId, Capture> = {
   'report-setup': {
     id: 'report-setup',
     ratio: 1.6,
-    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, two settings changed, the commit with no uncommitted changes, the start time, the address and the run reference. Below it the list of all 55 settings is open, with the changed one first.',
+    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, the routes left out, one setting changed, the commit with no uncommitted changes, the start time, the address, the version (smokejumper 0.8.1) and the run reference. Below it the list of all 73 settings is open, with the changed one, exclude, first.',
     shows:
-      'The Overview block "How this run was set up", with the list of all settings open: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key.',
+      'The Overview block "How this run was set up", with the list of all settings open: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit, and the settings with the changed one first. Fixture shop only: no real path, no key.',
     src: './captures/report-setup.png',
     card: {
       title: 'How this run was set up',
@@ -740,9 +749,9 @@ export const captures: Record<CaptureId, Capture> = {
   'report-ignore': {
     id: 'report-ignore',
     ratio: 1.6,
-    alt: 'The Findings tab filtered to the page /account: one card, a link that leads nowhere, seen on 3 routes, with the pictures and logs of /account and a fold for the 2 other pages. Below it the bar "Findings to ignore" with a reason typed in and the npx smokejumper ignore command to copy.',
+    alt: 'The Findings tab filtered to the page /products/3: one card, a picture that the server does not have (404), seen on 5 routes, with the reason, what to do, the pictures and logs of /products/3 and a fold for the 4 other pages. Below it the bar "Findings to ignore" with a reason typed in and the npx smokejumper ignore command to copy.',
     shows:
-      'The Findings tab filtered to one page: a card that shows that page first, the fold "Also on 2 other pages", and the bar "Findings to ignore" with a reason and the command to copy.',
+      'The Findings tab filtered to one page: a card that shows that page first, the fold "Also on 4 other pages", and the bar "Findings to ignore" with a reason and the command to copy.',
     src: './captures/report-ignore.png',
     card: {
       title: 'Ignore from the report',
@@ -752,7 +761,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-compare': {
     id: 'cli-compare',
     ratio: 1.45,
-    alt: 'The output of npx smokejumper compare, in a dark terminal, for the same two runs: the sentence that the run passes now but checked less and judged more softly, the lists checked less and judged more softly, three problems that are not fixed and not failing now, the lines taken out of two specs, nothing new and nothing fixed, two problems still there, the setting exclude that differs, and the path of the report.',
+    alt: 'The output of npx smokejumper compare, in a dark terminal, for the same two runs: the sentence that the run passes now but checked less and judged more softly, the lists checked less and judged more softly, three findings that are not fixed and not failing now, the lines taken out of two specs, nothing new and nothing fixed, three findings still there, the setting exclude that differs, and the path of the report.',
     shows:
       'A dark terminal with the whole output of `npx smokejumper compare` for a pass that comes from checking less: the headline, checked less, judged more softly, the problems not fixed, the spec lines taken out, the settings that differ and the `report:` line.',
     src: './captures/cli-compare.png',
