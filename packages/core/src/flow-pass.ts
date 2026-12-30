@@ -327,7 +327,7 @@ async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boole
   const { page, url, warnings, spec, start } = st;
   try {
     // what the flows left, such as a filled cart or a closed notice, is not what the spec describes
-    if (st.flows.length > 0 && start !== undefined && !(await start.restore(`the page of ${spec.id} that is judged may show what the flows left in the browser`))) {
+    if (st.flows.length > 0 && start !== undefined && !(await start.back(0, `the page of ${spec.id} that is judged may show what the flows left in the browser`))) {
       warnings.push(`${skipped} for ${spec.id}: ${start.stuck()}`);
       return false;
     }
@@ -342,8 +342,8 @@ async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boole
     const where = landed.origin === new URL(url).origin ? landed.pathname : `${landed.origin}${landed.pathname}`;
     warnings.push(`${skipped} for ${spec.id}: after the flows the page was sent to ${where} (${after})`);
   } catch (e) {
-    // the tab is where the flows left it (a login or a confirmation page), or for a hash page on `about:blank`
-    // (`loadDocument`): neither is the spec's page, and judging it is the F16 failure (D228)
+    // the tab is not on the spec's page: after the reset it is on `about:blank`, and with no reset (a saved sign-in) where
+    // the flows left it, such as a login or a confirmation page. Judging that is the F16 failure (D228)
     warnings.push(`${skipped} for ${spec.id}: could not reload ${url} after the flows: ${(e as Error).message.split('\n')[0]}`);
   }
   return false;
@@ -379,9 +379,9 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   if (st.flows.length !== 0) {
     // the reload leaves the page the flows ended on, so it is read now
     st.endedOn = st.page.url();
-    // the reset leaves this page, and a reload that gets no answer leaves the tab empty. Not of a hash page, whose failed
-    // reload has no picture (`takeScreenshot`)
-    if (!st.url.includes('#')) st.leftPicture = await takeScreenshot(st);
+    // the reset leaves this page, and a reload that gets no answer leaves the tab empty. Not with a saved sign-in, which
+    // is not reset, nor of a hash page, whose failed reload has no picture (`takeScreenshot`)
+    if (input.storageState === undefined && !st.url.includes('#')) st.leftPicture = await takeScreenshot(st, () => undefined);
     if (!(await reloadSpecPage(st, 'judge skipped'))) return;
   }
   // why no model verdict was made, when none was (D236); null when the model judged
@@ -400,14 +400,33 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   else if (input.captureJudgeInputs) await saveInput(st, reason);
 }
 
+/** Tells the checks that listen on that the browser holds another visitor now. */
+function forgetVisitor(st: FlowPassState): void {
+  for (const { plugin, session } of st.sessions) {
+    try {
+      session.reset?.();
+    } catch (e) {
+      noteThrown(st, plugin.id, 'reset', e);
+    }
+  }
+}
+
 /** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D648). */
 async function runEachFlow(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
   const ms = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
-  const start = startState(st.page, { origin: new URL(input.baseURL).origin, storageState: input.storageState, ms, warn: (message) => st.warnings.push(message) });
+  const start = startState(st.page, {
+    origin: new URL(input.baseURL).origin,
+    specId: spec.id,
+    storageState: input.storageState,
+    ms,
+    warn: (message) => st.warnings.push(message),
+    wasReset: () => forgetVisitor(st),
+  });
   st.start = start;
+  await start.remember();
   for (const [index, flow] of spec.frontmatter.flows.entries()) {
-    if (index > 0) await start.restore(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser`);
+    if (index > 0) await start.before(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser`);
     const stuck = start.stuck();
     if (stuck !== undefined) {
       st.flows.push(unrunFlow(spec, flow, input.width, `the flow did not run: ${stuck}`));
@@ -424,7 +443,7 @@ async function runEachFlow(st: FlowPassState): Promise<void> {
         runDir: input.runDir,
         noteSkipped: (route) => st.skippedPaths.add(route),
         ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
-        restart: () => start.restore(`the second attempt of flow ${flow.id} of ${spec.id} may see what the first left in the browser`),
+        restart: () => start.back(index, `the second attempt of flow ${flow.id} of ${spec.id} may see what the first left in the browser`),
       }),
     );
   }
@@ -613,17 +632,18 @@ function otherPageEnded({ flows, startedOn, endedOn }: FlowPassState): string | 
 }
 
 /**
- * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed, or the tab is on
- * `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show nothing.
+ * The page's screenshot, relative to the run folder; none when the page did not load, the shot failed (said to `failed`),
+ * or the tab is on `about:blank`, where a failed reload of a hash page leaves it (`loadDocument`): that picture would show
+ * nothing.
  */
-async function takeScreenshot(st: FlowPassState): Promise<string | undefined> {
+async function takeScreenshot(st: FlowPassState, failed: (message: string) => void = (message) => st.warnings.push(message)): Promise<string | undefined> {
   if (!st.navigated || st.page.url() === 'about:blank') return undefined;
   const rel = `screenshots/${st.input.key}.png`;
   try {
     await st.page.screenshot({ path: join(st.input.runDir, rel), timeout: 10_000 });
     return rel;
   } catch (e) {
-    st.warnings.push(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+    failed(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
     return undefined;
   }
 }

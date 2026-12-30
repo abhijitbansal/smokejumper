@@ -25,6 +25,11 @@ beforeAll(async () => {
         res.writeHead(200, { 'content-type': 'text/html', ...(given ? {} : { 'set-cookie': `session=${++sessions}; Path=/` }) });
         res.end('<!doctype html><title>Shop</title><h1>Shop</h1>');
       },
+      // counts its own loads, as a page does that shows a box once
+      '/once': (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!doctype html><title>Shop</title><h1>Shop</h1><script>localStorage.visits = Number(localStorage.visits || 0) + 1</script>');
+      },
       '/': (_req, res) => {
         res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'visit=1; Path=/' });
         res.end('<!doctype html><title>Shop</title><h1>Shop</h1><script>localStorage.theme = "light"</script>');
@@ -164,6 +169,28 @@ describe('the journeys of one spec', () => {
     const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
     expect(seen).toEqual([clean, clean, clean, clean]);
     expect(warnings).toEqual([]);
+  });
+
+  // the pass loaded the page before the first journey, so that journey is not a first visit: its second attempt and the
+  // judge are none either
+  it('start a second attempt of the first journey from what the first attempt started from', async () => {
+    const { seen } = await seenBy(['add', 'check-out'], { route: '/once', again: true });
+    expect(seen.map((found) => found.local.visits)).toEqual(['2', '2', '1', '1']);
+  });
+
+  it('give the judge what the first journey started from', async () => {
+    const judged: Held[] = [];
+    await seenBy(['add', 'check-out'], { route: '/once', judged });
+    expect(judged.map((found) => [found.local.visits, found.local.cart])).toEqual([['2', undefined]]);
+  });
+
+  it('leave a spec with a saved sign-in as it is for a second attempt and for the judge', async () => {
+    const state = join(await freshRunDir(), 'state.json');
+    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
+    const judged: Held[] = [];
+    const { seen } = await seenBy(['add'], { storageState: state, again: true, judged });
+    expect(seen.map((found) => found.local.cart)).toEqual([undefined, '1 lamp']);
+    expect(judged.map((found) => found.local.cart)).toEqual(['1 lamp']);
   });
 
   it('leave nothing on the page that is judged', async () => {

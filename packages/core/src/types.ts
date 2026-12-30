@@ -136,6 +136,11 @@ export interface CheckSession {
    * Called only when the page was loaded and did not stall. A probe that throws is a warning, never an incomplete page.
    */
   probe?(page: Page): Promise<ProbeResult>;
+  /**
+   * The browser was put back to how a flow starts (D648): what a listener check learned about the visitor from earlier
+   * requests, such as a sign-in, no longer holds. What it found stays.
+   */
+  reset?(): void;
 }
 export interface ProbeResult {
   findings: RawFinding[];
