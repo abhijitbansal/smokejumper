@@ -5,6 +5,7 @@ import { type PageResult, type Report } from '@smokejumper/core';
 import { COPY, renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
 import { entry } from './analyze-fixture';
 import { pg, gatingFinding, report, TWO_ROUTES, project, review } from './review-shared';
+import { packFiles } from './pack-files';
 
 describe('review --ingest stores what the review covered (D314)', () => {
   const BASE = 'http://localhost:3100';
@@ -272,12 +273,12 @@ describe('review --ingest and the app version (D348)', () => {
   it('writes pack.md that asks for the version only when the run has none from the code, and puts no such key in pack.json (D348)', async () => {
     const none = await appProject();
     expect((await review(none.cwd, [none.dir])).code).toBe(0);
-    expect(await readFile(join(none.dir, 'review', 'pack.md'), 'utf8')).toContain('`appVersion` (optional)');
+    expect(await packFiles(none.dir)).toContain('`appVersion` (optional)');
     expect(JSON.parse(await readFile(join(none.dir, 'review', 'pack.json'), 'utf8'))).not.toHaveProperty('asksAppVersion');
 
     const read = await appProject({ version: '1.4.2', source: 'env' });
     expect((await review(read.cwd, [read.dir])).code).toBe(0);
-    expect(await readFile(join(read.dir, 'review', 'pack.md'), 'utf8')).not.toContain('appVersion');
+    expect(await packFiles(read.dir)).not.toContain('appVersion');
   });
 
   it.each([

@@ -5,6 +5,7 @@ import type { Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // The ingest of a spec run keeps in sight what an earlier review reported and this one did not check again: `review.known`.
 
@@ -94,7 +95,7 @@ describe('review --ingest keeps what the pack listed as known', () => {
     const titles = Array.from({ length: 43 }, (_, i) => `Fault number ${i + 1}`);
     const { cwd, dir } = await afterReview(titles);
     expect(await attach(cwd, dir, {})).toMatchObject({ code: 0 });
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('Fault number 43');
+    expect(await packFiles(dir)).not.toContain('Fault number 43');
     expect((await stored(dir)).review?.known?.map((k) => k.title)).toEqual(titles);
   });
 
@@ -197,7 +198,7 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect(await attach(p.cwd, second, { gone: [{ route: '/pricing', title: 'Fixed since' }] })).toMatchObject({ code: 0 });
     expect(await attach(p.cwd, p.dir, {})).toMatchObject({ code: 0 });
     expect((await stored(p.dir)).review?.known).toEqual([entry('Stays')]);
-    const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(p.dir);
     expect(md).toContain(`\`${FIRST}\``);
     expect(md).not.toContain('Fixed since');
   });

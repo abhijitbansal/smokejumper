@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowResult, PageResult, Report } from '@smokejumper/core';
-import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack } from '../src/commands/review-pack';
 import { RUN_DIR, pg, reportOf } from './review-pack-shared';
+import { packText } from './review-shared';
 
 const SHOT = 'screenshots/a@1440-flows.png';
 
@@ -31,22 +32,22 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
       ['/a', [{ viewport: 1440, screenshot: SHOT }]],
       ['/b', undefined],
     ]);
-    const lines = renderPackMarkdown(pack).split('\n').filter((line) => line.includes('-flows.png'));
+    const lines = packText(pack).split('\n').filter((line) => line.includes('-flows.png'));
     expect(lines).toEqual([`- Picture of the page after the journeys of this route, as the last one left it (1440 px, first viewport only): ${RUN_DIR}/${SHOT}`]);
     // where it shows another page, the reader can still file what is there
-    expect(renderPackMarkdown(pack)).toContain('-flows.png\n  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.\n');
+    expect(packText(pack)).toContain('-flows.png\n  - It can show another page than this one: file what you see there under this route, and name that page in the `detail`.\n');
   });
 
   it('says to leave the viewport out when its width is none of the page widths of the run', () => {
     const shot = 'screenshots/a@1920-flows.png';
-    const md = renderPackMarkdown(packOf(report([flow({ viewport: 1920 })], { viewport: 1920, screenshot: shot })));
+    const md = packText(packOf(report([flow({ viewport: 1920 })], { viewport: 1920, screenshot: shot })));
     expect(md).toContain(`(1920 px, first viewport only): ${RUN_DIR}/${shot}; 1920 px is not a width of this run, so leave \`viewport\` out of a finding seen on it, and 1920 out of \`reviewed\`\n`);
   });
 
   it('says to leave its width out of `reviewed` when the run has that width and the pack does not', () => {
     const shot = 'screenshots/a@768-flows.png';
     const pages = [pg('/a', 375), pg('/a', 768), pg('/a', 1440), pass({ viewport: 768, screenshot: shot })];
-    const md = renderPackMarkdown(packOf({ ...report([flow({ viewport: 768 })]), pages }));
+    const md = packText(packOf({ ...report([flow({ viewport: 768 })]), pages }));
     expect(md).toContain(`(768 px, first viewport only): ${RUN_DIR}/${shot}; 768 px is not a width of this pack, so leave 768 out of \`reviewed\`\n`);
   });
 
@@ -70,7 +71,7 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     ['the judge failed after the page was loaded again and nothing was saved of it', report([flow()], {}, { warnings: ['/a@1440 (flows): judge failed for a: page closed'] })],
   ])('is left out when %s', (_what, r) => {
     expect(journeysOfA(r)).toBeUndefined();
-    expect(renderPackMarkdown(packOf(r))).not.toContain('-flows.png');
+    expect(packText(packOf(r))).not.toContain('-flows.png');
   });
 
   it('is named when no model judged, which loads the page again only after the picture', () => {
@@ -95,13 +96,13 @@ describe('the page a journey ended on, when the run recorded another than the on
   it('names it on the line under the picture', () => {
     const pack = packOf(ended('/done'));
     expect(pack.routes[0]?.journeys?.[0]?.page).toEqual({ url: at('/done'), route: '/done' });
-    expect(under(renderPackMarkdown(pack))).toBe('  - It shows another page than this one, `http://localhost:3100/done`: file what you see there under this route, and name that page in the `detail`.');
+    expect(under(packText(pack))).toBe('  - It shows another page than this one, `http://localhost:3100/done`: file what you see there under this route, and name that page in the `detail`.');
   });
 
   it('says which route of the pack it is', () => {
     const pack = packOf(ended('/b'));
     expect(pack.routes[0]?.journeys?.[0]?.page).toEqual({ url: at('/b'), route: '/b', inPack: true });
-    expect(under(renderPackMarkdown(pack))).toBe(
+    expect(under(packText(pack))).toBe(
       '  - It shows `http://localhost:3100/b`, the page of the route `/b` of this pack: file what you see there under that route, and not a second time. What that route lists as already reported holds for this picture too.',
     );
   });
@@ -122,6 +123,6 @@ describe('the page a journey ended on, when the run recorded another than the on
   it.each(['not an address', 'javascript:alert(1)', ''])('reads %j as a report without the field', (endedOn) => {
     const r = report([flow()], { endedOn });
     expect(pageOf(r)).toBeUndefined();
-    expect(renderPackMarkdown(packOf(r))).toBe(renderPackMarkdown(packOf(report([flow()]))));
+    expect(packText(packOf(r))).toBe(packText(packOf(report([flow()]))));
   });
 });

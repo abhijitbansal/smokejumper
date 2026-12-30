@@ -11,6 +11,7 @@ import { fakeIo } from './fake-io';
 import { schemaWithoutInstructions } from './review-shared';
 import { RUN_ID, TWO_ROUTES, project, review } from './review-shared';
 import { heldReport } from './share-copy-helpers';
+import { packFiles } from './pack-files';
 
 describe('review --ingest', () => {
   const GOOD_FINDING = {
@@ -396,7 +397,7 @@ describe('review --ingest', () => {
 
     it('the answer example in pack.md has one reviewed entry and no url, and the pack of this run accepts it as written', async () => {
       const { cwd, dir } = await packedProject();
-      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const md = await packFiles(dir);
       const example = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(md)?.[1] ?? '');
       expect(example.reviewed).toHaveLength(1);
       expect(example.findings.some((f: Record<string, unknown>) => 'url' in f)).toBe(false);

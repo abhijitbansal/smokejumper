@@ -10,6 +10,7 @@ import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { configYaml } from './helpers';
 import { withoutAttachedLine } from './attached-line';
+import { packFiles } from './pack-files';
 
 // The review pass refreshes specs (D332, Task 5): the pack offers the specs of its routes, and `review --ingest` applies the
 // `specUpdates` of an answer to the drafts the tool wrote, proposes the rest, and never lets a skipped update fail the review.
@@ -152,7 +153,7 @@ export const readOptional = (file: string): Promise<string | null> => read(file)
 
 export const packJson = (fx: Fixture) => readJson(join(fx.dir, 'review', 'pack.json'));
 
-export const packMd = (fx: Fixture) => read(join(fx.dir, 'review', 'pack.md'));
+export const packMd = (fx: Fixture) => packFiles(fx.dir);
 
 export const proposalsOf = async (fx: Fixture) => (await readJson(join(fx.dir, 'spec-proposals.json'))) as { stamp: unknown; proposals: Array<Record<string, unknown>> };
 

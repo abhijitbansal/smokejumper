@@ -5,6 +5,7 @@ import type { PageResult, Report } from '@smokejumper/core';
 import { visualPassText } from '../src/commands/review-visual-text';
 import { gatingFinding,pg, project, report, review } from './review-shared';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { packFiles } from './pack-files';
 
 /** The slices a run at 0.5.0 lists for a page, as `pg` names its screenshot. */
 const parts = (slug: string, viewport: number, count: number): Partial<PageResult> => ({
@@ -189,7 +190,7 @@ describe('the visual pass of review', () => {
   });
 
   it('speaks of one width and leaves question 10 out when there is one', async () => {
-    const { read } = await packed(report([pg('/pricing', 1440, parts('pricing', 1440, 1))]));
+    const { dir, read } = await packed(report([pg('/pricing', 1440, parts('pricing', 1440, 1))]));
     const md = await read('visual-1.md');
     expect(md).toContain('answer all nine questions');
     expect(md).toContain('at one width (1440)');
@@ -197,9 +198,7 @@ describe('the visual pass of review', () => {
     expect(md).not.toMatch(/phone|laptop|merge widths/i);
     // positive control: question 9 is still asked
     expect(md).toContain('9. Words:');
-    const pack = await read('pack.md');
-    expect(pack).toContain('## Separate jobs: the visual pass');
-    expect(pack).not.toContain('ten questions');
+    expect(await packFiles(dir)).not.toContain('ten questions');
   });
 
   it('says of a page that scrolls inside a box that its parts are the whole window, and of no other page', async () => {
@@ -213,28 +212,24 @@ describe('the visual pass of review', () => {
     expect(TEXT).toContain('Two findings of one page must not share a `title`: name the element in the `title` to tell them apart.');
   });
 
-  it('pack.md says the same, and asks no one to edit an answer file by hand', async () => {
-    const { read } = await packed();
-    const md = await read('pack.md');
+  it('a page job says the same, and asks no one to edit an answer file by hand', async () => {
+    const { dir } = await packed();
+    const md = await packFiles(dir);
     expect(md).toContain('Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart.');
     expect(md).not.toMatch(/take out of/i);
   });
 
-  it('pack.md names the job apart, and attaches both answers', async () => {
+  it('the reader is sent to the job, and pack.md attaches its answer', async () => {
     const { dir, read } = await packed();
-    const md = await read('pack.md');
-    expect(md).toContain('## Separate jobs: the visual pass');
-    expect(md).toContain(join(dir, 'review', 'visual-1.md'));
-    expect(md).toContain(`smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}' --ingest '${join(dir, 'review', 'visual-answer-1.json')}'`);
+    expect(await read('read-1.md')).toContain(join(dir, 'review', 'visual-1.md'));
+    expect(await read('pack.md')).toContain(` --ingest '${join(dir, 'review', 'visual-answer-1.json')}'`);
   });
 
-  it('--no-visual writes no job and pack.md says nothing of it', async () => {
+  it('--no-visual writes no picture job, and neither pack.md nor the reader is told of one', async () => {
     const { dir, read } = await packed(RUN(), ['--no-visual']);
-    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md']);
-    const md = await read('pack.md');
-    expect(md).not.toContain('visual pass');
-    expect(md).not.toContain('visual-answer.json');
-    expect(md).toContain(`--ingest '${join(dir, 'review', 'answer.json')}'\n`);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md']);
+    for (const name of ['pack.md', 'read-1.md']) expect(await read(name), name).not.toContain(join(dir, 'review', 'visual-'));
+    expect(await read('pack.md')).toContain(`--ingest '${join(dir, 'review', 'answer.json')}' --ingest '${join(dir, 'review', 'pages-answer-1.json')}'\n`);
   });
 
   it('leaves a slice with a name the tool does not write out', async () => {
@@ -277,7 +272,7 @@ describe('the visual pass of review', () => {
     await writeFile(join(dir, 'review', 'visual-answer.json'), '{}');
     await writeFile(join(dir, 'review', 'answer.json'), '{}');
     expect((await review(cwd, [dir, '--no-visual'])).code).toBe(0);
-    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['answer.json', 'findings.schema.json', 'pack.json', 'pack.md']);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['answer.json', 'findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md']);
   });
 
   it('removes a visual answer of an earlier pack when it writes a new visual pass, and says so', async () => {

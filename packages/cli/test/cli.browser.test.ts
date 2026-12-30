@@ -1,10 +1,11 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
-import { BUGGY_PAGE, CLEAN_PAGE, configYaml, latestRun, page, runCli, tempProject } from './helpers';
+import { BUGGY_PAGE, CLEAN_PAGE, cliBin, configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 describe('smokejumper CLI (built dist/cli.js)', () => {
   let server: TestServer;
@@ -18,6 +19,19 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
   });
   afterAll(() => server.close());
+
+  // as `smokejumper --help | head -1` does, but with the reader gone before the first write
+  it.each([
+    [['--help'], 'stdout', 0],
+    [['frobnicate'], 'stderr', 2],
+  ] as const)('ends quietly with its own exit code when %j writes to a closed %s', async (args, closed, code) => {
+    const child = spawn(process.execPath, [cliBin, ...args], { cwd: await tempProject(), stdio: ['ignore', 'pipe', 'pipe'] });
+    child[closed].destroy();
+    let said = '';
+    child[closed === 'stdout' ? 'stderr' : 'stdout'].on('data', (chunk) => (said += String(chunk)));
+    const ended = await new Promise<number | null>((resolve) => child.on('close', resolve));
+    expect([ended, said]).toEqual([code, '']);
+  });
 
   describe('argument errors', () => {
     it('exits 2 for an unknown flag and lists the accepted flags', async () => {

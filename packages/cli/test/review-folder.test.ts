@@ -12,10 +12,11 @@ import { fakeIo } from './fake-io';
 import { withoutAttachedLine } from './attached-line';
 import { TWO_ROUTES, project, review } from './review-shared';
 import { configYaml } from './helpers';
+import { packFiles } from './pack-files';
 
 describe('review never writes through a symbolic link in the run folder (D270)', () => {
   const OUTSIDE_BYTES = 'not smokejumper\n';
-  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md'];
+  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md', 'visual-1.md'];
 
   /** A folder outside the run, with one file in it. */
   async function outsideFolder(): Promise<{ folder: string; file: string }> {
@@ -56,7 +57,7 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
-  it('a normal run writes the four files and nothing else', async () => {
+  it('a normal run writes the six files and nothing else', async () => {
     const { cwd, dir } = await project();
     expect((await review(cwd, [dir])).code).toBe(0);
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
@@ -171,7 +172,7 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
     expect(r.stderr).toBe('warning: /pricing at 1440: snapshots/pricing@1440.yml: resolves outside the run folder and is left out of the pack\n');
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('pricing@1440.yml');
+    expect(await packFiles(dir)).not.toContain('pricing@1440.yml');
   });
 
   it('a screenshot and a page text that are links to files outside the run are not named in the pack', async () => {
@@ -190,7 +191,7 @@ describe('review never writes through a symbolic link in the run folder (D270)',
         '',
       ].join('\n'),
     );
-    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(dir);
     const pack = await readFile(join(dir, 'review', 'pack.json'), 'utf8');
     for (const text of [md, pack]) {
       expect(text).not.toContain('pricing@375.png');

@@ -139,7 +139,7 @@ export function attachedSummary(report: Report | undefined): string[] {
 /**
  * The list a reader decides from: every finding under the name `same` and `leaveOut` take, likely repeats, the problems of the code
  * checks under the id a summary takes, and the counts. `codeFindings` is left out for a judge-only pack, which takes no summary. */
-export function checkLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[] }>, merged: Merged, codeFindings?: Report['findings']): string[] {
+export function checkLines(files: ReadonlyArray<{ file: string; findings: readonly ReviewFinding[]; model?: string | undefined }>, merged: Merged, codeFindings?: Report['findings']): string[] {
   const all = files.flatMap(({ file, findings }) => findings.map((finding, index): Placed => ({ file, index, finding })));
   const settled = new Set([...(merged.decided?.joins ?? []).flatMap((j) => j.members), ...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])].map(refOf));
   const likely = likelyRepeats(all.filter((p) => !settled.has(refOf(p))));
@@ -150,7 +150,7 @@ export function checkLines(files: ReadonlyArray<{ file: string; findings: readon
     '',
     ...(likely.length === 0 ? [] : [...likely, '']),
     ...codeLines(cards),
-    ...files.map(({ file, findings }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}`),
+    ...files.map(({ file, findings, model }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}; ${model === undefined ? 'names no model' : `model ${JSON.stringify(model)}`}`),
     ...(codeFindings === undefined ? [] : [...smallNote(merged), ...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];

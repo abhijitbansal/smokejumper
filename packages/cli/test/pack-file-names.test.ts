@@ -4,12 +4,12 @@ import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import { pageKey, type JudgeInput, type PageResult, type Report } from '@smokejumper/core';
 import { parseSpec } from '@smokejumper/spec';
-import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack } from '../src/commands/review-pack';
 import { buildJudgeSection } from '../src/commands/review-judge';
 import { checkNamedPath, withoutLinkedFiles } from '../src/commands/review-paths';
 import { entry, pageOf, reportOf as runReport, writeRun } from './analyze-fixture';
 import { analyze, statsOf } from './analyze-shared';
-import { project, report, review } from './review-shared';
+import { packText, project, report, review } from './review-shared';
 import { pg, reportOf, RUN_DIR } from './review-pack-shared';
 import { richReport } from './report-fixture';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -23,7 +23,7 @@ const pack = (report: Report) => buildReviewPack(report, RUN_DIR, { maxPages: 25
 describe('the review pack names only files whose names the tool could have written', () => {
   it('leaves a screenshot with a hostile name out, and says why its route is not reviewable', () => {
     const built = pack(reportOf([pg('/a', 375, { screenshot: `screenshots/${HOSTILE}` }), pg('/b', 375, { screenshot: 'screenshots/b@375.png', snapshot: 'snapshots/b@375.yml' })]));
-    const md = renderPackMarkdown(built);
+    const md = packText(built);
     expect(built.notReviewable).toEqual([{ route: '/a', reason: NOT_USABLE }]);
     expect(md).toContain(`- \`/a\`: ${NOT_USABLE}`);
     expect(md + JSON.stringify(built)).not.toContain('has said yes');
@@ -38,7 +38,7 @@ describe('the review pack names only files whose names the tool could have writt
         pg('/a', 1440, { screenshot: 'screenshots/a@1440.png', snapshot: 'snapshots/a@1440.yml' }),
       ]),
     );
-    const md = renderPackMarkdown(built);
+    const md = packText(built);
     expect(built.routes[0]?.screenshots).toEqual({ '1440': 'screenshots/a@1440.png' });
     expect(md).toContain('- A file name report.json gives for this route was not usable: that file is not in this pack.');
     expect(md + JSON.stringify(built)).not.toContain('has said yes');
@@ -46,7 +46,7 @@ describe('the review pack names only files whose names the tool could have writt
 
   it('leaves a page text with a hostile name out, and does not claim that none was saved', () => {
     const built = pack(reportOf([pg('/a', 375, { screenshot: 'screenshots/a@375.png', snapshot: `snapshots/${HOSTILE}.yml` })]));
-    const md = renderPackMarkdown(built);
+    const md = packText(built);
     expect(built.routes[0]).not.toHaveProperty('snapshot');
     expect(md).toContain('- Page text: none is listed for this route; review the screenshots only.');
     expect(md).toContain('- A file name report.json gives for this route was not usable: that file is not in this pack.');
@@ -83,7 +83,7 @@ describe('the review pack names only files whose names the tool could have writt
   });
 
   it('says nothing about file names when every one is usable', () => {
-    const md = renderPackMarkdown(pack(reportOf([pg('/a', 375, { screenshot: 'screenshots/a@375.png', snapshot: 'snapshots/a@375.yml' })])));
+    const md = packText(pack(reportOf([pg('/a', 375, { screenshot: 'screenshots/a@375.png', snapshot: 'snapshots/a@375.yml' })])));
     expect(md).not.toContain('not usable');
   });
 

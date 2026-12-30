@@ -25,7 +25,8 @@ describe('the pack offers the specs of its routes', () => {
   it('puts the section after the routes and before the invariants to judge', async () => {
     const judgeInput = { specId: 'pricing', route: '/pricing', url: 'http://localhost:3100/pricing', viewport: 1440, screenshot: 'screenshots/pricing@1440.png', snapshot: 'snapshots/pricing@1440.yml', reason: 'no model' as const };
     const fx = await withPack({ report: { judgeInputs: [judgeInput] } });
-    const md = await packMd(fx);
+    // the job that holds the page with the rule
+    const md = (await packMd(fx)).split('# Page job ').find((job) => job.includes('## `/pricing`')) ?? '';
 
     const routes = md.indexOf('## `/pricing`');
     const section = md.indexOf('## Specs you may refresh');
@@ -214,7 +215,6 @@ describe('review --tag (D334)', () => {
     expect(pack.omittedRoutes).toBe(2);
     expect(pack.notReviewable).toEqual([]);
     const md = await packMd(fx);
-    expect(md).toContain('## Routes to review (1 of 3 routes)');
     expect(md).toContain('2 routes were left out because no spec with --tag "shop" has their route: `/about, /contact`.');
     expect(md).not.toContain('--max-pages');
   });

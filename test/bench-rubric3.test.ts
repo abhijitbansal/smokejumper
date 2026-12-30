@@ -53,6 +53,9 @@ describe('setupPerAgent: setup is easy (10), for one user', () => {
   it('leaves out what is a fault of the site or the agent’s own program', () => {
     expect(setupPerAgent(labels([note('S1', [1], 'site')]), sources, ['alpha'])!.before).toEqual([10]);
   });
+  it('gives every agent the full points where the notes hold no obstacle at all', () => {
+    expect(setupPerAgent(labels([note('S1', [], 'site'), note('S5', [], 'site')], []), sources, ['alpha', 'beta'])).toEqual({ before: [10, 10], after: [10, 10] });
+  });
   it('has no figure for labels that do not say who was blocked', () => {
     expect(setupPerAgent(labels([note('S1', [1])], [{ n: 1, name: 'one', weight: 3 }]), sources, ['alpha'])).toBeUndefined();
     expect(setupPerAgent(labels([], []), sources, ['alpha'])).toBeUndefined();

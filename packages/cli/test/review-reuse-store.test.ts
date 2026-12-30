@@ -2,8 +2,9 @@ import { lutimes, mkdir, readdir, readFile, rename, rm, stat, symlink, truncate,
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
-import { addRun, answer, answered, attach, crawl, finding, FIRST, hasAnswer, onlyEntry, pack, read, reviewOf, SECOND, STORE, storedFiles } from './review-reuse-shared';
-import { project, review } from './review-shared';
+import { addRun, answer, answered, attach, crawl, finding, FIRST, hasAnswer, onlyEntry, pack, pages, read, reviewOf, SECOND, STORE, storedFiles, THIRD } from './review-reuse-shared';
+import { project, review, TINY_PNG } from './review-shared';
+import { keepReading, type Reading } from '../src/commands/review-store';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 // The folder of stored picture answers: what may go in, what may come out, and what is deleted (plan 0.8, part 9).
@@ -17,7 +18,7 @@ describe('what an ingest keeps', () => {
     const p = await answered();
     const { json, key } = await onlyEntry(p.runsDir);
     expect(json).toMatchObject({ version: 1, key });
-    expect(json.readings).toEqual([{ run: FIRST, readAt: expect.any(String), files: expect.arrayContaining(['screenshots/pricing@375.png', 'snapshots/about@1440.yml']), answer: answer('model-a') }]);
+    expect(json.readings).toEqual([{ run: FIRST, readAt: expect.any(String), files: expect.arrayContaining(['screenshots/pricing@375.png', 'snapshots/about@1440.yml']), shown: expect.stringMatching(/^[0-9a-f]{64}$/), answer: answer('model-a') }]);
   });
 
   it('is nothing with --check', async () => {
@@ -212,6 +213,13 @@ describe('the limits of the store', () => {
     expect(await ingested(async (dir) => [await put(dir, named('a'), 91), await put(dir, named('b'), 89)])).toEqual([false, true]);
   });
 
+  it('a pack deletes an entry older than 90 days too: a project that never attaches again keeps no text of a page for longer', async () => {
+    const p = await project(crawl(FIRST), FIRST);
+    const files = [await put(p.runsDir, named('a'), 91), await put(p.runsDir, named('b'), 89), await put(p.runsDir, 'notes.json', 400)];
+    await pack(p.cwd, p.dir);
+    expect(await Promise.all(files.map(isThere))).toEqual([false, true, true]);
+  });
+
   it('past 20 MB the oldest entries are deleted', async () => {
     const mb = 1024 * 1024;
     expect(await ingested(async (dir) => [await put(dir, named('a'), 3, 9 * mb), await put(dir, named('b'), 2, 9 * mb), await put(dir, named('c'), 1, 9 * mb)])).toEqual([false, true, true]);
@@ -242,6 +250,70 @@ describe('the limits of the store', () => {
     await pack(p.cwd, dir);
     expect(await hasAnswer(dir)).toBe(used);
   });
+});
+
+// a run folder is input: its `pack.json` may name the key of a job that shows something else
+it('an answer whose pack names the key of another job is not used for that job', async () => {
+  const p = await project(crawl(FIRST), FIRST);
+  await pack(p.cwd, p.dir);
+  const keyOf = async (dir: string) => (JSON.parse(await read(dir, 'pack.json')) as { visualJobs: Array<{ key: string }> }).visualJobs[0]?.key as string;
+  const foreign = await addRun(p.runsDir, crawl(SECOND));
+  await writeFile(join(foreign, 'screenshots', 'pricing@1440.png'), Buffer.concat([TINY_PNG, Buffer.from([0])]));
+  await pack(p.cwd, foreign);
+  const own = await keyOf(foreign);
+  const other = await keyOf(p.dir);
+  expect(own).not.toBe(other);
+  await writeFile(join(foreign, 'review', 'pack.json'), (await read(foreign, 'pack.json')).replaceAll(own, other));
+  expect(await attach(p.cwd, foreign, answer('model-a'))).toMatchObject({ code: 0 });
+  const dir = await addRun(p.runsDir, crawl(THIRD));
+  const { stderr } = await pack(p.cwd, dir);
+  expect(await hasAnswer(dir)).toBe(false);
+  expect(stderr).toContain(`the stored answer ${other}.json is not used: it was given to other pictures`);
+});
+
+it('an answer under the key of another job does not push out the one that belongs there', async () => {
+  const p = await answered();
+  const { json, key } = await onlyEntry(p.runsDir);
+  const other = { ...json.readings[0], shown: 'f'.repeat(64) } as Reading;
+  expect(await keepReading(p.runsDir, key, other, Date.now())).toBeUndefined();
+  const dir = await addRun(p.runsDir, crawl(SECOND));
+  await pack(p.cwd, dir);
+  expect(JSON.parse(await read(dir, 'visual-answer-1.json'))).toEqual(answer('model-a'));
+});
+
+it('an entry of 0.8.0, which does not say what its pictures were, is used', async () => {
+  const p = await answered();
+  const entry = await onlyEntry(p.runsDir);
+  const { shown: _shown, ...old } = entry.json.readings[0];
+  await entry.put({ ...entry.json, readings: [old] });
+  const dir = await addRun(p.runsDir, crawl(SECOND));
+  await pack(p.cwd, dir);
+  expect(await hasAnswer(dir)).toBe(true);
+});
+
+// the key is a hash of every word of a picture job: a changed word makes every stored answer unknown, those of a benchmark too (D665)
+it('the key of a job is the one that 0.8.0 gave it', async () => {
+  const p = await project(crawl(FIRST), FIRST);
+  await pack(p.cwd, p.dir);
+  expect((JSON.parse(await read(p.dir, 'pack.json')) as { visualJobs: unknown[] }).visualJobs).toMatchObject([{ key: 'c85afac5e1729809907aa56842a1f0d4d5e9b7cdb77c4345f252ea14f6fb8000' }]);
+});
+
+it('one answer that cannot be kept leaves the others and the cleaning alone', async () => {
+  const p = await project(crawl(FIRST, { pages: pages(['/a', '/b', '/c']) }), FIRST);
+  await pack(p.cwd, p.dir);
+  await rm(join(p.dir, 'screenshots', 'a@375.png'));
+  const files = [1, 2].map((n) => join(p.dir, 'review', `visual-answer-${n}.json`));
+  for (const file of files) await writeFile(file, JSON.stringify({ reviewer: { model: 'model-a' }, findings: [] }));
+  const old = join(p.runsDir, STORE, `${'a'.repeat(64)}.json`);
+  await mkdir(join(p.runsDir, STORE), { recursive: true });
+  await writeFile(old, '{}');
+  await utimes(old, ago(91), ago(91));
+  const done = await review(p.cwd, [p.dir, ...files.flatMap((file) => ['--ingest', file])]);
+  expect(done).toMatchObject({ code: 0 });
+  expect(done.stderr).toContain('warning: the answer visual-answer-1.json could not be kept for a later run: ENOENT');
+  const kept = JSON.parse(await readFile(join(p.runsDir, STORE, (await storedFiles(p.runsDir))[0] as string), 'utf8')) as { readings: Array<{ files: string[] }> };
+  expect(await storedFiles(p.runsDir)).toHaveLength(1);
+  expect(kept.readings[0]?.files).toContain('screenshots/c@375.png');
 });
 
 it('the answer a reader wrote and did not attach is named before a stored one takes its place', async () => {

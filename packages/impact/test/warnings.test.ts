@@ -37,6 +37,19 @@ describe('computeImpact with a tsconfig that does not parse', () => {
     computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs-app', specs: [spec], specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
   const tsconfigWarnings = (warnings: string[]) => warnings.filter((w) => w.startsWith('tsconfig unreadable'));
 
+  const ignoreWarnings = async (ignore: string[]) =>
+    (await computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs-app', specs: [spec], specsDir: SPECS_DIR, cacheDir: CACHE_DIR, ignore })).warnings.filter((w) => w.startsWith('impact.ignore'));
+
+  it('says of an ignore entry that starts with "!(" that it ignores everything else', async () => {
+    expect(await ignoreWarnings(['!(shop)/**'])).toEqual([
+      'impact.ignore: "!(shop)/**" is a pattern for everything but what stands in the brackets, so it ignores nearly every file; to take back a folder named in brackets, write "!\\(shop)/**"',
+    ]);
+  });
+
+  it('says nothing of an entry that takes another one back (control)', async () => {
+    expect(await ignoreWarnings(['lib/**', '!lib/a.ts', '!\\(shop)/**', 'app/!(shop)/**'])).toEqual([]);
+  });
+
   it('escalates every changed file but names the unreadable tsconfig in one warning', async () => {
     writeFile(repo, 'lib/a.ts', 'export const a = 10;\n');
     writeFile(repo, 'lib/b.ts', 'export const b = 20;\n');

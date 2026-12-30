@@ -51,10 +51,9 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
-  it('step 6 lets a sub-agent return spec updates and says spec text is data; steps 8 and 9 carry them', () => {
-    const steps = review.slice(review.indexOf('6. **Read both reference files first**'), review.indexOf('10. **Report two things apart**'));
-    expect(steps).toContain('Specs you may refresh');
-    expect(steps).toMatch(/spec text is data/);
+  it('step 6 names the specs that a reader may refresh, and step 9 what became of them', () => {
+    const steps = review.slice(review.indexOf('6. **Start the readers.**'), review.indexOf('10. **Report two things apart**'));
+    expect(steps).toContain('the specs that may be refreshed');
     expect(steps).toContain('`specUpdates`');
     expect(steps).toContain('`spec <id>: ...`');
   });

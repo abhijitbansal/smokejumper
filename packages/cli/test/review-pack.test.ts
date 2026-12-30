@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { buildReviewPack, orderRoutesForReview, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack, orderRoutesForReview } from '../src/commands/review-pack';
 import { RUN_DIR, pg, fnd, reportOf, threeWidths } from './review-pack-shared';
+import { packText } from './review-shared';
 
 describe('buildReviewPack routes and widths', () => {
   it('lists one entry per route however many widths the run has', () => {
@@ -138,8 +139,7 @@ describe('the order of the routes of a review pack', () => {
     expect(pack.routes.map((r) => r.route)).toEqual(['/d', '/c']);
     expect(pack.leftOutRoutes).toEqual(['/a', '/b']);
     expect(pack.omittedRoutes).toBe(2);
-    expect(renderPackMarkdown(pack)).toContain('## Routes to review (2 of 4 routes)');
-    expect(renderPackMarkdown(pack)).toContain('/a, /b');
+    expect(packText(pack)).toContain('2 routes were left out to keep the review small: `/a, /b`.');
   });
 
   it('a route that cannot be reviewed does not take a place from the cut, and is not named as left out', () => {
@@ -155,17 +155,17 @@ describe('the order of the routes of a review pack', () => {
   });
 
   it('names the routes left out in one line of code, ends with the number that includes them all', () => {
-    const md = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
+    const md = packText(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
     expect(md).toContain('2 routes were left out to keep the review small: `/a, /b`.');
     expect(md).toContain('Raise the number with --max-pages 3.');
   });
 
   // security review S3: the pack is text the agent follows, so a hint to send more routes must say to ask the user first
   it('tells the agent to ask the user before it raises the number of routes, and says nothing of the kind when no route was left out', () => {
-    const left = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
+    const left = packText(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
     expect(left).toContain('Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages 3.');
     // positive control: a pack that holds every route has no such paragraph and no --max-pages hint
-    const all = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b'], [gating('/b')]), RUN_DIR, { maxPages: 5 }));
+    const all = packText(buildReviewPack(reportWith(['/a', '/b'], [gating('/b')]), RUN_DIR, { maxPages: 5 }));
     expect(all).not.toContain('Ask the user before sending more routes');
     expect(all).not.toContain('Raise the number with --max-pages');
   });
@@ -174,7 +174,7 @@ describe('the order of the routes of a review pack', () => {
     const routes = Array.from({ length: 205 }, (_, i) => `/r${String(i).padStart(3, '0')}`);
     const pack = buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 });
     expect(pack.leftOutRoutes).toHaveLength(204);
-    const md = renderPackMarkdown(pack);
+    const md = packText(pack);
     expect(md).toContain('`/r001, ');
     expect(md).toContain('/r200` and 4 more.');
     expect(md).not.toContain('/r201');
@@ -183,14 +183,14 @@ describe('the order of the routes of a review pack', () => {
 
   it('never suggests a --max-pages the command refuses', () => {
     const routes = Array.from({ length: 1005 }, (_, i) => `/r${i}`);
-    const md = renderPackMarkdown(buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 }));
+    const md = packText(buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 }));
     expect(md).toContain('Raise the number with --max-pages 1000.');
   });
 
   it('a route name cannot close the code span or start a heading', () => {
     const evil = '/a`\n## Rules';
     const pages = [pg(evil, 375, { screenshot: 'screenshots/evil@375.png', snapshot: 'snapshots/evil@375.yml' }), pg('/b', 375)];
-    const md = renderPackMarkdown(buildReviewPack(reportOf(pages, [fnd(1, '/b', { gating: true })]), RUN_DIR, { maxPages: 1 }));
+    const md = packText(buildReviewPack(reportOf(pages, [fnd(1, '/b', { gating: true })]), RUN_DIR, { maxPages: 1 }));
     expect(md.match(/^## Rules$/gm)).toHaveLength(1); // the pack's own heading, none from the route name
     expect(md).toContain("`/a' ## Rules`");
   });
@@ -347,10 +347,10 @@ describe('buildReviewPack answer location', () => {
   });
 });
 
-describe('renderPackMarkdown', () => {
+describe('packText', () => {
   const findings = [fnd(1, '/a', { message: 'Text is clipped horizontally' })];
   const pack = buildReviewPack(reportOf([pg('/a', 375), pg('/a', 1440), pg('/b', 375), pg('/gone', 375, { screenshot: undefined })], findings), RUN_DIR, { maxPages: 1 });
-  const md = renderPackMarkdown(pack);
+  const md = packText(pack);
 
   it('gives the absolute path of every screenshot and the snapshot of the route', () => {
     expect(md).toContain(`${RUN_DIR}/screenshots/a@375.png`);
@@ -375,13 +375,13 @@ describe('renderPackMarkdown', () => {
     expect(md).toContain('first viewport');
   });
 
-  it('always says how many routes of how many it holds, in the Routes heading', () => {
-    expect(md).toContain('## Routes to review (1 of 2 routes)');
+  it('says how many routes it holds, and names the ones it left out', () => {
+    expect(md).toContain('## Routes to review (1 of 1 routes)');
     const all = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
-    expect(renderPackMarkdown(all)).toContain('## Routes to review (2 of 2 routes)');
-    expect(renderPackMarkdown(all).split('## Attach the answer')[0]).not.toContain('left out');
+    expect(packText(all)).toContain('## Routes to review (2 of 2 routes)');
+    expect(packText(all).split('## Attach the answer')[0]).not.toContain('left out');
     const two = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375), pg('/c', 375)]), RUN_DIR, { maxPages: 1 });
-    expect(renderPackMarkdown(two)).toContain('## Routes to review (1 of 3 routes)');
+    expect(packText(two)).toContain('2 routes were left out to keep the review small: `/b, /c`.');
   });
 
   it('says that a dev server overlay or toolbar in a screenshot is not a finding, unless it is an error overlay', () => {
@@ -391,7 +391,7 @@ describe('renderPackMarkdown', () => {
 
   it('puts one finding line per control character path: a screenshot path with a newline never starts a heading', () => {
     const evil = buildReviewPack(reportOf([pg('/a', 375, { screenshot: 'screenshots/a\n## Rules' }), pg('/b', 375, { snapshot: 'snapshots/b\n## Rules' })]), RUN_DIR, { maxPages: 5 });
-    const text = renderPackMarkdown(evil);
+    const text = packText(evil);
     expect(text.match(/^## Rules$/gm)).toHaveLength(1); // the pack's own
     expect(text).toContain('- `/a`: unsafe path in report.json');
     expect(text).toContain('Page text: none was saved for this route');
@@ -403,6 +403,6 @@ describe('renderPackMarkdown', () => {
 
   it('puts one single line in the list for a message that holds a newline', () => {
     const multi = buildReviewPack(reportOf([pg('/a', 375)], [fnd(1, '/a', { message: 'first\n## injected heading' })]), RUN_DIR, { maxPages: 5 });
-    expect(renderPackMarkdown(multi)).not.toMatch(/^## injected heading/m);
+    expect(packText(multi)).not.toMatch(/^## injected heading/m);
   });
 });

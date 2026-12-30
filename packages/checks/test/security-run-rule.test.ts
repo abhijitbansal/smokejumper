@@ -100,6 +100,7 @@ describe('what a page shows the run', () => {
     ['a cookie whose value is a token', { cookie: `v=${'0f'.repeat(20)}; Path=/` }],
     ['a CSRF cookie, which a site that takes writes sets', { cookie: 'XSRF-TOKEN=abc' }],
     ['a cookie named for a session', { cookie: '_app_sess=1' }],
+    ['a cookie that holds a session and names its language', { cookie: 'lang_session=1' }],
     ['the session cookie a signed-in page was loaded with', { held: { name: 'sid', value: '1', httpOnly: true } }],
     ['a sign-in of the pass, whose session no cookie shows', { signedIn: true }],
     ['a sign-in of the pass, whose session a script can read', { signedIn: true, held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],

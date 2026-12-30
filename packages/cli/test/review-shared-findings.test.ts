@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '@smokejumper/core';
-import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack } from '../src/commands/review-pack';
 import { renderJobMarkdown } from '../src/commands/review-visual';
 import { fnd, pg, reportOf, RUN_DIR } from './review-pack-shared';
+import { packText } from './review-shared';
 
 // A code finding that stands on two or more routes of a pack is written once, with its routes; a route names only its own.
 
@@ -16,7 +17,7 @@ const section = (md: string, route: string): string => (md.split(`## \`${route}\
 
 describe('pack.md writes a code finding of several routes once', () => {
   it('names the routes that have it, or those that have not when they are fewer', () => {
-    const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead'), on('/b', 'Low contrast at p.lead'), ...['/a', '/b', '/c'].map((r) => on(r, 'No name at a.icon', { details: { ruleId: 'link-name' } }))]));
+    const md = packText(packOf([on('/a', 'Low contrast at p.lead'), on('/b', 'Low contrast at p.lead'), ...['/a', '/b', '/c'].map((r) => on(r, 'No name at a.icon', { details: { ruleId: 'link-name' } }))]));
     expect(md).toContain(
       'Reported by the code checks on several routes (do not repeat):\n\n- [high] a11y: `Low contrast at p.lead`; on `/a`, `/b`\n- [high] a11y: `No name at a.icon`; on every route but `/d`\n',
     );
@@ -24,7 +25,7 @@ describe('pack.md writes a code finding of several routes once', () => {
   });
 
   it('also when one route has more of the same rule: that route names only what is its own', () => {
-    const md = renderPackMarkdown(packOf([...ROUTES.map((r) => on(r, 'Low contrast at p.lead')), on('/b', 'Low contrast at p.note')]));
+    const md = packText(packOf([...ROUTES.map((r) => on(r, 'Low contrast at p.lead')), on('/b', 'Low contrast at p.note')]));
     expect(md).toContain('Reported by the code checks on every route (do not repeat):\n\n- [high] a11y: `Low contrast at p.lead`\n');
     expect(section(md, '/b')).toContain('- Already reported by the code checks (do not repeat):\n  - [high] a11y: `Low contrast at p.note`');
     expect(section(md, '/b')).not.toContain('p.lead');
@@ -32,19 +33,19 @@ describe('pack.md writes a code finding of several routes once', () => {
   });
 
   it('takes one element with two measured contrasts for one finding, at the worst severity', () => {
-    const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead (3.1:1, needs 4.5:1)', { severity: 'medium' }), on('/b', 'Low contrast at p.lead (3.9:1, needs 4.5:1)', { severity: 'critical' })]));
+    const md = packText(packOf([on('/a', 'Low contrast at p.lead (3.1:1, needs 4.5:1)', { severity: 'medium' }), on('/b', 'Low contrast at p.lead (3.9:1, needs 4.5:1)', { severity: 'critical' })]));
     expect(times(md, 'p.lead')).toBe(1);
     expect(md).toContain('- [critical] a11y: `Low contrast at p.lead (3.9:1, needs 4.5:1)`; on `/a`, `/b`');
   });
 
   it('names the worst severity of a group on one route, critical above high', () => {
-    const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead'), on('/a', 'Low contrast at p.note', { severity: 'critical' })]));
+    const md = packText(packOf([on('/a', 'Low contrast at p.lead'), on('/a', 'Low contrast at p.note', { severity: 'critical' })]));
     expect(section(md, '/a')).toContain('[critical] a11y');
     expect(section(md, '/a')).not.toContain('[high]');
   });
 
   it('keeps findings that differ on their own routes (control)', () => {
-    const md = renderPackMarkdown(packOf([on('/a', 'Low contrast at p.lead'), on('/b', 'Low contrast at p.note'), on('/c', 'Low contrast at p.lead', { source: 'perf' })]));
+    const md = packText(packOf([on('/a', 'Low contrast at p.lead'), on('/b', 'Low contrast at p.note'), on('/c', 'Low contrast at p.lead', { source: 'perf' })]));
     expect(md).not.toContain('Reported by the code checks on');
     expect(section(md, '/a')).toContain('p.lead');
     expect(section(md, '/b')).toContain('p.note');

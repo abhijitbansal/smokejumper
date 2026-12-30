@@ -6,8 +6,9 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
-import { withoutAttachedLine } from './attached-line';
+import { withoutAttachedLine, withoutMissing } from './attached-line';
 import { configYaml } from './helpers';
+import { packFiles } from './pack-files';
 
 // The invariants of a run that no model judged (D236): the review pack section, `review --judge-only` and the ingest of
 // verdicts. Split from review.test.ts, which covers the pack of routes, and review-ingest.test.ts, which covers the ingest of findings.
@@ -61,7 +62,7 @@ async function project(rep: Report = TWO_ROUTES()) {
 async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()), printed: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()), printed: withoutMissing(f.stderr()) };
 }
 
 describe('review with invariants to judge (D236)', () => {
@@ -113,7 +114,7 @@ describe('review with invariants to judge (D236)', () => {
     const pack = await readJson(join(dir, 'review', 'pack.json'));
     expect(pack.invariants).toEqual([]);
     expect(pack.notJudgeable).toEqual([{ specId: 'pricing', route: '/pricing', reason: 'screenshot path outside the run directory' }]);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('pricing-judge.png');
+    expect(await packFiles(dir)).not.toContain('pricing-judge.png');
   });
 
   describe('the full pack', () => {
@@ -137,7 +138,7 @@ describe('review with invariants to judge (D236)', () => {
         },
       ]);
       expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/about', '/pricing']);
-      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const md = await packFiles(dir);
       expect(md).toContain('## Invariants to judge');
       expect(md).toContain('0. `The price is shown in dollars`');
       expect(md).toContain('1. `The plan cards line up`');
@@ -153,7 +154,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(pack.invariants).toEqual([]);
       expect(pack.notJudgeable).toEqual([]);
       expect(pack.configPath).toBeNull();
-      expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('no invariants to judge: the config could not be loaded');
+      expect(await packFiles(dir)).toContain('no invariants to judge: the config could not be loaded');
     });
 
     it('builds the pack and warns on stderr when the config is not valid YAML', async () => {
@@ -179,9 +180,9 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'estimate', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'level', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
+        'answerPath', 'configPath', 'estimate', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'level', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'pageJobs', 'project', 'readers', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
       ]);
-      expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
+      expect(await packFiles(dir)).toContain(
         'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',
       );
     });
@@ -210,7 +211,7 @@ describe('review with invariants to judge (D236)', () => {
       expect((await review(cwd, [dir])).code).toBe(0);
       const pack = await readJson(join(dir, 'review', 'pack.json'));
       expect(pack.invariants[0].invariants).toEqual(['The link goes to /buy?token=REDACTED']);
-      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const md = await packFiles(dir);
       expect(md).toContain('0. `The link goes to /buy?token=REDACTED`');
       expect(md).not.toContain('sk9x');
     });
@@ -225,7 +226,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(pack.judgeOnly).toBe(true);
       expect(pack.routes).toEqual([]);
       expect(pack.invariants.map((e: { specId: string }) => e.specId)).toEqual(['pricing']);
-      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const md = await packFiles(dir);
       expect(md).not.toMatch(/^## Routes/m);
       expect(md).not.toContain('## Checklist');
       expect(md).toContain('## Invariants to judge');
@@ -323,7 +324,7 @@ describe('review with invariants to judge (D236)', () => {
 
     it('says in the judge pack that the picture is of the page loaded again after its flows (D441)', async () => {
       const { dir } = await judged();
-      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const md = await packFiles(dir);
       expect(md).toContain("They show the spec's page loaded again after its flows (a spec with no flows: as the run loaded it)");
       expect(md).not.toContain('at the end of the spec');
     });

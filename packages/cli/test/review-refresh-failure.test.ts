@@ -6,6 +6,7 @@ import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { configYaml } from './helpers';
+import { withoutMissing } from './attached-line';
 
 // The spec files are written before the page is rendered and the run's files are written (D332), so the page shows what the
 // refresh changed. A render that throws then leaves refreshed specs and no stored review: the command says so, and the same
@@ -83,7 +84,7 @@ describe('review --ingest when the page cannot be rendered after the spec refres
 
     const again = fakeIo(cwd);
     expect(await runCli(['review', dir, '--ingest', answer], again.io)).toBe(0);
-    expect(again.stderr()).toBe('spec home: already up to date\nattached 0 findings\n');
+    expect(withoutMissing(again.stderr())).toBe('spec home: already up to date\nattached 0 findings\n');
     expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).toHaveProperty('review');
   });
 

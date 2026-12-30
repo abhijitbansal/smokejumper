@@ -9,9 +9,8 @@ import { configYaml } from './helpers';
 import { addRun, answer as pictureAnswer, crawl, FIRST, pages, SECOND } from './review-reuse-shared';
 import { pg, project, report, TINY_PNG } from './review-shared';
 
-// SMOKEJUMPER_REVIEW_READERS=1: at the thorough level each reader gets the pictures and the texts of two pages, and the agent only joins (D665).
+// At the thorough level each reader gets the pictures and the texts of two pages, and the agent only joins (D665).
 
-const ON = { SMOKEJUMPER_REVIEW_READERS: '1' };
 const FIVE = ['/a', '/b', '/c', '/d', '/e'];
 const both = (routes: readonly string[]): PageResult[] => routes.flatMap((route) => [pg(route, 375), pg(route, 1440)]);
 /** A page with its first screen and `parts` slices at each size. */
@@ -21,10 +20,10 @@ const sliced = (route: string, parts: number): PageResult[] =>
     return { ...page, screenshotParts: Array.from({ length: parts }, (_, i) => (page.screenshot as string).replace(/\.png$/, `-part${i + 1}.png`)) };
   });
 
-async function review(cwd: string, args: string[], env: Record<string, string | undefined> = ON) {
-  const f = fakeIo(cwd, env);
+async function review(cwd: string, args: string[]) {
+  const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: withoutEstimate(f.stderr()), all: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutEstimate(f.stderr()) };
 }
 
 const inReview = (dir: string) => ({
@@ -36,9 +35,9 @@ const inReview = (dir: string) => ({
   },
 });
 
-async function packed(rep: Report = report(both(FIVE)), args: string[] = [], env: Record<string, string | undefined> = ON) {
+async function packed(rep: Report = report(both(FIVE)), args: string[] = []) {
   const p = await project(rep);
-  const r = await review(p.cwd, [p.dir, ...args], env);
+  const r = await review(p.cwd, [p.dir, ...args]);
   expect(r).toMatchObject({ code: 0 });
   return { ...p, ...r, ...inReview(p.dir) };
 }
@@ -62,27 +61,14 @@ const lead = async (read: (name: string) => Promise<string>, name = 'pages-1.md'
 const finding = (route: string, title: string, over: object = {}) => ({ route, category: 'wording', severity: 'medium', confidence: 'high', title, detail: 'd', evidence: 'e', ...over });
 const strong = { model: 'strong-1', harness: 'test' };
 
-describe('the switch', () => {
-  it.each([
-    ['yes', [], 'error: SMOKEJUMPER_REVIEW_READERS must be 1 or empty (got "yes")\n'],
-    ['0', [], 'error: SMOKEJUMPER_REVIEW_READERS must be 1 or empty (got "0")\n'],
-    ['1', ['--level', 'economy'], 'error: SMOKEJUMPER_REVIEW_READERS cannot be used with --level economy: that level has readers of its own\n'],
-  ])('refuses the value %j with %j', async (value, args, error) => {
-    const p = await project();
-    expect(await review(p.cwd, [p.dir, ...args], { SMOKEJUMPER_REVIEW_READERS: value })).toMatchObject({ code: 2, stderr: error });
+describe('a thorough pack', () => {
+  it.each([[[]], [['--level', 'thorough']]])('is written for readers with %j', async (args) => {
+    const { files, read } = await packed(undefined, args);
+    expect(await files()).toContain('read-1.md');
+    expect(JSON.parse(await read('pack.json'))).toMatchObject({ level: 'thorough', readers: true });
   });
 
-  it.each([[undefined], ['']])('writes the pack of today when it is %j', async (value) => {
-    const { files, read } = await packed(undefined, [], { SMOKEJUMPER_REVIEW_READERS: value });
-    expect(await files()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md', 'visual-2.md', 'visual-3.md']);
-    expect(await read('pack.md')).toContain('## Routes to review (5 of 5 routes)');
-  });
-
-  it('counts with --level thorough too', async () => {
-    expect(await (await packed(undefined, ['--level', 'thorough'])).files()).toContain('read-1.md');
-  });
-
-  it('leaves a pack of the invariants alone as it is, and an ingest', async () => {
+  it('has no readers when it holds the invariants alone, and an ingest needs none', async () => {
     const p = await project({ ...report([pg('/a', 1440)]), judgeInputs: [] } as Report);
     expect((await review(p.cwd, [p.dir, '--judge-only'])).stderr).toContain('nothing to judge');
     await mkdir(join(p.dir, 'review'), { recursive: true });
@@ -131,10 +117,10 @@ describe('what each reader gets', () => {
     expect(await lead(p.read)).toContain('It did not show these: open them now, and report how they look too: `p-id-2@1440.png`.');
   });
 
-  it('leaves the picture jobs word for word as they are without the switch', async () => {
+  it('has the picture jobs of the economy level, word for word: an answer to one is kept by its text', async () => {
     const p = await packed();
     const jobs = await Promise.all([1, 2, 3].map((n) => p.read(`visual-${n}.md`)));
-    expect(await review(p.cwd, [p.dir], {})).toMatchObject({ code: 0 });
+    expect(await review(p.cwd, [p.dir, '--level', 'economy'])).toMatchObject({ code: 0 });
     expect(await Promise.all([1, 2, 3].map((n) => p.read(`visual-${n}.md`)))).toEqual(jobs);
   });
 
@@ -234,18 +220,17 @@ describe('pack.md of the agent that joins', () => {
     expect(md).toContain('use the agent `smokejumper-reader` when it is there');
     expect(md).toContain('Without that agent, a general helper');
     expect(md).toContain('do the files yourself, one after the other');
-    expect(md).toContain('look at `reviewer.model` in each answer');
-    expect(md).toContain('in place of steps 6 to 8 of the skill');
+    expect(md).toContain('`--check` says which model each answer names. When one that a reader wrote for this pack is not the model you asked for, tell the user');
+    expect(md).toContain('`model` is the one that reads the pages, not your own');
+    expect(md).toContain('Where an older skill has you read the pages yourself, do this instead.');
     expect(md).not.toMatch(/small model|economy/);
   });
 
-  it('records the thorough level and the page jobs, and no estimate', async () => {
-    const { read, all } = await packed();
+  it('records the thorough level and the page jobs', async () => {
+    const { read } = await packed();
     const pack = JSON.parse(await read('pack.json')) as Record<string, unknown>;
     expect(pack.level).toBe('thorough');
-    expect(pack).not.toHaveProperty('estimate');
     expect(pack.pageJobs).toEqual([['/a', '/b'], ['/c', '/d'], ['/e']].map((routes, i) => ({ job: `review/pages-${i + 1}.md`, answer: `review/pages-answer-${i + 1}.json`, routes })));
-    expect(all.match(/^estimate.*$/gm)).toEqual(['estimate: none, what SMOKEJUMPER_REVIEW_READERS costs is not measured yet']);
   });
 });
 
@@ -331,11 +316,11 @@ describe('the answers of the readers', () => {
 
 describe('an economy pack whose list of page jobs is damaged', () => {
   it('still counts no page as read', async () => {
-    const p = await packed(report(both(['/a'])), ['--level', 'economy'], {});
+    const p = await packed(report(both(['/a'])), ['--level', 'economy']);
     const pack = JSON.parse(await p.read('pack.json')) as Record<string, unknown>;
     await p.put('pack.json', { ...pack, pageJobs: [{ job: 'review/other.md' }] });
     const files = [await p.put('answer.json', { reviewer: strong, findings: [] }), await p.put('visual-answer-1.json', { reviewer: strong, answers: [], findings: [] })];
-    expect(await review(p.cwd, [p.dir, ...files.flat()], {})).toMatchObject({ code: 0 });
+    expect(await review(p.cwd, [p.dir, ...files.flat()])).toMatchObject({ code: 0 });
     const kept = (JSON.parse(await readFile(join(p.dir, 'report.json'), 'utf8')) as Report).review;
     expect(kept?.coverage?.read ?? []).toEqual([]);
   });
@@ -343,11 +328,11 @@ describe('an economy pack whose list of page jobs is damaged', () => {
 
 describe('a later pack', () => {
   it('removes the files of the readers', async () => {
-    const p = await packed(report(both(['/a'])));
-    await p.put('pages-answer-1.json', { reviewer: strong, findings: [] });
-    const r = await review(p.cwd, [p.dir], {});
-    expect(r.stderr).toContain('warning: removed 3 files of an earlier pack: ');
-    expect(await p.files()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md']);
+    const p = await packed(report(both(['/a', '/b', '/c'])));
+    await p.put('pages-answer-2.json', { reviewer: strong, findings: [] });
+    const r = await review(p.cwd, [p.dir, '--max-pages', '2']);
+    expect(r.stderr).toContain('warning: removed 4 files of an earlier pack: ');
+    expect(await p.files()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md', 'visual-1.md']);
   });
 });
 

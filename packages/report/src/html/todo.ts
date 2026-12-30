@@ -17,7 +17,8 @@ export const TODO = {
 
 // React's numbers for a page that differs from the server's, and the words of React and Vue in development
 const HYDRATION = /Minified React error #(?:418|422|423|425)\b|\bHydration (?:failed|completed but contains mismatches)|does not match server-rendered HTML/i;
-const SIGNED_OUT = /\bUnauthorized\b|\b(?:status(?: code)?:? ?|HTTP |error )401\b/i;
+// "unauthorized domain", "origin" or "client" is a service that was not set up for the site, not a visitor who is not signed in
+const SIGNED_OUT = /\bUnauthorized\b(?![-_ ](?:domain|origin|client))|\b(?:status(?: code)?:? ?|HTTP |error )401\b/i;
 const MISSING_VALUE = /Cannot read propert(?:y|ies) of (undefined|null) \(reading '([^']{1,40})'\)/;
 
 function consoleTodo(message: string): string | undefined {
