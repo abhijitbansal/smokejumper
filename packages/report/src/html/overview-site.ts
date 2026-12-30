@@ -37,12 +37,12 @@ function reachOf({ problems, routes }: SiteRow): string {
 }
 
 /** `asFix` marks it as a fix of the list, which a row of the closed group is not. */
-export function siteItem(row: SiteRow, asFix: boolean): string {
+export function siteItem(row: SiteRow, asFix: boolean, which?: string): string {
   const { led, entry } = row.problems[0] as SiteProblem;
   const f = led.first;
   const todo = `<p class="todo">${e(todoFor(f, ruleOf(led), led.members))}</p>`;
   const picture = leadPicture(f);
-  const said = `<div class="chips">${levelChip(levelOf(led))}</div><h3><a href="#finding-${e(f.id)}">${e(entry.title)}</a>${darkWords(f)}</h3>${reachOf(row)}${problemLinks(row)}${todo}`;
+  const said = `<div class="chips">${levelChip(levelOf(led))}</div><h3><a href="#finding-${e(f.id)}">${e(which === undefined ? entry.title : `${entry.title} (${which})`)}</a>${darkWords(f)}</h3>${reachOf(row)}${problemLinks(row)}${todo}`;
   return `<li data-site="${entry.kind}"${asFix ? ` data-fix="${e(f.id)}"` : ''}${picture === '' ? '' : ' class="pictured"'}><div>${said}</div>${picture}</li>`;
 }
 

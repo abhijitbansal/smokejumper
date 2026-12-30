@@ -311,9 +311,9 @@ describe('a 401 to the question who is signed in', () => {
   const mainFrame = {};
 
   /** The findings of an anonymous pass whose page answered `document` and, when it was read, showed `shows` characters. */
-  async function judged(sent: Sent, { shows = 400, document = 200, ctx = { anonymous: true } as Partial<CheckContext> } = {}): Promise<RawFinding[]> {
+  async function judged(sent: Sent, { shows = 400, leads = true, threw = false, document = 200, ctx = { anonymous: true } as Partial<CheckContext> } = {}): Promise<RawFinding[]> {
     const context = emitter();
-    const page = { ...emitter(), context: () => context, mainFrame: () => mainFrame, evaluate: async () => shows };
+    const page = { ...emitter(), context: () => context, mainFrame: () => mainFrame, evaluate: async () => ({ chars: shows, leads }) };
     const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
     await check.setup(page as unknown as Page);
     const navigation = { url: () => `${APP}/`, method: () => 'GET', resourceType: () => 'document', headers: () => ({}), isNavigationRequest: () => true, frame: () => mainFrame };
@@ -321,6 +321,7 @@ describe('a 401 to the question who is signed in', () => {
     const request = { url: () => sent.url, method: () => sent.method ?? 'GET', resourceType: () => sent.type, headers: () => sent.headers ?? {}, isNavigationRequest: () => false, frame: () => mainFrame };
     context.emit('request', request);
     page.emit('response', { status: () => sent.status, request: () => request });
+    if (threw) page.emit('pageerror', new TypeError('user is undefined'));
     await check.collect(page as unknown as Page);
     return check.evaluate();
   }
@@ -343,9 +344,20 @@ describe('a 401 to the question who is signed in', () => {
     expect(gatesOf(await judged(asks(path)))).toEqual([[`GET ${path} 401`, false]]);
   });
 
+  // the report puts a script of another domain further down the list, unless the page is blank without it
+  it.each<[string, number, object]>([
+    ['shows nothing', 0, { phase: 'load', blankPage: true }],
+    ['shows its content', 400, { phase: 'load' }],
+  ])('says of a failed script of another host whether the page %s', async (_name, shows, details) => {
+    const [finding] = await judged({ url: 'http://cdn.test/app.js', type: 'script', status: 404 }, { shows });
+    expect(finding!.details).toEqual(details);
+  });
+
   it.each<[string, Parameters<typeof judged>[1]]>([
     ['the page shows nothing', { shows: 0 }],
     ['the page shows no more than a word, as a loader that stays does', { shows: 12 }],
+    ['the page has no control or link to go on with', { leads: false }],
+    ['the page threw an uncaught error in the same pass', { threw: true }],
     ['the page itself answered with an error', { document: 500 }],
   ])('stays a finding when %s', async (_name, page) => {
     expect(gatesOf(await judged(asks('/api/me'), page))).toContainEqual(['GET /api/me 401', false]);
