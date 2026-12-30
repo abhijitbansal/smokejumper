@@ -100,7 +100,7 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   const opened: Page[] = [];
   /** The origin each of their first requests asked for. */
   const requests: string[] = [];
-  /** The origins that a navigation was to send something to, and the error status that one of a tab was answered with. */
+  /** The origins that a tab of this step was to send something to, and the error status that one was answered with. */
   const sends = new Set<string>();
   const errors = new Map<string, number>();
   /** The tabs that were closed for being on another origin, and their hosts. */
@@ -140,7 +140,8 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     if (response.status() >= 400 && request.isNavigationRequest() && isOfTab(request, first)) errors.set(new URL(request.url()).origin, response.status());
   };
   const onRequest = (request: Request): void => {
-    if (request.isNavigationRequest() && request.method() !== 'GET') sends.add(new URL(request.url()).origin);
+    // a form that a frame or the first page sends is not what a new tab is to send
+    if (request.isNavigationRequest() && request.method() !== 'GET' && isOfTab(request, first)) sends.add(new URL(request.url()).origin);
     if (!isNewTabRequest(request)) return;
     unasked = unasked.filter((at) => now() - at <= REQUEST_AFTER_PAGE_MS);
     if (unasked.length > 0) unasked.shift();
@@ -219,6 +220,9 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
 
   return {
     mark() {
+      // what was sent or answered before this step is not its own, after a click too
+      sends.clear();
+      errors.clear();
       if (effect !== 'none') return;
       since = { opened: opened.length, requested: requests.length };
       forgotten = requests.length;
