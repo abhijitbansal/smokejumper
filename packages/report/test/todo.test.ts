@@ -40,6 +40,8 @@ describe('what to do about a console error', () => {
     ['a domain that a sign-in service was not set up for', 'console.error: Firebase: Error (auth/unauthorized-domain). Unauthorized domain.'],
     ['an origin that a service refuses', 'console.error: Unauthorized origin'],
     ['such a domain under its status', 'console.error: Request failed with status 401: Unauthorized domain'],
+    ['redirect addresses in the words of a sign-in service', 'console.error: HTTP 401 Unauthorized redirect_uri_mismatch'],
+    ['several domains', 'console.error: HTTP 401 Unauthorized domains'],
     ['a redirect address that a sign-in service does not know', 'console.error: Unauthorized redirect URI'],
     ['a key that a service refuses', 'console.error: HTTP 401 Unauthorized API key'],
     ['any other error', 'console.error: boom'],

@@ -31,8 +31,7 @@ function emitter() {
 
 function fakePage() {
   const context = emitter();
-  const frame = {};
-  return { ...emitter(), context: () => context, mainFrame: () => frame };
+  return { ...emitter(), context: () => context };
 }
 
 interface Session {
@@ -45,8 +44,6 @@ interface Session {
   findings(): Promise<RawFinding[]>;
   /** The browser was put back to how a journey starts. */
   reset(): void;
-  /** The tab leaves for a new document; the returned function ends its load. */
-  open(): () => void;
 }
 
 async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
@@ -66,11 +63,6 @@ async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
     },
     findings: () => check.evaluate(),
     reset: () => check.reset?.(),
-    open() {
-      const request = { url: () => `${APP}/shop`, method: () => 'GET', resourceType: () => 'document', headers: () => ({}), isNavigationRequest: () => true, frame: () => page.mainFrame() };
-      page.context().emit('request', request);
-      return () => page.emit('load', page);
-    },
   };
 }
 
@@ -300,13 +292,13 @@ describe('a 401', () => {
       expect(await gatesOfMe(s)).toEqual([false]);
     });
 
-    // the order of a journey that signs in by a form and of the judge's load after it, which is made with no sign-in (D648)
+    // the order of a journey that signs in by a form and of the next one, which starts with no sign-in (D648)
     it('is advisory again once the browser was put back to how a journey starts', async () => {
       let phase = 'flow:buy:0';
       const s = await session({ anonymous: true, phase: () => phase });
       s.send(login)();
       s.reset();
-      phase = 'judge';
+      phase = 'flow:pay:0';
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([false]);
     });
@@ -323,28 +315,28 @@ describe('a 401', () => {
       expect(await gatesOfMe(s)).toEqual([false]);
     });
 
-    it.each(['flow:buy:0', 'judge'])('is advisory in %s after what the page posted by itself while it loaded', async (phase) => {
-      const s = await session(later(phase));
-      const loaded = s.open();
+    it.each(['flow:buy:0', 'judge'])('is advisory in %s after what the page posted by itself while nobody had acted on it', async (phase) => {
+      const s = await session(later(phase, { opening: () => true }));
       s.send(track)();
-      loaded();
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([false]);
     });
 
-    it('gates after a POST of the first step, once the first page of the journey is loaded', async () => {
-      const s = await session(later('flow:buy:0'));
-      s.open()();
+    it('gates after a POST of the first step, once that has acted', async () => {
+      let opening = true;
+      const s = await session(later('flow:buy:0', { opening: () => opening }));
+      s.send(track)();
+      opening = false;
       s.send(login)();
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([true]);
     });
 
-    // a later step may act on a page that still loads its pictures
-    it('gates after a POST of a later step while a page is still loading', async () => {
-      const s = await session(later('flow:buy:2'));
-      s.open();
+    it('gates on a page that is only opened when an earlier step signed in', async () => {
+      let opening = false;
+      const s = await session(later('flow:buy:0', { opening: () => opening }));
       s.send(login)();
+      opening = true;
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([true]);
     });

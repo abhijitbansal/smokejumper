@@ -25,7 +25,11 @@ interface Options {
   wasReset: () => void;
 }
 
-const firstLine = (e: unknown): string => (e as Error).message.split('\n')[0] as string;
+/** The first line of an error, and the next one when the first only leads to it with a colon. */
+const firstLine = (e: unknown): string => {
+  const [first = '', next = ''] = (e as Error).message.split('\n');
+  return first.endsWith(':') ? `${first} ${next.trim()}`.trimEnd() : first;
+};
 const failureOf = (work: Promise<unknown>): Promise<Error | undefined> =>
   work.then(
     () => undefined,
