@@ -34,7 +34,8 @@ The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows Pow
    - `same` for findings that are one problem. Join only what one fix would settle: a `may be one problem` line is a question, not an answer.
    - `leaveOut` with two kinds of entry only: `"kind": "wrong"` with what you checked, and `"kind": "repeat"` with the finding it repeats, which may be one the pack lists as already reported by an earlier run. Small or minor is no reason to leave a finding out: it stays, as `low`. Do not take repeats out of an answer file by hand: the attach drops a finding that an earlier file or a code check already has, and says which.
    - One finding of your own for three or more small faults of one kind that are mended in one go, first in a list of `same` with those it gathers.
-   - `small`, by the rule in the pack: what only looks less tidy shares one line of the report for each kind, with every place kept.
+   - `small`, by the rule in the pack: what only looks less tidy shares one line of the report for each kind, with every place kept. Low findings about looks go there without you.
+   - `fixes`: what to do, for every finding above `low` that does not say it. `--check` names them; most come from the picture jobs.
    - `summary`, last: 3 to 5 bullets that say what was found and what to do first, each with the names of its findings ([the rules](answer.md#the-summary)). It goes on top of the report, marked as written by AI.
    - `reviewer.model` is the model that did the reading (`text only` for a text-only review), not your own.
 

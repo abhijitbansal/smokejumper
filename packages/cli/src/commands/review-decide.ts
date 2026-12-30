@@ -297,7 +297,7 @@ export function applyDecisions(files: readonly AnswerFile[], widths: readonly nu
   const named: Named = { joins: [], leftOut: [], leads: new Map(), leadOf: new Map(), gone: new Set(), repeats: new Map() };
   for (const file of files) {
     // a helper sees the pages of its job only, and their words are not to be trusted with the findings of others
-    const refused = isHelperAnswerName(file.file) ? (['same', 'leaveOut', 'small'] as const).filter((key) => file.answer[key] !== undefined) : [];
+    const refused = isHelperAnswerName(file.file) ? (['same', 'leaveOut', 'small', 'fixes'] as const).filter((key) => file.answer[key] !== undefined) : [];
     errors.push(...refused.map((key) => `${file.file}: ${key}: only the file of the whole review may decide about findings; put it into answer.json`));
     if (refused.length === 0) readDecisions(file, { files, widths, known, targetOf, errors }, named);
   }

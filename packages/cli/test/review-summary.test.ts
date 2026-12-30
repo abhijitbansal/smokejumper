@@ -11,7 +11,7 @@ const code = (id: string, over: Partial<Finding> = {}): Finding => ({ ...gatingF
 const MUST = code(ID.cart, { gating: true, severity: 'high', route: '/cart', message: 'The cart answered 503 after 1200 ms' });
 const CODE = [MUST, code(ID.price), code(ID.link, { route: '/b' }), code(ID.ignored, { status: 'suppressed' })];
 
-const ai = (title: string, over: Record<string, unknown> = {}) => ({ route: '/a', category: 'layout', severity: 'low', confidence: 'high', title, detail: `Detail of ${title}.`, evidence: 'e', ...over });
+const ai = (title: string, over: Record<string, unknown> = {}) => ({ route: '/a', category: 'ux', severity: 'low', confidence: 'high', title, detail: `Detail of ${title}.`, evidence: 'e', ...over });
 const MENU = ai('The menu is empty');
 const TOTAL = ai('Totals do not fit', { route: '/b' });
 const part = (file: string, rest: Record<string, unknown>) => ({ file, rest: { reviewer: {}, findings: [] as unknown[], ...rest }, specUpdates: undefined });

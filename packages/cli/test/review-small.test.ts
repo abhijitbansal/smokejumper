@@ -55,13 +55,42 @@ describe('small findings of one kind', () => {
     expect(titles([part('answer.json', { findings: [GAP, LINE], small: ['answer.json#0', 'answer.json#1'] })])).toEqual([GAP.title, LINE.title]);
   });
 
-  it('and nothing is joined that the answer does not name', () => {
-    expect(titles([part('answer.json', { findings: [GAP, ROW] })])).toEqual([GAP.title, ROW.title]);
+  it('and one that is not about looks is joined only when the answer names it', () => {
+    const second = ai('The word Emial is a typing slip', { category: 'wording', route: '/b' });
+    expect(titles([part('answer.json', { findings: [TYPO, second], small: [] })])).toEqual([TYPO.title, second.title]);
+    expect(titles([part('answer.json', { findings: [TYPO, second], small: ['answer.json#0', 'answer.json#1'] })])).toEqual(['2 small wording points']);
   });
 
   it('are as sure as the least sure of them', () => {
     const { answer } = merged([part('answer.json', { findings: [GAP, { ...ROW, confidence: 'low' }], small: ['answer.json#0', 'answer.json#1'] })]);
     expect(answer.findings[0]!.confidence).toBe('low');
+  });
+});
+
+describe('what is small whatever the answer says (D672)', () => {
+  const two = (over: Record<string, unknown>) => [ai('The first of the two faults', over), ai('Another one further down', { route: '/b', ...over })];
+
+  it.each(['layout', 'visual', 'consistency'])('low findings of the category %s', (category) => {
+    expect(titles([part('answer.json', { findings: two({ category }), small: [] })])).toEqual([`2 small ${category} points`]);
+  });
+
+  it.each(['content', 'wording', 'accessibility', 'ux', 'other'])('but not a low finding of the category %s', (category) => {
+    const findings = two({ category });
+    expect(titles([part('answer.json', { findings, small: [] })])).toEqual(findings.map((f) => f.title));
+  });
+
+  it.each(['medium', 'high'])('nor one of severity %s, though about looks', (severity) => {
+    const findings = two({ severity });
+    expect(titles([part('answer.json', { findings, small: [] })])).toEqual(findings.map((f) => f.title));
+  });
+
+  it('one the tool finds small shares the line of those the answer names', () => {
+    expect(titles([part('answer.json', { findings: [GAP, ROW], small: ['answer.json#0'] })])).toEqual(['2 small layout points']);
+  });
+
+  it('those of the picture jobs too', () => {
+    const parts = [part('answer.json', { small: [] }), part('visual-answer-1.json', { findings: [{ ...GAP, loss: 'l' }, { ...ROW, loss: 'l' }] })];
+    expect(titles(parts)).toEqual(['2 small layout points']);
   });
 });
 
@@ -115,14 +144,26 @@ describe('small beside the other decisions', () => {
     expect(result.summary?.map((b) => b.review)).toEqual([[0], [1]]);
   });
 
-  it('says what it joined, and asks for the sort while low findings have none', () => {
-    const files = (over: Record<string, unknown>) => [part('answer.json', { findings: [GAP, ROW], ...over })];
-    const list = [{ file: 'answer.json', findings: [GAP, ROW] as never[] }];
-    const done = merged(files({ small: ['answer.json#0', 'answer.json#1'] }));
-    expect(decisionLines(done)).toEqual(['put 2 small findings into one line, "2 small layout points": answer.json#0, answer.json#1']);
-    expect(checkLines(list, done, []).join('\n')).not.toContain('not sorted');
-    expect(checkLines(list, merged(files({})), []).join('\n')).toContain('2 findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json');
-    expect(checkLines(list, merged(files({ small: [] })), []).join('\n')).not.toContain('not sorted');
+  it('says what it joined, by the names of the files, whoever sorted it', () => {
+    const slip = ai('The word Emial is a typing slip', { category: 'wording', route: '/b' });
+    const done = merged([part('answer.json', { findings: [GAP, ROW, TYPO, slip], small: ['answer.json#2', 'answer.json#3'] })]);
+    expect(decisionLines(done)).toEqual([
+      'put 2 small findings into one line, "2 small layout points": answer.json#0, answer.json#1',
+      'put 2 small findings into one line, "2 small wording points": answer.json#2, answer.json#3',
+    ]);
+  });
+
+  it('names them by their places in the file, when others of that file are left out', () => {
+    const done = merged([part('answer.json', { findings: [TYPO, GAP, ROW], leaveOut: [{ finding: 'answer.json#0', kind: 'wrong', checked: 'w' }] })]);
+    expect(decisionLines(done).at(-1)).toBe('put 2 small findings into one line, "2 small layout points": answer.json#1, answer.json#2');
+  });
+
+  it('asks for the sort only while low findings are left that the tool does not sort by itself', () => {
+    const slip = ai('The word Emial is a typing slip', { category: 'wording', route: '/b' });
+    const lines = (findings: unknown[], over: Record<string, unknown> = {}) => checkLines([{ file: 'answer.json', findings: findings as never[] }], merged([part('answer.json', { findings, ...over })]), []).join('\n');
+    expect(lines([GAP, ROW, TYPO, slip])).toContain('2 findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json');
+    expect(lines([GAP, ROW, TYPO, slip], { small: [] })).not.toContain('not sorted');
+    expect(lines([GAP, ROW])).not.toContain('not sorted');
   });
 });
 

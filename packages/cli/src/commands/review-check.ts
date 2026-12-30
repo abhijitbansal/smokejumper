@@ -9,6 +9,7 @@ import { earlierRepeated, leastBullets, liveMembers, problemCards } from './revi
 import { mayBeOne } from './review-pairs';
 import { listed, SEVERITY_RANK, type Placed } from './review-repeats';
 import { narrowTitle } from './review-same';
+import { isSmallByItself } from './review-small';
 
 type Merged = Extract<ReturnType<typeof mergeAnswers>, { ok: true }>;
 
@@ -31,21 +32,28 @@ function repeated(of: Extract<LeftOut, { kind: 'repeat' }>['of'], { severity, al
   return `the known finding ${JSON.stringify(of.title)} (${of.route}) of the review of ${of.run}, which this report lists as not checked again${higher}${also}`;
 }
 
-/** The lines of the report that hold several small findings (D650), with the names of what is in each. */
-function smallJoins({ answer, decided }: Merged): string[] {
-  return answer.findings.flatMap(({ title, small }) => {
-    if (small === undefined) return [];
-    const names = (decided?.small ?? []).filter(({ finding }) => small.some((f) => f.title === finding.title && [f.route, ...(f.alsoOn ?? [])].includes(finding.route))).map(refOf);
-    return [`put ${counted(small.length, 'small finding')} into one line, ${JSON.stringify(title)}: ${names.join(', ')}`];
-  });
-}
+/** The lines of the report that hold several small findings (D650, D672), with the names of what is in each. */
+const smallJoins = ({ smallLines }: Merged): string[] =>
+  (smallLines ?? []).map(({ title, count, places }) => `put ${counted(count, 'small finding')} into one line, ${JSON.stringify(title)}: ${places.map(refOf).join(', ')}`);
 
-/** Whether the low findings still have to be sorted (D650). */
+/** Whether low findings are left that somebody has to sort (D650): those that are small by themselves are not among them. */
 function smallNote({ answer, decided }: Merged): string[] {
-  const low = answer.findings.filter((f) => f.severity === 'low').length;
+  const low = answer.findings.filter((f) => f.severity === 'low' && f.small === undefined && !isSmallByItself(f)).length;
   if (decided?.small !== undefined || low < 2) return [];
   return [`${low} findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json, as pack.md says, or write "small": []`];
 }
+
+/** What became of `fixes` (D672). */
+const fixLines = ({ fixed: { given, unused } = { given: [], unused: [] } }: Merged): string[] => [
+  ...(given.length === 0 ? [] : [`wrote what to do into ${counted(given.length, 'finding')}: ${given.join(', ')}`]),
+  ...unused.map((why) => `not taken from "fixes": ${why}`),
+];
+
+/** The findings that cost a visitor something and do not say what to do: last of the notes, because the list above is long. */
+const fixNote = ({ unfixed = [] }: Merged): string[] =>
+  unfixed.length === 0
+    ? []
+    : [`${counted(unfixed.length, 'finding')} above low ${unfixed.length === 1 ? 'does' : 'do'} not say what to do; write it in "fixes" of answer.json, as pack.md says:`, ...unfixed.map((p) => `  ${refOf(p)}  ${p.finding.title}`)];
 
 /** What the answers say is one problem or none, a line each. */
 export function decisionLines(merged: Merged): string[] {
@@ -61,7 +69,7 @@ export function decisionLines(merged: Merged): string[] {
     const why = out.kind === 'wrong' ? `wrong; checked: ${out.checked}` : `repeats ${repeated(out.of, out.finding)}`;
     return `left out ${out.file} findings[${out.index}] ${named(out.finding)}: ${why}`;
   });
-  return [...joins, ...left, ...smallJoins(merged)].map(plainLine);
+  return [...joins, ...left, ...smallJoins(merged), ...fixLines(merged)].map(plainLine);
 }
 
 /** The repeats the tool dropped by itself, a line each. */
@@ -151,7 +159,7 @@ export function checkLines(files: ReadonlyArray<{ file: string; findings: readon
     ...(likely.length === 0 ? [] : [...likely, '']),
     ...codeLines(cards),
     ...files.map(({ file, findings, model }) => `${file}: ${counted(findings.length, 'finding')}${findings.length === 0 ? '' : ` (${levelsOf(findings)})`}; ${model === undefined ? 'names no model' : `model ${JSON.stringify(model)}`}`),
-    ...(codeFindings === undefined ? [] : [...smallNote(merged), ...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings)]),
+    ...(codeFindings === undefined ? [] : [...smallNote(merged), ...summaryNote(merged, cards.length + total), ...unsaidNote(merged, codeFindings), ...fixNote(merged)]),
     `the files are valid: ${counted(total, 'finding')} would be attached; nothing was written`,
   ];
   return lines.map(plainLine);

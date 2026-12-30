@@ -52,6 +52,13 @@ describe('a line that holds several small findings', () => {
   const html = withoutRoles(tab(page, 'review'));
   const fold = FOLD.exec(html)![0];
 
+  it('says the width of each, or that it is of all', () => {
+    const two = { ...line, small: [{ ...each[0]!, viewport: 375 }, each[1]!] };
+    const said = textOf(FOLD.exec(withoutRoles(tab(renderHtml(reviewed([two])), 'review')))![0]);
+    expect(said).toContain('375 px: screenshot');
+    expect(said).toContain('all widths: screenshot');
+  });
+
   it('is one row that names each with its page, its detail and what to do', () => {
     expect(fold.match(/<tr data-ai-item="finding">/g)).toHaveLength(1);
     const said = textOf(fold);
