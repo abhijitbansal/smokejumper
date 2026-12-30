@@ -162,8 +162,8 @@ export const review = {
       aside: 'With nobody to ask, in CI or an unattended agent, it never runs, and the report says so.',
     },
     {
-      title: 'Screenshots, judged',
-      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named. Your own wishes, in plain words (review.instructions), are judged too.',
+      title: 'Pictures first, then the words',
+      body: 'Helper agents read two pages each: the pictures, then the text. Your own agent joins what they found, puts small faults of one kind on one line and says what to do about the rest. Every route left out is named. Your own wishes, in plain words (review.instructions), are judged too.',
       aside: 'The report says whether the review ran and what it covered.',
     },
   ],
