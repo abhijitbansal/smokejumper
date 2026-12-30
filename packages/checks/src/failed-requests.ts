@@ -11,6 +11,8 @@ import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
 import { isOwnSite } from './own-site';
 
+// a journey opens its page in the phase of its first step, which acts only once the page is loaded
+const FIRST_STEP = /^flow:[^:]+:0$/;
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 // how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
@@ -159,6 +161,8 @@ class FailedRequestsSession implements CheckSession {
   private unreadImages: string | undefined;
   /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
   private mayBeSignedIn = false;
+  /** The tab has left for a new document that is not loaded yet. */
+  private opening = false;
   /** What the last document of the page answered, and whether the page showed its content when it was read. */
   private documentStatus = 0;
   private rendered = false;
@@ -262,9 +266,9 @@ class FailedRequestsSession implements CheckSession {
   }
 
   /**
-   * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
-   * its own; after it, a step of a flow can sign in: by a form, which is sent with a method that writes, or elsewhere, and
-   * then the app's own requests carry a token. A request with a credential in its `authorization` header is never one of a
+   * Judged when the request leaves, so that the order in which answers arrive does not matter. What a page posts by itself
+   * while it loads, such as telemetry, signs nobody in; after it, a step of a flow can: by a form, which is sent with a
+   * method that writes, or elsewhere, and then the app's own requests carry a token. A request with a credential in its `authorization` header is never one of a
    * visitor the server does not know, in any phase: a server that refuses a credential is at fault.
    */
   private onSent(req: Request): void {
@@ -274,7 +278,23 @@ class FailedRequestsSession implements CheckSession {
     const headers = req.headers();
     if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => holdsCredential(headers, name))) this.mayBeSignedIn = true;
     if (!holdsCredential(headers, 'authorization') && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
-    if (toApp && !SAFE_METHODS.has(req.method())) this.mayBeSignedIn = true;
+    if (toApp && !SAFE_METHODS.has(req.method()) && !this.onlyLoads()) this.mayBeSignedIn = true;
+  }
+
+  /** Nobody acts on the page: the pass or the judge has loaded it, or a journey still opens its first page. */
+  private onlyLoads(): boolean {
+    const phase = this.ctx.phase();
+    return phase === 'load' || phase === 'judge' || (this.opening && FIRST_STEP.test(phase));
+  }
+
+  /** Notes when the tab leaves for a new document. A form that is posted there may sign in, so it is no such load. */
+  private noteOpening(page: Page, req: Request): void {
+    if (req.resourceType() !== 'document' || !req.isNavigationRequest() || !SAFE_METHODS.has(req.method())) return;
+    try {
+      if (req.frame() === page.mainFrame()) this.opening = true;
+    } catch {
+      // the first request of a new tab has no frame yet: it is not this tab
+    }
   }
 
   /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
@@ -352,7 +372,13 @@ class FailedRequestsSession implements CheckSession {
   async setup(page: Page): Promise<void> {
     // the context, not the page: a sign-in form may be sent into a new tab, whose first request leaves before its page
     // exists. Each pass has a context of its own, so this hears no other pass
-    page.context().on('request', (req) => this.onSent(req));
+    page.context().on('request', (req) => {
+      this.noteOpening(page, req);
+      this.onSent(req);
+    });
+    page.on('load', () => {
+      this.opening = false;
+    });
     page.on('response', (res) => {
       this.noteDocument(page, res);
       this.onResponse(res);
@@ -377,7 +403,7 @@ class FailedRequestsSession implements CheckSession {
     return places.length > 0 && places.every((place) => URL.canParse(place) && !isOwnSite(new URL(place).origin, own));
   }
 
-  /** The browser holds another visitor now: none has been sent to the app that could have signed this one in. */
+  /** The browser holds another visitor now: nothing that was sent before can have signed this one in. */
   reset(): void {
     this.mayBeSignedIn = false;
   }
