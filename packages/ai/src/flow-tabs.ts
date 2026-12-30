@@ -100,7 +100,7 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   const opened: Page[] = [];
   /** The origin each of their first requests asked for. */
   const requests: string[] = [];
-  /** The origins that a tab of this step was to send something to, and the error status that one was answered with. */
+  /** The origins that a tab was to send something to since the last action, and the error status that one was answered with. */
   const sends = new Set<string>();
   const errors = new Map<string, number>();
   /** The tabs that were closed for being on another origin, and their hosts. */
@@ -220,9 +220,6 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
 
   return {
     mark() {
-      // what was sent or answered before this step is not its own, after a click too
-      sends.clear();
-      errors.clear();
       if (effect !== 'none') return;
       since = { opened: opened.length, requested: requests.length };
       forgotten = requests.length;
@@ -230,6 +227,10 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
       guard.takeBlockedNewTabs();
     },
     acting() {
+      // what was sent or answered before this action is not its own; what a late tab of the last click sends before it
+      // still is
+      sends.clear();
+      errors.clear();
       running = true;
       return () => {
         running = false;

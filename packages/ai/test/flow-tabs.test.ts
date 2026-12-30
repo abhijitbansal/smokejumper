@@ -280,7 +280,9 @@ describe('what was to be sent to another origin', () => {
     const quiet = quietContext(OTHER);
     earlier(quiet);
     quiet.tabs.mark();
+    const ended = quiet.tabs.acting();
     quiet.tabs.acted('can-open');
+    ended();
     quiet.emit('request', request(`${OTHER}/x`));
     quiet.stop();
     quiet.emit('page', stoppedTab);
@@ -298,12 +300,17 @@ describe('what was to be sent to another origin', () => {
     expect([current === first, elsewhere]).toEqual([true, ['other.test']]);
   });
 
-  it('is forgotten too when that step ended with a click, after which a late tab is still looked for', async () => {
-    const { current, first, elsewhere } = await plainLinkAfter(({ tabs, emit }) => {
-      tabs.acted('can-open');
-      emit('request', tabPost);
-    });
-    expect([current === first, elsewhere]).toEqual([true, ['other.test']]);
+  it('is kept for a late tab of the last click that is heard before the next step: that step still fails', async () => {
+    const { tabs, first, emit, stop } = quietContext(OTHER);
+    tabs.mark();
+    const ended = tabs.acting();
+    tabs.acted('can-open');
+    ended();
+    emit('request', tabPost);
+    stop();
+    emit('page', stoppedTab);
+    tabs.mark();
+    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test, and the form it sends there was stopped');
   });
 
   it('is not the error of a tab of an earlier step either', async () => {
