@@ -222,7 +222,8 @@ const VISITOR_COOKIE = /^(?:ak_bmsc|bm_sv|bm_sz|__cflb|__cfruid|BIGipServer.*|SE
 /** What a visitor prefers or has agreed to, by the words of its name: it signs nobody in, whatever it holds. */
 const PREFERENCE_WORDS = new Set(['theme', 'consent', 'gdpr', 'ccpa', 'lang', 'language', 'locale', 'i18n', 'currency', 'timezone', 'tz']);
 
-const isPreference = (name: string): boolean => /consent/i.test(name) || name.split(WORD_BREAK).some((word) => PREFERENCE_WORDS.has(word.toLowerCase()));
+/** A name that speaks of a session is no preference, whatever else it says: `lang_session`. */
+const isPreference = (name: string): boolean => /consent/i.test(name) || (!/sess/i.test(name) && name.split(WORD_BREAK).some((word) => PREFERENCE_WORDS.has(word.toLowerCase())));
 
 /**
  * Whether a cookie the site sets makes its headers worth having: a sign-in cookie, a CSRF cookie (the site takes
