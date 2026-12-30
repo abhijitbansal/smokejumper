@@ -31,7 +31,7 @@ These nine sites are where the faults of the tool were found and fixed, so the s
 | Work | Model and effort | Runs |
 |---|---|---|
 | Site agent, one per site | Sonnet, high | 9, and 2 repeats |
-| Its picture readers, one per picture job of a pack | what the pack of the build advises: Opus, medium, from 0.8.0 on (D658); Sonnet, high, before | about 6 per site agent |
+| Its readers: one per file under "Readers" of a pack from 0.8.1 on (D667), one per picture job before | what the pack of the build advises: Opus, medium, from 0.8.0 on (D658); Sonnet, high, before | about 6 per site agent |
 | Unseen sites, the same | Sonnet, high | 5 agents, about 7 runs each |
 | Blind reviewers | Opus, medium | 2, and 2 for the unseen sites |
 | Reader of what a site has fixed | Opus, medium | 1 |
@@ -77,6 +77,7 @@ Fixed on 2026-12-24, before any figure of the build it will judge first.
 - Part 6 of rubric 1 is no part of the test, because it has no figure per site.
 - From 0.8.0 on the question is answered by rubric 3, over all six parts of each site, for its part 6 has a figure per site (D657). The test over the parts 1 to 5 of rubric 1 is printed beside and decides nothing.
 - For 0.8.0 the target is a condition, and up to three scorings are allowed (D640, D657): above 80.0 by rubric 3 for each reviewer, and a gain over the build before with p below 0.0167. Both are needed. Each scoring is published with the totals of rubric 1. `score` prints whether the condition is met.
+- For 0.8.1 there is one scoring and no condition to pass (D671). It was made to cost less and find as much, so the expected answer is "no difference shown". A loss with p below 0.05, or a reviewer at 80.0 or below, is brought to the owner before the release.
 - Target: 80 of 100. One scoring at the end of a release, then the numbers go out as they come, both ways of counting.
 
 ## The loop between two releases
