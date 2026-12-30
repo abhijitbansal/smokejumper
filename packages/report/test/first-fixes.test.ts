@@ -31,6 +31,22 @@ describe('a problem that fails the run beside advice that reads the same', () =>
   });
 });
 
+describe('two cards of one title in the list', () => {
+  // a failing and an advisory problem that read the same are two cards (D664)
+  const box = (id: string, route: string, over: Partial<Finding> = {}): Finding =>
+    mustFix({ id, source: 'overflow', selector: `.${id}`, route, url: `http://localhost:3100${route}`, message: 'too wide', details: { kind: 'page-scroll', tag: 'div', viewportWidth: 375, rightEdge: 420 }, ...over });
+  const advisory = { gating: false, severity: 'high' } as const;
+  const [plain] = order(report([box('a', '/a')]));
+
+  it('names the page on each, where the pages differ', () => {
+    expect(order(report([box('a', '/a'), box('b', '/b', advisory)]))).toEqual([`${plain} (/a)`, `${plain} (/b)`]);
+  });
+
+  it('names the element on each, where the page is one', () => {
+    expect(order(report([box('a', '/a'), box('b', '/a', advisory)]))).toEqual([`${plain} (.a, 45 px past the edge at 375 px)`, `${plain} (.b, 45 px past the edge at 375 px)`]);
+  });
+});
+
 describe('the order of the one list', () => {
   const link = (over: Partial<Finding> = {}): Finding => mustFix({ id: 'link', source: 'broken-links', message: 'dead link /x', ...over });
 

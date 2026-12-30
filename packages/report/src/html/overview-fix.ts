@@ -34,12 +34,26 @@ function whereOf({ group, groups }: Card): string {
   return `<code>${e(COPY.overview.whereUrls(group.first.route, urlCount(group)))}</code>${extent === null ? '' : ` <span class="muted">${e(extent)}</span>`}`;
 }
 
-function fixItem(ctx: PageCtx, card: Card): string {
+/** For each fix whose title another one in the list has too: its page, or its element where the page is the same. */
+function tellingApart(shown: readonly FirstFix[]): ReadonlyMap<FirstFix, string> {
+  const titled = shown.flatMap((fix) => (fix.kind === 'ai' ? [] : [{ fix, f: fix.group.first, title: fix.kind === 'site' ? fix.row.problems[0]!.entry.title : titleFor(fix.group) }]));
+  return new Map(
+    titled.flatMap(({ fix, f, title }): Array<[FirstFix, string]> => {
+      const alike = titled.filter((other) => other.title === title);
+      if (alike.length < 2) return [];
+      const which = new Set(alike.map((other) => other.f.route)).size > 1 ? f.route : thingOf(f)?.shown;
+      return which === undefined ? [] : [[fix, which]];
+    }),
+  );
+}
+
+function fixItem(ctx: PageCtx, card: Card, which: string | undefined): string {
   const g = card.group;
   const f = g.first;
+  const title = which === undefined ? titleFor(g) : `${titleFor(g)} (${which})`;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
   const picture = leadPicture(f);
-  const said = `<div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(todoFor(f, ruleOf(g), g.members))}</p>`;
+  const said = `<div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(title)}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(todoFor(f, ruleOf(g), g.members))}</p>`;
   return `<li data-fix="${e(f.id)}"${picture === '' ? '' : ' class="pictured"'}><div>${said}</div>${picture}</li>`;
 }
 
@@ -86,7 +100,8 @@ export function fixList(ctx: PageCtx, first: FirstFixes = firstFixes(ctx)): stri
   const { shown, more, moreAi, suggestions, anything } = first;
   if (shown.length === 0) return anything ? '' : `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
   const aiItem = aiItems(ctx.report);
-  const itemOf = (fix: FirstFix): string => (fix.kind === 'ai' ? aiItem(fix.finding) : fix.kind === 'site' ? siteItem(fix.row, true) : fixItem(ctx, fix.card));
+  const which = tellingApart(shown);
+  const itemOf = (fix: FirstFix): string => (fix.kind === 'ai' ? aiItem(fix.finding) : fix.kind === 'site' ? siteItem(fix.row, true, which.get(fix)) : fixItem(ctx, fix.card, which.get(fix)));
   const title = suggestions ? COPY.overview.fixTitleSuggestions : COPY.overview.fixTitle;
   // every count on the page is of problems: a card of three counts three
   const [listed, all] = [countOf(shown), countOf(shown) + more + moreAi];
