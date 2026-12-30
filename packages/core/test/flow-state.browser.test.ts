@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
 import { runFlowPass } from '../src/flow-pass';
+import { startState } from '../src/flow-state';
 import { freshRunDir } from './run-harness';
 
 let browser: Browser;
@@ -143,6 +144,30 @@ describe('the journeys of one spec', () => {
     const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
     expect(seen).toEqual([clean, clean]);
     expect(warnings).toEqual([]);
+  });
+
+  // the browser shows its own error page a moment after the load has failed, and that breaks off what the tab does then
+  it('start from an empty tab right after a page that did not load', async () => {
+    const context = await browser.newContext();
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      const warnings: string[] = [];
+      const start = startState(page, { origin: site.url, specId: 'shop', storageState: undefined, ms: 5000, warn: (m) => warnings.push(m), wasReset: () => {} });
+      await page.goto(site.url);
+      await start.before('the first');
+      for (let i = 0; i < 5; i++) {
+        await expect(page.goto(`${site.url}/gone`)).rejects.toThrow(/ERR_EMPTY_RESPONSE|ERR_CONNECTION/);
+        await start.before('the next');
+        expect(page.url()).toBe('about:blank');
+        await page.goto(site.url);
+        expect(await held(page)).toMatchObject({ cookies: ['visit=1'], session: {} });
+        await start.before('the one after');
+      }
+      expect(warnings).toEqual([]);
+    } finally {
+      await context.close();
+    }
   });
 
   // the pass itself loaded the app in the tab before the first journey, so what that wrote may still be there

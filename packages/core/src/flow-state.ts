@@ -50,12 +50,25 @@ const clearSessionStorage = (page: Page, origin: string): Promise<void> =>
     document.addEventListener('visibilitychange', clear);
   }, origin);
 
+/**
+ * Puts the tab on `about:blank`; the error when it could not. The browser shows its own error page a moment after a load has
+ * failed. When that comes in between, `goto` gives up, but the tab still goes on to `about:blank`: this waits for it. A new
+ * `goto` would break off the one under way, and so on without end.
+ */
+async function leaveDocument(page: Page, ms: number): Promise<Error | undefined> {
+  const end = Date.now() + ms;
+  const failed = await failureOf(page.goto('about:blank', { timeout: ms }));
+  if (failed === undefined || !failed.message.includes('interrupted by another navigation')) return failed;
+  const late = await failureOf(page.waitForURL('about:blank', { timeout: Math.max(1, end - Date.now()) }));
+  return late === undefined ? undefined : failed;
+}
+
 /** Leaves the document of the last journey, clears what it left and puts the saved sign-in in its place. */
 async function reset(page: Page, { origin, storageState, ms, wasReset }: Options, appInTab: boolean): Promise<void> {
   // with no page of the app in the tab since it was last cleared, there is no session storage of the app to clear
   const unreached = appInTab ? await failureOf(bounded(clearSessionStorage(page, origin), ms)) : undefined;
   // with the document still open, a reset can hang on its databases and end every journey after it: none is started
-  const unleft = await failureOf(page.goto('about:blank', { timeout: ms }));
+  const unleft = await leaveDocument(page, ms);
   if (unleft !== undefined) throw new Error(`the tab could not be left: ${firstLine(unleft)}`);
   try {
     await bounded(page.context().setStorageState(storageState ?? { cookies: [], origins: [] }), ms);
