@@ -42,8 +42,15 @@ describe('computeImpact with a tsconfig that does not parse', () => {
 
   it('says of an ignore entry that starts with "!(" that it ignores everything else', async () => {
     expect(await ignoreWarnings(['!(shop)/**'])).toEqual([
-      'impact.ignore: "!(shop)/**" is a pattern for everything but what stands in the brackets, so it ignores nearly every file; to take back a folder named in brackets, write "!\\(shop)/**"',
+      'impact.ignore: "!(shop)/**" is a pattern for everything but what stands in the brackets, so it ignores nearly every file; to take back a folder named in brackets, write "!\\\\(shop)/**"',
     ]);
+  });
+
+  it('suggests a line that YAML reads as the folder with one backslash before its bracket', async () => {
+    const [warning = ''] = await ignoreWarnings(['!(shop)/**']);
+    const suggested = warning.slice(warning.indexOf('write ') + 'write '.length);
+    const read = parseSpec(`---\nroute: /\npurpose: ${suggested}\nstatus: approved\n---\n`, join(repo, SPECS_DIR, 'yaml.md'), repo).spec;
+    expect(read.frontmatter.purpose).toBe(String.raw`!\(shop)/**`);
   });
 
   it('says nothing of an entry that takes another one back (control)', async () => {
