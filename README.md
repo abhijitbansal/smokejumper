@@ -111,6 +111,13 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.8.2
+
+- **Changed: the AI review of a public site leaves your spec files alone,** unless you ask for a refresh. Before, it could rewrite draft specs and only told you.
+- **Changed: your agent no longer runs `skills install` with `--global` or `--force`.** It gives you the command.
+- **Fixed: a journey right after a page that did not load** starts in an empty tab.
+- **The checks and the review are those of 0.8.1,** so there is no new score.
+
 ### 0.8.1
 
 - **The thorough AI review takes fewer tokens in Claude Code,** 45 percent fewer on three sites, with the agent `smokejumper-reader` (plugin or `skills install`). Without it nothing is saved.
