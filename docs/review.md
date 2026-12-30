@@ -236,7 +236,7 @@ Run each job on its own, by another agent or in a fresh context, so the page tex
 
 A model that reads the same picture twice does not say the same twice, so a page that nobody touched could gain or lose findings from one run to the next. A picture job that shows exactly what a job of an earlier run showed is therefore not read again (D651): `review` writes its answer file from the earlier answer, and `pack.md` lists the job as answered already, with the model and the run. Read only the jobs that `pack.md` names to be done, and attach all the files as before. The report says which jobs were not read again. `review --fresh` has every job read, and `--model <name>` uses the answers of one model only.
 
-The answers are in `.smokejumper/runs/.review-answers/`, which is ignored by git like the runs, and are used for 90 days at most; an attach deletes the older ones. A run that was signed in neither fills nor uses them. A change of one byte in a picture is a change, so a page with a clock is read each time. Only the picture jobs are kept: `answer.json` is written anew for every run.
+The answers are in `.smokejumper/runs/.review-answers/`, which is ignored by git like the runs, and are used for 90 days at most; the next pack or attach deletes the older ones. A run that was signed in neither fills nor uses them. A change of one byte in a picture is a change, so a page with a clock is read each time. Only the picture jobs are kept: `answer.json` is written anew for every run.
 
 ### The summary on top of the report
 

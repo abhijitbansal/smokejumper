@@ -1,8 +1,10 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { addRun, crawl, FIRST, pages, SECOND, THIRD } from './review-reuse-shared';
+import { runCli } from '../src/program';
+import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
 import { gatingFinding, project, review } from './review-shared';
 import { packFiles } from './pack-files';
@@ -19,14 +21,16 @@ interface Reading {
   missing?: string[];
   /** what the answer file of a job holds beside no finding */
   helpers?: Record<string, object>;
+  /** whether the answers of the jobs stand before `answer.json` in the command */
+  isPagesFirst?: boolean;
 }
 
 /** Packs the run and attaches an answer to every job of the pack but those of `missing`. */
-async function reviewed(cwd: string, dir: string, { args = [], answer = {}, missing = [], helpers = {} }: Reading = {}) {
+async function reviewed(cwd: string, dir: string, { args = [], answer = {}, missing = [], helpers = {}, isPagesFirst = false }: Reading = {}) {
   expect(await review(cwd, [dir, ...args])).toMatchObject({ code: 0 });
   const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as Record<'visualJobs' | 'pageJobs', Array<{ answer: string }> | undefined>;
   const jobs = [...(pack.pageJobs ?? []), ...(pack.visualJobs ?? [])].map((job) => job.answer).filter((name) => !missing.includes(name));
-  const files = ['review/answer.json', ...jobs].filter((name) => !missing.includes(name)).map((name) => join(dir, name));
+  const files = (isPagesFirst ? [...jobs, 'review/answer.json'] : ['review/answer.json', ...jobs]).filter((name) => !missing.includes(name)).map((name) => join(dir, name));
   for (const file of files) await writeFile(file, JSON.stringify(file.endsWith('/answer.json') ? { reviewer: {}, findings: [finding('/pricing', 'The price is misspelled')], ...answer } : { reviewer: {}, findings: [], ...helpers[file.slice(dir.length + 1)] }));
   expect(await review(cwd, [dir, ...files.flatMap((file) => ['--ingest', file])])).toMatchObject({ code: 0 });
 }
@@ -215,6 +219,13 @@ describe('review --skip-unchanged', () => {
     expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
   });
 
+  // at the economy level the pages are read from their texts: only a reader of pictures has to have seen them
+  it('takes the pages of an economy review as read, whichever answer file came first', async () => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout, args: ['--level', 'economy'], first: crawl(FIRST), isPagesFirst: true, helpers: { 'review/pages-answer-1.json': { reviewer: { model: 'text only' } } } });
+    expect(await review(cwd, [dir, '--skip-unchanged', '--level', 'economy'])).toMatchObject({ code: 0 });
+    expect(await packedRoutes(dir)).toEqual(['/about']);
+  });
+
   it('cannot be used with --fresh, which has every picture read again', async () => {
     const p = await project();
     expect(await review(p.cwd, [p.dir, '--skip-unchanged', '--fresh'])).toMatchObject({ code: 2, stderr: 'error: --skip-unchanged cannot be used with --fresh: it leaves out pages that --fresh has read again\n' });
@@ -248,6 +259,29 @@ describe('review without the flag', () => {
     const r = await review(cwd, [dir]);
     expect(await packedRoutes(dir)).toEqual(['/about', '/pricing']);
     expect(r.stderr).toContain('1 of these pages is as an earlier review read it: /pricing; --skip-unchanged leaves it out and keeps what was reported on it\n');
+  });
+
+  it('offers nothing with --fresh, which has every page read again', async () => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout });
+    expect((await review(cwd, [dir, '--fresh'])).stderr).not.toContain('--skip-unchanged');
+  });
+
+  it('speaks only of the pages that --tag chose', async () => {
+    const { cwd, dir } = await twoRuns({ first: crawl(FIRST, {}, { mode: 'run' }), second: crawl(SECOND, {}, { mode: 'run' }) });
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100' }));
+    await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'pricing:\n  route: /pricing\n  purpose: Shows the prices\n  tags: [shop]\nabout:\n  route: /about\n  purpose: Says who we are\n');
+    const r = await review(cwd, [dir, '--tag', 'shop']);
+    expect(r).toMatchObject({ code: 0 });
+    expect(await packedRoutes(dir)).toEqual(['/pricing']);
+    expect(r.stderr).toContain('the one page of this pack is as an earlier review read it: there is nothing new to read\n');
+  });
+
+  it('counts what it left out among the routes it says it packed', async () => {
+    const { cwd, dir } = await twoRuns({ change: changeAbout });
+    const f = fakeIo(cwd);
+    expect(await runCli(['review', dir, '--skip-unchanged'], f.io)).toBe(0);
+    expect(f.stderr()).toContain('packed 1 of 2 routes, ');
   });
 
   it('says that there is nothing new to read when no page changed', async () => {

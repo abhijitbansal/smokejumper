@@ -15,7 +15,7 @@ import { judgedPictures } from './review-judge';
 import { asksAppVersion, renderJudgeOnlyMarkdown, type buildReviewPack } from './review-pack';
 import type { withoutLinkedFiles } from './review-paths';
 import { READER_IS, readerLead, readerPageRecords, readersOf, readersSize, renderReader, renderReadersMarkdown, type Reader } from './review-readers';
-import { reuseJobs, unchangedAnswers, type Reuse } from './review-reuse';
+import { fileHashes, forgetOld, reuseJobs, unchangedAnswers, type Reuse } from './review-reuse';
 import { answeredJobMarkdown, answeredNotes } from './review-reuse-text';
 import { jobRecord, pagePictures, picturesOf, renderJobMarkdown, visualJobs, type VisualJob } from './review-visual';
 import { removedAnswerWarning, usageError, writeRunFiles } from './run-files';
@@ -97,11 +97,13 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   if (jobs.length > MAX_JOBS) return usageError(io, `the pack would have ${jobs.length} picture jobs, and ${MAX_JOBS} is the most: raise --max-pictures or lower --max-pages`);
   const checked = { ...pack, invariants: await judgedPictures(pack.invariants, pack.runDir) };
   const told = { siteWide: plan.linked.report.siteWide, routes: pack.routes };
-  const reused = await reuseJobs(jobs, { pack, told }, reuse, io);
+  await forgetOld(reuse.place, io);
+  const shown = { pack, told, hashOf: fileHashes(pack.runDir) };
+  const reused = await reuseJobs(jobs, shown, reuse, io);
   const records = jobs.map((job, i) => ({ ...jobRecord(job), ...reused[i]?.record }));
   // the store holds the answers of a small model apart, so what is left to read differs by level; the look for the other level says nothing
   const other: ReviewLevel = plan.level === 'economy' ? 'thorough' : 'economy';
-  const elsewhere = pack.judgeOnly ? [] : await reuseJobs(jobs, { pack, told }, { ...reuse, level: other }, { ...io, err: () => undefined });
+  const elsewhere = pack.judgeOnly ? [] : await reuseJobs(jobs, shown, { ...reuse, level: other }, { ...io, err: () => undefined });
   const storedAt = (level: ReviewLevel): ReadonlySet<number> => new Set((level === plan.level ? reused : elsewhere).flatMap(({ record }, i) => (record.stored === undefined ? [] : [(jobs[i] as VisualJob).job])));
   // the readers are worked out for an economy pack too: its estimate says what they would take
   const allReaders = pack.judgeOnly ? [] : readersOf(checked, jobs, storedAt('thorough'), pictures);
@@ -120,7 +122,7 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   const whole = pack.judgeOnly ? looked : plan.level === 'economy' ? { ...looked, pageJobs: pageWork.map(pageJobRecord) } : { ...looked, pageJobs: readerPageRecords(readers), readers: true as const };
   const jobFiles = jobs.map((job, i) => {
     const { routes, stored } = records[i] as (typeof records)[number];
-    return [visualJobFile(job.job), stored === undefined ? renderJobMarkdown(job, pack, told, pack.instructions) : answeredJobMarkdown({ ...job, routes, stored })] as const;
+    return [visualJobFile(job.job), stored === undefined ? renderJobMarkdown(job, pack, told, pack.instructions) : answeredJobMarkdown({ ...job, routes, stored, own: pack.run.id })] as const;
   });
   const asksVersion = asksAppVersion(plan.linked.report, plan.judgeOnly);
   const pageFiles = pageTexts(pageWork, readers, jobs.length > 0, { asksVersion, cut, pictures, ...(marks === undefined ? {} : { marks }) });
@@ -150,7 +152,7 @@ export async function writePack(pack: ReturnType<typeof buildReviewPack>, note: 
   const answers = await writeRunFiles(pack.runDir, 'review', reused.flatMap(({ answer }) => (answer === undefined ? [] : [answer])));
   if (!answers.ok) return usageError(io, answers.message);
   const costs = estimate === undefined ? [] : estimateLines(estimate, plan.level);
-  if (!quiet) for (const line of [packedLine(pack, jobs.length, pageWork.length, readers.length), ...answeredNotes(records), ...costs]) io.err(`${line}\n`);
+  if (!quiet) for (const line of [packedLine(pack, jobs.length, pageWork.length, readers.length), ...answeredNotes(records, pack.run.id), ...costs]) io.err(`${line}\n`);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
 }
@@ -166,7 +168,7 @@ function pageTexts(pageWork: readonly PageJob[], readers: readonly Reader[], has
 
 /** What the pack holds, in numbers: the size of the work before the file is opened (D533). */
 function packedLine(pack: ReturnType<typeof buildReviewPack>, jobs: number, pageWork: number, readers: number): string {
-  const all = pack.routes.length + pack.leftOutRoutes.length;
+  const all = pack.routes.length + (pack.unchangedRoutes?.length ?? 0) + pack.leftOutRoutes.length;
   const routes = all > pack.routes.length ? `${pack.routes.length} of ${counted(all, 'route')}` : counted(pack.routes.length, 'route');
   const known = pack.routes.reduce((sum, r) => sum + knownCount(r), 0);
   const parts = [

@@ -205,7 +205,7 @@ export function renderEconomyMarkdown(pack: ReviewPack, jobs: readonly PageJob[]
       '',
       ...jobs.map((job) => jobLine(pack, pageJobRecord(job))),
       '',
-      ...(looks.length === 0 ? [] : ['## Picture jobs', '', ...answeredLines(looks), ...open.map((job) => jobLine(pack, job)), ...(open.length === 0 ? [] : [''])]),
+      ...(looks.length === 0 ? [] : ['## Picture jobs', '', ...answeredLines(looks, pack.run.id), ...open.map((job) => jobLine(pack, job)), ...(open.length === 0 ? [] : [''])]),
     ],
   };
   return renderJoinMarkdown(pack, jobs, words, note);

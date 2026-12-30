@@ -600,6 +600,8 @@ async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: b
   const all = isLeftOut ? packed(new Set(), true) : packed();
   const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
   if (unchanged.size === 0) return packed();
+  // `--fresh` refuses the flag that would be offered
+  if (options.fresh === true) return all;
   if (isLeftOut && unchanged.size === all.routes.length) return undefined;
   const routes = [...unchanged.keys()];
   // whether something is left to read behind the cut is asked only when nothing is left in front of it

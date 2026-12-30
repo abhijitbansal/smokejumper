@@ -8,3 +8,7 @@
 - Changed: `review --ingest --check` names the model that each answer file says it is from.
 - Fixed: attaching a review with the answer of a picture job or `answer.json` left out now says so, with the pages nobody looked at. It was said for the page jobs of an economy review only.
 - Changed: the agent file `smokejumper-reader` has new words, for both levels. `skills install` updates it unless you edited it.
+- Fixed: what earlier reviews reported is found again after more than 20 runs that nobody reviewed. Before, those findings and the unchanged pages were forgotten without a word.
+- Fixed: a review at the economy level counts its pages as read in whatever order the answer files are given.
+- Fixed: picture answers older than 90 days are deleted when a pack is written too, and an answer is used again only for the very pictures it was given.
+- Fixed: `review --fresh` no longer offers `--skip-unchanged`, which it refuses, and the line "packed 1 of 2 routes" counts the pages that `--skip-unchanged` left out.

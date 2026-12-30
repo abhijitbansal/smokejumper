@@ -63,8 +63,10 @@ describe('a picture job that shows what an earlier one showed', () => {
 
   it('is used again by the same run when its pack is made anew', async () => {
     const p = await answered();
-    await pack(p.cwd, p.dir);
+    const { stderr } = await pack(p.cwd, p.dir);
     expect(JSON.parse(await read(p.dir, 'visual-answer-1.json'))).toEqual(answer('model-a'));
+    expect(stderr).toContain(`answered already: visual-1.md, by \`model-a\` in this run on ${TODAY}; its answer is used again (--fresh has it read anew)\n`);
+    expect(await read(p.dir, 'pack.md')).toContain(`- \`visual-1.md\`: by \`model-a\` in this run on ${TODAY}`);
   });
 });
 

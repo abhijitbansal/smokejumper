@@ -43,6 +43,8 @@ const readingSchema = z.object({
   readAt: z.iso.datetime(),
   /** the files the job named in that run, in the order it named them */
   files: jobFilesSchema,
+  /** a hash of the bytes of those files, as the ingest found them; absent in an entry of 0.8.0 */
+  shown: keySchema.optional(),
   answer: jobAnswerSchema,
 }).strict();
 const entrySchema = z.object({ version: z.literal(STORE_FORMAT), key: keySchema, readings: z.array(readingSchema).min(1).max(MAX_READINGS) }).strict();

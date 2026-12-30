@@ -69,7 +69,6 @@ const picturesRead = (jobs: readonly Job[], given: readonly AnswerFile[], route:
 
 /** The routes of the pack that were read, pictures and text: `given` are the answer files, `answer` what they say together. */
 export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonly AnswerFile[], answer: ReviewAnswer): string[] {
-  if (isTextOnly(answer)) return [];
   const files = given.map(({ file }) => file);
   // the pictures of a job whose reader saw none were read by nobody
   const seen = given.filter((one) => !isTextOnly(one.answer)).map(({ file }) => file);
@@ -82,10 +81,14 @@ export function readRoutes(packed: PackedJudge, work: PackedWork, given: readonl
     const others = new Set(work.pages.flatMap(({ elsewhere = [] }) => elsewhere.filter((page) => page.route === route).flatMap((page) => page.widths)));
     return packed.offered.widths.filter((width) => !others.has(width));
   };
-  if (!isByJobs && files.every((file) => isHelperAnswerName(basename(file)))) return [];
+  // whose answer is that of the whole review is told by its name: the files come in any order
+  const own = given.filter(({ file }) => !isHelperAnswerName(basename(file)));
+  if (!isByJobs && own.length === 0) return [];
+  // at the economy level the texts are read apart from the pictures
+  if (packed.level !== 'economy' && own.some((one) => isTextOnly(one.answer))) return [];
   const covers = (jobs: readonly Job[], route: string, by: readonly string[]): boolean => {
-    const own = jobs.filter((job) => job.routes.includes(route));
-    return own.length > 0 && own.every(isAnswered(by));
+    const showing = jobs.filter((job) => job.routes.includes(route));
+    return showing.length > 0 && showing.every(isAnswered(by));
   };
   return packed.offered.routes
     .filter((offer) => covers(work.pictures, offer.route, seen) && picturesRead(work.pictures, given, offer.route) && (!isByJobs || (covers(work.pages, offer.route, readBy) && helperRead(work.pages, given, offer, widthsOf(offer.route)))) && saysRead(answer.reviewed, offer, widthsOf(offer.route), isByJobs))

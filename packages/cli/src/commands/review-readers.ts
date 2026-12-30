@@ -151,6 +151,6 @@ export function renderReadersMarkdown(pack: ReviewPack, readers: readonly Reader
     ],
     example: '{ "reviewer": { "model": "the model of the readers", "harness": "the program you run in" }, "findings": [] }',
     aboutExample: `\`model\` is the one that reads the pages, not your own: the report names it. What an earlier run reported is listed in the jobs of the readers.${pack.refreshable.length === 0 ? '' : ' The specs that may be refreshed are offered there too, and an update stands in the answer of a reader.'}`,
-    lists: ['## Readers', '', ...readers.map(line), '', ...answeredLines(looks)],
+    lists: ['## Readers', '', ...readers.map(line), '', ...answeredLines(looks, pack.run.id)],
   }, note);
 }
