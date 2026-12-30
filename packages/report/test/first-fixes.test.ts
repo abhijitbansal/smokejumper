@@ -45,6 +45,12 @@ describe('two cards of one title in the list', () => {
   it('names the element on each, where the page is one', () => {
     expect(order(report([box('a', '/a'), box('b', '/a', advisory)]))).toEqual([`${plain} (.a, 45 px past the edge at 375 px)`, `${plain} (.b, 45 px past the edge at 375 px)`]);
   });
+
+  it('names the element on those that share a page, and the page on one that does not', () => {
+    const wider = { details: { kind: 'page-scroll', tag: 'div', viewportWidth: 375, rightEdge: 500 } };
+    const titles = order(report([box('a', '/a'), box('b', '/a', advisory), box('c', '/b', wider)]));
+    expect(titles.sort()).toEqual([`${plain} (.a, 45 px past the edge at 375 px)`, `${plain} (.b, 45 px past the edge at 375 px)`, `${plain} (/b)`].sort());
+  });
 });
 
 describe('the order of the one list', () => {
