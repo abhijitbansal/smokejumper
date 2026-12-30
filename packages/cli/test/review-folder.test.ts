@@ -63,6 +63,17 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
+  // the one who joins writes a finding for the ones it gathers, and the attach refuses one that lacks a field
+  it('the step that gathers small findings names every field that a finding must have', async () => {
+    const { cwd, dir } = await project();
+    await review(cwd, [dir]);
+    const schema = JSON.parse(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')) as { properties: { findings: { items: { required: string[] } } } };
+    const required = schema.properties.findings.items.required;
+    const step = /^3\. Gather small faults[\s\S]*?(?=^4\. )/m.exec(await readFile(join(dir, 'review', 'pack.md'), 'utf8'))?.[0] ?? '';
+    expect(required).toContain('confidence');
+    expect(required.filter((field) => !step.includes(`\`${field}`))).toEqual([]);
+  });
+
   it.each(['answer.json', 'visual-answer-1.json'])('review/%s that is a link to a file: it is removed with a warning and the file is untouched (D272)', async (name) => {
     const { cwd, dir } = await project();
     const { file } = await outsideFolder();
