@@ -93,6 +93,19 @@ describe('a step that names one of several', () => {
     expect(pressed()).toEqual([expected]);
   });
 
+  it.each([
+    ['Fill "Date" with "2027-01-02"', 'Date'],
+    ['Select "Red" from "Color".', 'Color'],
+    ['Check "Agree"', 'Agree'],
+    ['Uncheck the Agree checkbox', 'Agree'],
+  ])('says how to write which one for %s too', async (step, name) => {
+    const { result } = await run('/fields', step);
+    const tail = `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${step.replace(/\.$/, '')} (nth 2)`;
+    expect(result.steps).toMatchObject([{ status: 'skipped-no-model', cause: 'ambiguous', reason: expect.stringMatching(new RegExp(`^"${name}" matches 2 visible elements`)) }]);
+    expect(result.steps[0]?.reason?.endsWith(tail), result.steps[0]?.reason).toBe(true);
+    expect(pressed()).toEqual([]);
+  });
+
   it('presses nothing when there are not that many, and says how many there are', async () => {
     const { result } = await run('/three', 'Click "Start" (nth 4)');
     expect(result.steps).toMatchObject([{ status: 'skipped-no-model', reason: '"Start" matches 3 visible elements, so there is no (nth 4)' }]);
