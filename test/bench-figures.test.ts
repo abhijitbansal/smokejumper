@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { figuresOf, releaseCondition, verdictOf, type Figures, type Gain, type ScoringData } from '../bench/figures';
 import type { SiteLabels } from '../bench/labels';
+import { printed } from '../bench/print';
 import { STEPS } from '../bench/steps';
 
 /** Two invented sites; `after` finds one more listed problem on alpha and is clearer on both. */
@@ -216,6 +217,11 @@ describe('figuresOf rubric 3 (D657)', () => {
     expect(first!.A.differences[1]).toBe(0);
     // alpha: part 1 +21, part 2 from 17.5 to 20, part 3 the same, part 4 +5, part 6 from 7 to 10
     expect(first!.A.differences[0]).toBeCloseTo(21 + 2.5 + 0 + 5 + 3, 9);
+  });
+
+  it('says under "Better or not" that the word is not the release condition', () => {
+    const sheet = printed(figuresOf(judged()), 0);
+    expect(sheet.slice(sheet.indexOf('## Better or not'))).toContain('"Better" in these lines is not the release condition, which asks p below 0.0167 for rubric 3 (D657).');
   });
 
   it('is not there for a sitting that does not say who was blocked', () => {
