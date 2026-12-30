@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addRun, answer, answered, attach, crawl, finding, FIRST, hasAnswer, pack, pages, read, reviewOf, SECOND, storedFiles, THIRD } from './review-reuse-shared';
 import { gatingFinding, pg, project, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // A picture job that shows what an earlier job of the project showed gets the answer of that job (plan 0.8, part 9).
 
@@ -23,7 +24,7 @@ describe('a picture job that shows what an earlier one showed', () => {
     const dir = await addRun(p.runsDir, crawl(SECOND));
     const { stderr } = await pack(p.cwd, dir);
     expect(stderr).toBe(`answered already: visual-1.md, by \`model-a\` in the run \`${FIRST}\` on ${TODAY}; its answer is used again (--fresh has it read anew)\n`);
-    const md = await read(dir, 'pack.md');
+    const md = await packFiles(dir);
     expect(md).toContain(`Answered already, so nobody reads them again: their answers are in place, and the line under "Attach the answer" takes them in.\n\n- \`visual-1.md\`: by \`model-a\` in the run \`${FIRST}\` on ${TODAY}`);
     expect(md).not.toContain('1 job of pictures');
     const job = await read(dir, 'visual-1.md');
@@ -45,9 +46,10 @@ describe('a picture job that shows what an earlier one showed', () => {
     await pack(p.cwd, dir);
     expect(await hasAnswer(dir, 1)).toBe(false);
     expect(JSON.parse(await read(dir, 'visual-answer-2.json'))).toEqual(answer('model-a'));
-    const md = await read(dir, 'pack.md');
-    expect(md).toContain(`1 job of pictures: \`${join(dir, 'review', 'visual-1.md')}\``);
-    expect(md).toContain('- `visual-2.md`: by `model-a`');
+    expect(await read(dir, 'pack.md')).toContain('- `visual-2.md`: by `model-a`');
+    // the reader of the first two pages is sent to its pictures, the one of the others only to their texts
+    expect(await read(dir, 'read-1.md')).toContain(join(dir, 'review', 'visual-1.md'));
+    expect(await read(dir, 'read-2.md')).not.toContain(join(dir, 'review', 'visual-2.md'));
     expect(await read(dir, 'visual-1.md')).toContain('answer all ten questions');
   });
 

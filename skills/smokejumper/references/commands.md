@@ -447,11 +447,11 @@ Options:
                       also one that shows what an earlier run showed
   --model <name>      use a stored answer only when this model gave it, as
                       reviewer.model of the answer says (default: the newest)
-  --level <name>      who reads: thorough (your strongest model the pictures,
-                      you the pages) or economy (helpers on a small model read,
-                      you join their answers; default: thorough)
+  --level <name>      who reads: thorough (helpers on your strongest model) or
+                      economy (helpers on a small one); you join what they found
+                      (default: thorough)
   --max-pictures <n>  the most pictures one picture job holds, 12 or more, for a
-                      host that takes only so many (default: no limit)
+                      host that takes only so many at once (default: no limit)
   --skip-unchanged    leave out the pages whose pictures and text are exactly
                       those an earlier review read; what it reported on them
                       stays in the report

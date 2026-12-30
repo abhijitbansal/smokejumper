@@ -59,7 +59,7 @@ interface Context {
   bundle: ReadonlyMap<string, SkillTree>;
   /** The Claude Code commands; empty when the package has none. */
   commands: CommandBundle;
-  /** The Claude Code agent that reads the jobs of the economy level. */
+  /** The Claude Code agent that reads the files of a review. */
   readers: CommandBundle;
 }
 

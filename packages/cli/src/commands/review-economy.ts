@@ -1,7 +1,7 @@
 /**
- * The economy level of a review: helpers on a small model read the pages, a few routes each, and the pictures; the agent that
- * asked for the pack brings their answers together and reads no page itself. This module cuts a pack into page jobs and
- * writes their text and the `pack.md` of the agent that joins. The picture jobs are those of the thorough level, word for word.
+ * The page jobs of a review and the `pack.md` of the agent that joins, for both levels, and the economy level itself: helpers on
+ * a small model read the pages, a few routes each, and the pictures. The picture jobs are those of the thorough level, word for
+ * word; what is special to that level stands in `review-readers.ts`.
  */
 import { join } from 'node:path';
 import type { SpecMarks } from '@smokejumper/spec';
@@ -106,16 +106,16 @@ export function economyLead(pack: ReviewPack): string {
 /** `review/pages-<n>.md`: everything a helper needs that has seen nothing else. */
 export function renderPageJob({ job, of, pack }: PageJob, { lead, reviewer, marks = new Map(), asksVersion, cut, pictures }: PageJobText): string {
   const sliced = pictures.some((page) => page.widths.some((at) => at.parts.length > 0));
-  const [, ...intro] = introLines(pack, sliced);
   return `${[
     `# Page job ${job} of ${of}: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`,
     '',
     `You review ${pack.routes.length === 1 ? 'one route' : `${pack.routes.length} routes`} of a site, and nobody else reads ${pack.routes.length === 1 ? 'it' : 'them'}. Open only the files that this job names. Do not open the site, start no helper of your own, and change no file but your answer. Do not attach it: whoever gave you this job does.`,
     ...(lead === undefined ? [] : ['', lead]),
-    ...intro,
+    '',
+    ...introLines(sliced),
     ...instructionSection(pack.instructions ?? []),
     ...answerLines(pack, asksVersion, reviewer),
-    ...routesLines(pack, undefined, marks, cut, pictures),
+    ...routesLines(pack, marks, cut, pictures),
   ]
     .join('\n')
     .trimEnd()}\n`;
@@ -179,7 +179,7 @@ export function renderJoinMarkdown(pack: ReviewPack, jobs: readonly PageJob[], w
     ...(note === undefined || pack.invariants.length > 0 ? [] : [plainLine(note), '']),
     '## Attach the answers',
     '',
-    ...attachSteps(true, pack.routes.some(listsKnown)),
+    ...attachSteps(pack.routes.some(listsKnown)),
     '',
     '```sh',
     `${pack.ingestCommand}${files}`,

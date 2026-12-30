@@ -1,14 +1,22 @@
 /** The steps of `pack.md` between the answer files and the report: check, decide, sum up, attach (D532, D541). */
 import { MAX_SUMMARY_BULLETS, MAX_SUMMARY_TEXT, MIN_SUMMARY_BULLETS } from '@smokejumper/core';
 
-const CHECK = 'Run the line below with ` --check` at its end. It writes nothing. It names every finding of';
-
 /** Several readers name one fault in different words: only a reader of all files can say so (D532). */
 const DECIDE = [
-  `${CHECK} every file, such as \`visual-answer-1.json#0\`, those that may be one problem, the problems of the code checks, such as \`3f9a1c0b2d4e\`, and what is wrong with a file.`,
+  'Run the line below with ` --check` at its end. It writes nothing. It names every finding of every file, such as `visual-answer-1.json#0`, those that may be one problem, the problems of the code checks, such as `3f9a1c0b2d4e`, the model that each file names, and what is wrong with a file.',
   // one step: what to decide, and the two ways to leave a finding out under it
   'Read the findings and add your decisions to `answer.json`; change no other answer file, except for a title that `--check` asks you to change. `"same": [["answer.json#2", "visual-answer-1.json#0"]]` makes one finding of those that are one problem, on one page or on several: the first is kept, with the highest severity, all pages and what the others say.\n' +
     '   - `leaveOut`, a list, takes two kinds of entry and nothing else. `{ "finding": "visual-answer-1.json#3", "kind": "wrong", "checked": "the menu opens on hover: the page text holds its entries" }` is one you checked and found to be false. `{ "finding": "visual-answer-2.json#0", "kind": "repeat", "of": "visual-answer-1.json#1" }` is one that says nothing but what `of` says, a finding of these files or of the code checks; the one that stays gets its page, and its severity when that is higher. A small finding that is true stays, as `low`: the next step sorts those. Name a `finding` once.',
+];
+
+/**
+ * Readers who see two pages each report every slip of a kind by itself; who sees all of them makes one card of them (D667). The
+ * card is a finding of the one who joins, so that its title is true of all, and the tool adds what each of the others says.
+ */
+const GATHER = [
+  'Gather small faults of one kind, so that the report has few cards. When three or more findings of severity `low` are the same kind of slip and one person would mend them in one go, such as misspelled words, controls without a name or headings that are none, write one finding of your own into `findings` of `answer.json` and put it first in a list of `same`: `["answer.json#0", "visual-answer-1.json#3", "pages-answer-2.json#1", "visual-answer-4.json#7"]`.',
+  '   - Its `title` is true of all of them and says how many: "Four words in menus and labels are misspelled". Its `detail` is one sentence: the tool writes what each of them says behind it, with the page. `route`, `category`, `evidence` and `severity: "low"` are those of the first.',
+  '   - At most six in one card: more do not fit. Never one above `low`, never two that need different work, and never only because they are on one page. A finding that stands in a list of `same` already is not named again: put the others and your own finding into that list.',
 ];
 
 /** Which small findings share a line (D650). The wording is the one that was measured: change it only with a new measurement. */
@@ -34,24 +42,21 @@ const SUM_UP = [
 const SUM_UP_KNOWN =
   '   - A fault that an earlier run reported is named by a finding you left out as its repeat: file it in `findings`, add `{ "finding": "answer.json#2", "kind": "repeat", "of": { "route": "/pricing", "title": "The menu covers the title" } }` to `leaveOut`, and name `answer.json#2`. The report shows the earlier title, said to be of an earlier review. It counts as one problem, so a run with no other may take 1 bullet or more. One you call `gone` cannot be named.';
 
-const RUN = 'Run the line. It prints the summary.';
-const RUN_MANY = 'Run the line. It says what it joined and left out, and prints the summary. A repeat in nearly the same words it drops itself.';
+/** The first check runs before there is anything decided, so what is wrong with a decision shows only now. */
+const CHECK_AGAIN = 'Run the line with ` --check` once more: it now says what your decisions did. Mend what it names, such as a title that is true of one page only, before you go on.';
 
-/** The steps as a numbered list. `hasJobs`: picture jobs wrote answer files too, so their findings have to be brought together. `hasKnown`: the pack lists findings of an earlier run. */
-export function attachSteps(hasJobs: boolean, hasKnown = false): string[] {
-  const [first, atFirst, names, ...others] = SUM_UP;
-  const rest = [atFirst, names, ...(hasKnown ? [SUM_UP_KNOWN] : []), ...others] as string[];
-  const [sort, ...rule] = SORT;
-  const before = hasJobs ? DECIDE : [`${CHECK} the file, the problems of the code checks, such as \`3f9a1c0b2d4e\`, and what is wrong with the file.`];
-  return [
-    hasJobs ? 'When the answer files are written (leave out the `--ingest` of a job you did not do):' : 'When the answer file is written:',
-    '',
-    ...before.map((step, i) => `${i + 1}. ${step}`),
-    ...(hasJobs && hasKnown ? [KNOWN] : []),
-    `${before.length + 1}. ${sort}`,
-    ...rule,
-    `${before.length + 2}. ${first}`,
-    ...rest,
-    `${before.length + 3}. ${hasJobs ? RUN_MANY : RUN}`,
+const RUN = 'Run the line. It says what it joined and left out, and prints the summary. A repeat in nearly the same words it drops itself.';
+
+/** The steps as a numbered list. `hasKnown`: the jobs list findings of an earlier run. */
+export function attachSteps(hasKnown: boolean): string[] {
+  const [first, atFirst, names, ...others] = SUM_UP as [string, string, string, ...string[]];
+  const steps: string[][] = [
+    ...DECIDE.map((step, i) => [step, ...(hasKnown && i === DECIDE.length - 1 ? [KNOWN] : [])]),
+    GATHER,
+    SORT,
+    [first, atFirst, names, ...(hasKnown ? [SUM_UP_KNOWN] : []), ...others],
+    [CHECK_AGAIN],
+    [RUN],
   ];
+  return ['When the answer files are written (leave out the `--ingest` of a job you did not do):', '', ...steps.flatMap(([step, ...under], i) => [`${i + 1}. ${step}`, ...under])];
 }

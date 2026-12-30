@@ -53,8 +53,8 @@ describe('review says what its pack holds (D533)', () => {
   it('counts the routes and the picture jobs, on stderr, and nothing with --quiet', async () => {
     const { cwd, dir } = await project(report([pg('/pricing', 1440), pg('/about', 1440), pg('/faq', 1440)]));
     const out = `${join(dir, 'review', 'pack.md')}\n`;
-    expect(await review(cwd, [dir])).toEqual({ code: 0, stderr: 'packed 3 routes, 2 picture jobs\n', stdout: out });
-    expect(await review(cwd, [dir, '--no-visual', '--max-pages', '1'])).toMatchObject({ code: 0, stderr: expect.stringMatching(/^packed 1 of 3 routes\n/m) });
+    expect(await review(cwd, [dir])).toEqual({ code: 0, stderr: 'packed 3 routes, 2 picture jobs, 2 page jobs, 2 readers\n', stdout: out });
+    expect(await review(cwd, [dir, '--no-visual', '--max-pages', '1'])).toMatchObject({ code: 0, stderr: expect.stringMatching(/^packed 1 of 3 routes, 1 page job, 1 reader\n/m) });
     expect(await review(cwd, [dir, '--quiet'])).toEqual({ code: 0, stderr: '', stdout: out });
   });
 });

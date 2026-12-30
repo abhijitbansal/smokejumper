@@ -5,6 +5,7 @@ import type { Report } from '@smokejumper/core';
 import { addRun, crawl, FIRST, pages, SECOND, THIRD } from './review-reuse-shared';
 import { configYaml } from './helpers';
 import { gatingFinding, project, review } from './review-shared';
+import { packFiles } from './pack-files';
 
 // A page whose pictures and text are those an earlier review read need not be read again: the pack says so and `--skip-unchanged` leaves it out.
 
@@ -50,7 +51,7 @@ describe('review --skip-unchanged', () => {
     const r = await review(cwd, [dir, '--skip-unchanged']);
     expect(r.code).toBe(0);
     expect(await packedRoutes(dir)).toEqual(['/about']);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`\nNot read again, because an earlier review read just these pictures and this text:\n\n- \`/pricing\`: the review of ${FIRST}\n`);
+    expect(await packFiles(dir)).toContain(`\nNot read again, because an earlier review read just these pictures and this text:\n\n- \`/pricing\`: the review of ${FIRST}\n`);
     expect(r.stderr).toContain('left out 1 page that is as an earlier review read it: /pricing\n');
   });
 
@@ -86,9 +87,9 @@ describe('review --skip-unchanged', () => {
     ['at one of the two sizes', { args: ['--widths', '375'] }],
     ['without its pictures', { args: ['--no-visual'] }],
     ['in a picture job that nobody answered', { missing: ['review/visual-answer-1.json'] }],
-    ['with no answer of the one who reads the texts', { missing: ['review/answer.json'] }],
+    ['with no answer of the one who reads the texts', { missing: ['review/pages-answer-1.json'] }],
     ['by a model that reads text only', { answer: { reviewer: { model: 'text only' } } }],
-    ['and left out of the list of what it looked at', { answer: { reviewed: [{ route: '/about' }] } }],
+    ['and left out of the list of what it looked at', { helpers: { 'review/pages-answer-1.json': { reviewed: [{ route: '/about' }] } } }],
     ['and looked at it at one size, as its list says', { answer: { reviewed: [{ route: '/about' }, { route: '/pricing', viewports: [375] }] } }],
   ])('keeps a page that the earlier review was given %s', async (_how, reading) => {
     const { cwd, dir } = await twoRuns({ change: changeAbout, ...reading });

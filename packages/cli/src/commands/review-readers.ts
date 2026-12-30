@@ -1,31 +1,16 @@
 /**
- * The readers of the thorough level (D665), behind `SMOKEJUMPER_REVIEW_READERS` until a trial has shown that they find as much: each
- * gets two pages, does their picture job as it stands and then reads their texts, with the pictures still before it. So no
- * picture is opened by two of them, and the agent that asked for the pack reads no page and only joins the answers.
+ * The readers of the thorough level (D665, D666): each gets two pages, does their picture job as it stands and then reads
+ * their texts, with the pictures still before it. So no picture is opened by two of them, and the agent that asked for the
+ * pack reads no page and only joins the answers.
  */
 import { basename, join } from 'node:path';
-import type { Io } from '../io';
-import { plainLine } from '../text';
 import { answeredLines } from './review-reuse-text';
 import { inGroups, jobLine, pageJobRecord, pageJobs, renderJoinMarkdown, type PageJob } from './review-economy';
 import { pageAnswerFile, pageJobFile, readFileName, visualAnswerFile, visualJobFile } from './review-job-files';
-import type { ReviewLevel } from './review-cost';
+import type { ReviewSize } from './review-cost';
 import type { ReviewPack } from './review-pack';
 import { siteValue } from './review-paths';
-import { ROUTES_PER_JOB, type VisualJob, type VisualPage, type VisualWidth } from './review-visual';
-
-const SWITCH = 'SMOKEJUMPER_REVIEW_READERS';
-
-/** Whether the switch is on, or what is wrong with it. */
-export function readersSwitch(env: Io['env'], level: ReviewLevel): boolean | { problem: string } {
-  const value = env[SWITCH] ?? '';
-  if (value === '') return false;
-  if (value !== '1') return { problem: `${SWITCH} must be 1 or empty (got "${plainLine(value)}")` };
-  return level === 'economy' ? { problem: `${SWITCH} cannot be used with --level economy: that level has readers of its own` } : true;
-}
-
-/** The one line in place of an estimate. */
-export const READERS_ESTIMATE = `estimate: none, what ${SWITCH} costs is not measured yet`;
+import { picturesOf, ROUTES_PER_JOB, type VisualJob, type VisualPage, type VisualWidth } from './review-visual';
 
 export interface Reader {
   /** the number of its picture job, or the next one behind those */
@@ -110,6 +95,14 @@ export function readerLead({ pictures, answered, unseen, elsewhere, page }: Read
   ].join(' ');
 }
 
+/** What the readers of a pack open and write, for the estimate. A page counts with each of its addresses. */
+export const readersSize = (readers: readonly Reader[]): ReviewSize['thorough'] => ({
+  readers: readers.length,
+  pages: readers.reduce((sum, { page }) => sum + (page?.pack.routes ?? []).reduce((n, route) => n + 1 + (route.variants?.length ?? 0), 0), 0),
+  pictures: readers.reduce((sum, { pictures, unseen }) => sum + (pictures === undefined ? 0 : picturesOf(pictures)) + unseen.pages.length + unseen.rules.length, 0),
+  answers: readers.reduce((sum, { pictures, page }) => sum + (pictures === undefined ? 0 : 1) + (page === undefined ? 0 : 1), 0),
+});
+
 /** The page jobs of `pack.json`, with the sizes of a page that another reader looks at: the attach asks each reader for its own. */
 export const readerPageRecords = (readers: readonly Reader[]): NonNullable<ReviewPack['pageJobs']> =>
   readers.flatMap(({ page, elsewhere }) => (page === undefined ? [] : [{ ...pageJobRecord(page), ...(elsewhere.length === 0 ? {} : { elsewhere }) }]));
@@ -151,13 +144,13 @@ export function renderReadersMarkdown(pack: ReviewPack, readers: readonly Reader
   return renderJoinMarkdown(pack, pages, {
     title: '',
     job: [
-      'Readers look at the pages and their pictures, a few pages each; you bring their answers together. This is what you do in place of steps 6 to 8 of the skill. Give each file under "Readers" to a helper of its own, in a fresh context and on your strongest model that reads images, with nothing but the path of the file: it says what to do and where the answers go. As many at a time as your host allows.',
+      'Readers look at the pages and their pictures, a few pages each; you bring their answers together. Where an older skill has you read the pages yourself, do this instead. Give each file under "Readers" to a helper of its own, in a fresh context and on your strongest model that reads images, with nothing but the path of the file: it says what to do and where the answers go. As many at a time as your host allows.',
       'In Claude Code use the agent `smokejumper-reader` when it is there (`skills install` writes it; from the plugin it is `smokejumper:smokejumper-reader`): it can only read and write files, and starts with far less to read. Its own file names a smaller model, so name that model when you start it. Without that agent, a general helper on the same model does it, with the same path. Without helpers, do the files yourself, one after the other: finish and save one before you open the next.',
       'With helpers, do not read the pages or the pictures yourself: open one only to settle a single finding you doubt. A reader that cannot open a picture, meets a sign-in page or writes no answer is told to the user: leave its files out of the line at the end.',
-      'Before you attach, look at `reviewer.model` in each answer that a reader wrote for this pack. When it is not the model you asked for, tell the user which one read, and leave that file out until they have decided: an attached answer is kept for later reviews.',
+      '`--check` says which model each answer names. When one that a reader wrote for this pack is not the model you asked for, tell the user which one read, and leave that file out until they have decided: an attached answer is kept for later reviews.',
     ],
-    example: '{ "reviewer": { "model": "the model that read", "harness": "the program you run in" }, "findings": [] }',
-    aboutExample: `What an earlier run reported is listed in the jobs of the readers.${pack.refreshable.length === 0 ? '' : ' The specs that may be refreshed are offered there too, and an update stands in the answer of a reader.'}`,
+    example: '{ "reviewer": { "model": "the model of the readers", "harness": "the program you run in" }, "findings": [] }',
+    aboutExample: `\`model\` is the one that reads the pages, not your own: the report names it. What an earlier run reported is listed in the jobs of the readers.${pack.refreshable.length === 0 ? '' : ' The specs that may be refreshed are offered there too, and an update stands in the answer of a reader.'}`,
     lists: ['## Readers', '', ...readers.map(line), '', ...answeredLines(looks)],
   }, note);
 }

@@ -23,8 +23,15 @@ const isAnswered = (files: readonly string[]): ((job: Job) => boolean) => {
   return ({ answer }) => names.has(basename(answer));
 };
 
-/** The page jobs of a pack with no answer among `files`: nobody read their pages. */
-export const unansweredPages = ({ pages }: PackedWork, files: readonly string[]): Job[] => pages.filter((job) => !isAnswered(files)(job));
+/** What is missing among the answer `files` of a pack, a line each: a review that looks finished would hide that nobody read a page. */
+export function missingAnswers({ pages, pictures }: PackedWork, files: readonly string[]): string[] {
+  const open = (jobs: readonly Job[]): Array<{ n: string; routes: string }> => jobs.filter((job) => !isAnswered(files)(job)).map(({ job, routes }) => ({ n: /\d+/.exec(basename(job))?.[0] ?? '', routes: routes.join(', ') }));
+  return [
+    ...open(pages).map(({ n, routes }) => `no answer of page job ${n} is attached: nobody read ${routes}`),
+    ...open(pictures).map(({ n, routes }) => `no answer of picture job ${n} is attached: nobody looked at the pictures of ${routes}`),
+    ...(files.every((file) => isHelperAnswerName(basename(file))) ? ['answer.json is not attached: nobody has joined what the helpers found'] : []),
+  ];
+}
 
 /** Whether the one who wrote an answer says that they saw no picture. */
 export const isTextOnly = (answer: Pick<ReviewAnswer, 'reviewer'>): boolean => /\btext[ -]?only\b/i.test(answer.reviewer.model ?? '');

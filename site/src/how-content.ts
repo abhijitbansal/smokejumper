@@ -237,7 +237,7 @@ export const files = {
       { depth: 0, name: '.claude/skills/smokejumper/', by: 'skills install', keep: 'your choice', what: '`SKILL.md`, its references and a marker file. Claude Code reads it.' },
       { depth: 0, name: '.agents/skills/smokejumper/', by: 'skills install', keep: 'your choice', what: 'The same files, for agents that read this folder.' },
       { depth: 0, name: '.claude/commands/', by: 'skills install', keep: 'your choice', what: 'Six files, `smokejumper-setup.md` to `smokejumper-specs.md`, and `.smokejumper.json`, which records what was written. A file you edited is never overwritten.' },
-      { depth: 0, name: '.claude/agents/', by: 'skills install', keep: 'your choice', what: '`smokejumper-reader.md`, the helper of the economy level, and its `.smokejumper.json`. It can only read and write files.' },
+      { depth: 0, name: '.claude/agents/', by: 'skills install', keep: 'your choice', what: '`smokejumper-reader.md`, the helper that reads the pages of an AI review, and its `.smokejumper.json`. It can only read and write files.' },
     ],
   } satisfies TreeData,
 } as const;
