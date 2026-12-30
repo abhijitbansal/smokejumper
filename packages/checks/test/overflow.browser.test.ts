@@ -61,6 +61,9 @@ describe('overflow check', () => {
     ['is cut in the second of two cards with one selector', 'trigger-clipped-second-card.html'],
     ['a scroll script moves out to the left', 'trigger-moved-out.html'],
     ['a scroll script fades out', 'trigger-faded-out.html'],
+    ['is painted by its background, with no colour of its own', 'trigger-gradient-name.html'],
+    ['has a fill of its own over a transparent colour', 'trigger-filled-name.html'],
+    ['is indented by less than its box', 'trigger-indented-text.html'],
   ])('still flags text that %s', async (_name, path) => {
     const r = await run(path, 375);
     expect(r.findings.map((f) => [(f.details as { kind: string }).kind, f.gating])).toEqual([['clip', true]]);
@@ -297,6 +300,7 @@ describe('overflow check', () => {
     'clean-ellipsis',
     'clean-line-clamp',
     'clean-sr-only',
+    'clean-hidden-on-purpose',
     'clean-carousel',
     'clean-pre-scroll',
     'clean-scroll-container',

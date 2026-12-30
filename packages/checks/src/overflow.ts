@@ -93,10 +93,23 @@ function isClipX(e: Element): boolean {
   return ['hidden', 'clip'].includes(styleOf(e).overflowX);
 }
 
+/**
+ * Text that is hidden on purpose behind a picture, as in an icon that keeps its word for a screen reader: indented by the
+ * whole box, or without any colour. A background may paint text that has no colour (`background-clip: text`).
+ */
+function isImageReplaced(el: Element, parent: Element): boolean {
+  const s = styleOf(parent);
+  const indent = parseFloat(s.textIndent) || 0;
+  if (s.textIndent.endsWith('%') ? indent >= 100 : indent > 0 && indent >= el.clientWidth) return true;
+  if (!/^rgba\(.*, 0\)$/.test(s.webkitTextFillColor) || s.textShadow !== 'none') return false;
+  for (let p: Element | null = parent; p; p = p.parentElement) if (styleOf(p).backgroundClip.includes('text')) return false;
+  return true;
+}
+
 /** Whether `el` is what clips the text node `n`: it is not blank or invisible, and no nearer box cuts or scrolls it. */
 function clipsText(el: Element, n: Node): boolean {
   const parent = n.parentElement;
-  if ((n.nodeValue ?? '').trim() === '' || !parent || styleOf(parent).visibility === 'hidden') return false;
+  if ((n.nodeValue ?? '').trim() === '' || !parent || styleOf(parent).visibility === 'hidden' || isImageReplaced(el, parent)) return false;
   let owner: Element | null = parent;
   while (owner && owner !== el && !isClipX(owner) && !isScrollX(owner)) owner = owner.parentElement;
   return owner === el;
@@ -112,12 +125,17 @@ function inClippingAncestor(e: Element): boolean {
   }
   return false;
 }
+/** `clip: rect(...)` that leaves nothing to see: `rect(0 0 0 0)`, `rect(1px, 1px, 1px, 1px)`. */
+function isEmptyClip(clip: string): boolean {
+  const [top, right, bottom, left] = (/^rect\((.*)\)$/.exec(clip)?.[1] ?? '').split(/,\s*|\s+/).map(parseFloat);
+  return Number(bottom) <= Number(top) || Number(right) <= Number(left);
+}
 function isSrOnly(e: Element): boolean {
   for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) {
     const r = p.getBoundingClientRect();
     const s = styleOf(p);
     if (r.width <= 1 && r.height <= 1) return true;
-    if (s.position === 'absolute' && (/^rect\(0(px)?,? ?0(px)?,? ?0(px)?,? ?0(px)?\)$/.test(s.clip) || /inset\(50%\)/.test(s.clipPath))) {
+    if (['absolute', 'fixed'].includes(s.position) && (isEmptyClip(s.clip) || /inset\(50%\)/.test(s.clipPath))) {
       return true;
     }
   }
@@ -365,7 +383,7 @@ function scan(
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [outOfTime, styleOf, isScrollX, isClipX, clipsText, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
+const SCAN_HELPERS = [outOfTime, styleOf, isScrollX, isClipX, isImageReplaced, clipsText, inScrollContainer, inClippingAncestor, isEmptyClip, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn
@@ -447,7 +465,7 @@ const isPast = (past: number | null | undefined): boolean => typeof past === 'nu
 async function shownByScroll(page: Page, selectors: readonly string[]): Promise<Set<string>> {
   const asked = selectors.slice(0, MAX_SCROLLED_BOXES);
   if (asked.length === 0) return new Set();
-  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, clipsText, pastEdge]));
+  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, isImageReplaced, clipsText, pastEdge]));
   const start = await look(true);
   const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
   // a box whose text list was cut has texts nobody looked at
