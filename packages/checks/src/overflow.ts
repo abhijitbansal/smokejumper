@@ -93,8 +93,43 @@ function isClipX(e: Element): boolean {
   return ['hidden', 'clip'].includes(styleOf(e).overflowX);
 }
 
-/** Whether `el` is what clips the text node `n`: it is not blank or invisible, and no nearer box cuts or scrolls it. */
-function clipsText(el: Element, n: Node): boolean {
+/** Where the box ends for what it clips: inside its right border. */
+function rightEdge(el: Element): number {
+  return el.getBoundingClientRect().right - (parseFloat(styleOf(el).borderRightWidth) || 0);
+}
+function isNoColour(colour: string): boolean {
+  return /^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
+}
+
+/** Whether an indent alone moves the text past the edge of `el`: the block it belongs to starts inside. */
+function isIndentedAway(el: Element, n: Node, parent: Element): boolean {
+  if (styleOf(parent).textIndent === '0px') return false;
+  let block = parent;
+  while (block !== el && block.parentElement && styleOf(block).display === 'inline') block = block.parentElement;
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const edge = rightEdge(el);
+  return range.getBoundingClientRect().left >= edge - 1 && block.getBoundingClientRect().left < edge - 1;
+}
+
+/** Whether something else than its colour draws the text: a shadow, an outline, a background cut to its letters, or a copy of it. */
+function isDrawnOtherwise(parent: Element, text: string): boolean {
+  const s = styleOf(parent);
+  if (s.textShadow !== 'none' || (parseFloat(s.webkitTextStrokeWidth) > 0 && !isNoColour(s.webkitTextStrokeColor))) return true;
+  if (['::before', '::after'].some((part) => getComputedStyle(parent, part).content.includes(text))) return true;
+  for (let p: Element | null = parent; p; p = p.parentElement) if (styleOf(p).backgroundClip.includes('text')) return true;
+  return false;
+}
+
+/** Text that is hidden on purpose behind a picture, as in an icon that keeps its word for a screen reader: indented out of its box, or without any colour. */
+function isImageReplaced(el: Element, n: Node): boolean {
+  const parent = n.parentElement;
+  if (!parent) return false;
+  return isIndentedAway(el, n, parent) || (isNoColour(styleOf(parent).webkitTextFillColor) && !isDrawnOtherwise(parent, (n.nodeValue ?? '').trim()));
+}
+
+/** Whether the text node `n` is in the hands of `el`: it is not blank or invisible, and no nearer box cuts or scrolls it. */
+function holdsText(el: Element, n: Node): boolean {
   const parent = n.parentElement;
   if ((n.nodeValue ?? '').trim() === '' || !parent || styleOf(parent).visibility === 'hidden') return false;
   let owner: Element | null = parent;
@@ -112,12 +147,17 @@ function inClippingAncestor(e: Element): boolean {
   }
   return false;
 }
+/** `clip: rect(...)` that leaves nothing to see: `rect(0 0 0 0)`, `rect(1px, 1px, 1px, 1px)`. `auto` is the edge of the box. */
+function isEmptyClip(clip: string): boolean {
+  const [top, right, bottom, left] = (/^rect\((.*)\)$/.exec(clip)?.[1] ?? '').split(/,\s*|\s+/).map((side, i) => (side === 'auto' ? [0, Infinity, Infinity, 0][i] : parseFloat(side)));
+  return Number(bottom) <= Number(top) || Number(right) <= Number(left);
+}
 function isSrOnly(e: Element): boolean {
   for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) {
     const r = p.getBoundingClientRect();
     const s = styleOf(p);
     if (r.width <= 1 && r.height <= 1) return true;
-    if (s.position === 'absolute' && (/^rect\(0(px)?,? ?0(px)?,? ?0(px)?,? ?0(px)?\)$/.test(s.clip) || /inset\(50%\)/.test(s.clipPath))) {
+    if (['absolute', 'fixed'].includes(s.position) && (isEmptyClip(s.clip) || /inset\(50%\)/.test(s.clipPath))) {
       return true;
     }
   }
@@ -244,7 +284,7 @@ function textIsClipped(el: Element, limit: number, clock: Clock): boolean {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (outOfTime(clock)) return false;
-    if (!clipsText(el, n)) continue;
+    if (!holdsText(el, n) || isImageReplaced(el, n)) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
@@ -365,7 +405,7 @@ function scan(
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [outOfTime, styleOf, isScrollX, isClipX, clipsText, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
+const SCAN_HELPERS = [outOfTime, styleOf, isScrollX, isClipX, rightEdge, isNoColour, isIndentedAway, isDrawnOtherwise, isImageReplaced, holdsText, inScrollContainer, inClippingAncestor, isEmptyClip, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, nameOf, isNamedArrow, leavesPage, turnsPages, isArrow, holdsRow, isPaged, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn
@@ -381,21 +421,21 @@ function wholePageScroll(first: ScanResult, second: ScanResult, ignoredStays: bo
 
 /**
  * How far each text of `el` ends outside its edges, by its place among them: past the right one, or out to the left where a
- * script moved it. Null for one that is not drawn; a faded one counts as far outside, since nobody can read it.
+ * script moved it. Null for one that is not drawn or is hidden behind a picture; a faded one counts as far outside, since nobody can read it.
  */
 function pastEdge(el: Element, max: number): Array<number | null> {
   const box = el.getBoundingClientRect();
-  const limit = box.right - (parseFloat(styleOf(el).borderRightWidth) || 0);
+  const limit = rightEdge(el);
   const FADED = 9999;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const past: Array<number | null> = [];
   for (let n = walker.nextNode(); n && past.length < max; n = walker.nextNode()) {
-    if (!clipsText(el, n)) continue;
+    if (!holdsText(el, n)) continue;
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
     const isFaded = n.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) === false;
-    past.push(r.width === 0 ? null : isFaded ? FADED : Math.max(r.right - limit, box.left - r.right + 2));
+    past.push(r.width === 0 || isImageReplaced(el, n) ? null : isFaded ? FADED : Math.max(r.right - limit, box.left - r.right + 2));
   }
   return past;
 }
@@ -447,7 +487,7 @@ const isPast = (past: number | null | undefined): boolean => typeof past === 'nu
 async function shownByScroll(page: Page, selectors: readonly string[]): Promise<Set<string>> {
   const asked = selectors.slice(0, MAX_SCROLLED_BOXES);
   if (asked.length === 0) return new Set();
-  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, clipsText, pastEdge]));
+  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, rightEdge, isNoColour, isIndentedAway, isDrawnOtherwise, isImageReplaced, holdsText, pastEdge]));
   const start = await look(true);
   const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
   // a box whose text list was cut has texts nobody looked at

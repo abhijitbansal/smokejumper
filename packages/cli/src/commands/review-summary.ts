@@ -34,14 +34,14 @@ export interface Merging {
 }
 
 /** `review` and `known` are places in the `review.findings` and `review.known` of the report as it will be stored. */
-type Resolved = { code: Finding } | { review: number } | { known: number } | { problem: string };
+type Resolved = { code: Finding } | { review: number } | { known: number } | { problem: string; /** no finding has this name, or several have it */ unknown?: true };
 
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 /** The cards of a report that are a problem to someone: all but the ignored ones. */
 export const problemCards = (findings: Report['findings']): FindingGroup[] => groupFindings(findings).filter((group) => levelOf(group) !== 'ignored');
 
-/** Finds what a name of a bullet stands for in the review as it will be stored; `listed` is its `known`. */
-function resolver(files: readonly AnswerFile[], merging: Merging, listed: readonly StoredReviewKnown[]): (ref: string) => Resolved {
+/** Finds what a name of a bullet or of `fixes` stands for in the review as it will be stored; `listed` is its `known`. */
+export function resolver(files: readonly AnswerFile[], merging: Merging, listed: readonly StoredReviewKnown[]): (ref: string) => Resolved {
   const { settled, dropped, kept, keptAt, members, findings, codeFindings } = merging;
   const placeOf = new Map<ReviewFinding, number>(members.flatMap((made, place) => made.map((finding) => [finding, place] as const)));
   const sizes = files.map((f) => `${f.file} ${f.answer.findings.length}`).join(', ');
@@ -52,9 +52,9 @@ function resolver(files: readonly AnswerFile[], merging: Merging, listed: readon
   };
   const ofFile = (name: string, index: number): Resolved => {
     const named = files.flatMap((f, at) => (f.file === name ? [at] : []));
-    if (named.length > 1) return { problem: `could be of ${named.length} files with this name; rename one` };
+    if (named.length > 1) return { problem: `could be of ${named.length} files with this name; rename one`, unknown: true };
     const [at] = named;
-    if (at === undefined || files[at]?.answer.findings[index] === undefined) return { problem: `is no finding of these files (${sizes}; the first finding of a file is #0)` };
+    if (at === undefined || files[at]?.answer.findings[index] === undefined) return { problem: `is no finding of these files (${sizes}; the first finding of a file is #0)`, unknown: true };
     const isIt = (p: { file: string; index: number }): boolean => p.file === name && p.index === index;
     const left = settled.decided.leftOut.find(isIt);
     if (left?.kind === 'wrong') return { problem: `was left out as wrong: ${left.checked}; name another finding` };

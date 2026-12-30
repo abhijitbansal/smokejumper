@@ -5,8 +5,10 @@ import { joinAcrossPages, type Join } from './review-join';
 import { unknownGone } from './review-known';
 import { combinedResults } from './review-own-ingest';
 import { settleSummary } from './review-summary';
+import { lacksFix, settleFixes, type Fixed } from './review-fixes';
+import { keptSeverity } from './review-known';
 import { joinSmall } from './review-small';
-import { dropRepeats, type Dropped } from './review-repeats';
+import { dropRepeats, type Dropped, type Placed } from './review-repeats';
 import { namesRoute } from './review-paths';
 import { isVisualAnswerName } from './review-job-files';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
@@ -147,6 +149,13 @@ function togetherProblems(found: ReadonlyArray<{ file: string; findings: number;
   return problems;
 }
 
+/** A line of the report for several small findings, with the places of all that went into it, repeats on other pages too. */
+export interface SmallLine {
+  title: string;
+  count: number;
+  places: Placed[];
+}
+
 /** One answer to each question: a page that was split over two jobs (`--max-pictures`) has it where one of them found something. */
 function answeredOnce(answers: ReviewAnswer['answers']): ReviewAnswer['answers'] {
   if (answers === undefined) return undefined;
@@ -184,9 +193,10 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
  * The answer of `--ingest`, from one file or several (D443). Each file is checked on its own, and its errors name it when
  * there are several. Then the decisions of the answers are carried out (`applyDecisions`), what repeats a code check or an earlier file is dropped (`dropRepeats`), what names one fault on
  * several pages is joined (`joinAcrossPages`), and the whole is checked once: a verdict for every invariant, the limits
- * over all. Two findings that stay alike are told apart by a number. The summary is checked last, against what is left (`settleSummary`).
+ * over all. Two findings that stay alike are told apart by a number. What to do (`settleFixes`) is
+ * given to what is left. The summary is checked last, against what is left (`settleSummary`).
  */
-export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { decided?: Decided; dropped?: Dropped[]; joins?: Join[]; warnings?: string[]; summary?: StoredReviewSummary[] } {
+export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { decided?: Decided; dropped?: Dropped[]; joins?: Join[]; smallLines?: SmallLine[]; fixed?: Fixed; unfixed?: Placed[]; warnings?: string[]; summary?: StoredReviewSummary[] } {
   const several = parts.length > 1;
   const checked = parts.map((part) => ({ name: several ? `${basename(part.file)} ` : '', result: checkPart(part, ctx, several) }));
   const errors = checked.flatMap(({ name, result }) => (result.ok ? [] : result.errors.map((e) => (name === '' ? e : `${name.trim()}: ${e}`))));
@@ -202,14 +212,20 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   const isSmall = new Set(kept.flatMap((own, i) => own.filter((_, j) => files[i]?.small.has(keptAt[i]?.[j] ?? -1) === true)));
   const across = joinAcrossPages(kept.flat(), leads);
   const { joins } = across;
-  const each = numbered(across.findings);
+  const merging = { settled, dropped, kept, keptAt, codeFindings: ctx.codeFindings, routes: ctx.context.routes, known: ctx.known };
+  const mended = settleFixes(good, { ...merging, members: across.members, findings: numbered(across.findings) });
+  if (!mended.ok) return mended;
+  const { findings: each, fixed } = mended;
   const { findings, members } = joinSmall({ findings: each, members: across.members }, (at) => across.members[at]?.every((f) => isSmall.has(f)) === true, ctx.known);
-  const summed = settleSummary(good, { settled, dropped, kept, keptAt, members, findings, codeFindings: ctx.codeFindings, routes: ctx.context.routes, known: ctx.known });
+  const placeOf = new Map(kept.flatMap((own, i) => own.map((f, j) => [f, { file: files[i]?.name ?? '', index: keptAt[i]?.[j] ?? -1, finding: f }] as const)));
+  const smallLines = findings.flatMap((f, i) => (f.small === undefined ? [] : [{ title: f.title, count: f.small.length, places: (members[i] ?? []).flatMap((m) => placeOf.get(m) ?? []) }]));
+  const unfixed = keptSeverity(findings, ctx.known).findings.flatMap((f, i) => (lacksFix(f) ? (members[i] ?? []).slice(0, 1).flatMap((m) => placeOf.get(m) ?? []) : []));
+  const summed = settleSummary(good, { ...merging, members, findings });
   if (!summed.ok) return summed;
   const summary = summed.summary === undefined ? {} : { summary: summed.summary };
   if (!several) {
-    const { answer: { same: _same, leaveOut: _leaveOut, small: _small, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
-    return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, warnings, ...summary };
+    const { answer: { same: _same, leaveOut: _leaveOut, small: _small, fixes: _fixes, summary: _summary, ...answer }, updates } = good[0] as (typeof good)[number];
+    return { ok: true, answer: { ...answer, findings }, updates, decided, dropped, joins, smallLines, fixed, unfixed, warnings, ...summary };
   }
 
   const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })), findings.length, ctx.splitRoutes);
@@ -220,5 +236,5 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
   // was asked of each file above. So was `alsoOn`: the join adds the routes of its members, which need not be of the pack
   const unpaged = each.map(({ alsoOn: _checked, ...finding }) => finding);
   const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), unpaged), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, warnings, ...summary } : whole;
+  return whole.ok ? { ...whole, answer: { ...whole.answer, findings }, decided, dropped, joins, smallLines, fixed, unfixed, warnings, ...summary } : whole;
 }

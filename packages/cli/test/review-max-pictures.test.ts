@@ -43,7 +43,7 @@ describe('review --max-pictures', () => {
     const files = await Promise.all(
       [375, 1440].map(async (viewport, i) => {
         const file = join(dir, 'review', `visual-answer-${i + 1}.json`);
-        const finding = { route: '/a', viewport, category: 'layout', severity: 'low', confidence: 'high', title: `The ${viewport === 375 ? 'menu wraps' : 'table is cut'}`, detail: 'd', evidence: 'e', loss: 'l' };
+        const finding = { route: '/a', viewport, category: 'ux', severity: 'low', confidence: 'high', title: `The ${viewport === 375 ? 'menu wraps' : 'table is cut'}`, detail: 'd', evidence: 'e', loss: 'l' };
         await writeFile(file, JSON.stringify({ reviewer: {}, answers: [{ route: '/a', question: 2, found: i === 0 }], findings: [finding] }));
         return ['--ingest', file];
       }),

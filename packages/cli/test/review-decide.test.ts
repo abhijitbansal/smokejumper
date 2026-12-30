@@ -8,7 +8,7 @@ import { gatingFinding, pg, project, report, review } from './review-shared';
 // The agent that reviews reads every answer file, so it can say which findings are one and which are none. The tool only
 // carries that out: it joins nothing more by itself.
 
-const finding = (over: Record<string, unknown> = {}) => ({ route: '/a', viewport: 375, category: 'layout', severity: 'low', confidence: 'high', title: 'The price is cut', detail: 'The price ends early.', evidence: 'e', loss: 'l', ...over });
+const finding = (over: Record<string, unknown> = {}) => ({ route: '/a', viewport: 375, category: 'ux', severity: 'low', confidence: 'high', title: 'The price is cut', detail: 'The price ends early.', evidence: 'e', loss: 'l', ...over });
 const part = (file: string, rest: Record<string, unknown>) => ({ file, rest: { reviewer: {}, findings: [], ...rest }, specUpdates: undefined });
 const merge = (...parts: ReturnType<typeof part>[]) =>
   mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [], known: [] });

@@ -103,7 +103,7 @@ describe('review --ingest drops a repeat and says which', () => {
   });
 
   it('counts the findings by severity, the worst first', async () => {
-    const r = await ingest({ 'answer.json': [finding({ severity: 'low' }), finding({ route: '/about', title: 'A second fault', severity: 'high' }), finding({ title: 'A third fault', severity: 'low' })] });
+    const r = await ingest({ 'answer.json': [finding({ severity: 'low' }), finding({ route: '/about', title: 'A second fault', severity: 'high' }), finding({ title: 'A third fault', category: 'ux', severity: 'low' })] });
     expect(r.stderr).toBe('attached 3 findings (1 high, 2 low)\n');
   });
 

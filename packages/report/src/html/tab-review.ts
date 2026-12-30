@@ -97,6 +97,8 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
   return stackTable('stack-verdicts', 'AI review judgments table', inner);
 }
 
+const widthOf = ({ viewport }: StoredReviewFinding): string => (viewport === undefined ? 'all widths' : `${e(viewport)} px`);
+
 /**
  * One row per finding, with a caption that counts the rows; `item` marks each row as something the AI wrote.
  *
@@ -110,7 +112,7 @@ function findingsTable(review: Review, findings: Review['findings'], caption: st
   const rows = findings
     .map((f) => {
       if (f.small !== undefined) return smallRow(f, f.small, item, pictures);
-      const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
+      const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${widthOf(f)}`;
       // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
       const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
       return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${instructionLine(review, f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>${pictureRow(pictures(f))}`;
@@ -120,16 +122,16 @@ function findingsTable(review: Review, findings: Review['findings'], caption: st
   return stackTable('stack-findings', label, inner);
 }
 
-/** What a line of several small findings holds: each with its page, in the words it was found with (D650). */
-const smallList = (small: readonly StoredReviewFinding[]): string =>
-  `<ul>${small.map((f) => `<li><code>${e(f.route)}</code> <b>${e(f.title)}</b> ${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}<p class="muted">${e(f.evidence)}</p></li>`).join('')}</ul>`;
+/** What a line of several small findings holds: each with its page and width, in the words it was found with (D650), and its pictures. */
+const smallList = (small: readonly StoredReviewFinding[], pictures: (f: StoredReviewFinding) => string): string =>
+  `<ul class="points">${small.map((f) => `<li><code>${e(f.route)}</code> <b>${e(f.title)}</b> ${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}<p class="muted">${widthOf(f)}: ${e(f.evidence)}</p>${pictures(f)}</li>`).join('')}</ul>`;
 
 /** The pictures of a finding, in a row of their own under its row: a cell of the table is too narrow to see one. */
 const pictureRow = (pictures: string): string => (pictures === '' ? '' : `<tr class="pics"><td colspan="5">${pictures}</td></tr>`);
 
-/** One row for such a line: what it holds takes the room of the detail and the evidence. */
+/** Such a line: what it holds stands under it over the whole width, so that each point has its pictures beside its words. */
 const smallRow = (f: StoredReviewFinding, small: readonly StoredReviewFinding[], item: string, pictures: (f: StoredReviewFinding) => string): string =>
-  `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf</td><td class="review-text">${e(f.title)}</td><td class="review-text" colspan="2">${smallList(small)}</td></tr>${pictureRow(small.map(pictures).join(''))}`;
+  `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf</td><td class="review-text" colspan="3">${e(f.title)}</td></tr>${pictureRow(smallList(small, pictures))}`;
 
 /** What draws the pictures of each finding of this report. */
 function picturesFrom(report: Report): (f: StoredReviewFinding) => string {

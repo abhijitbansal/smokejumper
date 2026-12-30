@@ -262,7 +262,7 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `--check` pairs two findings only where one fix would settle both, and names the findings without a box in one line.
 - `same` keeps what each finding adds, in a short form when the whole does not fit, and says which it shortened.
 - `leaveOut` can say that a finding repeats one of an earlier run.
-- `small` puts findings that only look less tidy into one line for each kind, with every place kept. What makes a visitor lose something keeps its own line.
+- Findings that only look less tidy share one line for each kind, with every place kept. Since 0.8.1 every low finding about layout, looks or consistency stands there, without being sorted; `small` names those of the other kinds. A finding above low keeps its own line, and your agent writes what to do about it where the finding does not say it.
 - A picture job gives full paths, and the whole page first where one picture of it can be read.
 - A picture job that shows what one of an earlier run showed is not read again: its earlier answer is used, and the report says so. `--fresh` has it read anew.
 - `review` says what the review will cost, in tokens, before anything is read, and the skill asks you: thorough, economy or the code checks only. `--level economy` has a small model do the reading; it finds fewer faults, and the report says which level it was.

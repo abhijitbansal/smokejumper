@@ -39,6 +39,11 @@ describe('overflow check', () => {
     expect([summarize(r), r.warnings]).toEqual([[], []]);
   });
 
+  it('takes such a timeline so too when one of its texts loses its colour on the way', async () => {
+    const r = await run('clean-scroll-recolor.html', 375);
+    expect([summarize(r), r.warnings]).toEqual([[], []]);
+  });
+
   it('leaves the page where it was after it looked down for clipped text', async () => {
     let at: number | undefined;
     const where: CheckPlugin = {
@@ -61,6 +66,14 @@ describe('overflow check', () => {
     ['is cut in the second of two cards with one selector', 'trigger-clipped-second-card.html'],
     ['a scroll script moves out to the left', 'trigger-moved-out.html'],
     ['a scroll script fades out', 'trigger-faded-out.html'],
+    ['is painted by its background, with no colour of its own', 'trigger-gradient-name.html'],
+    ['has a fill of its own over a transparent colour', 'trigger-filled-name.html'],
+    ['is indented by less than its box', 'trigger-indented-text.html'],
+    ['is indented past its own block and not past the box that clips', 'trigger-indented-block.html'],
+    ['is drawn by its outline alone', 'trigger-outlined-name.html'],
+    ['is drawn by its shadow alone', 'trigger-shadow-name.html'],
+    ['is drawn a second time by a pseudo-element', 'trigger-copied-name.html'],
+    ['stands in a box with a clip that leaves it in view', 'trigger-half-clip.html'],
   ])('still flags text that %s', async (_name, path) => {
     const r = await run(path, 375);
     expect(r.findings.map((f) => [(f.details as { kind: string }).kind, f.gating])).toEqual([['clip', true]]);
@@ -297,6 +310,7 @@ describe('overflow check', () => {
     'clean-ellipsis',
     'clean-line-clamp',
     'clean-sr-only',
+    'clean-hidden-on-purpose',
     'clean-carousel',
     'clean-pre-scroll',
     'clean-scroll-container',
