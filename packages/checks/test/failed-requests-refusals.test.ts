@@ -344,6 +344,15 @@ describe('a 401 to the question who is signed in', () => {
     expect(gatesOf(await judged(asks(path)))).toEqual([[`GET ${path} 401`, false]]);
   });
 
+  // the report puts a script of another domain further down the list, unless the page is blank without it
+  it.each<[string, number, object]>([
+    ['shows nothing', 0, { phase: 'load', blankPage: true }],
+    ['shows its content', 400, { phase: 'load' }],
+  ])('says of a failed script of another host whether the page %s', async (_name, shows, details) => {
+    const [finding] = await judged({ url: 'http://cdn.test/app.js', type: 'script', status: 404 }, { shows });
+    expect(finding!.details).toEqual(details);
+  });
+
   it.each<[string, Parameters<typeof judged>[1]]>([
     ['the page shows nothing', { shows: 0 }],
     ['the page shows no more than a word, as a loader that stays does', { shows: 12 }],

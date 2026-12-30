@@ -38,9 +38,14 @@ function overflowLoss(d: Record<string, unknown>): number {
 /** The last two labels of a host: `www.shop.example` and `static.shop.example` are one site. Too wide for a suffix such as `co.uk`, which only leaves a problem where it was. */
 const siteOfHost = (host: string): string => (/^[\d.:[\]]+$/.test(host) ? host : host.split('.').slice(-2).join('.'));
 
-/** A script of another site that did not load: an analytics tag, most often, that a blocker or that site stopped. A picture of another site is seen missing. */
-function isOthersFile({ source, request, url }: Finding): boolean {
+/**
+ * A script of another site that did not load: an analytics tag, most often, that a blocker or that site stopped. A picture of
+ * another site is seen missing. One that its server answered with an error, on a page that shows nothing, is taken for the
+ * app's own bundle on another domain (D641).
+ */
+function isOthersFile({ source, request, url, details }: Finding): boolean {
   if (source !== 'failed-requests' || request?.resourceType !== 'script' || !URL.canParse(request.url) || !URL.canParse(url)) return false;
+  if (request.status !== undefined && details?.blankPage === true) return false;
   return siteOfHost(new URL(request.url).hostname) !== siteOfHost(new URL(url).hostname);
 }
 

@@ -56,6 +56,19 @@ describe('the order of the one list', () => {
     expect(html.indexOf('data-fix="own"')).toBeLessThan(html.indexOf('data-ai-item'));
   });
 
+  const bundle = 'https://build.other.example/app.js';
+  const answered = (status: number | undefined, blankPage: boolean): Finding =>
+    request(bundle, 'script', { id: 'own', request: { method: 'GET', url: bundle, resourceType: 'script', ...(status === undefined ? { failure: 'net::ERR_BLOCKED_BY_CLIENT' } : { status }) }, details: blankPage ? { blankPage: true } : {} });
+  it.each([
+    ['answers an error status and the page shows nothing without it', answered(404, true), true],
+    ['answers an error status on a page that shows its content', answered(404, false), false],
+    ['got no answer at all, on a page that shows nothing', answered(undefined, true), false],
+  ])('a script of another domain that %s stands before the AI finding: %s', (_label, f, before) => {
+    const html = fixList(ctxOf(withAi(report([f]), [ai('x', 'high')])));
+    expect(html.indexOf('data-fix="own"') < html.indexOf('data-ai-item')).toBe(before);
+    expect(dataValues(html, 'fix')).toEqual(['own']);
+  });
+
   it('never lets many failures push out the three strongest others', () => {
     const many = Array.from({ length: 9 }, (_, i) => mustFix({ id: `l${i}`, selector: `.l${i}` }));
     const html = fixList(ctxOf(withAi(report(many), ['a', 'b', 'c', 'd'].map((t) => ai(t, 'high')))));
