@@ -9,7 +9,7 @@ import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landingFinding, type LandingProblem } from './landing';
 import { loadDocument } from './load-document';
-import { restoreStartState } from './flow-state';
+import { startState, type StartState } from './flow-state';
 import { addressKey, pageUrl } from './hash-page';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
@@ -161,6 +161,8 @@ interface FlowPassState extends FlowPassEnv {
   /** The page ended on the redirect its spec expects: nothing is measured there (D571). Decided before any flow moves it. */
   sentOn: boolean;
   flows: FlowResult[];
+  /** What puts the browser back to how a journey starts; set before the first one. */
+  start?: StartState;
   /** Where the tab stood when the first flow started, and where the last one left it (`PageResult.endedOn`). */
   startedOn?: string;
   endedOn?: string;
@@ -391,12 +393,15 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
 /** Each flow of the spec in order; a later one starts with what a new context would hold, not with what was left (D648). */
 async function runEachFlow(st: FlowPassState): Promise<void> {
   const { input, spec } = st;
-  const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  const ms = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  const start = startState(st.page, { origin: new URL(input.baseURL).origin, storageState: input.storageState, ms, warn: (message) => st.warnings.push(message) });
+  st.start = start;
   for (const [index, flow] of spec.frontmatter.flows.entries()) {
-    if (index > 0) {
-      await restoreStartState(st.page, { origin: new URL(input.baseURL).origin, storageState: input.storageState, ms: readMs }).catch((e: unknown) => {
-        st.warnings.push(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser: ${(e as Error).message.split('\n')[0]}`);
-      });
+    if (index > 0) await start.restore(`flow ${flow.id} of ${spec.id} may see what the flow before it left in the browser`);
+    const stuck = start.stuck();
+    if (stuck !== undefined) {
+      st.flows.push(unrunFlow(spec, flow, input.width, `the flow did not run: ${stuck}`));
+      continue;
     }
     st.flows.push(
       await input.flows.run(st.page, {

@@ -17,14 +17,19 @@ interface Tab {
   pictures: number;
 }
 
-function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; stopTrace?: () => void } = {}): Browser {
+function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; stopTrace?: () => void; reset?: (state: unknown) => Promise<void> } = {}): Browser {
   const page = {
     on: () => undefined,
     off: () => undefined,
     url: () => tab.at,
     close: async () => undefined,
+    mainFrame: () => undefined,
+    context: () => context,
+    /** the clearing of session storage, which a fake tab has none of */
+    evaluate: async () => undefined,
     goto: async (url: string) => {
-      tab.loads.push(url);
+      // leaving a page is no load of the app
+      if (url !== 'about:blank') tab.loads.push(url);
       over.load?.(url, tab.loads.length);
       tab.at = url;
       return { status: () => 200 };
@@ -36,6 +41,7 @@ function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; 
     route: async () => undefined,
     cookies: async () => [],
     newPage: async () => page,
+    setStorageState: async (state: unknown) => over.reset?.(state),
     close: async () => undefined,
     tracing: { start: async () => undefined, stop: async () => over.stopTrace?.() },
   };
@@ -252,4 +258,60 @@ describe('an address that a flow step was not allowed to open', () => {
 
     expect(result.page.skippedPaths).toEqual(['/#/logout', '/account/REDACTED/delete']);
   });
+});
+
+describe('the reset between two journeys', () => {
+  const EMPTY = { cookies: [], origins: [] };
+  /** Two journeys of one spec, the runs of them recorded, with what the browser does when it is reset. */
+  async function pass(reset: (state: unknown) => Promise<void>, over: { load?: (url: string) => void; judge?: Judge; invariants?: string[] } = {}) {
+    const ran: string[] = [];
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        ran.push(run.flow.id);
+        return flows('passed').run(page, run);
+      },
+    };
+    const two = twoFlows('/cart');
+    const result = await runFlowPass(
+      await input({
+        spec: { ...two, frontmatter: { ...two.frontmatter, invariants: over.invariants ?? [] } } as Spec,
+        flows: executor,
+        browser: fakeBrowser(tab, { reset, ...(over.load ? { load: over.load } : {}) }),
+        // the reset that never ends is raced by nothing, so the limit of it can be short
+        timeouts: { settleMs: 0, readMs: 50 },
+        ...(over.judge ? { judge: over.judge } : {}),
+      }),
+    );
+    return { result, ran };
+  }
+
+  it('does not run the next journey beside a reset that is still going, and says why', async () => {
+    const { result, ran } = await pass(() => new Promise<void>(() => undefined));
+    expect(ran).toEqual(['buy']);
+    expect(result.flows.map((flow) => [flow.flowId, flow.status, flow.error])).toEqual([
+      ['buy', 'passed', undefined],
+      ['pay', 'error', 'the flow did not run: the browser was not reset within 0.05 s after the flow before it'],
+    ]);
+    expect(result.findings.map((finding) => [finding.target, finding.gating])).toEqual([['flow:pay:0', true]]);
+  });
+
+  it('clears cookies and storage also when the tab cannot be left, says so, and goes on', async () => {
+    const states: unknown[] = [];
+    const { result, ran } = await pass(async (state) => void states.push(state), {
+      load: (url) => {
+        if (url === 'about:blank') throw new Error('page.goto: Timeout 50ms exceeded.\nCall log: ...');
+      },
+    });
+    expect([states, ran]).toEqual([[EMPTY], ['buy', 'pay']]);
+    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: the tab could not be left: page.goto: Timeout 50ms exceeded.']);
+  });
+
+  it('goes on after a reset that failed, with a warning', async () => {
+    const { result, ran } = await pass(async () => {
+      throw new Error('setStorageState: Target closed');
+    });
+    expect(ran).toEqual(['buy', 'pay']);
+    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: setStorageState: Target closed']);
+  });
+
 });
