@@ -11,7 +11,7 @@ import { runReportZip } from '../src/commands/report-zip';
 import { fakeIo } from './fake-io';
 import { heldFiles } from './share-copy-helpers';
 import { tempProject } from './helpers';
-import { cli, COPY, filesIn, inRun, namesIn, project, put, REPORT_JSON, RUN_ID } from './report-zip-helpers';
+import { cli, COPY, filesIn, inRun, namesIn, project, put, REPORT_JSON, RUN_ID, TREE, ZIP } from './report-zip-helpers';
 
 const SECRET = 'PLANTEDSECRET1';
 const LEAK = `/cb?access_token=${SECRET}`;
@@ -94,6 +94,45 @@ describe('report --zip, a run folder that is input', () => {
     const stored = JSON.parse(files.find((f) => f.name === inRun('report.json'))?.data.toString('utf8') ?? '') as { warnings: string[] };
     expect(stored.warnings).toEqual(['could not read [project]/shop.config.yaml', 'no file [project]/app.ts']);
     for (const file of files) expect(file.data.toString('utf8'), file.name).not.toContain(cwd);
+  });
+
+  /** A run whose report has these warnings, in the project at `root`. */
+  async function runAt(root: string, warnings: string[]): Promise<string> {
+    const base = report([]);
+    const dir = join(root, TREE);
+    await put(dir, 'report.json', JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, warnings }));
+    await put(dir, 'report.html', 'a page');
+    await put(root, '.smokejumper/runs/latest.txt', `${RUN_ID}\n`);
+    return dir;
+  }
+
+  const warningsIn = async (zip: string): Promise<string[]> => (JSON.parse((await filesIn(zip)).find((f) => f.name === inRun('report.json'))?.data.toString('utf8') ?? '') as { warnings: string[] }).warnings;
+
+  it('names no folder of the repository around the project, as the other packages of a monorepo are', async () => {
+    const repo = await tempProject({ '.git/HEAD': 'ref: refs/heads/main\n' });
+    const web = join(repo, 'apps/web');
+    await runAt(web, [`no file ${repo}/packages/ui/button.tsx`, `no file ${web}/app.ts`]);
+    expect((await cli(web, ['--zip'])).code).toBe(0);
+    expect(await warningsIn(join(web, ZIP))).toEqual(['no file [project]/packages/ui/button.tsx', 'no file [project]/app.ts']);
+  });
+
+  it('names no folder of the project that the run lies in, when the command stands in another', async () => {
+    const [here, theirs] = [await tempProject(), await tempProject()];
+    const dir = await runAt(theirs, [`no file ${theirs}/app.ts`]);
+    expect((await cli(here, [dir, '--zip'])).code).toBe(0);
+    expect(await warningsIn(join(here, ZIP))).toEqual(['no file [project]/app.ts']);
+  });
+
+  it('leaves a project folder that a page of the app begins with, and says so in one line', async () => {
+    const { cwd, dir, zip } = await project({});
+    const route = `${cwd}/settings`;
+    const base = report([reported({ route })]);
+    await put(dir, 'report.json', JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID } }));
+    const { code, stderr } = await cli(cwd, ['--zip']);
+    expect(code).toBe(0);
+    const stored = JSON.parse((await filesIn(zip)).find((f) => f.name === inRun('report.json'))?.data.toString('utf8') ?? '') as { findings: Array<{ route: string }> };
+    expect(stored.findings[0]?.route).toBe(route);
+    expect(stderr.split('\n').filter((line) => line.includes(cwd))).toEqual([`warning: left as it is written, since a page of your app has the same address: ${cwd}`]);
   });
 
   // the copy holds its logs packed, where no search of the finished file sees into them
