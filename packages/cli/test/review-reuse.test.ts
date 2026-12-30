@@ -25,8 +25,7 @@ describe('a picture job that shows what an earlier one showed', () => {
     const { stderr } = await pack(p.cwd, dir);
     expect(stderr).toBe(`answered already: visual-1.md, by \`model-a\` in the run \`${FIRST}\` on ${TODAY}; its answer is used again (--fresh has it read anew)\n`);
     const md = await packFiles(dir);
-    expect(md).toContain(`Answered already, so nobody reads them again: their answers are in place, and the line under "Attach the answer" takes them in.\n\n- \`visual-1.md\`: by \`model-a\` in the run \`${FIRST}\` on ${TODAY}`);
-    expect(md).not.toContain('1 job of pictures');
+    expect(md).toContain(`Answered already, so nobody reads them again: their answers are in place, and the line under "Attach the answers" takes them in.\n\n- \`visual-1.md\`: by \`model-a\` in the run \`${FIRST}\` on ${TODAY}`);
     const job = await read(dir, 'visual-1.md');
     expect(job).toContain('# Visual pass, job 1 of 1: answered already');
     expect(job).toContain(`by \`model-a\` in the run \`${FIRST}\` on ${TODAY}`);

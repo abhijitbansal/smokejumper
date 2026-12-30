@@ -598,10 +598,10 @@ async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: b
   const isLeftOut = options.skipUnchanged === true;
   // the cut of `--max-pages` comes after: a page behind it takes the place of one that is left out
   const all = isLeftOut ? packed(new Set(), true) : packed();
-  const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
-  if (unchanged.size === 0) return packed();
   // `--fresh` refuses the flag that would be offered
   if (options.fresh === true) return all;
+  const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
+  if (unchanged.size === 0) return packed();
   if (isLeftOut && unchanged.size === all.routes.length) return undefined;
   const routes = [...unchanged.keys()];
   // whether something is left to read behind the cut is asked only when nothing is left in front of it

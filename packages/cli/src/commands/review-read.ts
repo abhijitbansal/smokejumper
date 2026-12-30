@@ -9,7 +9,7 @@ import type { PackedJudge } from './review-judge';
 import { samePage } from './review-known';
 import type { PackedJob } from './review-reuse';
 
-type Job = Pick<PackedJob, 'job' | 'answer' | 'routes'>;
+type Job = Pick<PackedJob, 'job' | 'answer' | 'routes' | 'stored'>;
 /** `elsewhere`: the sizes of its pages that were given to another reader */
 type PageJob = Job & { elsewhere?: ReadonlyArray<{ route: string; widths: readonly number[] }> | undefined };
 
@@ -25,10 +25,11 @@ const isAnswered = (files: readonly string[]): ((job: Job) => boolean) => {
 
 /** What is missing among the answer `files` of a pack, a line each: a review that looks finished would hide that nobody read a page. */
 export function missingAnswers({ pages, pictures }: PackedWork, files: readonly string[]): string[] {
-  const open = (jobs: readonly Job[]): Array<{ n: string; routes: string }> => jobs.filter((job) => !isAnswered(files)(job)).map(({ job, routes }) => ({ n: /\d+/.exec(basename(job))?.[0] ?? '', routes: routes.join(', ') }));
+  const open = (jobs: readonly Job[]): Array<{ n: string; routes: string; stored?: string }> =>
+    jobs.filter((job) => !isAnswered(files)(job)).map(({ job, routes, answer, stored }) => ({ n: /\d+/.exec(basename(job))?.[0] ?? '', routes: routes.join(', '), ...(stored === undefined ? {} : { stored: basename(answer) }) }));
   return [
     ...open(pages).map(({ n, routes }) => `no answer of page job ${n} is attached: nobody read ${routes}`),
-    ...open(pictures).map(({ n, routes }) => `no answer of picture job ${n} is attached: nobody looked at the pictures of ${routes}`),
+    ...open(pictures).map(({ n, routes, stored }) => `no answer of picture job ${n} is attached: ${stored === undefined ? `nobody looked at the pictures of ${routes}` : `the one of an earlier run is there, in ${stored}, for ${routes}`}`),
     ...(files.every((file) => isHelperAnswerName(basename(file))) ? ['answer.json is not attached: nobody has joined what the helpers found'] : []),
   ];
 }

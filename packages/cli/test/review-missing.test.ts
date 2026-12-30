@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fakeIo } from './fake-io';
 import { runCli } from '../src/program';
+import { addRun, answered, crawl, SECOND } from './review-reuse-shared';
 import { pg, project, report, review } from './review-shared';
 
 // An attach that leaves answers out says which: a review that looks finished would hide that nobody read a page.
@@ -36,6 +37,17 @@ describe('review --ingest names the answers that are missing', () => {
 
   it('with --check too, before anything is written', async () => {
     expect(await attached(['answer.json', 'pages-answer-1.json', 'visual-answer-1.json', 'visual-answer-2.json'], ['--check'])).toEqual({ code: 0, warnings: [PAGES_2] });
+  });
+
+  it('says of a stored answer that it is there, not that nobody looked', async () => {
+    const p = await answered();
+    const dir = await addRun(p.runsDir, crawl(SECOND));
+    expect(await review(p.cwd, [dir])).toMatchObject({ code: 0 });
+    const own = join(dir, 'review', 'answer.json');
+    await writeFile(own, JSON.stringify({ reviewer: {}, findings: [] }));
+    const f = fakeIo(p.cwd);
+    expect(await runCli(['review', dir, '--ingest', own], f.io)).toBe(0);
+    expect(f.stderr()).toContain('warning: no answer of picture job 1 is attached: the one of an earlier run is there, in visual-answer-1.json, for /about, /pricing\n');
   });
 
   it('takes an answer file of another name as the one of the whole review', async () => {

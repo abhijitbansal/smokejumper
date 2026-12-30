@@ -12,11 +12,11 @@ The table under "Which model" in [SKILL.md](../SKILL.md) says which model does w
 
 Ask also for a public site. Leave the question out only when the user named a level in this conversation, and show the lines all the same. No answer is a no.
 
-For economy, write the pack again with `--level economy` and follow its `pack.md`.
+For economy, write the pack again with `--level economy` and every flag it was built with, and follow its `pack.md`.
 
 ## Try the small model first
 
-Give it one tiny job: open one screenshot of the run and say in one line what it shows. When that fails, say so and ask: the thorough level (write the pack again without `--level economy`), or no review. Never fall back in silence.
+Give it one tiny job: open one screenshot of the run and say in one line what it shows. When that fails, say so and ask: the thorough level (write the pack again without `--level economy`, with its other flags), or no review. Never fall back in silence.
 
 ## Know your host
 

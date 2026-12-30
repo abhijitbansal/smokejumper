@@ -15,8 +15,8 @@ const DECIDE = [
  */
 const GATHER = [
   'Gather small faults of one kind, so that the report has few cards. When three or more findings of severity `low` are the same kind of slip and one person would mend them in one go, such as misspelled words, controls without a name or headings that are none, write one finding of your own into `findings` of `answer.json` and put it first in a list of `same`: `["answer.json#0", "visual-answer-1.json#3", "pages-answer-2.json#1", "visual-answer-4.json#7"]`.',
-  '   - Its `title` is true of all of them and says how many: "Four words in menus and labels are misspelled". Its `detail` is one sentence: the tool writes what each of them says behind it, with the page. `route`, `category`, `evidence` and `severity: "low"` are those of the first.',
-  '   - At most six in one card: more do not fit. Never one above `low`, never two that need different work, and never only because they are on one page. A finding that stands in a list of `same` already is not named again: put the others and your own finding into that list.',
+  '   - Its `title` is true of all of them and says how many: "Three words in menus and labels are misspelled". Its `detail` is one sentence: the tool writes what each of them says behind it, with the page. `route`, `category`, `evidence` and `severity: "low"` are those of the first.',
+  '   - At most six beside your own finding in one card: more do not fit. Never one above `low`, never two that need different work, and never only because they are on one page. A finding that stands in a list of `same` already is not named again: put the others and your own finding into that list.',
 ];
 
 /** Which small findings share a line (D650). The wording is the one that was measured: change it only with a new measurement. */

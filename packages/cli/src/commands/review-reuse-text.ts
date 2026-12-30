@@ -31,7 +31,7 @@ export function answeredLines(jobs: readonly Answered[], own?: string): string[]
   const groups = grouped(jobs, own);
   if (groups.length === 0) return [];
   return [
-    'Answered already, so nobody reads them again: their answers are in place, and the line under "Attach the answer" takes them in.',
+    'Answered already, so nobody reads them again: their answers are in place, and the line under "Attach the answers" takes them in.',
     '',
     ...groups.map(({ names, by }) => `- ${names.map((name) => `\`${name}\``).join(', ')}: ${by}`),
     '',

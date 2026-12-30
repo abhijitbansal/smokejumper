@@ -315,8 +315,10 @@ export async function keepAnswers({ dir, place, report, jobs, parts, instruction
   const real = await realpath(dir);
   const now = Date.now();
   const hashOf = fileHashes(dir);
-  try {
-    for (const { file, rest } of parts) {
+  const failure = (e: unknown): string => plainLine(firstLine((e as Error).message));
+  for (const { file, rest } of parts) {
+    // one that cannot be kept, such as one whose picture is gone, leaves the others alone
+    try {
       const at = await realpath(file).catch(() => file);
       const job = jobs.find((one) => join(real, one.answer) === at);
       if (job?.key === undefined || job.files === undefined || job.stored !== undefined) continue;
@@ -324,12 +326,11 @@ export async function keepAnswers({ dir, place, report, jobs, parts, instruction
       if (isTextOnly(rest as ReviewAnswer)) continue;
       const answer = toKeep(rest, [dir, real]);
       const problem = jobProblem(answer, job.routes, widths, idsOf(instructions, job.routes));
-      const { shown } = await shownBy(job.files, hashOf);
-      const failed = problem ?? (await keepReading(runsDir, job.key, { run, readAt: new Date(now).toISOString(), files: job.files, shown, answer: answer as JobAnswer }, now));
+      const failed = problem ?? (await keepReading(runsDir, job.key, { run, readAt: new Date(now).toISOString(), files: job.files, shown: (await shownBy(job.files, hashOf)).shown, answer: answer as JobAnswer }, now));
       if (failed !== undefined && !quiet) io.err(`${plainLine(`the answer ${basename(file)} is attached, and not kept for a later run: ${failed}`)}\n`);
+    } catch (e) {
+      io.err(`warning: the answer ${plainLine(basename(file))} could not be kept for a later run: ${failure(e)}\n`);
     }
-    await cleanStore(runsDir, now);
-  } catch (e) {
-    io.err(`warning: the picture answers could not be kept for a later run: ${plainLine(firstLine((e as Error).message))}\n`);
   }
+  await forgetOld(place, io);
 }
