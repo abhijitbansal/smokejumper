@@ -62,15 +62,12 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(review).toContain('A spec refresh is written only by `smokejumper review --ingest` (the tool-written fields of a draft) and `smokejumper spec accept` (after the user\'s yes to that proposal). Never edit a spec file by hand to apply one, never change or remove a `# from:` comment, and never accept a proposal on your own.');
   });
 
-  it('before the first run the user is told that draft specs may change, with or without a question', () => {
+  it('before the first run the consent question says that draft specs may change, and offers the opt-out in the same message', () => {
     const before = qaChange.slice(qaChange.indexOf('**Before the first run**'), qaChange.indexOf('\n0. **Check the CLI is there**'));
     expect(before.length, 'both markers were found, in this order').toBeGreaterThan(0);
     expect(before).toContain('The review may also refresh draft specs in place. Approved specs change only with your yes, one proposal at a time.');
     expect(before).toContain("Say 'no spec changes' and I leave the spec files alone.");
     expect(before).toContain('A public site needs no question when a person is there');
-    expect(before).toContain('A public site needs no question; say these sentences anyway, as a notice.');
-    // the notice follows the sentence of p3 that pins the public case, and the question carries the sentences when one is asked
-    expect(before.indexOf('A public site needs no question when a person is there')).toBeLessThan(before.indexOf('A public site needs no question; say these sentences anyway'));
     expect(before).toContain('in the same message as the question');
   });
 
@@ -80,14 +77,13 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(before).toMatch(/no refresh[^\n]*nothing is said/);
   });
 
-  // review.md read on its own, with no QA flow before it: the user is told before the pack is built, and "no spec changes" is offered there too
-  it('review.md read on its own tells the user, before the pack is built, that draft specs may change, and offers "no spec changes"', () => {
+  // review.md read on its own, with no QA flow before it: the user is asked before the pack is built, and "no spec changes" is offered there too
+  it('review.md read on its own says with the question, before the pack is built, that draft specs may change, and offers "no spec changes"', () => {
     const notice = review.slice(review.indexOf('**Spec changes.**'), review.indexOf('**Called from the QA flow.**'));
     expect(notice.length, 'the paragraph was found, above the QA-flow note').toBeGreaterThan(0);
     expect(notice).toContain('The review may also refresh draft specs in place. Approved specs change only with your yes, one proposal at a time.');
     expect(notice).toContain("Say 'no spec changes' and I leave the spec files alone.");
     expect(notice).toContain('in the same message as the question');
-    expect(notice).toContain('A public site needs no question; say these sentences anyway, as a notice.');
     expect(notice).toContain('With no person to ask, never review, so nothing is said.');
     expect(notice).toContain('`--no-spec-refresh`');
     // the notice is before the step that builds the pack
@@ -101,7 +97,7 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
   });
 
   it('a no to spec changes builds the pack with --no-spec-refresh', () => {
-    expect(qaChange).toContain("npx --no-install smokejumper review '<run directory>' --no-spec-refresh");
+    for (const text of [qaChange, review]) expect(text).toMatch(/When the user said "no spec changes", or [^.]*, add `--no-spec-refresh` to the command/);
   });
 
   it('step 7 sends the edit of an approved spec through a proposal and keeps its rule', () => {
@@ -172,27 +168,56 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     });
   });
 
-  // security review after T9 (B3, D356): a notice on a public site has no turn in which the user can answer it
-  describe('the notice of a public site promises no opt-out the flow cannot give (D356)', () => {
+  // the audit of 2026-12-28 on skills.sh (D674): a public site gets no question, so its review had no yes to rewrite a draft
+  describe('a public site gives no yes, so its review changes no spec file (D674)', () => {
     const before = qaChange.slice(qaChange.indexOf('**Before the first run**'), qaChange.indexOf('\n0. **Check the CLI is there**'));
     const notice = review.slice(review.indexOf('**Spec changes.**'), review.indexOf('**Called from the QA flow.**'));
 
     it.each([
       ['qa-change.md', before],
       ['review.md', notice],
-    ])('%s offers "no spec changes" with the question and tells a public site that the files are listed after and undone with git checkout', (_name, text) => {
+    ])('%s builds the pack of a public site with --no-spec-refresh, and says so to the user', (_name, text) => {
       expect(text.length, 'positive control: the paragraph was found').toBeGreaterThan(0);
-      expect(text).toContain("Say 'no spec changes' and I leave the spec files alone.");
-      expect(text).not.toMatch(/(In both cases|Either way) add/);
-      expect(text).toContain('A notice has no turn in which the user can answer');
-      expect(text).toContain('undo them with `git checkout`');
+      const rule = text.split('**A public site gets no question, so there is no yes to change a file:**')[1] ?? '';
+      expect(rule).toMatch(/^ build the pack with `--no-spec-refresh`/);
+      expect(rule).toContain('The review changes no spec file. If you want the draft specs refreshed too, ask me.');
+      expect(rule).toContain('Leave the flag out only when the user asks for it in their own message');
+    });
+
+    it('no file of the skill still tells the agent to change files first and name `git checkout` after', () => {
+      expect(all).not.toContain('git checkout');
+      expect(all).not.toContain('as a notice');
+      expect(all).not.toContain('do not offer "no spec changes"');
+    });
+
+    const step4 = /^4\. \*\*Build the review pack\*\*.*$/m.exec(review)?.[0] ?? '';
+    const build = qaChange.split('\n').find((line) => line.includes('**With the yes, or for a public site with a person present:**')) ?? '';
+
+    it.each([
+      ['review.md step 4', step4],
+      ['qa-change.md step 6', build],
+    ])('%s decides the flag before it gives the first command, so that an agent that reads in order builds the right pack', (_name, step) => {
+      const rule = /When the user said "no spec changes", or the site is public and the user did not ask for a refresh in their own message[^.]*, add `--no-spec-refresh` to the command/.exec(step);
+      expect(rule, 'the rule stands in the step').not.toBeNull();
+      const command = step.indexOf("npx --no-install smokejumper review '<run directory>'");
+      expect(command, 'positive control: the command was found').toBeGreaterThan(0);
+      expect(rule?.index).toBeLessThan(command);
     });
 
     it.each([
-      ['qa-change.md', before],
-      ['review.md', notice],
-    ])('%s still builds the pack with --no-spec-refresh when the user already said no spec changes', (_name, text) => {
-      expect(text).toContain('--no-spec-refresh');
+      ['review.md step 4', step4],
+      ['qa-change.md step 6', build],
+    ])('%s has a pack that offers specs without a yes built again, before a reader starts', (_name, step) => {
+      expect(step).toContain('If such a pack still has a "Specs you may refresh" section, it was built wrong: build it again with the flag before any reader starts.');
+    });
+
+    it('a request that comes after the pack was built goes to refresh-specs.md, which asks its own question', () => {
+      expect(notice).toContain('When they ask after the pack was built, follow [refresh-specs.md](refresh-specs.md).');
+    });
+
+    it('SKILL.md says it where it says what the yes covers, and takes the request only from the user', () => {
+      const covers = skill.slice(skill.indexOf('What the yes covers:'), skill.indexOf('What is a yes and what is not:'));
+      expect(covers).toContain('A public site gets no question: its review changes no spec (`--no-spec-refresh`) unless the user\'s message asks.');
     });
   });
 

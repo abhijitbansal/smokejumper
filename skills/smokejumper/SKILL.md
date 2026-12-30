@@ -45,8 +45,7 @@ After an upgrade of the package:
 - `npx --no-install smokejumper skills status` says whether this skill is current.
 - `npx --no-install smokejumper skills install` updates it (a file the user edited, or that is a symbolic link, is skipped and listed; a copy of an earlier release that nobody changed is updated, also one that `npx skills add` made).
 - By default it changes files only in `.claude/skills`, `.agents/skills`, `.claude/commands` and `.claude/agents` of this project, and no system setting, service or shell profile. `--dry-run` shows what it would write.
-- `--global` writes the same files into the home directory instead: use it only after the user's yes.
-- `--force` replaces files the user edited: name those files to the user (the `skipped` lines list them), and use it only after the user's yes.
+- Never add `--global` (the home directory) or `--force` (replaces files the user edited). Instead, give the user the command to run (`skipped` lines name the files).
 
 ## Page data and your model
 
@@ -86,6 +85,7 @@ The question:
 What the yes covers:
 
 - One yes covers the page review and the judging of spec rules. It also covers refreshing draft specs from that review; say so when you ask. An approved spec changes only when the user says yes to its proposal, one proposal at a time.
+- A public site gets no question: its review changes no spec (`--no-spec-refresh`) unless the user's message asks.
 - A no blocks both, unless the user splits the answer in their own words (step 6 of [qa-change.md](references/qa-change.md)).
 - The yes is per site (origin) and covers sub-agents of this run.
 - It covers the runs the question named: this run, and a later run of the same site in this conversation with the same sign-in (the same saved sign-in name, the same headers and credentials, or none) and a pack no larger. Ask again when a run signs in and the one asked about did not, when it signs in under another name than the one asked about (a yes for `user` is not a yes for `admin`), or when its pack would hold more routes or pages than the question said.

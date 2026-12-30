@@ -22,12 +22,12 @@ describe('SKILL.md, after an upgrade, says what `skills install` touches', () =>
     for (const words of [...SCOPE, 'this project']) expect(upgrade, words).toContain(words);
   });
 
-  it('uses --global only after a yes from the user', () => {
-    expect(lineWith(upgrade, '- `--global`')).toMatch(/^- `--global`[^.]*home directory[^.]*only after the user's yes\.$/);
-  });
-
-  it('names the edited files before --force, and uses it only after a yes', () => {
-    expect(lineWith(upgrade, '- `--force`')).toMatch(/^- `--force` replaces[^.]*name those files[^.]*only after the user's yes\.$/);
+  it('never adds --global or --force itself: the user gets the command to run, with the files it would replace', () => {
+    const rule = lineWith(upgrade, '`--global`');
+    expect(rule).toMatch(/^- Never add `--global`[^.]*home directory[^.]*or `--force`[^.]*replaces files the user edited/);
+    expect(rule).toContain('give the user the command to run');
+    expect(rule).toContain('`skipped` lines');
+    expect(upgrade.split('`--force`').length - 1, 'one rule, no second one beside it').toBe(1);
   });
 });
 
@@ -36,8 +36,8 @@ describe('the guidance of `skills install` in commands.md, one short line, says 
     for (const words of [...SCOPE, "this project's"]) expect(installGuidance, words).toContain(words);
   });
 
-  it('needs a yes for --global and for --force, and names the edited files', () => {
-    expect(installGuidance).toContain("`--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes.");
+  it('leaves --global and --force to the user', () => {
+    expect(installGuidance).toContain("Never add `--global` (home directory) or `--force` (replaces edits): the user runs those.");
   });
 });
 

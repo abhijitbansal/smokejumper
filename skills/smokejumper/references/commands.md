@@ -632,7 +632,7 @@ Options:
 
 ## skills install
 
-Only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes.
+Only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. Never add `--global` (home directory) or `--force` (replaces edits): the user runs those.
 
 ```text
 Usage: smokejumper skills install [options]
