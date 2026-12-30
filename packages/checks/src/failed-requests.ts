@@ -157,6 +157,8 @@ class FailedRequestsSession implements CheckSession {
   /** What the last document of the page answered, and whether the page showed its content when it was read. */
   private documentStatus = 0;
   private rendered = false;
+  /** The page raised an uncaught error. */
+  private threw = false;
   /** Why the page did not say whether it shows its content. */
   private unreadPage: string | undefined;
 
@@ -351,6 +353,10 @@ class FailedRequestsSession implements CheckSession {
     });
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
+    // an app that breaks did not take "nobody is signed in" for an answer
+    page.on('pageerror', () => {
+      this.threw = true;
+    });
   }
 
   /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
@@ -366,8 +372,15 @@ class FailedRequestsSession implements CheckSession {
       timer = setTimeout(() => reject(new Error(`no answer from the page within ${PAGE_READ_MS / 1000} s`)), PAGE_READ_MS);
     });
     try {
-      const shown = await Promise.race([page.evaluate(() => document.body?.innerText.replace(/\s+/g, ' ').trim().length ?? 0), tooLate]);
-      this.rendered = shown >= RENDERED_CHARS;
+      // the length of the text, and whether anything on show leads on: a page with neither is a bare error
+      const shown = await Promise.race([
+        page.evaluate(() => ({
+          chars: document.body?.innerText.replace(/\s+/g, ' ').trim().length ?? 0,
+          leads: Array.from(document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [role="link"]')).some((el) => el.checkVisibility()),
+        })),
+        tooLate,
+      ]);
+      this.rendered = shown.chars >= RENDERED_CHARS && shown.leads;
     } catch (e) {
       this.unreadPage = redactText((e as Error).message.split('\n')[0] ?? '').slice(0, MAX_REASON_CHARS);
     } finally {
@@ -426,7 +439,7 @@ class FailedRequestsSession implements CheckSession {
 
   /** No finding: a page that renders normally asked who is signed in and was told that nobody is. A rule that allows it keeps it, suppressed. */
   private isSignedOutAnswer(seen: Seen, finding: RawFinding): boolean {
-    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && this.documentStatus < 400;
+    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && !this.threw && this.documentStatus < 400;
   }
 
   async evaluate(): Promise<RawFinding[]> {
