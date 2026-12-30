@@ -37,12 +37,14 @@ afterAll(async () => {
 
 /** The first journey signs in by the form of the site; the second one only opens the page that asks for the orders. */
 const journeys: FlowExecutor = {
-  async run(tab, { flow, setPhase }) {
+  async run(tab, { flow, setPhase, setOpening }) {
     setPhase(`flow:${flow.id}:0`);
+    setOpening?.(true);
     const asked = (): Promise<unknown> => tab.waitForResponse((res) => res.url().endsWith('/api/orders'));
     if (flow.id === 'look') await Promise.all([asked(), tab.goto(`${site.url}/shop`)]);
     else {
       await tab.goto(`${site.url}/signin`);
+      setOpening?.(false);
       await Promise.all([asked(), tab.click('button')]);
     }
     return { specId: 'shop', route: '/shop', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };

@@ -316,12 +316,11 @@ describe('the reset between two journeys', () => {
 
   it('goes on after a reset that failed, with a warning', async () => {
     const { result, ran } = await pass(async () => {
-      throw new Error('setStorageState: Target closed');
+      throw new Error('Error setting storage state:\nTarget closed\nCall log: ...');
     });
     expect(ran).toEqual(['buy', 'pay']);
-    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: setStorageState: Target closed']);
+    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: Error setting storage state: Target closed']);
   });
-
 });
 
 describe('a check that learned about the visitor', () => {
@@ -354,5 +353,40 @@ describe('a check that learned about the visitor', () => {
   // the browser clears the cookies first, so the sign-in is gone even when the storage could not be put back
   it('is told also when the reset failed after it had begun', async () => {
     expect(await told({ reset: async () => Promise.reject(new Error('Error setting storage state')) })).toBe(1);
+  });
+});
+
+describe('whether anybody has acted on the page', () => {
+  it('is told to the checks: nobody while the pass or the judge opens it, and as the executor says in a journey', async () => {
+    const said: Array<[string, boolean | undefined]> = [];
+    let opening: (() => boolean) | undefined;
+    const check: CheckPlugin = {
+      id: 'failed-requests',
+      listener: true,
+      create: (ctx) => {
+        opening = ctx.opening;
+        said.push(['load', opening?.()]);
+        return { setup: async () => undefined, collect: async () => undefined, evaluate: async () => [] };
+      },
+    };
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        said.push(['an executor that says nothing', opening?.()]);
+        run.setOpening?.(true);
+        said.push(['opens its page', opening?.()]);
+        run.setOpening?.(false);
+        said.push(['acts', opening?.()]);
+        return flows('passed').run(page, run);
+      },
+    };
+    const looks: Judge = { judge: async () => (said.push(['judge', opening?.()]), []) };
+    await runFlowPass(await input({ spec: spec('/cart', ['the total is right']), checks: [check], flows: executor, judge: looks, browser: fakeBrowser(tab), timeouts: { settleMs: 0 } }));
+    expect(said).toEqual([
+      ['load', true],
+      ['an executor that says nothing', false],
+      ['opens its page', true],
+      ['acts', false],
+      ['judge', true],
+    ]);
   });
 });

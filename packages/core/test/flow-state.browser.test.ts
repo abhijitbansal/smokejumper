@@ -25,11 +25,6 @@ beforeAll(async () => {
         res.writeHead(200, { 'content-type': 'text/html', ...(given ? {} : { 'set-cookie': `session=${++sessions}; Path=/` }) });
         res.end('<!doctype html><title>Shop</title><h1>Shop</h1>');
       },
-      // counts its own loads, as a page does that shows a box once
-      '/once': (_req, res) => {
-        res.writeHead(200, { 'content-type': 'text/html' });
-        res.end('<!doctype html><title>Shop</title><h1>Shop</h1><script>localStorage.visits = Number(localStorage.visits || 0) + 1</script>');
-      },
       '/': (_req, res) => {
         res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'visit=1; Path=/' });
         res.end('<!doctype html><title>Shop</title><h1>Shop</h1><script>localStorage.theme = "light"</script>');

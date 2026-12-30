@@ -3,7 +3,7 @@
 ---
 
 - Fixed: a journey no longer starts while the browser is still being cleared; the report says why it did not run.
-- Fixed: the normal answer to a visitor who is not signed in (401) no longer fails the run after an earlier journey signed in, or because the page itself posted something, such as telemetry, while it loaded.
+- Fixed: the normal answer to a visitor who is not signed in (401) no longer fails the run after an earlier journey signed in, or because the first page of a journey posted something by itself, such as telemetry.
 - Fixed: an error in the script of another site, such as an advertising tag, no longer brings that 401 back as advice.
 - Fixed: a `Fill`, `Select`, `Check` or `Uncheck` step that finds two fields says how to write which one you mean, with `(nth 2)`.
 - Fixed: a step such as `Click "Raise" (nth degree)` no longer makes the spec invalid.

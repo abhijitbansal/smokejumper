@@ -143,6 +143,8 @@ interface FlowPassEnv {
   context: BrowserContext;
   /** The phase the request log and the checks attribute a request to: `load`, then `flow:<id>:<step>`, then `judge`. */
   phase: { value: string };
+  /** Nobody has acted on the page yet (`CheckContext.opening`). */
+  opening: { value: boolean };
   /** Listener checks that threw: the flows page may not be called clean for them (D140). */
   incomplete: Set<string>;
 }
@@ -215,6 +217,7 @@ async function openFlowPass(input: FlowPassInput): Promise<FlowPassEnv> {
     isSkippedPath,
     context,
     phase: { value: 'load' },
+    opening: { value: true },
     incomplete: new Set(),
   };
 }
@@ -244,6 +247,7 @@ async function startAttempt(env: FlowPassEnv): Promise<{ page: Page; recorder: R
         suppressions: suppressionsFor(input.checksConfig, plugin.id),
         devServer: input.devServer,
         phase: () => env.phase.value,
+        opening: () => env.opening.value,
         links: env.links,
         excludes: env.excludes,
         isSkippedPath: env.isSkippedPath,
@@ -374,6 +378,7 @@ async function settleLanding(st: FlowPassState): Promise<void> {
 async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   const { input, spec } = st;
   st.phase.value = 'judge';
+  st.opening.value = true;
   if (st.flows.length !== 0) {
     // the reload leaves the page the flows ended on, so it is read now
     st.endedOn = st.page.url();
@@ -426,6 +431,8 @@ async function runEachFlow(st: FlowPassState): Promise<void> {
       st.flows.push(unrunFlow(spec, flow, input.width, `the flow did not run: ${stuck}`));
       continue;
     }
+    // an executor that does not say when it acts may act at once
+    st.opening.value = false;
     st.flows.push(
       await input.flows.run(st.page, {
         spec,
@@ -433,6 +440,9 @@ async function runEachFlow(st: FlowPassState): Promise<void> {
         baseURL: input.baseURL,
         setPhase: (p) => {
           st.phase.value = p;
+        },
+        setOpening: (opening) => {
+          st.opening.value = opening;
         },
         runDir: input.runDir,
         noteSkipped: (route) => st.skippedPaths.add(route),
