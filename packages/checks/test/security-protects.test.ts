@@ -16,20 +16,25 @@ interface Fake {
   fields: Fake[];
   postButton: boolean;
   shadowRoot: unknown;
+  textContent: string;
 }
 
 interface Extra {
   inSearch?: boolean;
   postButton?: boolean;
   shadow?: unknown;
+  text?: string;
 }
 
 const TYPES: Record<string, string> = { textarea: 'textarea', select: 'select-one' };
 
 function el(tag: string, attributes: Record<string, string> = {}, extra: Extra = {}): Fake {
   const type = tag === 'input' ? (attributes['type'] ?? 'text') : TYPES[tag];
-  return { tag, localName: tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null };
+  return { tag, localName: tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null, textContent: extra.text ?? '' };
 }
+
+const email = (): Fake => el('input', { type: 'email' });
+const button = (text: string, attributes: Record<string, string> = {}): Fake => el('button', attributes, { text });
 
 /** A form and the fields it holds. */
 function form(attributes: Record<string, string>, ...fields: Fake[]): Fake {
@@ -41,8 +46,12 @@ function form(attributes: Record<string, string>, ...fields: Fake[]): Fake {
 
 const isField = (e: Fake): boolean => ['input', 'textarea', 'select'].includes(e.tag) || 'contenteditable' in e.attributes;
 
-const found = (elements: Fake[], selector: string): Fake[] =>
-  selector === '[formaction]' ? elements.filter((e) => 'formaction' in e.attributes) : selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
+const isButton = (e: Fake): boolean => e.tag === 'button' || (e.tag === 'input' && ['submit', 'button', 'image'].includes(e.type ?? ''));
+
+const found = (elements: Fake[], selector: string): Fake[] => {
+  if (selector.startsWith('button')) return elements.filter(isButton);
+  return selector === '[formaction]' ? elements.filter((e) => 'formaction' in e.attributes) : selector === 'form' ? elements.filter((e) => e.tag === 'form') : selector === '*' ? elements : elements.filter(isField);
+};
 
 /** The document: the elements and the fields their forms hold. */
 const rootOf = (...elements: Fake[]) => {
@@ -102,9 +111,13 @@ describe('hasSomethingToProtect', () => {
     ['a button that sends hidden fields to the address of the page', form({ method: 'post' }, el('input', { type: 'hidden', name: 'id' }))],
     ['a button that sends hidden fields to its own site by its whole address', form({ method: 'post', action: 'https://app.test/cart' }, el('input', { type: 'hidden', name: 'id' }))],
     ['a button that sends hidden fields to another host of its own site', form({ method: 'post', action: 'https://cart.app.test/add' }, el('input', { type: 'hidden', name: 'id' }))],
-    ['the first step of a sign-in by email, by its address', form({ method: 'post', action: '/login' }, el('input', { type: 'email' }))],
-    ['the first step of a sign-in by email, by what its button says', Object.assign(form({ method: 'post' }, el('input', { type: 'email' })), { textContent: ' Email Continue ' })],
-    ['a message sent to another site',form({ method: 'post', action: 'https://forms.test/send' }, el('textarea', { name: 'message' }))],
+    ['the first step of a sign-in by email, by its address', form({ method: 'post', action: '/login' }, email())],
+    ['the same, by an address that joins the word with an underline', form({ method: 'post', action: '/user_login' }, email())],
+    ['the same, by the address of its button', form({ method: 'post', action: '/go' }, email(), button('Next', { formaction: '/signin' }))],
+    ['the same, by what its button says', form({ method: 'post' }, email(), button(' Continue '))],
+    ['the same, by the words of a submit input', form({ method: 'post', action: '/session' }, email(), el('input', { type: 'submit', value: 'Sign in' }))],
+    ['the same, by the label of a button with a picture alone', form({ method: 'post' }, email(), button('', { 'aria-label': 'Log in' }))],
+    ['a message sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('textarea', { name: 'message' }))],
     ['a choice sent to another site', form({ method: 'post', action: 'https://forms.test/send' }, el('input', { type: 'radio', name: 'plan' }))],
     ['a button that runs a script of the page', form({ method: 'post', action: 'javascript:save()' }, el('input', { type: 'hidden', name: 'id' }))],
     ['a button that posts to an address that cannot be read', form({ method: 'post', action: 'https://' }, el('input', { type: 'hidden', name: 'id' }))],
@@ -126,6 +139,9 @@ describe('hasSomethingToProtect', () => {
     ['a form that asks with GET', el('form', { action: '/find' })],
     ['a newsletter field alone', el('input', { type: 'email', name: 'email' })],
     ['a newsletter form that posts one email address', form({ method: 'post', action: '/subscribe' }, el('input', { type: 'email' }))],
+    ['a newsletter whose text says to continue reading and to log in', Object.assign(form({ method: 'post', action: '/subscribe' }, email(), button('Subscribe')), { textContent: 'Continue reading by email. Already a subscriber? Log in Subscribe' })],
+    ['a newsletter that posts to an address with "continue" in it', form({ method: 'post', action: '/continue-reading' }, email(), button('Subscribe'))],
+    ['a newsletter whose button says something that only holds the letters of "log in"', form({ method: 'post', action: '/subscribe' }, email(), button('Get our blog in your inbox'))],
     ['a newsletter form that names a text field email', form({ method: 'post' }, el('input', { name: 'EMAIL' }))],
     ['a newsletter field beside a site search', el('div', {}, { shadow: rootOf(el('input', { type: 'email' }), el('input', { type: 'search' })) })],
     ['a text field that no form holds', el('input')],

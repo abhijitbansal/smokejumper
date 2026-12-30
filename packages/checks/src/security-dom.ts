@@ -186,7 +186,12 @@ export function domainOf(origin: string): string | null {
  * by email says so by its address or its button.
  */
 function isNewsletter(form: Element, fields: Element[]): boolean {
-  if (/\b(sign[-_ ]?in|log[-_ ]?in|continue)\b/i.test(`${attributeOf(form, 'action')} ${form.textContent ?? ''}`)) return false;
+  // the buttons and the addresses only: a newsletter's own text may well say "continue reading" or "log in"
+  const buttons = Array.from(Element.prototype.querySelectorAll.call(form, 'button, input[type="submit"], input[type="button"], input[type="image"]'));
+  const words = buttons.map((button) => `${button.localName === 'input' ? attributeOf(button, 'value') : (button.textContent ?? '')} ${attributeOf(button, 'aria-label')}`).join(' ');
+  const addresses = [attributeOf(form, 'action'), ...buttons.map((button) => attributeOf(button, 'formaction'))].join(' ');
+  // not `\b`, which does not part `user_login`
+  if (/(?<![a-z])(?:sign|log)[-_ ]?in(?![a-z])/i.test(`${words} ${addresses}`) || /\bcontinue\b/i.test(words)) return false;
   return fields.length === 1 && isEmail(fields[0] as Element) && !fillsPersonal(fields[0] as Element);
 }
 
