@@ -19,7 +19,7 @@ export const TODO = {
 const HYDRATION = /Minified React error #(?:418|422|423|425)\b|\bHydration (?:failed|completed but contains mismatches)|does not match server-rendered HTML/i;
 const SIGNED_OUT = /\bUnauthorized\b|\b(?:status(?: code)?:? ?|HTTP |error )401\b/i;
 // these are a service that was not set up for the site, not a visitor who is not signed in, whatever status comes with them
-const NOT_SET_UP = /\bUnauthorized[-_ ](?:domain|origin|client|redirect|API[-_ ]?key)/i;
+const NOT_SET_UP = /\bUnauthorized[-_ ](?:domain|origin|client|redirect[-_ ]?ur[il]|API[-_ ]?key)\b/i;
 const MISSING_VALUE = /Cannot read propert(?:y|ies) of (undefined|null) \(reading '([^']{1,40})'\)/;
 
 function consoleTodo(message: string): string | undefined {

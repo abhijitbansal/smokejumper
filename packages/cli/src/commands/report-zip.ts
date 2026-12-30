@@ -283,7 +283,7 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
 
 /**
  * The project's folder, the one the command stands in, the repository around the project (a monorepo has more beside it) and
- * the project that the run lies in, which may be another: a warning or an error text may hold their full paths.
+ * the same two of the project that the run lies in, which may be another: a warning or an error text may hold their full paths.
  */
 async function projectFolders(io: Io, options: ZipOptions, runDir: string): Promise<string[]> {
   const here = resolve(io.cwd, options.cwd ?? '.');
@@ -294,9 +294,9 @@ async function projectFolders(io: Io, options: ZipOptions, runDir: string): Prom
     // a config that does not load names no folder; the one the command stands in is still taken out
   }
   // the project's first, so that a folder below it is named from it
-  const repository = await findGitRoot(root).then((found) => found.root, () => null);
+  const around = (folder: string): Promise<string | null> => findGitRoot(folder).then((found) => found.root, () => null);
   const ofRun = /^(.+)[\\/]\.smokejumper[\\/]runs[\\/]/.exec(resolve(runDir))?.[1];
-  const folders = [root, here, repository, ofRun].filter((folder) => typeof folder === 'string');
+  const folders = [root, here, await around(root), ofRun, ofRun === undefined ? null : await around(ofRun)].filter((folder) => typeof folder === 'string');
   return [...folders, ...(await Promise.all(folders.map((folder) => realpath(folder).catch(() => folder))))];
 }
 

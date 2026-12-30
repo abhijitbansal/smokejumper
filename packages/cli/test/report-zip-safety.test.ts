@@ -123,6 +123,13 @@ describe('report --zip, a run folder that is input', () => {
     expect(await warningsIn(join(here, ZIP))).toEqual(['no file [project]/app.ts']);
   });
 
+  it('names no folder of the repository around the project that the run lies in either', async () => {
+    const [here, theirs] = [await tempProject(), await tempProject({ '.git/HEAD': 'ref: refs/heads/main\n' })];
+    const dir = await runAt(join(theirs, 'apps/web'), [`no file ${theirs}/packages/ui/button.tsx`]);
+    expect((await cli(here, [dir, '--zip'])).code).toBe(0);
+    expect(await warningsIn(join(here, ZIP))).toEqual(['no file [project]/packages/ui/button.tsx']);
+  });
+
   it('leaves a project folder that a page of the app begins with, and says so in one line', async () => {
     const { cwd, dir, zip } = await project({});
     const route = `${cwd}/settings`;

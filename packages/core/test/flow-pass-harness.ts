@@ -100,20 +100,12 @@ export const countFailedRequests = (): CheckPlugin => ({
   },
 });
 
-/**
- * /shop answers 200 until a flow asks for /done, then 500 (an order page, say, that fails once the order is placed). The
- * server holds that, not the browser: what a flow leaves in the browser is cleared before the page is loaded again (D648).
- */
-export const startServerErrorAfterFlow = (shopHtml: string): Promise<TestServer> => {
-  let done = false;
-  return startServer({
+/** /shop answers 200 until a flow sets the `flowdone` cookie, then 500 (an order page, say, that fails with a full cart). */
+export const startServerErrorAfterFlow = (shopHtml: string): Promise<TestServer> =>
+  startServer({
     routes: {
-      '/done': (req, res) => {
-        done = true;
-        respond.json(200, {})(req, res);
-      },
       '/shop': (req, res) => {
-        if (done) {
+        if (/(^|;\s*)flowdone=1/.test(req.headers.cookie ?? '')) {
           res.statusCode = 500;
           res.setHeader('content-type', 'text/html');
           return void res.end('<!doctype html><html lang="en"><title>e</title><body><main><h1>Server error</h1></main></body></html>');
@@ -122,7 +114,6 @@ export const startServerErrorAfterFlow = (shopHtml: string): Promise<TestServer>
       },
     },
   });
-};
 
 /** A listener check like failed-requests: a finding for every response of 400 or more, recorded in `failed`. */
 export const failedStatusListener = (failed: string[]): CheckPlugin => ({
