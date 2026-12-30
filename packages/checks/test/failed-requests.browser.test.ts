@@ -20,7 +20,15 @@ describe('failed-requests check', () => {
         '/api/me': respond.json(401, { error: 'unauthorized' }),
         '/api/auth/session': respond.json(401, { error: 'unauthorized' }),
         '/failed-requests/clean-signed-out.html': respond.html(
-          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Field notes</h1><p>Sign in to see the notes of your crew.</p><script>fetch('/api/me');fetch('/api/auth/session');</script></main></body></html>`,
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Field notes</h1><p>Sign in to see the notes of your crew.</p><a href="/sign-in">Sign in</a><script>fetch('/api/me');fetch('/api/auth/session');</script></main></body></html>`,
+        ),
+        // a page whose text is all an error, with nothing to go on with
+        '/failed-requests/trigger-signed-out-error.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Field notes</h1><p>Something went wrong, please try again later.</p><a href="/" style="display:none">Home</a><script>fetch('/api/me');</script></main></body></html>`,
+        ),
+        // the app takes the answer for a user, and breaks
+        '/failed-requests/trigger-signed-out-threw.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Field notes</h1><p>Sign in to see the notes of your crew.</p><a href="/sign-in">Sign in</a><script>fetch('/api/me').then(function (r) { return r.json(); }).then(function (user) { return user.notes.length; });</script></main></body></html>`,
         ),
         '/failed-requests/trigger-signed-out-blank.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main></main><script>fetch('/api/me');</script></body></html>`,
@@ -253,8 +261,12 @@ describe('failed-requests check', () => {
     expect((await run('clean-signed-out.html')).findings).toEqual([]);
   });
 
-  it('reports the same 401 on a page that shows nothing', async () => {
-    expect((await run('trigger-signed-out-blank.html')).findings.map((f) => [f.target, f.gating])).toEqual([['GET /api/me 401', false]]);
+  it.each([
+    ['shows nothing', 'trigger-signed-out-blank.html'],
+    ['shows only a text and no control or link to go on with', 'trigger-signed-out-error.html'],
+    ['breaks with an uncaught error', 'trigger-signed-out-threw.html'],
+  ])('reports the same 401 on a page that %s', async (_name, path) => {
+    expect((await run(path)).findings.map((f) => [f.target, f.gating])).toEqual([['GET /api/me 401', false]]);
   });
 
   it('gates the same 401 when the pass has a saved sign-in (D455)', async () => {

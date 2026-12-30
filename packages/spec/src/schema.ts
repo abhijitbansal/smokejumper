@@ -157,12 +157,22 @@ const suppression = SuppressionInput.transform((v): Suppression =>
 const suppressionList = (kind: SuppressionKind) =>
   z.object({ [kind]: z.array(suppression).default([]) } as Record<SuppressionKind, z.ZodDefault<z.ZodArray<typeof suppression>>>);
 
+const takesNoNth = (text: string): boolean => {
+  const split = splitNth(text);
+  return split !== null && split.nth === undefined;
+};
+
 export const FlowSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'flow id must match /^[a-z0-9][a-z0-9-]*$/'),
   steps: z
-    .array(z.string().min(1).refine((step) => splitNth(step) !== null, 'nth is a whole number from 1: end the step with (nth 2) for the second'))
+    .array(z.string().min(1).refine((step) => splitNth(step) !== null, 'nth is a whole number from 1 to 9999: end the step with (nth 2) for the second'))
     .min(1, 'a flow needs at least one step'),
-  expect: z.string().min(1).optional(),
+  expect: z
+    .string()
+    .min(1)
+    // nothing reads it there: an expectation that ends so would be taken for its words
+    .refine(takesNoNth, '`expect` takes no (nth N): only a step says which of several it means')
+    .optional(),
 });
 
 export const ChecksSchema = z.object({

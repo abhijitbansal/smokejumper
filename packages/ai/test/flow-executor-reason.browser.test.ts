@@ -757,7 +757,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     ['two buttons hold the word that a heading says exactly', '/save-two', 'Click "Save"', `"Save" matches 2 visible elements (button "Save changes", button "Save draft")${say('Click "Save"')}`],
     ['no element has the name', '/partial', 'Click "zebra"', 'no visible element is named "zebra"'],
     ['the sentence is no step form', '/partial', 'Frobnicate the widget', 'this sentence is not one of the step forms'],
-    ['two fields hold the name, leaving out what is typed in them', '/fields', 'Fill Notes with x', '"Notes" matches 2 visible elements (field "Notes A", field "Notes B")'],
+    ['two fields hold the name, leaving out what is typed in them', '/fields', 'Fill Notes with x', `"Notes" matches 2 visible elements (field "Notes A", field "Notes B")${say('Fill Notes with x')}`],
   ])('skips the step and says why when %s', async (_what, url, step, reason) => {
     const { result } = await runLinks(url, step);
     expect(result.status).toBe('skipped-no-model');

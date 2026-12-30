@@ -9,19 +9,20 @@ import { withoutAttachedLine } from './attached-line';
 import { catchAllReport } from './report-fixture';
 import { RUN_ID, pg, report, TWO_ROUTES, project, review } from './review-shared';
 import { heldReport, redactedReport } from './share-copy-helpers';
+import { packFiles } from './pack-files';
 
 describe('review writes the pack', () => {
-  it('writes the four files, prints the path of pack.md and exits 0', async () => {
+  it('writes the six files, prints the path of pack.md and exits 0', async () => {
     const { cwd, dir } = await project();
     const r = await review(cwd, [dir]);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'review', 'pack.md')}\n` });
-    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md']);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md', 'visual-1.md']);
   });
 
   it('puts the absolute screenshot paths, the checklist headings and the ingest command in pack.md', async () => {
     const { cwd, dir } = await project();
     await review(cwd, [dir]);
-    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(dir);
     expect(md).toContain(join(dir, 'screenshots', 'pricing@375.png'));
     expect(md).toContain(join(dir, 'screenshots', 'pricing@1440.png'));
     expect(md).toContain(join(dir, 'snapshots', 'pricing@1440.yml'));
@@ -78,7 +79,7 @@ describe('review writes the pack', () => {
     const { cwd, dir } = await project(TWO_ROUTES(), 'run é 1');
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`review '${dir}' --ingest`);
+    expect(await packFiles(dir)).toContain(`review '${dir}' --ingest`);
   });
 });
 
@@ -209,7 +210,7 @@ describe('review of a run with pages that never loaded', () => {
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
     expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/ok']);
     expect(pack.notReviewable).toEqual([{ route: '/gone', reason: 'no screenshot (page did not load)' }]);
-    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(dir);
     expect(md).toContain('- `/gone`: no screenshot (page did not load)');
     expect(md).not.toContain('screenshots/gone');
   });
@@ -223,7 +224,7 @@ describe('review flags', () => {
     expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/pricing']);
     expect(pack.leftOutRoutes).toEqual(['/about']);
     expect(pack.omittedRoutes).toBe(1);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('1 route was left out to keep the review small: `/about`.');
+    expect(await packFiles(dir)).toContain('1 route was left out to keep the review small: `/about`.');
   });
 
   it.each([['0'], ['-1'], ['abc'], ['2.5'], ['1001'], ['']])('--max-pages %j exits 2 and names the accepted range', async (value) => {
@@ -305,7 +306,7 @@ describe('review flags', () => {
     expect([pack.routes[0].url, ...pack.routes[0].variants.map((v: { url: string }) => v.url)]).toEqual([
       'http://localhost:3100/p/004', 'http://localhost:3100/p/001', 'http://localhost:3100/p/003',
     ]);
-    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(dir);
     expect(md).toContain('## Routes to review (1 of 1 routes, 3 URLs)');
     expect(md).toContain(join(dir, 'screenshots', 'p-3@375.png'));
   });
@@ -316,7 +317,7 @@ describe('review flags', () => {
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
     expect(pack.routes[0].url).toBe('http://localhost:3100/p/004');
     expect(pack.routes[0]).not.toHaveProperty('variants');
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('## Routes to review (1 of 1 routes)\n');
+    expect(await packFiles(dir)).toContain('## Routes to review (1 of 1 routes)\n');
   });
 
   it.each([['0'], ['6'], ['2.5'], ['x'], ['-1'], ['']])('--variants %j exits 2 and names the accepted range', async (value) => {

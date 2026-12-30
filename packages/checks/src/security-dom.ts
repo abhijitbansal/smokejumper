@@ -163,8 +163,35 @@ function isSearchForm(form: Element): boolean {
   return fields.every(saysSearch) || (fields.length === 1 && saysSearch(form));
 }
 
-/** A sign-up for news: an email address is all it asks, and not as the user name of a sign-in. */
-function isNewsletter(fields: Element[]): boolean {
+/**
+ * The registrable domain of an origin, near enough and with no list of public suffixes: the last two labels of the host, or
+ * three under a two-letter country code with a second level. An address and a name of one label stand for themselves, so
+ * the port decides nothing; the names and addresses of this machine are one, but not `*.localhost`, which apps use to
+ * stand for other sites. Null for what is no URL. Under a shared host (`*.github.io`) two owners read as one, which only
+ * keeps a finding.
+ */
+export function domainOf(origin: string): string | null {
+  if (!URL.canParse(origin)) return null;
+  const host = new URL(origin).hostname.replace(/\.$/, '');
+  const labels = host.split('.');
+  if (/^(?:localhost|0\.0\.0\.0|127(?:\.\d+){3}|\[::1\])$/.test(host)) return 'localhost';
+  if (labels.length < 2 || /^\d+(?:\.\d+){3}$/.test(host)) return host;
+  const [second = '', last = ''] = labels.slice(-2);
+  // second-level names under a country code, below which the next label is the owner's: `example.co.uk`
+  return labels.slice(last.length === 2 && /^(?:ac|co|com|edu|gob|gov|mil|ne|net|nom|or|org)$/.test(second) ? -3 : -2).join('.');
+}
+
+/**
+ * A sign-up for news: an email address is all it asks, and not as the user name of a sign-in. The first step of a sign-in
+ * by email says so by its address or its button.
+ */
+function isNewsletter(form: Element, fields: Element[]): boolean {
+  // the buttons and the addresses only: a newsletter's own text may well say "continue reading" or "log in"
+  const buttons = Array.from(Element.prototype.querySelectorAll.call(form, 'button, input[type="submit"], input[type="button"], input[type="image"]'));
+  const words = buttons.map((button) => `${button.localName === 'input' ? attributeOf(button, 'value') : (button.textContent ?? '')} ${attributeOf(button, 'aria-label')}`).join(' ');
+  const addresses = [attributeOf(form, 'action'), ...buttons.map((button) => attributeOf(button, 'formaction'))].join(' ');
+  // not `\b`, which does not part `user_login`
+  if (/(?<![a-z])(?:sign|log)[-_ ]?in(?![a-z])/i.test(`${words} ${addresses}`) || /\bcontinue\b/i.test(words)) return false;
   return fields.length === 1 && isEmail(fields[0] as Element) && !fillsPersonal(fields[0] as Element);
 }
 
@@ -180,7 +207,8 @@ function onlyOpensAnotherSite(form: Element): boolean {
     const action = attributeOf(form, 'action').trim();
     const to = new URL(action, document.baseURI);
     // with no address a form goes to its own page, whatever `<base>` says
-    return action !== '' && /^https?:$/.test(to.protocol) && to.origin !== location.origin;
+    // another host of the same site is the site's own server
+    return action !== '' && /^https?:$/.test(to.protocol) && domainOf(to.origin) !== domainOf(location.origin);
   } catch {
     // an address that cannot be read says nothing of where it goes
     return false;
@@ -190,7 +218,7 @@ function onlyOpensAnotherSite(form: Element): boolean {
 /** A form that posts and is neither a search, a sign-up for news nor a button to another site: it changes something on the server. */
 function postsMore(form: Element): boolean {
   const posts = attributeOf(form, 'method').toLowerCase() === 'post' || Element.prototype.querySelector.call(form, '[formmethod="post" i]') !== null;
-  return posts && !isSearchForm(form) && !onlyOpensAnotherSite(form) && !isNewsletter(fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector())));
+  return posts && !isSearchForm(form) && !onlyOpensAnotherSite(form) && !isNewsletter(form, fieldsAmong(Element.prototype.querySelectorAll.call(form, fieldSelector())));
 }
 
 /**
@@ -252,4 +280,4 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
 }
 
 /** What `readSecurityDom` calls, in the page, by name. */
-export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isSecret, fillsPersonal, namesOf, namesPersonal, isEmail, isSearchForm, isNewsletter, onlyOpensAnotherSite, postsMore, isPersonal, hasSomethingToProtect];
+export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isSecret, fillsPersonal, namesOf, namesPersonal, isEmail, isSearchForm, domainOf, isNewsletter, onlyOpensAnotherSite, postsMore, isPersonal, hasSomethingToProtect];

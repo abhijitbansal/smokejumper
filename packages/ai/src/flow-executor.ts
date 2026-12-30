@@ -38,6 +38,7 @@ interface FlowAttempt {
   base: URL;
   guard: OriginGuard;
   setPhase: (p: string) => void;
+  setOpening: ((opening: boolean) => void) | undefined;
   counters: { calls: number };
   stoppedPath: () => string | null;
   tabs: FlowTabs;
@@ -73,7 +74,10 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
     if (a.tabs.late()) await followTab(ctx, a.tabs);
   };
   ctx.elsewhere = () => elsewhereNote(a);
-  ctx.acting = () => a.tabs.acting();
+  ctx.acting = () => {
+    a.setOpening?.(false);
+    return a.tabs.acting();
+  };
   ctx.acted = (effect) => a.tabs.acted(effect);
   try {
     return await runSteps(ctx, a, held);
@@ -217,7 +221,7 @@ async function gotoStart(page: Page, startUrl: string, guard: OriginGuard): Prom
 
 /** At most two attempts: only a failed step is retried; an unmet expectation is a result, not flakiness. */
 async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL, startUrl: string, guard: OriginGuard, counters: { calls: number }): Promise<{ attempts: number; outcome: FlowRun }> {
-  const { spec, flow, setPhase, noteSkipped } = input;
+  const { spec, flow, setPhase, setOpening, noteSkipped } = input;
   let attempts = 0;
   let outcome: FlowRun = { status: 'error', steps: [] };
   // For the whole run, any page of the context: a navigation that starts after an action returned (a timer, an `await`
@@ -230,8 +234,9 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
       const tabs = watchTabs(page, guard, env.timeouts.actionMs, undefined, env.timeouts.tabClaimMs);
       try {
         setPhase(`flow:${flow.id}:0`);
+        setOpening?.(true);
         await gotoStart(page, startUrl, guard);
-        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, startUrl, noteSkipped, actingQuery: input.excludeQuery, stoppedPath: () => flowWatch?.path ?? null });
+        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, setOpening, counters, tabs, startUrl, noteSkipped, actingQuery: input.excludeQuery, stoppedPath: () => flowWatch?.path ?? null });
       } catch (e) {
         if ((e as Error).name === 'CacheError') throw e;
         outcome = { status: 'error', steps: [], error: msg(e) };

@@ -1,7 +1,7 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { renderJson, renderMarkdown } from '../src/index';
-import { tab, textOf } from './helpers';
+import { dataValues, tab, textOf } from './helpers';
 import { overviewOf, partOf, partsOf } from './html-overview-shared';
 import { renderHtml } from '../src/index';
 import { header, on, page, routeAt, routesUpTo, siteReport } from './site-wide-fixture';
@@ -80,7 +80,8 @@ describe('the Site-wide and platform group of the Overview', () => {
 });
 
 describe('failures, advice and missing coverage on the Overview', () => {
-  const advice = on('/p2', 'label', { severity: 'medium' });
+  // a fault of contrast costs a visitor nothing the list would hold beside a failure
+  const advice = on('/p2', 'label', { severity: 'medium', details: { ruleId: 'color-contrast' } });
   const small = on('/p3', 'tip', { severity: 'low' });
 
   it('counts the advice apart from the fixes of a run that fails', () => {
@@ -88,6 +89,14 @@ describe('failures, advice and missing coverage on the Overview', () => {
     const said = textOf(between(overviewOf(r), 'advice', 'details'));
     expect(said).toContain('Advice, which fails nothing: 1 should fix, 1 worth a look.');
     expect(partOf(overviewOf(r), 'advice')).toContain('href="#findings?level=should"');
+  });
+
+  it('does not count among the advice what stands in the list above it', () => {
+    const listed = on('/p2', 'name', { severity: 'medium' });
+    const r = siteReport(routesUpTo(3), [brokenPage, listed, small]);
+    expect(dataValues(overviewOf(r), 'fix')).toContain(listed.id);
+    expect(textOf(between(overviewOf(r), 'advice', 'details'))).toContain('Advice, which fails nothing: 1 worth a look.');
+    expect(partOf(overviewOf(r), 'advice')).toContain('href="#findings?level=look"');
   });
 
   it('says no advice line when the list itself is of suggestions, or there is none', () => {

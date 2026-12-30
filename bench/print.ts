@@ -1,5 +1,5 @@
 import { REVIEWERS, type Role } from './config.ts';
-import { releaseCondition, verdictOf, type BuildFigures, type Figures } from './figures.ts';
+import { PASS_P, releaseCondition, verdictOf, type BuildFigures, type Figures } from './figures.ts';
 import { fixed } from './numbers.ts';
 import { totalOf, type Share, type Tally } from './score.ts';
 import { STEPS, type StepsScore } from './steps.ts';
@@ -126,6 +126,7 @@ export function printed(figures: Figures, goneCount: number, smallCheck = false)
     '',
     ...(smallCheck ? ['A small check proves no gain: these lines decide nothing.', ''] : []),
     'Exact sign-flip test over the sites, mean of both reviewers, two-sided, limit 0.05. The first line decides, the others explain.',
+    ...(releaseCondition(figures) === undefined ? [] : [`"Better" in these lines is not the release condition, which asks p below ${PASS_P} for rubric 3 (D657).`]),
     '',
     ...figures.gains.map((gain) => `- ${gain.name}: ${verdictOf(gain)}. Per site: ${list(gain.both.differences)}. A ${fixed(gain.A.mean, 2)} (p ${fixed(gain.A.p, 3)}), B ${fixed(gain.B.mean, 2)} (p ${fixed(gain.B.p, 3)}).`),
     '',

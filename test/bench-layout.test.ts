@@ -14,6 +14,11 @@ function storeAnswer(file: string, answers: object[] = [{ job: 'review/visual-1.
   writeFileSync(file, JSON.stringify({ ...report, review: { ...report.review, storedAnswers: answers } }));
 }
 
+function readAtEconomy(file: string): void {
+  const report = JSON.parse(readFileSync(file, 'utf8')) as { review: object };
+  writeFileSync(file, JSON.stringify({ ...report, review: { ...report.review, level: 'economy' } }));
+}
+
 const read = <T>(folder: string, name: string): T => JSON.parse(readFileSync(join(folder, name), 'utf8')) as T;
 
 describe('layOut', () => {
@@ -56,6 +61,7 @@ describe('layOut', () => {
     ['a picture that is missing', (f) => rmSync(join(f, 'runs/beta/b990/.smokejumper/runs/full/20270220-030405-ab12/screenshots/p.png')), 'a picture is missing: '],
     ['a run without a review', (f) => rmSync(join(f, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12'), { recursive: true }), 'beta: the build after has no reviewed journeys'],
     ['a review with a stored answer', (f) => storeAnswer(join(f, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12/report.json')), 'beta: a picture job of the reviewed journeys of the build after has a stored answer (review/visual-1.md): every reading of the benchmark is a new one (review --fresh)'],
+    ['a review at the economy level', (f) => readAtEconomy(join(f, 'runs/beta/b990/.smokejumper/runs/specrun/20270220-030405-ab12/report.json')), 'beta: the reviewed journeys of the build after was read at the economy level, which has no official score (D660): review at the thorough level'],
     ['one crawl only', (f) => rmSync(join(f, 'runs/beta/b987/.smokejumper/runs/full/20270102-030405-ab12'), { recursive: true }), 'beta: the build before has 1 finished crawl, two are needed'],
     ['a missing blind list', (f) => rmSync(join(f, 'lists/beta-B.md')), 'beta-B.md'],
     ['an empty blind list', (f) => put(f, 'lists/beta-B.md', 'nothing'), 'beta-B.md names no problem'],

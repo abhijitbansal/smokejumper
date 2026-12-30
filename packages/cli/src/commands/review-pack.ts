@@ -1,4 +1,3 @@
-import { attachSteps } from './review-pack-attach';
 import { basename, join, resolve } from 'node:path';
 import { fingerprint, measuredPasses, ranChecks, redirectedAsExpected, wasRefused, type Instruction, type Report } from '@smokejumper/core';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
@@ -16,9 +15,7 @@ import { wholeLabel, checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSA
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 import { IDEAS_SECTION } from './review-ideas';
-import { answeredLines } from './review-reuse-text';
 import type { ReuseRecord } from './review-reuse';
-import { instructionSection } from './review-instructions';
 
 export interface ReviewRoute {
   route: string;
@@ -100,9 +97,9 @@ export interface ReviewPack {
    * (`ReuseRecord`). Additive in `pack.json`, absent without a visual pass.
    */
   visualJobs?: Array<{ job: string; answer: string; routes: string[] } & ReuseRecord>;
-  /** the page jobs, as `visualJobs`: of the economy level, or of the readers of D665. Additive in `pack.json`, absent when the agent that asked for the pack reads the pages. */
+  /** the page jobs, as `visualJobs`: of the helpers of the economy level, or of the readers of the thorough one. Additive in `pack.json`, absent for a judge-only pack and before 0.8.1. */
   pageJobs?: Array<{ job: string; answer: string; routes: string[]; /** the sizes that another reader looks at, of a page that `--max-pictures` split */ elsewhere?: Array<{ route: string; widths: number[] }> }>;
-  /** the pages were given to readers at the thorough level (D665), so the agent that asked for the pack read none. Additive in `pack.json`. */
+  /** a thorough pack whose pages went to readers (D665): the agent that asked for it read none. Additive in `pack.json`, absent before 0.8.1. */
   readers?: true;
   /** the user's own instructions for this pack (D595), by the ids a finding names; absent when there is none and for a judge-only pack */
   instructions?: Instruction[];
@@ -593,40 +590,12 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
   return lines.join('\n');
 }
 
-/** The picture jobs of a pack with a visual pass (D443): what they are, where they are, and that each is kept apart. */
-function visualLines(pack: ReviewPack, all: NonNullable<ReviewPack['visualJobs']>): string[] {
-  const jobs = all.filter((job) => job.stored === undefined);
-  const answered = answeredLines(all);
-  const head = '## Separate jobs: the visual pass';
-  if (jobs.length === 0) return [head, '', ...answered];
-  const first = `\`${join(pack.runDir, jobs[0]?.job ?? '')}\``;
-  const one = jobs.length === 1;
-  const where = one
-    ? `1 job of pictures: ${first}. It asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do it as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes.`
-    : `${jobs.length} jobs of pictures, at most 2 routes each: ${first} ${answered.length === 0 ? `to \`${basename(jobs.at(-1)?.job ?? '')}\`` : `and ${jobs.slice(1).map((job) => `\`${basename(job.job)}\``).join(', ')}`} beside it. Each asks its questions of the pictures, and opens a page text only to check an area that looks empty. Do each as its own job, by another agent or in a fresh context, so that what you read for this pack does not steer it; it says where its answer goes. Without helpers, finish and save one job before you open the next.`;
-  return [head, '', ...answered, `${where} Use your strongest model that reads images for the pictures: a weaker one misses many small faults. When the user wants a cheaper review, a smaller model does it too. Write \`answer.json\` first, so that ${one ? 'the job' : 'a job'} can leave out what it holds.`, ''];
-}
-
-function attachLines(pack: ReviewPack): string[] {
-  const jobs = pack.visualJobs ?? [];
-  const second = jobs.map((job) => ` --ingest ${shellQuote(join(pack.runDir, job.answer))}`).join('');
-  return [
-    ...(jobs.length > 0 ? visualLines(pack, jobs) : []),
-    '## Attach the answer',
-    '',
-    ...(!pack.judgeOnly
-      ? attachSteps(jobs.length > 0, pack.routes.some(listsKnown))
-      : ['When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.']),
-    '',
-    '```sh',
-    `${pack.ingestCommand}${second}`,
-    '```',
-    '',
-  ];
-}
-
-/** `pack.md` of `review --judge-only`: the answer file, then the invariants; no routes, no checklist. */
-function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined, cut: ReadonlySet<string>): string {
+/**
+ * `pack.md` of `review --judge-only`: the answer file, then the invariants; no routes, no checklist. `note` is why the pack has
+ * no invariants, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`. `cut` (`cutSnapshots`)
+ * holds the page texts the run cut, which are said beside their paths (D441).
+ */
+export function renderJudgeOnlyMarkdown(pack: ReviewPack, note?: string, cut: ReadonlySet<string> = new Set()): string {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const out = [
     `# Judge pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`,
@@ -635,7 +604,14 @@ function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined, cut
     '',
     `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid), \`findings\` (write \`[]\`) and \`judgments\`. Unknown keys are rejected. \`reviewer.model\` is up to 200 characters and \`reviewer.harness\` up to 100.`,
     '',
-    ...attachLines(pack),
+    '## Attach the answer',
+    '',
+    'When the answer file is written, run this. With ` --check` at its end it only checks the file and writes nothing.',
+    '',
+    '```sh',
+    pack.ingestCommand,
+    '```',
+    '',
     ...renderJudgeMarkdown(judgeSection(pack, note), { judgeOnly: true, cut: absoluteOf(pack, cut) }),
   ];
   return `${out.join('\n').trimEnd()}\n`;
@@ -650,18 +626,16 @@ const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection 
   ...(note === undefined ? {} : { note }),
 });
 
-/** What `pack.md` says of its pictures: with no slices, what it said before a run saved any. */
+/** What a page job says of its pictures: with no slices, what it said before a run saved any. */
 const PICTURES = {
   screens: 'Screenshots show the first viewport only (the top of the page, not the whole of it). Take wording from the page text file and report visual problems only when a screenshot shows them.',
   slices:
     'The screenshot of a width shows the first viewport only (the top of the page, not the whole of it). Where a route lists slices, they show the page further down. Take wording from the page text file and report visual problems only when a screenshot or a slice shows them. When a cookie notice covers much of the slices, tell the user once that `capture.hide` in the config leaves it out of them.',
 };
 
-/** The head of `pack.md`: the title, the job and the checklist. */
-export function introLines(pack: ReviewPack, sliced: boolean): string[] {
-  const out: string[] = [];
-  out.push(`# Review pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`, '');
-  out.push(
+/** What a reader of pages is told first: the job and the checklist. */
+export function introLines(sliced: boolean): string[] {
+  const out: string[] = [
     '## The job',
     '',
     'Review each route below like a manual tester. The code checks (overflow, console errors, failed requests, axe, broken links) already ran, so do not repeat their findings: they are listed under each route. Report what a person looking at the page would notice and a rule would not. Your findings are advisory: they never fail a run.',
@@ -672,7 +646,7 @@ export function introLines(pack: ReviewPack, sliced: boolean): string[] {
     '',
     '## Checklist',
     '',
-  );
+  ];
   for (const [name, text] of CHECKLIST) out.push(`### ${name}${name === 'accessibility' ? ' (beyond axe)' : ''}`, '', text, '');
   return out;
 }
@@ -735,13 +709,13 @@ export const notReviewableLines = (pack: Pick<ReviewPack, 'notReviewable'>): str
 export const unchangedLines = ({ unchangedRoutes = [] }: Pick<ReviewPack, 'unchangedRoutes'>): string[] =>
   unchangedRoutes.length === 0 ? [] : ['Not read again, because an earlier review read just these pictures and this text:', '', ...unchangedRoutes.map(({ route, run }) => `- ${siteValue(route)}: the review of ${siteValue(run).slice(1, -1)}`), ''];
 
-/** The routes of the pack, what was left out, the specs on offer and the invariants to judge. */
-export function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, pictures: readonly VisualPage[]): string[] {
+/** The routes of a page job, the specs on offer and the invariants to judge. */
+export function routesLines(pack: ReviewPack, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, pictures: readonly VisualPage[]): string[] {
   /** the URLs the pack offers over all its routes: a route's own and its variants */
   const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
   out.push(
-    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
+    `## Routes to review (${pack.routes.length} of ${pack.routes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
     '',
@@ -751,31 +725,9 @@ export function routesLines(pack: ReviewPack, invariantsNote: string | undefined
     '',
   );
   if (pack.routes.some(listsKnown)) out.push(KNOWN_ELSEWHERE, '');
-  for (const paragraph of leftOutParagraph(pack)) out.push(paragraph, '');
-  out.push(...notReviewableLines(pack), ...unchangedLines(pack));
   out.push(...sharedLines(pack.sharedCodeFindings ?? [], pack.routes.map((r) => r.route)));
   for (const route of pack.routes) out.push(routeSection(pack, route, cut, pictures.find((page) => page.route === route.route)), '');
   out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
-  out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote), { cut: absoluteOf(pack, cut) }));
+  out.push(...renderJudgeMarkdown(judgeSection(pack, undefined), { cut: absoluteOf(pack, cut) }));
   return out;
-}
-
-/**
- * `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. `invariantsNote` is why
- * the pack has no invariants section, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`.
- * `asksVersion` (`asksAppVersion(report, judgeOnly)`, D348) adds the line that asks for the version a page shows; it is not in
- * `pack.json` either. `cut` (`cutSnapshots`) holds the page texts the run cut, which are said beside their paths (D441).
- */
-export function renderPackMarkdown(
-  pack: ReviewPack,
-  invariantsNote?: string,
-  marks: ReadonlyMap<string, SpecMarks> = new Map(),
-  asksVersion = false,
-  cut: ReadonlySet<string> = new Set(),
-  pictures: readonly VisualPage[] = [],
-): string {
-  if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
-  const sliced = pictures.some((page) => page.widths.some((at) => at.parts.length > 0));
-  const head = [...introLines(pack, sliced), ...instructionSection(pack.instructions ?? []), ...answerLines(pack, asksVersion)];
-  return `${[...head, ...attachLines(pack), ...routesLines(pack, invariantsNote, marks, cut, pictures)].join('\n').trimEnd()}\n`;
 }

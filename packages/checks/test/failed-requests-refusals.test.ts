@@ -42,6 +42,8 @@ interface Session {
    */
   send(sent: Sent, from?: { newTab: boolean }): () => void;
   findings(): Promise<RawFinding[]>;
+  /** The browser was put back to how a journey starts. */
+  reset(): void;
 }
 
 async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
@@ -60,6 +62,7 @@ async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
       };
     },
     findings: () => check.evaluate(),
+    reset: () => check.reset?.(),
   };
 }
 
@@ -288,6 +291,63 @@ describe('a 401', () => {
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([false]);
     });
+
+    // the order of a journey that signs in by a form and of the next one, which starts with no sign-in (D648)
+    it('is advisory again once the browser was put back to how a journey starts', async () => {
+      let phase = 'flow:buy:0';
+      const s = await session({ anonymous: true, phase: () => phase });
+      s.send(login)();
+      s.reset();
+      phase = 'flow:pay:0';
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    // telemetry, a guest session or a GraphQL query: the page posts by itself, and nobody has acted on it
+    const track: Sent = { url: `${APP}/api/track`, type: 'fetch', method: 'POST', status: 204 };
+
+    it('is advisory in a journey after what the page posted by itself while the pass loaded it', async () => {
+      let phase = 'load';
+      const s = await session({ anonymous: true, phase: () => phase });
+      s.send(track)();
+      phase = 'flow:buy:0';
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it.each(['flow:buy:0', 'judge'])('is advisory in %s after what the page posted by itself while nobody had acted on it', async (phase) => {
+      const s = await session(later(phase, { opening: () => true }));
+      s.send(track)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it('gates after a POST of the first step, once that has acted', async () => {
+      let opening = true;
+      const s = await session(later('flow:buy:0', { opening: () => opening }));
+      s.send(track)();
+      opening = false;
+      s.send(login)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates on a page that is only opened when an earlier step signed in', async () => {
+      let opening = false;
+      const s = await session(later('flow:buy:0', { opening: () => opening }));
+      s.send(login)();
+      opening = true;
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates after a sign-in that is made again, after the reset', async () => {
+      const s = await session(later('flow:buy:0'));
+      s.reset();
+      s.send(login)();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
   });
 
   const META: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: APP, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
@@ -311,16 +371,19 @@ describe('a 401 to the question who is signed in', () => {
   const mainFrame = {};
 
   /** The findings of an anonymous pass whose page answered `document` and, when it was read, showed `shows` characters. */
-  async function judged(sent: Sent, { shows = 400, document = 200, ctx = { anonymous: true } as Partial<CheckContext> } = {}): Promise<RawFinding[]> {
+  async function judged(sent: Sent, { shows = 400, leads = true, threw = false, errors = [] as Error[], before = [] as Error[], document = 200, ctx = { anonymous: true } as Partial<CheckContext> } = {}): Promise<RawFinding[]> {
     const context = emitter();
-    const page = { ...emitter(), context: () => context, mainFrame: () => mainFrame, evaluate: async () => shows };
+    const page = { ...emitter(), context: () => context, mainFrame: () => mainFrame, evaluate: async () => ({ chars: shows, leads }) };
     const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
     await check.setup(page as unknown as Page);
     const navigation = { url: () => `${APP}/`, method: () => 'GET', resourceType: () => 'document', headers: () => ({}), isNavigationRequest: () => true, frame: () => mainFrame };
     page.emit('response', { status: () => document, request: () => navigation });
     const request = { url: () => sent.url, method: () => sent.method ?? 'GET', resourceType: () => sent.type, headers: () => sent.headers ?? {}, isNavigationRequest: () => false, frame: () => mainFrame };
     context.emit('request', request);
+    for (const error of before) page.emit('pageerror', error);
     page.emit('response', { status: () => sent.status, request: () => request });
+    if (threw) page.emit('pageerror', new TypeError('user is undefined'));
+    for (const error of errors) page.emit('pageerror', error);
     await check.collect(page as unknown as Page);
     return check.evaluate();
   }
@@ -343,12 +406,40 @@ describe('a 401 to the question who is signed in', () => {
     expect(gatesOf(await judged(asks(path)))).toEqual([[`GET ${path} 401`, false]]);
   });
 
+  // the report puts a script of another domain further down the list, unless the page is blank without it
+  it.each<[string, number, object]>([
+    ['shows nothing', 0, { phase: 'load', blankPage: true }],
+    ['shows its content', 400, { phase: 'load' }],
+  ])('says of a failed script of another host whether the page %s', async (_name, shows, details) => {
+    const [finding] = await judged({ url: 'http://cdn.test/app.js', type: 'script', status: 404 }, { shows });
+    expect(finding!.details).toEqual(details);
+  });
+
   it.each<[string, Parameters<typeof judged>[1]]>([
     ['the page shows nothing', { shows: 0 }],
     ['the page shows no more than a word, as a loader that stays does', { shows: 12 }],
+    ['the page has no control or link to go on with', { leads: false }],
+    ['the page threw an uncaught error in the same pass', { threw: true }],
     ['the page itself answered with an error', { document: 500 }],
   ])('stays a finding when %s', async (_name, page) => {
     expect(gatesOf(await judged(asks('/api/me'), page))).toContainEqual(['GET /api/me 401', false]);
+  });
+
+  /** An error as a browser gives it, thrown where each of `frames` says. */
+  const errorAt = (...frames: string[]): Error => Object.assign(new Error('user is undefined'), { stack: ['Error: user is undefined', ...frames.map((at) => `    at read (${at}:1:200)`)].join('\n') });
+
+  it.each<[string, Error[], number]>([
+    ['comes from a script of another site', [errorAt('http://ads.example.net/tag.js')], 0],
+    ['comes from a script of the app', [errorAt(`${APP}/app.js`)], 1],
+    ['passes through a script of the app and one of another site', [errorAt('http://ads.example.net/tag.js', `${APP}/app.js`)], 1],
+    ['says no place, so it may be the app’s', [errorAt()], 1],
+    ['only names another site in its text', [Object.assign(new Error('x'), { stack: 'Error: no answer from http://ads.example.net/a:1:2' })], 1],
+  ])('counts an error that %s', async (_name, errors, findings) => {
+    expect(await judged(asks('/api/me'), { errors })).toHaveLength(findings);
+  });
+
+  it('does not count an error that was thrown before the answer was heard', async () => {
+    expect(await judged(asks('/api/me'), { before: [errorAt(`${APP}/app.js`)] })).toEqual([]);
   });
 
   it('stays a gating finding in a run that signs in', async () => {

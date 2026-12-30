@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
+import { packFiles } from './pack-files';
 
 const GO = `<button id="g">Go</button><p id="o"></p><script>document.getElementById('g').addEventListener('click',function(){document.getElementById('o').textContent='done';});</script>`;
 const SPEC = `---\nroute: /go\npurpose: Go.\nflows:\n  - id: go\n    steps:\n      - Click Go\n    expect: 'shows "done"'\nstatus: approved\n---\n`;
@@ -27,7 +28,7 @@ describe('the files of a journey in the packs of a real run', () => {
     const r = await runCli(['review', dir], { cwd });
     expect(r.code).toBe(0);
     const shot = join(dir, 'screenshots', 'go@1440-flows.png');
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`(1440 px, first viewport only): ${shot}\n`);
+    expect(await packFiles(dir)).toContain(`(1440 px, first viewport only): ${shot}\n`);
     expect((await stat(shot)).size).toBeGreaterThan(0);
   });
 

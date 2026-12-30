@@ -25,11 +25,12 @@ export function withoutListedSmall<T extends Row & { id: string }>(rows: readonl
 
 /**
  * Part 6 (10) of the agent of each site, in the order of `sites`: 10 minus the weights of what blocked it, not below 0.
- * The repeats of a site are not in it. Undefined for labels that do not say who was blocked.
+ * The repeats of a site are not in it. Undefined for labels that do not say who was blocked, and for an empty sheet;
+ * notes with no obstacle among them give the full points.
  */
 export function setupPerAgent(labels: SetupLabels, sources: ReadonlyMap<string, { site: string; variant: Variant }>, sites: readonly string[]): Record<Role, number[]> | undefined {
   const { obstacles, notes } = labels;
-  if (obstacles.length === 0 || obstacles.some((o) => typeof o.blocked !== 'boolean')) return undefined;
+  if ((obstacles.length === 0 && notes.length === 0) || obstacles.some((o) => typeof o.blocked !== 'boolean')) return undefined;
   const blocking = new Map(obstacles.filter((o) => o.blocked === true).map((o) => [o.n, o.weight]));
   const ofAgent = (role: Role, site: string): number => {
     const own = notes.filter((note) => note.kind === 'tool' && sources.get(note.id)?.variant === role && sources.get(note.id)?.site === site);

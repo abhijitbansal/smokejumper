@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult } from '@smokejumper/core';
 import { checkNamedPath } from '../src/commands/review-paths';
-import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack } from '../src/commands/review-pack';
 import { fnd, reportOf, RUN_DIR } from './review-pack-shared';
-import { pg, project, report, review, TINY_PNG } from './review-shared';
+import { packText, pg, project, report, review, TINY_PNG } from './review-shared';
 
 const packOf = (pages: PageResult[], findings: Finding[] = []) => buildReviewPack(reportOf(pages, findings), RUN_DIR, { maxPages: 25 });
 
@@ -26,7 +26,7 @@ describe('a page checked in light and in dark', () => {
     const pack = packOf(BOTH);
     expect(pack.routes[0]?.screenshots).toEqual({ 375: 'screenshots/pricing@375.png', 1440: 'screenshots/pricing@1440.png' });
     expect(pack.routes[0]?.snapshot).toBe('snapshots/pricing@1440.yml');
-    expect(renderPackMarkdown(pack)).not.toContain('dark');
+    expect(packText(pack)).not.toContain('dark');
   });
 
   it('gives the picture jobs and the boxes the light passes too', async () => {
@@ -45,7 +45,7 @@ describe('a page checked in dark alone', () => {
   it('is reviewed by its dark pictures, which the pack says they are', () => {
     const pack = packOf(DARK_ONLY);
     expect(pack.routes[0]?.screenshots).toEqual({ 375: 'screenshots/pricing@375-dark.png', 1440: 'screenshots/pricing@1440-dark.png' });
-    expect(renderPackMarkdown(pack).split('\n').filter((line) => line === DARK_NOTE)).toHaveLength(1);
+    expect(packText(pack).split('\n').filter((line) => line === DARK_NOTE)).toHaveLength(1);
   });
 
   it('says it in the picture job too', async () => {
@@ -83,7 +83,7 @@ describe('a redirect', () => {
     const pack = packOf([pg('/', 375), sent('/account', 375)]);
     expect(pack.routes.map((r) => r.route)).toEqual(['/']);
     expect(pack.notReviewable).toEqual([]);
-    expect(renderPackMarkdown(pack)).not.toContain('/account');
+    expect(packText(pack)).not.toContain('/account');
     // and it is no route that the cap left out
     expect(pack.leftOutRoutes).toEqual([]);
   });

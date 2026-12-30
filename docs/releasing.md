@@ -41,7 +41,7 @@ From 0.7.0, pushing the tag `v<version>` publishes that version to npm: `.github
 | `config.schema.json` | the JSON Schema of the config file, for editor help |
 | `skills/smokejumper/SKILL.md` | the skill, copied from `skills/` by the build |
 | `skills/smokejumper/references/*.md` | the ten reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
-| `agents/reader.md` | the Claude Code agent that reads the jobs of the economy level, copied from `agents/` at the repo root by the build. `skills install` writes it to `.claude/agents/smokejumper-reader.md`; the plugin has it too. |
+| `agents/reader.md` | the Claude Code agent that reads the files of a review, copied from `agents/` at the repo root by the build. `skills install` writes it to `.claude/agents/smokejumper-reader.md`; the plugin has it too. |
 | `commands/*.md` | the six Claude Code commands (`ai-review`, `compare`, `crawl`, `qa`, `setup`, `specs`), copied from `commands/` at the repo root by the build. They sit beside `skills/`, not inside it, so `npx skills add` and the skill copy never carry them. `skills install` writes them to `.claude/commands/smokejumper-<name>.md`. |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
 | `README.md` | the repository README, copied from the repo root by the build |

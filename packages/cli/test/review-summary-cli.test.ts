@@ -7,6 +7,7 @@ import { storedReview } from '../src/commands/review-stored';
 import type { PackedJudge } from '../src/commands/review-judge';
 import { fakeIo } from './fake-io';
 import { gatingFinding, pg, project, report } from './review-shared';
+import { withoutMissing } from './attached-line';
 
 // The AI summary through the command as typed (D541): what is stored, where it shows, and what stays as it was.
 
@@ -25,7 +26,7 @@ async function run(findings: Finding[] = FINDINGS) {
   const cli = async (...args: string[]) => {
     const f = fakeIo(p.cwd);
     const exit = await runCli(['review', p.dir, ...args], f.io);
-    return { exit, stdout: f.stdout(), stderr: f.stderr() };
+    return { exit, stdout: f.stdout(), stderr: withoutMissing(f.stderr()) };
   };
   expect((await cli('--quiet')).exit).toBe(0);
   await mkdir(join(p.dir, 'review'), { recursive: true });
@@ -130,7 +131,7 @@ describe('review --ingest --check', () => {
       'aaaaaaaaaaa1  must fix  /pricing  message aaaaaaaaaaa1',
       'aaaaaaaaaaa2  should fix  /pricing and 1 more page  message aaaaaaaaaaa2',
       '',
-      'answer.json: 1 finding (1 low)',
+      'answer.json: 1 finding (1 low); names no model',
       'no summary yet: when the findings are settled, add "summary" to answer.json, 3 to 5 bullets that name findings of these lists',
       'the files are valid: 1 finding would be attached; nothing was written',
       '',

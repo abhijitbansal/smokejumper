@@ -1,3 +1,5 @@
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { addressKey, eachReviewFinding, REDACTED, storedReviewKnownSchema, type Report, type StoredReviewKnown } from '@smokejumper/core';
 import { siteKey } from '../provenance/shown';
 import type { RunPlace } from './report-previous';
@@ -11,8 +13,8 @@ import { siteValue } from './review-paths';
 // What the review of an earlier run already reported on the pages of a pack: listed as known, so that the same
 // pages reviewed again do not fill the report with the same findings.
 
-/** How many earlier run folders are read, the newest first. */
-const MAX_RUNS_READ = 20;
+/** How many earlier reviews of the site are read, the newest first, and how many of the newest runs are opened to look for one. */
+const MAX_REVIEWS_READ = 20;
 /** How many of one page `pack.md` and a picture job print: `pack.json` holds them all, so that all reach the new report. */
 const MAX_TITLES_PRINTED = 40;
 /** The most known findings one pack holds, over all its routes. */
@@ -81,7 +83,11 @@ async function earlierRuns(place: RunPlace) {
   if (id === null) return [];
   const runs = await scanRuns(place.runsDir, 'report.json');
   if (!runs.some((r) => r.id === id && r.name === name)) return [];
-  return runs.filter((r) => r.id < id).slice(0, MAX_RUNS_READ);
+  const earlier = runs.filter((r) => r.id < id);
+  // a project that crawls more often than it reviews: past the newest runs only a folder that a pack was written in is opened
+  const hasPack = (dir: string): Promise<boolean> => lstat(join(dir, 'review')).then((info) => info.isDirectory(), () => false);
+  const opened = await Promise.all(earlier.map(async (run, i) => i < MAX_REVIEWS_READ || (await hasPack(run.dir))));
+  return earlier.filter((_run, i) => opened[i]);
 }
 
 /**
@@ -90,11 +96,14 @@ async function earlierRuns(place: RunPlace) {
  * is not sent on with a pack that holds none. A run of which that is not known may have signed in, so it counts for no public one. A report that cannot be read is passed over.
  */
 export async function* earlierReviews(report: Report, place: RunPlace): AsyncGenerator<{ ref: string; dir: string; report: Report; review: NonNullable<Report['review']> }> {
+  let left = MAX_REVIEWS_READ;
   for (const { ref, dir } of await earlierRuns(place)) {
+    if (left === 0) return;
     const stored = await readReport(dir);
     if ('error' in stored || siteKey(stored.report.run.baseURL) !== siteKey(report.run.baseURL)) continue;
     const { review } = stored.report;
     if (review === undefined || review.kind === 'judge-only' || signInRank(stored.report) > signInRank(report)) continue;
+    left -= 1;
     yield { ref, dir, report: stored.report, review };
   }
 }
@@ -183,7 +192,14 @@ export function knownOfPack(routes: unknown): { known: StoredReviewKnown[]; tooL
     });
   });
   // a page that `--skip-unchanged` left out can also be the end of a journey of one that stayed
-  const once = [...new Map(read.map((k) => [`${problemKey(k)} ${addressKey(k.url)}`, k] as const).reverse()).values()].reverse();
+  const byFault = new Map<string, StoredReviewKnown>();
+  for (const k of read) {
+    const key = `${problemKey(k)} ${addressKey(k.url)}`;
+    const held = byFault.get(key);
+    // listed twice with two severities, it keeps the higher one
+    if (held === undefined || SEVERITY_RANK[k.severity] > SEVERITY_RANK[held.severity]) byFault.set(key, k);
+  }
+  const once = [...byFault.values()];
   const fitting = once.filter(fits);
   return { known: fitting.slice(0, MAX_KNOWN_ENTRIES), tooLong: once.length - fitting.length };
 }

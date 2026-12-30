@@ -72,6 +72,30 @@ describe('flow executor', () => {
     await close();
   });
 
+  // a page posts by itself also after it is loaded, while the first step still looks for its element
+  it('says that it only opens the page until the first step acts', async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const seen: string[] = [];
+    let opening: boolean | undefined;
+    await page.exposeFunction('note', (what: string) => void seen.push(`${what} ${opening}`));
+    await page.addInitScript(() => {
+      const { note } = window as unknown as { note(what: string): unknown };
+      // the button shows only after the note, so the step cannot act before it
+      addEventListener('load', () => {
+        const button = document.getElementById('go') as HTMLElement;
+        button.hidden = true;
+        setTimeout(() => void Promise.resolve(note('after load')).then(() => (button.hidden = false)), 20);
+      });
+      addEventListener('click', () => note('click'));
+    });
+    const s = spec('flow.html', "  - id: twice\n    steps: [Click Place order, Click Nowhere]\n");
+    const flow = s.frontmatter.flows[0]!;
+    await executor(await makeTempDir('sj-flow-'), null).run(page, { spec: s, flow, baseURL: server.url, setPhase: () => undefined, runDir: '/unused', setOpening: (on) => (opening = on) });
+    await context.close();
+    expect(seen).toEqual(['after load true', 'click false']);
+  });
+
   it('second run replays from the cache with 0 model calls and leaves the cache file untouched', async () => {
     const dir = await makeTempDir('sj-flow-');
     const first = await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder());

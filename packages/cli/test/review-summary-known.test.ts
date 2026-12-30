@@ -96,9 +96,9 @@ describe('a bullet that names a finding left out as a repeat of an earlier revie
 
 describe('the steps of a pack that lists known findings', () => {
   const RULE = 'A fault that an earlier run reported is named by a finding you left out as its repeat';
-  it.each([false, true])('say how a bullet names one (picture jobs: %s)', (hasJobs) => {
-    expect(attachSteps(hasJobs, true).filter((line) => line.includes(RULE))).toHaveLength(1);
-    expect(attachSteps(hasJobs, false).join('\n')).not.toContain(RULE);
+  it('say how a bullet names one', () => {
+    expect(attachSteps(true).filter((line) => line.includes(RULE))).toHaveLength(1);
+    expect(attachSteps(false).join('\n')).not.toContain(RULE);
   });
 });
 

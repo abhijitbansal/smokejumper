@@ -60,6 +60,21 @@ describe('withoutMachinePaths', () => {
     expect(withoutMachinePaths('file:///Users/pat%20lee/x', { runDirs: [], home: '/Users/pat lee' })).toBe('file://~/x');
   });
 
+  it('names a project outside the home folder as one', () => {
+    const outside = { runDirs: ['/srv/shop/.smokejumper/runs/r1'], home: '/home/pat', projects: ['/srv/shop'] };
+    expect(withoutMachinePaths('/srv/shop/.smokejumper/runs/r1/pack.md, /srv/shop/app.ts and /srv/shopping', outside)).toBe('./pack.md, [project]/app.ts and /srv/shopping');
+  });
+
+  it('names a project inside the home folder from the home folder', () => {
+    expect(withoutMachinePaths('/Users/pat/work/shop/app.ts', { ...places, projects: ['/Users/pat/work/shop'] })).toBe('~/work/shop/app.ts');
+  });
+
+  // the home of a user that stands for no person, which an app may well have as a route
+  it.each(['/home/node', '/home/user', '/var/www'])('leaves a route alone when the home folder is %s', (home) => {
+    const text = `{"route":"${home}","message":"GET ${home}/orders 404","next":"%2Fdocs${home.replaceAll('/', '%2F')}"}`;
+    expect(withoutMachinePaths(text, { runDirs: [], home })).toBe(text);
+  });
+
   // such a home names no user, and an app has pages of the same name
   it.each(['/', '/app', '/root', 'C:\\'])('leaves the text alone when the home folder is %s', (home) => {
     const text = '/app and /app/settings, /root/x, C:\\shop';

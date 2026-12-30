@@ -5,6 +5,7 @@ import { reviewAnswerSchema, type Report, type StoredReviewKnown } from '@smokej
 import { decisionLines } from '../src/commands/review-check';
 import { mergeAnswers } from '../src/commands/review-merge';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // A pack lists what the review of an earlier run reported, and says not to report it again. A finding that does so all the
 // same is left out as a repeat of that known finding, which the report of this run lists.
@@ -85,7 +86,7 @@ describe('the pack of a run with known findings', () => {
     expect(await review(p.cwd, [earlier, '--ingest', await answerIn(earlier, { findings: [finding({ route: '/pricing', title: 'Pricing is misspelled' })] })])).toMatchObject({ code: 0 });
 
     expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
-    const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(p.dir);
     const form = /`(\{ "finding": [^`]*"of": \{[^`]*\})`/.exec(md)?.[1] ?? '';
     expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], leaveOut: [JSON.parse(form)] }).success).toBe(true);
 

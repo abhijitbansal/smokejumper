@@ -6,13 +6,18 @@ export interface MachinePlaces {
   /** the run folder, as it was given and as the disk names it */
   runDirs: readonly string[];
   home: string;
+  /** the project's folder and the one the command stands in, which may lie outside the home folder */
+  projects?: readonly string[];
 }
 
+/** Folders of a user that stands for no person, which an app may well have as routes. */
+const NOBODYS = /^\/(?:home\/(?:node|user)|var\/www)\/?$/;
+
 /**
- * Whether a folder can be told from an address of the app: the root of a disk and a home such as `/app` or `/root` are paths of
- * pages too, and name no user.
+ * Whether a folder can be told from an address of the app: the root of a disk and a home such as `/app`, `/root` or
+ * `/home/node` are paths of pages too, and name no user.
  */
-const isTelling = (folder: string): boolean => folder.split(/[\\/]/).filter((part) => part !== '').length > 1;
+const isTelling = (folder: string): boolean => !NOBODYS.test(folder) && folder.split(/[\\/]/).filter((part) => part !== '').length > 1;
 
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -36,8 +41,8 @@ function replaced(text: string, given: string, by: string): string {
   return plain.replace(new RegExp(`(?:${encoded})${AFTER}`, 'gi'), () => by);
 }
 
-/** The run folder as `.` and the home folder as `~`. */
-export function withoutMachinePaths(text: string, { runDirs, home }: MachinePlaces): string {
+/** The run folder as `.`, the home folder as `~`, and a project outside both as `[project]`. */
+export function withoutMachinePaths(text: string, { runDirs, home, projects = [] }: MachinePlaces): string {
   const inside = [...new Set(runDirs)].reduce((rest, dir) => replaced(rest, dir, '.'), text);
-  return replaced(inside, home, '~');
+  return [...new Set(projects)].reduce((rest, dir) => replaced(rest, dir, '[project]'), replaced(inside, home, '~'));
 }

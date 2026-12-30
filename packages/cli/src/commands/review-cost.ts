@@ -3,21 +3,21 @@
  * reviews of its own benchmark used. Tokens, never money: the tool does not know anybody's price. Pure.
  */
 
-/** Who reads what: `thorough` is the review as it is scored, `economy` gives the reading to helpers on a small model. */
+/** Who reads what: `thorough` is the review as it is scored, with readers on the strongest model; `economy` gives the reading to helpers on a small one. */
 export const REVIEW_COST_LEVELS = ['thorough', 'economy'] as const;
 export type ReviewLevel = (typeof REVIEW_COST_LEVELS)[number];
 export const isReviewLevel = (value: string): value is ReviewLevel => (REVIEW_COST_LEVELS as readonly string[]).includes(value);
 
 /**
- * Measured on reviews of 0.8, in input tokens: written to the cache as 1.25, read from it as 0.1, output as 5. A
- * general helper starts with about 50,000 tokens of instructions and tools, which is the larger part of `strongest.job`. The
- * economy level is measured with the agent `smokejumper-reader`, which starts with 6,000: a general helper adds about 100,000 a job.
+ * Measured, in input tokens: written to the cache as 1.25, read from it as 0.1, output as 5. Both levels are measured with
+ * the agent `smokejumper-reader`, which starts with 6,000 tokens of instructions and tools: a general helper starts with about
+ * 50,000 and adds about 75,000 a reader, 100,000 a job of the small model.
  */
 const TOKENS = {
-  /** a picture job on the strongest model: 85 jobs, median error 6 percent */
-  strongest: { job: 90_000, picture: 5_000 },
-  /** the agent that reads the pages itself, checks, decides and attaches: 15 agents, off by up to a half */
-  own: { review: 250_000, route: 110_000 },
+  /** a reader on the strongest model: 12 readers of three sites with two pages each, median error 5 percent, at most 10; how the fixed part splits between a reader and its pages is a guess */
+  reader: { job: 45_000, page: 15_000, picture: 5_600 },
+  /** the agent that joins what the readers found, with what a session holds before the review: 3 agents with 8 answers each */
+  joinReaders: { review: 160_000, answer: 13_000 },
   /** a picture job on a small model: the 4 jobs of one review; 10 jobs of general helpers grew by the same for a picture */
   small: { job: 55_000, picture: 5_600 },
   /** a page job on a small model: the 2 jobs of that review, with 6 routes and with 2 */
@@ -28,18 +28,21 @@ const TOKENS = {
 
 /** What a pack holds, as far as it costs something. */
 export interface ReviewSize {
-  /** the pages to read: every address of every route */
-  pages: number;
-  /** how many page jobs the economy level makes of the routes */
-  pageJobs: number;
-  /** the pictures of each picture job that is still to be read, for each level: an answer kept for one may not do for the other */
-  pictures: Record<ReviewLevel, readonly number[]>;
+  /** the readers of the thorough level, with the pages whose texts they read, the pictures they open and the answers they write */
+  thorough: { readers: number; pages: number; pictures: number; answers: number };
+  /** the jobs of the economy level: every address of every route, the page jobs, and the pictures of each picture job that is still to be read */
+  economy: { pages: number; pageJobs: number; pictures: readonly number[] };
 }
 
 export interface LevelEstimate {
+  /** the readers of the thorough level; absent at the economy level */
+  readers?: number;
+  /** the pages they read; absent at the economy level */
+  pages?: number;
   pictures: number;
-  pictureJobs: number;
-  pageJobs: number;
+  /** the picture and page jobs of the economy level; absent at the thorough one */
+  pictureJobs?: number;
+  pageJobs?: number;
   /** tokens on the strongest model, on a small one and on the model of the agent that asked for the pack */
   strongest: number;
   small: number;
@@ -47,17 +50,25 @@ export interface LevelEstimate {
 }
 export type ReviewEstimate = Record<ReviewLevel, LevelEstimate>;
 
-export function reviewEstimate({ pages, pageJobs, pictures }: ReviewSize): ReviewEstimate {
-  const looked = (level: ReviewLevel) => ({ pictures: pictures[level].reduce((sum, n) => sum + n, 0), pictureJobs: pictures[level].length });
-  const read = (level: ReviewLevel, model: { job: number; picture: number }): number => looked(level).pictureJobs * model.job + looked(level).pictures * model.picture;
+export function reviewEstimate({ thorough, economy }: ReviewSize): ReviewEstimate {
+  const { readers, pages, pictures, answers } = thorough;
+  const looked = economy.pictures.reduce((sum, n) => sum + n, 0);
   return {
-    thorough: { ...looked('thorough'), pageJobs: 0, strongest: read('thorough', TOKENS.strongest), small: 0, own: TOKENS.own.review + pages * TOKENS.own.route },
+    thorough: {
+      readers,
+      pages,
+      pictures,
+      strongest: readers * TOKENS.reader.job + pages * TOKENS.reader.page + pictures * TOKENS.reader.picture,
+      small: 0,
+      own: TOKENS.joinReaders.review + answers * TOKENS.joinReaders.answer,
+    },
     economy: {
-      ...looked('economy'),
-      pageJobs,
+      pictures: looked,
+      pictureJobs: economy.pictures.length,
+      pageJobs: economy.pageJobs,
       strongest: 0,
-      small: read('economy', TOKENS.small) + pageJobs * TOKENS.page.job + pages * TOKENS.page.route,
-      own: TOKENS.join.review + (pictures.economy.length + pageJobs) * TOKENS.join.job,
+      small: economy.pictures.length * TOKENS.small.job + looked * TOKENS.small.picture + economy.pageJobs * TOKENS.page.job + economy.pages * TOKENS.page.route,
+      own: TOKENS.join.review + (economy.pictures.length + economy.pageJobs) * TOKENS.join.job,
     },
   };
 }
@@ -65,12 +76,16 @@ export function reviewEstimate({ pages, pageJobs, pictures }: ReviewSize): Revie
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 const millions = (tokens: number): string => `${Math.max(0.1, tokens / 1_000_000).toFixed(1)} M`;
 
-function levelLine(level: ReviewLevel, now: ReviewLevel, { pictures, pictureJobs, pageJobs, strongest, small, own }: LevelEstimate): string {
-  const looked = pictureJobs === 0 ? 'no picture job' : `${counted(pictures, 'picture')} in ${counted(pictureJobs, 'job')}`;
-  const read = pageJobs === 0 ? '' : ` and the pages in ${pageJobs}`;
-  const helpers = [...(strongest > 0 ? [`${millions(strongest)} tokens on your strongest model`] : []), ...(small > 0 ? [`${millions(small)} tokens on a small model`] : [])];
-  const tokens = helpers.length === 0 ? `${millions(own)} tokens on your own model` : `${helpers.join(' and ')} and ${millions(own)} on your own`;
-  return `estimate, ${level} (${level === now ? 'this pack' : `--level ${level}`}): ${looked}${read}; about ${tokens}`;
+/** What is read at a level, and by how many. */
+function workOf({ readers, pages = 0, pictures, pictureJobs = 0, pageJobs = 0 }: LevelEstimate): string {
+  if (readers !== undefined) return `${counted(pages, 'page')} and ${counted(pictures, 'picture')} for ${counted(readers, 'reader')}`;
+  return `${pictureJobs === 0 ? 'no picture job' : `${counted(pictures, 'picture')} in ${counted(pictureJobs, 'job')}`} and the pages in ${pageJobs}`;
+}
+
+function levelLine(level: ReviewLevel, now: ReviewLevel, estimate: LevelEstimate): string {
+  const { strongest, small, own } = estimate;
+  const read = strongest > 0 ? `${millions(strongest)} tokens on your strongest model` : `${millions(small)} tokens on a small model`;
+  return `estimate, ${level} (${level === now ? 'this pack' : `--level ${level}`}): ${workOf(estimate)}; about ${read} and ${millions(own)} on your own`;
 }
 
 /** The lines on the terminal: each level, the choice that takes no model, and how the tokens are counted. */

@@ -1,6 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { reviewAnswerJsonSchema, routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { pageJobs, renderPageJob } from '../src/commands/review-economy';
+import { renderJudgeOnlyMarkdown, type ReviewPack } from '../src/commands/review-pack';
+import { renderReadersMarkdown } from '../src/commands/review-readers';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { withoutAttachedLine } from './attached-line';
@@ -66,4 +69,11 @@ export function schemaWithoutInstructions(): object {
   delete schema.properties.instructions;
   delete schema.properties.findings.items.properties.instruction;
   return schema;
+}
+
+/** All that the agents of a thorough pack are given to read, in one text: `pack.md` of the one that joins, then the page job, with every route in one. */
+export function packText(pack: ReviewPack, note?: string, { asksVersion = false }: { asksVersion?: boolean } = {}): string {
+  if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, note);
+  const [job] = pageJobs(pack, [pack.routes]);
+  return `${renderReadersMarkdown(pack, [], note)}\n${job === undefined ? '' : renderPageJob(job, { asksVersion, cut: new Set(), pictures: [] })}`;
 }

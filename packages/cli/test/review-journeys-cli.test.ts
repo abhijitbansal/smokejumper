@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { RUN_ID, TINY_PNG, pg, project, report, review } from './review-shared';
+import { packFiles } from './pack-files';
 
 const SHOT = 'screenshots/a@1440-flows.png';
 
@@ -42,6 +43,6 @@ describe('review and the picture of a journey', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toContain(`warning: /a at 1440: ${SHOT}: resolves outside the run folder and is left out of the pack\n`);
     expect((await packJson(dir)).routes.map((route) => [route.route, route.journeys])).toEqual([['/a', undefined]]);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('-flows.png');
+    expect(await packFiles(dir)).not.toContain('-flows.png');
   });
 });

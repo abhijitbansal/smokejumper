@@ -38,6 +38,7 @@ function lastReviewed(scoring: Scoring, site: string, variant: Variant, { kind, 
   const last = runsOf(scoring, site, variant, kind).map((folder) => ({ variant, run, folder, report: reportOf(folder) })).filter(({ report }) => report.review?.findings !== undefined).at(-1);
   const stored = last?.report.review?.storedAnswers ?? [];
   if (stored.length > 0) throw new Error(`${site}: a picture job of the reviewed ${run} of the build ${variant} has a stored answer (${stored.map(({ job }) => job).join(', ')}): every reading of the benchmark is a new one (review --fresh)`);
+  if (last?.report.review?.level === 'economy') throw new Error(`${site}: the reviewed ${run} of the build ${variant} was read at the economy level, which has no official score (D660): review at the thorough level`);
   return last;
 }
 
