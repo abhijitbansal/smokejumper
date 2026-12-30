@@ -94,12 +94,13 @@ export function fixList(ctx: PageCtx, first: FirstFixes = firstFixes(ctx)): stri
   return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, body, { hint: suggestions ? COPY.hint.fixSuggest : COPY.hint.fix, note: COPY.overview.fixCount(listed, all) })}</div>`;
 }
 
-/** On a failing run, what was found and fails nothing: apart from the fixes, as missing coverage is (D562). */
-export function adviceLine(ctx: PageCtx): string {
-  const levels = ctx.groups.map(groupLevel);
+/** On a failing run, what was found, fails nothing and does not stand among the fixes: apart from them, as missing coverage is (D562). */
+export function adviceLine(ctx: PageCtx, { shown }: FirstFixes): string {
+  const listed = new Set(shown.flatMap((fix) => (fix.kind === 'card' ? fix.card.groups : fix.kind === 'site' ? fix.row.problems.map((problem) => problem.group) : [])));
+  const levels = ctx.groups.filter((g) => !listed.has(g)).map(groupLevel);
   const count = (level: Level): number => levels.filter((of) => of === level).length;
   const [should, look] = [count('should'), count('look')];
-  if (count('must') === 0 || should + look === 0) return '';
+  if (!ctx.groups.some((g) => groupLevel(g) === 'must') || should + look === 0) return '';
   const link = `<a href="#findings?level=${should > 0 ? 'should' : 'look'}">${e(COPY.overview.adviceLink)}</a>`;
   return `<div data-part="advice"><p>${e(COPY.overview.advice(should, look))} ${link}</p></div>`;
 }
