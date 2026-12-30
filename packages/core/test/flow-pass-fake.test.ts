@@ -295,6 +295,13 @@ describe('the reset between two journeys', () => {
     expect(result.findings.map((finding) => [finding.target, finding.gating])).toEqual([['flow:pay:0', true]]);
   });
 
+  it('does not judge a page beside a reset that is still going', async () => {
+    let judged = 0;
+    const { result } = await pass(() => new Promise<void>(() => undefined), { invariants: ['the total is right'], judge: { judge: async () => (judged++, []) } });
+    expect(judged).toBe(0);
+    expect(result.warnings).toContain('judge skipped for cart: the browser was not reset within 0.05 s after the flow before it');
+  });
+
   it('clears cookies and storage also when the tab cannot be left, says so, and goes on', async () => {
     const states: unknown[] = [];
     const { result, ran } = await pass(async (state) => void states.push(state), {

@@ -24,17 +24,24 @@ describe('flow pass', () => {
   const run = createRun(() => ({ browser, server }));
 
   describe('the judge reload after the flows is classified like the first load (D135)', () => {
-    // /shop answers until a flow sets the `signedout` cookie; then it sends the browser to /login (same origin)
-    const shopServer = () =>
-      startServer({
+    // /shop answers until a flow asks for /signout; then it sends the browser to /login (same origin). The server holds
+    // that: what a flow only leaves in the browser is cleared before the page is loaded again (D648)
+    const shopServer = () => {
+      let signedOut = false;
+      return startServer({
         routes: {
+          '/signout': (req, res) => {
+            signedOut = true;
+            respond.json(200, {})(req, res);
+          },
           '/shop': (req, res) => {
-            if (/(^|;\s*)signedout=1/.test(req.headers.cookie ?? '')) return respond.redirect('/login')(req, res);
+            if (signedOut) return respond.redirect('/login')(req, res);
             respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>')(req, res);
           },
           '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
         },
       });
+    };
     const runOn = async (site: TestServer, flows: FlowExecutor, judge: Judge) => {
       const s = spec(FLOWS, 'invariants:\n  - Totals add up\n');
       return executeRun(
@@ -54,7 +61,7 @@ describe('flow pass', () => {
         const flows: FlowExecutor = {
           async run(page, input) {
             await page.goto(`${site.url}/shop`); // as a real flow does: a later one is handed a blank tab (D648)
-            if (input.flow.id === 'pay') await page.evaluate(() => { document.cookie = 'signedout=1; path=/'; });
+            if (input.flow.id === 'pay') await page.evaluate(() => fetch('/signout').then(() => undefined));
             return flowResult(input.flow.id, 'passed');
           },
         };
@@ -76,11 +83,16 @@ describe('flow pass', () => {
     // confirmation page), and judging that page is the F16 failure
     it('does not judge the page the flows left when the reload fails, and records the skip', async () => {
       const left = '<!doctype html><html lang="en"><title>c</title><body><main><h1>Confirmation</h1></main></body></html>';
+      let drop = false;
       const site = await startServer({
         routes: {
-          // the connection is dropped once a flow has set the cookie, so the judge's `page.goto` throws
+          '/drop': (req, res) => {
+            drop = true;
+            respond.json(200, {})(req, res);
+          },
+          // the connection is dropped once a flow has asked for /drop, so the judge's `page.goto` throws
           '/shop': (req, res) => {
-            if (/(^|;\s*)dropreload=1/.test(req.headers.cookie ?? '')) return void req.socket.destroy();
+            if (drop) return void req.socket.destroy();
             respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>')(req, res);
           },
           '/confirmation': respond.html(left),
@@ -93,7 +105,7 @@ describe('flow pass', () => {
           async run(page, input) {
             if (input.flow.id === 'pay') {
               await page.goto(`${site.url}/confirmation`);
-              await page.evaluate(() => { document.cookie = 'dropreload=1; path=/'; });
+              await page.evaluate(() => fetch('/drop').then(() => undefined));
             }
             return flowResult(input.flow.id, 'passed');
           },
@@ -288,10 +300,15 @@ describe('flow pass', () => {
     });
 
     it('captures nothing when the reload after the flows lands on the login page, and says so', async () => {
+      let signedOut = false;
       const site = await startServer({
         routes: {
+          '/signout': (req, res) => {
+            signedOut = true;
+            respond.json(200, {})(req, res);
+          },
           '/shop': (req, res) => {
-            if (/(^|;\s*)signedout=1/.test(req.headers.cookie ?? '')) return respond.redirect('/login')(req, res);
+            if (signedOut) return respond.redirect('/login')(req, res);
             respond.html(SHOP_HTML)(req, res);
           },
           '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
@@ -300,7 +317,7 @@ describe('flow pass', () => {
       try {
         const flows: FlowExecutor = {
           async run(page, input) {
-            await page.evaluate(() => { document.cookie = 'signedout=1; path=/'; });
+            await page.evaluate(() => fetch('/signout').then(() => undefined));
             return flowResult(input.flow.id, 'passed');
           },
         };
@@ -318,14 +335,15 @@ describe('flow pass', () => {
     });
 
     it('a reload that answers 500 adds no finding and does not change the flows page evidence, and the input is still saved', async () => {
-      const site = await startServerErrorAfterFlow(SHOP_HTML);
+      // one server for each run: each holds whether its own flow is done, so the three can run at once
+      const sites = await Promise.all([startServerErrorAfterFlow(SHOP_HTML), startServerErrorAfterFlow(SHOP_HTML), startServerErrorAfterFlow(SHOP_HTML)]);
       const flows: FlowExecutor = {
         async run(page, input) {
-          await page.evaluate(() => { document.cookie = 'flowdone=1; path=/'; });
+          await page.evaluate(() => fetch('/done').then(() => undefined));
           return flowResult(input.flow.id, 'passed');
         },
       };
-      const runWith = async (deps: { judge?: Judge; captureJudgeInputs?: boolean }) => {
+      const runWith = async (site: TestServer, deps: { judge?: Judge; captureJudgeInputs?: boolean }) => {
         // a listener check like failed-requests: a finding for every response of 400 or more. Each run has its own list,
         // because the runs are at once and the findings are made from the list
         const failed: string[] = [];
@@ -341,11 +359,10 @@ describe('flow pass', () => {
         return { outcome, runDir, failed };
       };
       try {
-        // the server tells a run by its own cookie, so the three can run at once
         const [off, on, judged] = await Promise.all([
-          runWith({}),
-          runWith({ captureJudgeInputs: true }),
-          runWith({ judge: { async judge() { return []; } } }),
+          runWith(sites[0], {}),
+          runWith(sites[1], { captureJudgeInputs: true }),
+          runWith(sites[2], { judge: { async judge() { return []; } } }),
         ]);
         expect(off.outcome.flows.map((f) => f.status)).toEqual(['passed']);
         expect(off.outcome.findings).toEqual([]);
@@ -362,7 +379,7 @@ describe('flow pass', () => {
         // a run with a judge, which reloads before the checks evaluate, unchanged by D236)
         expect(judged.outcome.findings.map((f) => f.target)).toEqual(['500 /shop']);
       } finally {
-        await site.close();
+        await Promise.all(sites.map((site) => site.close()));
       }
     });
 

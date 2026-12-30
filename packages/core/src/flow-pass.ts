@@ -163,6 +163,8 @@ interface FlowPassState extends FlowPassEnv {
   flows: FlowResult[];
   /** What puts the browser back to how a journey starts; set before the first one. */
   start?: StartState;
+  /** The picture of where the flows left the tab, taken before the reset that a judged page needs. */
+  leftPicture?: string;
   /** Where the tab stood when the first flow started, and where the last one left it (`PageResult.endedOn`). */
   startedOn?: string;
   endedOn?: string;
@@ -322,8 +324,13 @@ const endedAsExpected = (st: FlowPassState): boolean => {
  * origin: judging or saving that page would give a wrong verdict (D135, D228).
  */
 async function reloadSpecPage(st: FlowPassState, skipped: string): Promise<boolean> {
-  const { page, url, warnings, spec } = st;
+  const { page, url, warnings, spec, start } = st;
   try {
+    // what the flows left, such as a filled cart or a closed notice, is not what the spec describes
+    if (st.flows.length > 0 && start !== undefined && !(await start.restore(`the page of ${spec.id} that is judged may show what the flows left in the browser`))) {
+      warnings.push(`${skipped} for ${spec.id}: ${start.stuck()}`);
+      return false;
+    }
     await loadDocument(page, url, { waitUntil: 'load', timeout: st.navigationMs });
     await page.waitForLoadState('networkidle', { timeout: st.networkIdleMs }).catch(() => undefined);
     await pause(page, st.settleMs);
@@ -372,6 +379,9 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
   if (st.flows.length !== 0) {
     // the reload leaves the page the flows ended on, so it is read now
     st.endedOn = st.page.url();
+    // the reset leaves this page, and a reload that gets no answer leaves the tab empty. Not of a hash page, whose failed
+    // reload has no picture (`takeScreenshot`)
+    if (!st.url.includes('#')) st.leftPicture = await takeScreenshot(st);
     if (!(await reloadSpecPage(st, 'judge skipped'))) return;
   }
   // why no model verdict was made, when none was (D236); null when the model judged
@@ -661,7 +671,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
 
   await settleAfterFlows(st);
   st.endedOn ??= st.page.url();
-  const screenshot = await takeScreenshot(st);
+  const screenshot = (await takeScreenshot(st)) ?? st.leftPicture;
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
   const hasReal = raw.some((r) => r.suppressedBy === undefined);
