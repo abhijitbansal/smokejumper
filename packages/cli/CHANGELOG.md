@@ -1,5 +1,13 @@
 # smokejumper
 
+## 0.8.2
+
+### Patch Changes
+
+- - Changed: the AI review of a public site no longer changes a draft spec, unless you ask for it yourself. A public site gets no question first, so there was no yes; before, the skill only told you. A site that is not public works as before: the question names the drafts, and "no spec changes" keeps them as they are.
+  - Changed: the agent no longer adds `--global` or `--force` to `skills install`. It gives you the command to run.
+  - Fixed: a journey that starts right after a page that did not load begins in an empty tab.
+
 ## 0.8.1
 
 ### Patch Changes

@@ -8,7 +8,7 @@
 
 - **No specs to start.** `smokejumper crawl <url>` checks every page your links reach, but follows no link that acts, such as `?add-to-cart=5`. The [showcase site][site] shows a run.
 - **A report that says what to fix first.** A card per finding names the element and the fix; known secrets are masked. It shows the run setup, and what is new, fixed or slower since an earlier run.
-- **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
+- **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh draft specs. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
 - **Made for agents.** A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read `report.json`, fix and rerun. Nothing prompts.
@@ -110,6 +110,13 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 ## What changed
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.8.2
+
+- **Changed: the AI review of a public site leaves your spec files alone,** unless you ask for a refresh. Before, it could rewrite draft specs and only told you.
+- **Changed: your agent no longer runs `skills install` with `--global` or `--force`.** It gives you the command.
+- **Fixed: a journey right after a page that did not load** starts in an empty tab.
+- **The checks and the review are those of 0.8.1,** so there is no new score.
 
 ### 0.8.1
 

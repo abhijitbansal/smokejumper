@@ -1,6 +1,8 @@
 # The captures on the site
 
-There are twelve ids below. Each is a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, with a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
+There are thirteen ids below. Each is a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, with a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
+
+All of them were last taken with smokejumper 0.8.1 from npm, on 2026-12-30. After a release that changes the report or the terminal output, take them again and draw `public/og.png` new (it holds `report-overview`).
 
 They are made against the fixture shop only (synthetic data, no real site, no real names, no home folder in the frame).
 
@@ -23,7 +25,8 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 | `cli-run` | 1.45 | A terminal recording (video, or a still) of a crawl of the fixture shop at four screen sizes: the banner, finished passes, the live progress bar, the summary box. Dark terminal. |
 | `cli-summary` | 1.45 | The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, the slowest pages, the report link. |
 | `spec-legend` | 1.3 | A spec file in an editor: the legend block at the top and at least one each of `# from: you`, `# from: plan skeleton` and `# from: ai`. |
-| `ai-review` | 1.6 | The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings. |
+| `ai-summary` | 1.6 | The Overview tab after an AI review: the verdict of the code checks, how many routes the AI looked at, and the AI summary with the findings behind each line. |
+| `ai-review` | 1.6 | Findings of the AI review on the Review tab: for each what was seen, what the visitor loses, a suggestion, and the pictures with a box round the place. A real review by a model of the fixture shop, never written by hand. Both AI pictures are taken in a window of 1024 x 640 at 1.4 times the size, so that their words can be read on the site. |
 | `report-compare` | 1.6 | The Compare tab of a run that passes after a failing run because less is checked, on the fixture shop (a route left out by `exclude`, a flow expectation removed, a transfer budget removed), from the "Compared with" heading down: the headline, the lists "Checked less" and "Judged more softly", and the problems that are not fixed and no longer fail. |
 | `report-setup` | 1.6 | The Overview block "How this run was set up", with the list of all settings open under it: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit, and the settings with the changed one first. Fixture shop only: no real path, no key. |
 | `report-ignore` | 1.6 | The Findings tab filtered to one page: a card that shows that page first, the fold "Also on N other pages", and the bar "Findings to ignore" with a reason and the command to copy. |

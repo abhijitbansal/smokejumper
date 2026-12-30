@@ -45,7 +45,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   comment:
     'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
   'skills install':
-    'Only this project\'s `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user\'s yes.',
+    'Only this project\'s `.claude/skills`, `.agents/skills`, `.claude/commands`, `.claude/agents` (`--dry-run`); no system setting, service or shell profile. Never add `--global` (home directory) or `--force` (replaces edits): the user runs those.',
   'skills status': 'Says whether the installed copy of this skill, its commands and its reader agent is current, outdated, modified or missing. Run it after the package is upgraded.',
 };
 
