@@ -321,4 +321,23 @@ describe('the reset between two journeys', () => {
     expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: setStorageState: Target closed']);
   });
 
+  it('is not made for a second attempt once one did not end, and the executor is told', async () => {
+    const answers: unknown[] = [];
+    let resets = 0;
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        answers.push(await run.restart?.(), await run.restart?.());
+        return flows('failed').run(page, run);
+      },
+    };
+    await runFlowPass(
+      await input({
+        spec: spec('/cart'),
+        flows: executor,
+        browser: fakeBrowser(tab, { reset: () => (resets++, new Promise<void>(() => undefined)) }),
+        timeouts: { settleMs: 0, readMs: 50 },
+      }),
+    );
+    expect([answers, resets]).toEqual([[false, false], 1]);
+  });
 });

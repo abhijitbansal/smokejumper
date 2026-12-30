@@ -424,6 +424,7 @@ async function runEachFlow(st: FlowPassState): Promise<void> {
         runDir: input.runDir,
         noteSkipped: (route) => st.skippedPaths.add(route),
         ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
+        restart: () => start.restore(`the second attempt of flow ${flow.id} of ${spec.id} may see what the first left in the browser`),
       }),
     );
   }

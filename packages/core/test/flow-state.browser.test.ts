@@ -76,12 +76,14 @@ interface Journeys {
   end?: (page: Page) => Promise<void>;
   /** the journeys whose page never loads: the tab goes to the browser's own error page and no further */
   unloaded?: string[];
+  /** each journey asks for a second attempt and records what it then finds */
+  again?: boolean;
   /** what a judge finds on the page it is given */
   judged?: Held[];
 }
 
 /** What each journey of a spec with `ids` found when it started, each one loading the page and leaving something behind. */
-async function seenBy(ids: string[], { storageState, route = '/', end, unloaded = [], judged }: Journeys = {}): Promise<{ seen: Held[]; warnings: string[] }> {
+async function seenBy(ids: string[], { storageState, route = '/', end, unloaded = [], again = false, judged }: Journeys = {}): Promise<{ seen: Held[]; warnings: string[] }> {
   const invariants = judged === undefined ? [] : ['the cart is empty'];
   const spec = { id: 'shop', relFile: 'shop.md', lines: {}, frontmatter: { route, flows: ids.map((id) => ({ id, steps: [] })), invariants, checks: {} } } as unknown as Spec;
   const seen: Held[] = [];
@@ -100,7 +102,7 @@ async function seenBy(ids: string[], { storageState, route = '/', end, unloaded 
     ...(storageState === undefined ? {} : { storageState }),
     ...(judged === undefined ? {} : { judge: { judge: async (page: Page) => (judged.push(await held(page)), []) } }),
     flows: {
-      run: async (page, { flow }) => {
+      run: async (page, { flow, restart }) => {
         const attempt = async (): Promise<void> => {
           if (unloaded.includes(flow.id)) return gone(page);
           await page.goto(`${site.url}${route}`);
@@ -109,6 +111,7 @@ async function seenBy(ids: string[], { storageState, route = '/', end, unloaded 
           await end?.(page);
         };
         await attempt();
+        if (again && (await restart?.()) === true) await attempt();
         return { specId: 'shop', route: '/', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };
       },
     },
@@ -154,6 +157,13 @@ describe('the journeys of one spec', () => {
   it('say that session storage may be left when the first journey never loaded its page', async () => {
     const { warnings } = await seenBy(['no-load', 'check-out'], { unloaded: ['no-load'] });
     expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
+  });
+
+  it('start a second attempt as they started the first', async () => {
+    const { seen, warnings } = await seenBy(['add', 'check-out'], { again: true });
+    const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
+    expect(seen).toEqual([clean, clean, clean, clean]);
+    expect(warnings).toEqual([]);
   });
 
   it('leave nothing on the page that is judged', async () => {

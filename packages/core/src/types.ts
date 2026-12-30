@@ -350,6 +350,11 @@ export interface FlowExecutor {
       noteSkipped?(route: string): void;
       /** `crawl.excludeQuery` (D438): of several links to an address that one of these names, a step takes none */
       excludeQuery?: string[];
+      /**
+       * Puts the browser back to how the flow started, before a second attempt of it (D648). False when nothing more may be
+       * run there: then none is made.
+       */
+      restart?(): Promise<boolean>;
     },
   ): Promise<FlowResult>;
   /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */
