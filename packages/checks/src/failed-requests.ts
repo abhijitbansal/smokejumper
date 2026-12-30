@@ -9,6 +9,7 @@ import { maskImagePath, MAX_FOLDED_TEXTS, redactText, type CheckContext, type Ch
 import { brokenImages, canComeIntoView } from './broken-images';
 import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
+import { isOwnSite } from './own-site';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 // how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
@@ -56,6 +57,8 @@ interface Seen {
   cors?: boolean;
   /** The 401 that a visitor who is not signed in gets when the app asks who is. */
   asksWho?: boolean;
+  /** The page raised an uncaught error after this answer was heard, so the app may not have taken it well. */
+  threwAfter?: boolean;
   /** A script of another origin that its server answered with an error. */
   otherScript?: boolean;
 }
@@ -159,8 +162,6 @@ class FailedRequestsSession implements CheckSession {
   /** What the last document of the page answered, and whether the page showed its content when it was read. */
   private documentStatus = 0;
   private rendered = false;
-  /** The page raised an uncaught error. */
-  private threw = false;
   /** The page was read and showed nothing. */
   private blank = false;
   /** Why the page did not say whether it shows its content. */
@@ -358,10 +359,27 @@ class FailedRequestsSession implements CheckSession {
     });
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
-    // an app that breaks did not take "nobody is signed in" for an answer
-    page.on('pageerror', () => {
-      this.threw = true;
-    });
+    page.on('pageerror', (error) => this.onPageError(error));
+  }
+
+  /** An app that breaks did not take "nobody is signed in" for an answer. Only what was heard before the error counts. */
+  private onPageError(error: Error): void {
+    if (this.thrownElsewhere(error)) return;
+    for (const { texts } of this.seen.values()) {
+      for (const seen of texts.values()) if (seen.asksWho) seen.threwAfter = true;
+    }
+  }
+
+  /** Whether every script that the error's stack names is of another site; with none named, it may be the app's. */
+  private thrownElsewhere(error: Error): boolean {
+    const own = [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])];
+    const places = [...(error.stack ?? '').matchAll(/^\s+at .*?(https?:\/\/[^\s)]+):\d+:\d+/gm)].map((found) => found[1] as string);
+    return places.length > 0 && places.every((place) => URL.canParse(place) && !isOwnSite(new URL(place).origin, own));
+  }
+
+  /** The browser holds another visitor now: none has been sent to the app that could have signed this one in. */
+  reset(): void {
+    this.mayBeSignedIn = false;
   }
 
   /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
@@ -449,7 +467,7 @@ class FailedRequestsSession implements CheckSession {
 
   /** No finding: a page that renders normally asked who is signed in and was told that nobody is. A rule that allows it keeps it, suppressed. */
   private isSignedOutAnswer(seen: Seen, finding: RawFinding): boolean {
-    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && !this.threw && this.documentStatus < 400;
+    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && seen.threwAfter !== true && this.documentStatus < 400;
   }
 
   async evaluate(): Promise<RawFinding[]> {
