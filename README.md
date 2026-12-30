@@ -111,6 +111,21 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.8.1
+
+- **The thorough AI review takes fewer tokens in Claude Code,** 45 percent fewer on three sites, with the agent `smokejumper-reader` (plugin or `skills install`). Without it nothing is saved.
+- **Score: 82.8 and 76.7 of 100, no better than 0.8.0,** which got 84.5 and 79.4 in the same sitting. Expect less on your site: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **The score is of a build before the last changes.** It lost points for long reports and for cards without a fix. Both are better since then, but have no score of their own.
+- **It finds more, and the report is longer.** Your strongest model now reads the texts too. Of its findings 45 of 100 are useful, as before, but there are about 1,130 in place of 860.
+- **On four sites it had never seen,** 4 of 8 "Must fix" rows were real and 3 were false: text hidden on purpose was called cut off. That is fixed. About 4 of 10 AI findings were real.
+- **New: every card above low says what to do,** also when the fault was found in a picture.
+- **Changed: small faults share a line.** Low findings about layout, looks and consistency stand in one line for each kind, each with its own picture. Typos of several pages make one card.
+- **Fixed: "not signed in" no longer fails a run** after an earlier journey signed in, or because a page sent something by itself. A 401 is shown again when the page breaks on it.
+- **Fixed: journeys** no longer start while the browser is still being cleared, and a step that finds two fields says how to write which one you mean.
+- **Fixed: what earlier reviews reported** is found again after more than 20 runs that nobody reviewed.
+- **Fixed: `report --zip`** also takes out the folder of a project outside your home folder.
+- **Changed: `(nth 2)` at the end of `expect`** now fails the spec. Before, it was read as words.
+
 ### 0.8.0
 
 - **Score: 83.1 and 80.8 of 100 (two reviewers),** 74.7 and 72.1 for 0.7.0. We tuned on these sites, so expect less: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
