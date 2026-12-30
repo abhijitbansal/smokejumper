@@ -67,6 +67,11 @@ export interface CheckContext {
   readonly suppressions: readonly Suppression[];
   readonly devServer: boolean;
   readonly phase: () => string;
+  /**
+   * Whether the page is only opened yet, by the pass, by the judge or at the start of a flow: nobody has acted on it, so
+   * what it sends it sends by itself. Absent where the page is never acted on.
+   */
+  readonly opening?: () => boolean;
   readonly links: LinkStatusCache;
   readonly excludes: readonly string[];
   /**
@@ -136,6 +141,11 @@ export interface CheckSession {
    * Called only when the page was loaded and did not stall. A probe that throws is a warning, never an incomplete page.
    */
   probe?(page: Page): Promise<ProbeResult>;
+  /**
+   * The browser was put back to how a flow starts (D648): what a listener check learned about the visitor from earlier
+   * requests, such as a sign-in, no longer holds. What it found stays.
+   */
+  reset?(): void;
 }
 export interface ProbeResult {
   findings: RawFinding[];
@@ -345,6 +355,8 @@ export interface FlowExecutor {
       flow: Flow;
       baseURL: string;
       setPhase(phase: string): void;
+      /** true before the flow opens its first page, false as its first action is made (`CheckContext.opening`) */
+      setOpening?(opening: boolean): void;
       runDir: string;
       /** records an address that a step was not allowed to open (D452); given as it is, masked by the pass */
       noteSkipped?(route: string): void;

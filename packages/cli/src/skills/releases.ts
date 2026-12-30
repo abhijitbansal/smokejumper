@@ -107,5 +107,22 @@ export const SKILL_RELEASES: Record<string, readonly SkillMarker[]> = {
         'references/review.md',
       ],
     },
+    {
+      version: '0.8.0',
+      sha256: '34ae1888aeaf8554d1e70968549023549c7d4eccfd83835f4d9cb7917d517266',
+      files: [
+        'SKILL.md',
+        'references/analyze.md',
+        'references/answer.md',
+        'references/bootstrap-specs.md',
+        'references/checklist.md',
+        'references/ci.md',
+        'references/commands.md',
+        'references/levels.md',
+        'references/qa-change.md',
+        'references/refresh-specs.md',
+        'references/review.md',
+      ],
+    },
   ],
 };

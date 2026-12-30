@@ -18,7 +18,7 @@ import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '.
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
-import { readRoutes, unansweredPages } from './review-read';
+import { missingAnswers, readRoutes } from './review-read';
 import { unchangedNote, unchangedOffer, unchangedRoutes, withoutUnchanged } from './review-unchanged';
 import { buildReviewPack, type ReviewPack, pageSpecIds, runRoutes, runSignedIn, runWidths, shellQuote } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
@@ -180,12 +180,12 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   // what became of the instructions and the ideas; a judge-only answer keeps what an earlier review stored of them
   const repeatsDropped = [...(merged.dropped ?? []), ...(merged.decided?.leftOut.filter((left) => left.kind === 'repeat') ?? [])].map((d) => d.finding);
   const own = packed?.judgeOnly === true ? undefined : settledOwn(packed?.instructions ?? [], merged.answer, repeatsDropped, report.findings);
-  const unread = packed?.judgeOnly === true ? [] : unansweredPages(work, answerFiles).map(({ job, routes }) => `no answer of page job ${/\d+/.exec(job)?.[0]} is attached: nobody read ${routes.join(', ')}`);
+  const unread = packed?.judgeOnly === true ? [] : missingAnswers(work, answerFiles);
   const warnings = [...unread, ...(merged.warnings ?? []), ...(own?.warnings ?? [])];
   const ideaLines = (own?.lines ?? []).map(plainLine);
   if (options.check === true) {
     for (const line of [...warnings.map((w) => `warning: ${plainLine(w)}`), ...decisionLines(merged), ...droppedLines(merged), ...joinedLines(merged), ...ideaLines]) io.err(`${line}\n`);
-    const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings }));
+    const files = parts.map(({ file, rest }) => ({ file: basename(file), findings: (rest as ReviewAnswer).findings, model: (rest as ReviewAnswer).reviewer.model }));
     for (const line of await unplacedLines(files, placer(dir, report), [...(merged.decided?.leftOut ?? []), ...(merged.dropped ?? [])], options.verbose === true)) io.err(`${line}\n`);
     for (const line of unseen) io.err(`${line}\n`);
     for (const line of checkLines(files, merged, packed?.judgeOnly === true ? undefined : report.findings)) io.out(`${line}\n`);
@@ -598,6 +598,8 @@ async function withoutSame(packed: (unchanged?: ReadonlySet<string>, isWhole?: b
   const isLeftOut = options.skipUnchanged === true;
   // the cut of `--max-pages` comes after: a page behind it takes the place of one that is left out
   const all = isLeftOut ? packed(new Set(), true) : packed();
+  // `--fresh` refuses the flag that would be offered
+  if (options.fresh === true) return all;
   const unchanged = all.judgeOnly ? new Map<string, string>() : await unchangedRoutes(report, all, place, level);
   if (unchanged.size === 0) return packed();
   if (isLeftOut && unchanged.size === all.routes.length) return undefined;
@@ -698,8 +700,8 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--no-visual', 'write no picture jobs (review/visual-<n>.md), which judge the pictures of the pages')
     .option('--fresh', 'use no stored answer: write every picture job to be read, also one that shows what an earlier run showed')
     .option('--model <name>', 'use a stored answer only when this model gave it, as reviewer.model of the answer says (default: the newest)')
-    .option('--level <name>', 'who reads: thorough (your strongest model the pictures, you the pages) or economy (helpers on a small model read, you join their answers; default: thorough)')
-    .option('--max-pictures <n>', `the most pictures one picture job holds, ${MOST_PICTURES_AT_A_WIDTH} or more, for a host that takes only so many (default: no limit)`)
+    .option('--level <name>', 'who reads: thorough (helpers on your strongest model) or economy (helpers on a small one); you join what they found (default: thorough)')
+    .option('--max-pictures <n>', `the most pictures one picture job holds, ${MOST_PICTURES_AT_A_WIDTH} or more, for a host that takes only so many at once (default: no limit)`)
     .option('--skip-unchanged', 'leave out the pages whose pictures and text are exactly those an earlier review read; what it reported on them stays in the report')
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')

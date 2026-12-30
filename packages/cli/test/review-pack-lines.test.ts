@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { gatingFinding, pg, project, report, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // What `pack.md` says: each line once, short selectors, the start page, the slices, and a last step of sorting.
 
@@ -28,7 +29,7 @@ async function packed(rep: Report, args: string[] = [], files: Record<string, Bu
   for (const [name, bytes] of Object.entries(files)) await writeFile(join(p.dir, name), bytes);
   const r = await review(p.cwd, [p.dir, ...args]);
   expect(r).toMatchObject({ code: 0 });
-  const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+  const md = await packFiles(p.dir);
   const json = JSON.parse(await readFile(join(p.dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ route: string }>; leftOutRoutes: string[] };
   return { ...p, md, json };
 }
@@ -41,7 +42,8 @@ describe('pack.md writes a line that every route has once', () => {
 
   it('above the routes, and each route keeps its own', async () => {
     const { md } = await packed(routes(['/a', '/b', '/c'], [...headers, finding('/b', 'Logo is clipped')]));
-    expect(md.split('The header has low contrast')).toHaveLength(2);
+    // once in each of the two page jobs
+    expect(md.split('The header has low contrast')).toHaveLength(3);
     expect(md).toContain('Reported by the code checks on every route (do not repeat):\n\n- [high] a11y: `The header has low contrast`\n');
     expect(section(md, '/b')).toContain('- Already reported by the code checks (do not repeat):\n  - [high] overflow: `Logo is clipped`');
     expect(section(md, '/a')).toContain('- Already reported by the code checks: only the lines above.');
@@ -87,7 +89,7 @@ describe('the start page is always among the reviewed pages', () => {
     const { json, md } = await packed(routes(names, findings), ['--max-pages', '2']);
     expect(json.routes.map((r) => r.route)).toEqual(['/a', '/']);
     expect(json.leftOutRoutes).toEqual(['/b', '/c']);
-    expect(md).toContain('## Routes to review (2 of 4 routes)\n');
+    expect(md).toContain('2 routes were left out to keep the review small: `/b, /c`.');
   });
 
   it('leaves the route with the finding in a pack of one', async () => {
@@ -103,7 +105,7 @@ describe('the start page is always among the reviewed pages', () => {
 
   it('changes nothing when the start page is kept anyway', async () => {
     const { json, md } = await packed(routes(names, findings), ['--max-pages', '4']);
-    expect(md).toContain('## Routes to review (4 of 4 routes)\n');
+    expect(md).not.toContain('left out to keep the review small');
     expect(json.routes.map((r) => r.route)).toEqual(['/a', '/b', '/c', '/']);
   });
 });
@@ -137,7 +139,8 @@ describe('pack.md names the slices of a page', () => {
     await writeFile(join(p.cwd, 'outside.png'), png(1200));
     await symlink(join(p.cwd, 'outside.png'), join(p.dir, `${stem}-part2.png`));
     expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
-    for (const name of ['pack.md', 'visual-1.md']) {
+    expect(await readFile(join(p.dir, 'review', 'read-1.md'), 'utf8')).not.toContain('long@375-part2.png');
+    for (const name of ['pages-1.md', 'visual-1.md']) {
       const text = await readFile(join(p.dir, 'review', name), 'utf8');
       expect(text, name).toContain('long@375-part1.png');
       expect(text, name).not.toContain('long@375-part2.png');

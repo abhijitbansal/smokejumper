@@ -43,6 +43,8 @@ const readingSchema = z.object({
   readAt: z.iso.datetime(),
   /** the files the job named in that run, in the order it named them */
   files: jobFilesSchema,
+  /** a hash of the bytes of those files, as the ingest found them; absent in an entry of 0.8.0 */
+  shown: keySchema.optional(),
   answer: jobAnswerSchema,
 }).strict();
 const entrySchema = z.object({ version: z.literal(STORE_FORMAT), key: keySchema, readings: z.array(readingSchema).min(1).max(MAX_READINGS) }).strict();
@@ -70,10 +72,10 @@ export async function readReadings(runsDir: string, key: string, now: number): P
   }
 }
 
-/** Puts a reading into the entry of its job, in place of the one of the same model. Gives back why it could not. */
+/** Puts a reading into the entry of its job, in place of the one of the same model for the same pictures: one with other pictures came from a pack that named a key which is not its own. Gives back why it could not. */
 export async function keepReading(runsDir: string, key: string, reading: Reading, now: number): Promise<string | undefined> {
   const before = await readReadings(runsDir, key, now);
-  const others = 'broken' in before ? [] : before.readings.filter((other) => !isModel(other, reading.answer.reviewer.model));
+  const others = 'broken' in before ? [] : before.readings.filter((other) => !isModel(other, reading.answer.reviewer.model) || (other.shown !== undefined && other.shown !== reading.shown));
   const readings = [reading, ...others].slice(0, MAX_READINGS);
   const text = (): string => `${JSON.stringify({ version: STORE_FORMAT, key, readings }, null, 2)}\n`;
   while (readings.length > 1 && Buffer.byteLength(text()) > MAX_ENTRY_BYTES) readings.pop();

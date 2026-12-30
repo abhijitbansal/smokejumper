@@ -31,6 +31,28 @@ describe('a problem that fails the run beside advice that reads the same', () =>
   });
 });
 
+describe('two cards of one title in the list', () => {
+  // a failing and an advisory problem that read the same are two cards (D664)
+  const box = (id: string, route: string, over: Partial<Finding> = {}): Finding =>
+    mustFix({ id, source: 'overflow', selector: `.${id}`, route, url: `http://localhost:3100${route}`, message: 'too wide', details: { kind: 'page-scroll', tag: 'div', viewportWidth: 375, rightEdge: 420 }, ...over });
+  const advisory = { gating: false, severity: 'high' } as const;
+  const [plain] = order(report([box('a', '/a')]));
+
+  it('names the page on each, where the pages differ', () => {
+    expect(order(report([box('a', '/a'), box('b', '/b', advisory)]))).toEqual([`${plain} (/a)`, `${plain} (/b)`]);
+  });
+
+  it('names the element on each, where the page is one', () => {
+    expect(order(report([box('a', '/a'), box('b', '/a', advisory)]))).toEqual([`${plain} (.a, 45 px past the edge at 375 px)`, `${plain} (.b, 45 px past the edge at 375 px)`]);
+  });
+
+  it('names the element on those that share a page, and the page on one that does not', () => {
+    const wider = { details: { kind: 'page-scroll', tag: 'div', viewportWidth: 375, rightEdge: 500 } };
+    const titles = order(report([box('a', '/a'), box('b', '/a', advisory), box('c', '/b', wider)]));
+    expect(titles.sort()).toEqual([`${plain} (.a, 45 px past the edge at 375 px)`, `${plain} (.b, 45 px past the edge at 375 px)`, `${plain} (/b)`].sort());
+  });
+});
+
 describe('the order of the one list', () => {
   const link = (over: Partial<Finding> = {}): Finding => mustFix({ id: 'link', source: 'broken-links', message: 'dead link /x', ...over });
 
@@ -54,6 +76,19 @@ describe('the order of the one list', () => {
   ])('does not hold back %s (control)', (_label, f) => {
     const html = fixList(ctxOf(withAi(report([f]), [ai('x', 'high')])));
     expect(html.indexOf('data-fix="own"')).toBeLessThan(html.indexOf('data-ai-item'));
+  });
+
+  const bundle = 'https://build.other.example/app.js';
+  const answered = (status: number | undefined, blankPage: boolean): Finding =>
+    request(bundle, 'script', { id: 'own', request: { method: 'GET', url: bundle, resourceType: 'script', ...(status === undefined ? { failure: 'net::ERR_BLOCKED_BY_CLIENT' } : { status }) }, details: blankPage ? { blankPage: true } : {} });
+  it.each([
+    ['answers an error status and the page shows nothing without it', answered(404, true), true],
+    ['answers an error status on a page that shows its content', answered(404, false), false],
+    ['got no answer at all, on a page that shows nothing', answered(undefined, true), false],
+  ])('a script of another domain that %s stands before the AI finding: %s', (_label, f, before) => {
+    const html = fixList(ctxOf(withAi(report([f]), [ai('x', 'high')])));
+    expect(html.indexOf('data-fix="own"') < html.indexOf('data-ai-item')).toBe(before);
+    expect(dataValues(html, 'fix')).toEqual(['own']);
   });
 
   it('never lets many failures push out the three strongest others', () => {

@@ -41,7 +41,7 @@ export function renderOverview(ctx: PageCtx): string {
   const callout = secretCallout(ctx);
   const green = verdictOf(report).cls === 'pass';
   const first = firstFixes(ctx);
-  const later = [polishBlock(ctx), siteBlock(first.siteRest), adviceLine(ctx), judgedNames(report)];
+  const later = [polishBlock(ctx), siteBlock(first.siteRest), adviceLine(ctx, first), judgedNames(report)];
   const parts = [healthBlock(ctx), ...(green ? [callout] : []), aiSummary(ctx), fixList(ctx, first), ...later, ...(green ? [] : [callout]), limitsBlock(ctx), runDetails(ctx)];
   if (report.newRoutes.length > 0) parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`, { hint: COPY.hint.newRoutes }));
   if (report.impact) parts.push(impactPanel(report.impact));

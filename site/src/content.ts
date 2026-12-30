@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.8.0',
+  version: '0.8.1',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -47,7 +47,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.8.0',
+  kicker: 'smokejumper 0.8.1',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -162,9 +162,9 @@ export const review = {
       aside: 'With nobody to ask, in CI or an unattended agent, it never runs, and the report says so.',
     },
     {
-      title: 'Screenshots, judged',
-      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named. Your own wishes, in plain words (review.instructions), are judged too.',
-      aside: 'The report says whether the review ran and what it covered.',
+      title: 'Pictures first, then the words',
+      body: 'Helper agents read the pages, pictures first. Your agent joins what they found, puts small faults on one line and says how to fix the rest.',
+      aside: 'The report names every route left out. Your own wishes, in plain words (review.instructions), are judged too.',
     },
   ],
   question: {
@@ -443,18 +443,18 @@ export const tested = {
   kicker: 'Tested on real sites',
   title: { a: 'Judged on thirteen ', em: 'public', b: ' sites.' } satisfies Head,
   body: 'We ran smokejumper on public sites, and two independent reviewers checked what it reported against screenshots of the pages. Here is what got better, what got worse, and the results as they came out.',
-  sameLabel: 'The same nine sites, 0.7.0 and then 0.8.0',
+  sameLabel: 'The same nine sites, 0.8.0 and then 0.8.1',
   same: [
-    { from: '72', to: '89', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This got better, in part because a stronger model now reads the pictures.' },
-    { from: '63', to: '47', body: 'of 100 findings of the AI review were useful, each small one counted by itself. This got worse: it reports about 870 of them now, 620 before. The small ones of one kind now share a line of the report.' },
+    { from: '88', to: '89', body: 'of 100 problems that reviewers had listed beforehand were named in the reports. This stayed the same.' },
+    { from: '45', to: '45', body: 'of 100 findings of the AI review were useful, each small one counted by itself. The share stayed the same, but there are more of them: about 1,130 now, 860 before. So it names more real faults, and there is more to read.' },
   ],
-  roundsLabel: 'The results of 0.8.0',
+  roundsLabel: 'The results of 0.8.1',
   rounds: [
     {
       version: 'Nine sites we improved it on',
-      score: '82',
+      score: '80',
       of: '100',
-      note: 'The middle of two reviewers, who gave 83.1 and 80.8. In the same sitting 0.7.0 had 74.7 and 72.1, and a test over the sites shows a gain. We changed the scoring rules during this release, before this scoring; by the rules of 0.7.0 it is 81.3 and 78.9, before 72.5 and 70.4. When a repeated fault counts as trivial, it is 76.4 and 74.2. It flatters the tool, because we fixed what we found on these sites.',
+      note: 'The middle of two reviewers, who gave 82.8 and 76.7. In the same sitting 0.8.0 had 84.5 and 79.4: a test over the sites shows no difference in the whole, but the report was less clear and the AI review added less. After this scoring we made the reports shorter and gave each card above low a fix; that has no score of its own. When a repeated fault counts as trivial, it is 75.9 and 69.9. It flatters the tool, because we fixed what we found on these sites.',
       sites: [
         'react.dev',
         'fluent2.microsoft.design',
@@ -469,10 +469,10 @@ export const tested = {
     },
     {
       version: 'Four sites it had never seen',
-      score: '31',
-      of: '34',
-      note: '\u201cMust fix\u201d rows that were real; the second reviewer said 30. The others were true but trivial, and none was false. Of about 305 findings of the AI review the reviewers called 109 and 121 real and one false; most others were trivial. A fifth site refused the browser and has no result.',
-      sites: ['a page with a published fault list', 'a large company', 'a public service', 'a demo shop'],
+      score: '4',
+      of: '8',
+      note: '\u201cMust fix\u201d rows that were real, by both reviewers. One was trivial and three were false: they called text cut off that is hidden on purpose, which is fixed since. Of 444 findings of the AI review the reviewers called 209 and 141 real, and three and one false; most others were trivial.',
+      sites: ['a calculator', 'a large company', 'an open source project', 'a demo shop'],
     },
   ],
   foundLabel: 'What it found',
@@ -488,7 +488,7 @@ export const tested = {
     { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
   ],
   limits:
-    'Limits: sites without sign-in, at most 12 crawled pages each. The two versions were crawled at different hours. The reviewers were Claude models, not people. We picked the sites. The score is that of the thorough AI review; the economy level has none. Setting up the AI review earned about 1 of its 10 points. Of 63 journeys 55 passed on the first run, 62 of 64 before; at least one of the failures is a fault of the site. The summary on top of the report still says some things more strongly than the report bears out. The sites are not partners of smokejumper and took no part in this.',
+    'Limits: sites without sign-in, at most 12 crawled pages each. The two versions were crawled at different hours. The reviewers were Claude models, not people. We picked the sites. The score is that of the thorough AI review; the economy level has none. Setting up the AI review earned about 1 of its 10 points. Of 63 journeys 58 passed on the first run; the others were skipped at a step. The summary on top of the report still says some things more strongly than the report bears out. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */

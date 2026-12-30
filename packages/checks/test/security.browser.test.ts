@@ -106,6 +106,10 @@ const routes: Record<string, RouteHandler> = {
   // elements that take the place of methods of the document by their names
   '/shadowed-document': html(`<img alt="" name="querySelectorAll"><img alt="" name="querySelector"><p>${AWS}</p>`),
   '/opens-a-sandbox': html('<form method="post" action="https://sandbox.test/open"><input type="hidden" name="files" value="a"><button>Open in Sandbox</button></form>'),
+  // the name of this machine is one site with its address, on any port
+  '/posts-to-own-host': html('<form method="post" action="http://localhost:9/cart"><input type="hidden" name="id" value="1"><button>Add</button></form>'),
+  '/email-first': html('<form method="post" action="/session"><input type="email" aria-label="Email"><input type="submit" value="Sign in"></form>'),
+  '/newsletter-that-reads-on': html('<form method="post" action="/subscribe"><p>Continue reading by email. <a href="/account">Log in</a></p><input type="email" aria-label="Email"><button>Subscribe</button></form>'),
   '/posts-to-research': html('<form method="post" action="/research-grants/apply"><button>Apply</button></form>'),
   '/surname-named-s': html('<input name="s" id="surname" aria-label="Surname">'),
   '/search-and-message': html('<form method="post" action="/search"><input name="term" aria-label="Term"><textarea name="message" aria-label="Message"></textarea></form>'),
@@ -322,6 +326,9 @@ describe('security: what a page shows of something to protect', () => {
     ['/number-field', undefined],
     ['/newsletter', clear],
     ['/opens-a-sandbox', clear],
+    ['/posts-to-own-host', undefined],
+    ['/email-first', undefined],
+    ['/newsletter-that-reads-on', clear],
     ['/lone-text', clear],
     ['/contact', undefined],
     ['/date-field', undefined],

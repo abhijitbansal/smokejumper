@@ -9,6 +9,7 @@ import { maskImagePath, MAX_FOLDED_TEXTS, redactText, type CheckContext, type Ch
 import { brokenImages, canComeIntoView } from './broken-images';
 import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
+import { isOwnSite } from './own-site';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 // how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
@@ -56,6 +57,10 @@ interface Seen {
   cors?: boolean;
   /** The 401 that a visitor who is not signed in gets when the app asks who is. */
   asksWho?: boolean;
+  /** The page raised an uncaught error after this answer was heard, so the app may not have taken it well. */
+  threwAfter?: boolean;
+  /** A script of another origin that its server answered with an error. */
+  otherScript?: boolean;
 }
 
 function pathOf(url: string): string {
@@ -157,6 +162,8 @@ class FailedRequestsSession implements CheckSession {
   /** What the last document of the page answered, and whether the page showed its content when it was read. */
   private documentStatus = 0;
   private rendered = false;
+  /** The page was read and showed nothing. */
+  private blank = false;
   /** Why the page did not say whether it shows its content. */
   private unreadPage: string | undefined;
 
@@ -215,6 +222,7 @@ class FailedRequestsSession implements CheckSession {
       gating: !refused,
       request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
       phase: this.ctx.phase(),
+      ...(type === 'script' && extra.status !== undefined ? { otherScript: true } : {}),
     };
     this.add(entry);
     const isStored = this.seen.get(entry.target)?.texts.get(entry.message) === entry;
@@ -254,10 +262,11 @@ class FailedRequestsSession implements CheckSession {
   }
 
   /**
-   * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
-   * its own; after it, a step of a flow can sign in: by a form, which is sent with a method that writes, or elsewhere, and
-   * then the app's own requests carry a token. A request with a credential in its `authorization` header is never one of a
-   * visitor the server does not know, in any phase: a server that refuses a credential is at fault.
+   * Judged when the request leaves, so that the order in which answers arrive does not matter. What a page posts by itself
+   * before anybody acts on it, such as telemetry, signs nobody in. After that a step of a flow can: by a form, which is
+   * sent with a method that writes, or elsewhere, and then the app's own requests carry a token. A request with a
+   * credential in its `authorization` header is never one of a visitor the server does not know, in any phase: a server
+   * that refuses a credential is at fault.
    */
   private onSent(req: Request): void {
     const loading = this.ctx.phase() === 'load';
@@ -266,7 +275,7 @@ class FailedRequestsSession implements CheckSession {
     const headers = req.headers();
     if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => holdsCredential(headers, name))) this.mayBeSignedIn = true;
     if (!holdsCredential(headers, 'authorization') && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
-    if (toApp && !SAFE_METHODS.has(req.method())) this.mayBeSignedIn = true;
+    if (toApp && !SAFE_METHODS.has(req.method()) && !loading && this.ctx.opening?.() !== true) this.mayBeSignedIn = true;
   }
 
   /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
@@ -351,6 +360,27 @@ class FailedRequestsSession implements CheckSession {
     });
     page.on('requestfailed', (req) => this.onRequestFailed(req));
     page.on('console', (msg) => this.onConsole(msg));
+    page.on('pageerror', (error) => this.onPageError(error));
+  }
+
+  /** An app that breaks did not take "nobody is signed in" for an answer. Only what was heard before the error counts. */
+  private onPageError(error: Error): void {
+    if (this.thrownElsewhere(error)) return;
+    for (const { texts } of this.seen.values()) {
+      for (const seen of texts.values()) if (seen.asksWho) seen.threwAfter = true;
+    }
+  }
+
+  /** Whether every script that the error's stack names is of another site; with none named, it may be the app's. */
+  private thrownElsewhere(error: Error): boolean {
+    const own = [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])];
+    const places = [...(error.stack ?? '').matchAll(/^\s+at .*?(https?:\/\/[^\s)]+):\d+:\d+/gm)].map((found) => found[1] as string);
+    return places.length > 0 && places.every((place) => URL.canParse(place) && !isOwnSite(new URL(place).origin, own));
+  }
+
+  /** The browser holds another visitor now: nothing that was sent before can have signed this one in. */
+  reset(): void {
+    this.mayBeSignedIn = false;
   }
 
   /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
@@ -358,16 +388,28 @@ class FailedRequestsSession implements CheckSession {
     await Promise.all([this.askAgain(), this.readImages(page), this.readRendered(page)]);
   }
 
-  /** Read only when a 401 waits on the answer. A page that cannot be read keeps the finding. */
+  private heard(one: (s: Seen) => boolean | undefined): boolean {
+    return [...this.seen.values()].some(({ texts }) => [...texts.values()].some(one));
+  }
+
+  /** Read only when a 401 or a script of another origin waits on the answer. A page that cannot be read keeps the finding. */
   private async readRendered(page: Page): Promise<void> {
-    if (![...this.seen.values()].some(({ texts }) => [...texts.values()].some((s) => s.asksWho))) return;
+    if (!this.heard((s) => s.asksWho || s.otherScript)) return;
     let timer: NodeJS.Timeout | undefined;
     const tooLate = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error(`no answer from the page within ${PAGE_READ_MS / 1000} s`)), PAGE_READ_MS);
     });
     try {
-      const shown = await Promise.race([page.evaluate(() => document.body?.innerText.replace(/\s+/g, ' ').trim().length ?? 0), tooLate]);
-      this.rendered = shown >= RENDERED_CHARS;
+      // the length of the text, and whether anything on show leads on: a page with neither is a bare error
+      const shown = await Promise.race([
+        page.evaluate(() => ({
+          chars: document.body?.innerText.replace(/\s+/g, ' ').trim().length ?? 0,
+          leads: Array.from(document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [role="link"]')).some((el) => el.checkVisibility()),
+        })),
+        tooLate,
+      ]);
+      this.rendered = shown.chars >= RENDERED_CHARS && shown.leads;
+      this.blank = shown.chars < RENDERED_CHARS;
     } catch (e) {
       this.unreadPage = redactText((e as Error).message.split('\n')[0] ?? '').slice(0, MAX_REASON_CHARS);
     } finally {
@@ -397,7 +439,7 @@ class FailedRequestsSession implements CheckSession {
   warnings(): string[] {
     return [
       ...(this.unreadImages === undefined ? [] : [`failed-requests: images of other sites could not be read: ${this.unreadImages}`]),
-      ...(this.unreadPage === undefined ? [] : [`failed-requests: the page could not be read, so a 401 is reported: ${this.unreadPage}`]),
+      ...(this.unreadPage === undefined ? [] : [`failed-requests: the page could not be read, so ${this.heard((s) => s.asksWho) ? 'a 401 is reported' : 'a script of another site may stand low in the report'}: ${this.unreadPage}`]),
     ];
   }
 
@@ -418,7 +460,7 @@ class FailedRequestsSession implements CheckSession {
       message: s.message,
       target: s.target,
       request: s.shownUrl === undefined ? s.request : { ...s.request, url: s.shownUrl },
-      details: { phase: s.phase },
+      details: { phase: s.phase, ...(s.otherScript && this.blank ? { blankPage: true } : {}) },
     };
     if (match) finding.suppressedBy = match.suppression;
     return finding;
@@ -426,7 +468,7 @@ class FailedRequestsSession implements CheckSession {
 
   /** No finding: a page that renders normally asked who is signed in and was told that nobody is. A rule that allows it keeps it, suppressed. */
   private isSignedOutAnswer(seen: Seen, finding: RawFinding): boolean {
-    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && this.documentStatus < 400;
+    return seen.asksWho === true && finding.suppressedBy === undefined && this.rendered && seen.threwAfter !== true && this.documentStatus < 400;
   }
 
   async evaluate(): Promise<RawFinding[]> {

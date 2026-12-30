@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { redactDeep, type Report } from '@smokejumper/core';
+import { findGitRoot } from '@smokejumper/spec';
 import { renderHtml } from '../report-page';
 import { listenForInterrupt } from '../auth/interrupt';
 import type { Io } from '../io';
@@ -20,6 +21,7 @@ import { writeZip, type ZipEntry } from '../zip';
 import { withoutMachinePaths, type MachinePlaces } from './machine-paths';
 import { maskedText, MAX_MASKED_BYTES } from './masked-file';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { loadProjectConfig } from '../project-config';
 import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
 import { withShareCopies } from './share-copy';
@@ -234,12 +236,32 @@ function withoutPlaces(value: unknown, places: MachinePlaces): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [withoutMachinePaths(key, places), withoutPlaces(one, places)]));
 }
 
+/** Every page address that the report names, by the keys that hold one. */
+function routesIn(value: unknown, key = ''): string[] {
+  if (typeof value === 'string') return ['route', 'routes', 'newRoutes', 'alsoOn'].includes(key) ? [value] : [];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([name, one]) => routesIn(one, Array.isArray(value) ? key : name));
+}
+
+interface OwnReport {
+  report: Report;
+  json: string;
+  /** what is taken out of every file: a project folder that a page of the app begins with cannot be told from it, and stays */
+  places: MachinePlaces;
+  keptAsPages: string[];
+}
+
 /** The report of the folder, redacted and without the names of other runs and the folders of this machine, and its text; or why `report` would not read it. */
-async function redactedReportOf(runDir: string, places: MachinePlaces): Promise<{ report: Report; json: string } | string> {
+async function redactedReportOf(runDir: string, all: MachinePlaces): Promise<OwnReport | string> {
   const read = await readReport(runDir);
   if ('error' in read) return read.error;
+  const routes = routesIn(read.raw);
+  const beginsAPage = (folder: string): boolean => routes.some((route) => route === folder || route.startsWith(`${folder}/`));
+  const places = { ...all, projects: all.projects?.filter((folder) => !beginsAPage(folder)) };
   const parsed = reportFromValue(withoutPlaces(redactDeep(read.raw), places), join(runDir, 'report.json'));
-  return 'error' in parsed ? parsed.error : { report: withoutOtherRuns(parsed.report), json: `${JSON.stringify(withoutOtherRuns(parsed.raw), null, 2)}\n` };
+  if ('error' in parsed) return parsed.error;
+  const keptAsPages = [...new Set(all.projects?.filter(beginsAPage))];
+  return { report: withoutOtherRuns(parsed.report), json: `${JSON.stringify(withoutOtherRuns(parsed.raw), null, 2)}\n`, places, keptAsPages };
 }
 
 /** What the zip holds and has to say, once the report is read. */
@@ -259,21 +281,41 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
   return { contents, memory, refusal: zipRefusal([...contents.files, ...memory], LIMITS) };
 }
 
+/**
+ * The project's folder, the one the command stands in, the repository around the project (a monorepo has more beside it) and
+ * the same two of the project that the run lies in, which may be another: a warning or an error text may hold their full paths.
+ */
+async function projectFolders(io: Io, options: ZipOptions, runDir: string): Promise<string[]> {
+  const here = resolve(io.cwd, options.cwd ?? '.');
+  let root = here;
+  try {
+    root = (await loadProjectConfig(io, { ...options, quiet: true })).config?.root ?? here;
+  } catch {
+    // a config that does not load names no folder; the one the command stands in is still taken out
+  }
+  // the project's first, so that a folder below it is named from it
+  const around = (folder: string): Promise<string | null> => findGitRoot(folder).then((found) => found.root, () => null);
+  const ofRun = /^(.+)[\\/]\.smokejumper[\\/]runs[\\/]/.exec(resolve(runDir))?.[1];
+  const folders = [root, here, await around(root), ofRun, ofRun === undefined ? null : await around(ofRun)].filter((folder) => typeof folder === 'string');
+  return [...folders, ...(await Promise.all(folders.map((folder) => realpath(folder).catch(() => folder))))];
+}
+
 /** Writes the zip of the run in `found` and prints where it is. */
 export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io): Promise<number> {
   const runDir = found.dir;
-  const places = { runDirs: [resolve(runDir), await realpath(runDir)], home: homedir() };
+  const places = { runDirs: [resolve(runDir), await realpath(runDir)], home: homedir(), projects: await projectFolders(io, options, runDir) };
   const own = await redactedReportOf(runDir, places);
   if (typeof own === 'string') return refused(io, own);
   const name = runName(own.report, runDir);
   const file = resolve(io.cwd, options.cwd ?? '.', options.zip === true ? `smokejumper-${name}.zip` : options.zip);
-  const plan = await zipPlan(io, found, options, own, places);
+  const plan = await zipPlan(io, found, options, own, own.places);
   if (plan.refusal !== null) return refused(io, `${plan.refusal}. Nothing was written.`);
   const [copy] = await shareCopies(runDir, own.report.run.id);
   const folder = `smokejumper-${name}`;
   const note: ZipEntry = { name: `${folder}/README.txt`, mtime: new Date(), from: { content: readme(plan.contents, copy) } };
-  const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f, places)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
+  const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f, own.places)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (packsTraces(plan.contents)) io.err(TRACE_WARNING);
+  if (own.keptAsPages.length > 0) io.err(`warning: left as it is written, since a page of your app has the same address: ${own.keptAsPages.map(plainLine).join(', ')}\n`);
   const interrupt = options.signal === undefined ? listenForInterrupt() : undefined;
   const signal = options.signal ?? (interrupt as ReturnType<typeof listenForInterrupt>).signal;
   let bytes: number;

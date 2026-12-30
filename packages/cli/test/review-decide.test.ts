@@ -8,7 +8,7 @@ import { gatingFinding, pg, project, report, review } from './review-shared';
 // The agent that reviews reads every answer file, so it can say which findings are one and which are none. The tool only
 // carries that out: it joins nothing more by itself.
 
-const finding = (over: Record<string, unknown> = {}) => ({ route: '/a', viewport: 375, category: 'layout', severity: 'low', confidence: 'high', title: 'The price is cut', detail: 'The price ends early.', evidence: 'e', loss: 'l', ...over });
+const finding = (over: Record<string, unknown> = {}) => ({ route: '/a', viewport: 375, category: 'ux', severity: 'low', confidence: 'high', title: 'The price is cut', detail: 'The price ends early.', evidence: 'e', loss: 'l', ...over });
 const part = (file: string, rest: Record<string, unknown>) => ({ file, rest: { reviewer: {}, findings: [], ...rest }, specUpdates: undefined });
 const merge = (...parts: ReturnType<typeof part>[]) =>
   mergeAnswers(parts, { context: { routes: ['/a', '/b', '/c'], widths: [375, 1440], invariants: [] }, refreshable: [], judgeOnly: false, codeFindings: [], known: [] });
@@ -237,8 +237,8 @@ describe('review --ingest --check', () => {
       '',
       'may be one problem: answer.json#0, visual-answer-1.json#0',
       '',
-      'answer.json: 2 findings (2 low)',
-      'visual-answer-1.json: 1 finding (1 low)',
+      'answer.json: 2 findings (2 low); names no model',
+      'visual-answer-1.json: 1 finding (1 low); names no model',
       '3 findings of severity low are not sorted: name those that only look less tidy in "small" of answer.json, as pack.md says, or write "small": []',
       'no summary yet: when the findings are settled, add "summary" to answer.json, 3 to 5 bullets that name findings of these lists',
       'the files are valid: 3 findings would be attached; nothing was written',

@@ -2,7 +2,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import { knownOfPack } from '../src/commands/review-known';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // A pack lists what the review of an earlier run of the same pages reported, so that it is not reported again.
 
@@ -42,12 +44,17 @@ async function packedAfter(now: Report, earlier: Array<[Report, Said[], Gone?]>)
   expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
   const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
   const json = JSON.parse(await read('pack.json')) as { routes: Array<{ route: string; known?: unknown }> };
-  return { md: await read('pack.md'), job: await read('visual-1.md'), known: json.routes.map((r) => [r.route, r.known]) };
+  return { md: await packFiles(p.dir), job: await read('visual-1.md'), known: json.routes.map((r) => [r.route, r.known]) };
 }
 
 const NOW = '20261206-090000-abcd';
 const specRun = (routes: string[] = ['/pricing']) => runOf(NOW, 'run', routes);
 const typo = { route: '/pricing', title: 'Pricing is misspelled' };
+
+it('one fault that a pack lists twice keeps its higher severity', () => {
+  const entry = (severity: string) => ({ route: '/item', url: 'http://localhost:3100/item', known: { findings: [{ category: 'wording', severity, title: 'The price is missing', run: EARLIER }] } });
+  for (const pair of [['low', 'high'], ['high', 'low']]) expect(knownOfPack(pair.map(entry)).known.map((k) => k.severity), pair.join()).toEqual(['high']);
+});
 
 describe('the pack of a spec run lists what an earlier review of the same pages reported', () => {
   it('in pack.md, in the picture job and in pack.json', async () => {
@@ -89,6 +96,19 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(stored.review?.coverage?.offered.map((o) => o.route)).toEqual(['/pricing']);
   });
 
+  it('also when many runs that nobody reviewed came after that review', async () => {
+    const now = specRun();
+    const p = await project(now, now.run.id);
+    await reviewed(p.cwd, p.runsDir, runOf(EARLIER, 'run', ['/pricing']), [typo]);
+    for (let i = 0; i < 25; i++) {
+      const rep = runOf(`20261202-0800${String(i).padStart(2, '0')}-bbbb`, 'run', ['/pricing']);
+      await mkdir(join(p.runsDir, rep.run.id));
+      await writeFile(join(p.runsDir, rep.run.id, 'report.json'), JSON.stringify(rep));
+    }
+    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    expect(await packFiles(p.dir)).toContain('Pricing is misspelled');
+  });
+
   it('finds the page again under the address that the earlier run was sent on to', async () => {
     const earlier = runOf(EARLIER, 'crawl', ['/plans']);
     const sentOn = { ...earlier, pages: earlier.pages.map((page) => ({ ...page, redirect: { to: '/pricing', expected: false } })) };
@@ -111,7 +131,7 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
       [runOf(EARLIER, 'crawl', ['/pricing']), [typo]],
       [runOf('20261203-080000-bbbb', 'crawl', ['/pricing']), [], [typo]],
     ]);
-    expect(md).not.toContain('an earlier run');
+    expect(md).not.toContain('Already reported by the review of an earlier run');
   });
 
   it('keeps one that a later crawl neither found again nor called gone, under the run that found it', async () => {
@@ -201,7 +221,7 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(r.stderr).toContain('warning: earlier reviews reported more than the 2000 findings a pack holds: 400 are left out of this pack and of the report it leads to\n');
     const pack = JSON.parse(await readFile(join(p.dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ known?: { findings: unknown[] } }> };
     expect(pack.routes.map((route) => route.known?.findings.length)).toEqual([1200, 800]);
-    const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+    const md = await packFiles(p.dir);
     expect(md).toContain('  - and 1160 more');
     // the second page: 40 printed of the 800 that fit, and the 400 that did not are counted too
     expect(md.match(/ {2}- and 1160 more/g)).toHaveLength(2);

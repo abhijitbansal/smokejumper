@@ -69,10 +69,20 @@ const leave = (page: Page): Promise<void> =>
     });
   });
 
+interface Journeys {
+  storageState?: string;
+  route?: string;
+  /** what each journey does last */
+  end?: (page: Page) => Promise<void>;
+  /** the journeys whose page never loads: the tab goes to the browser's own error page and no further */
+  unloaded?: string[];
+}
+
 /** What each journey of a spec with `ids` found when it started, each one loading the page and leaving something behind. */
-async function seenBy(ids: string[], storageState?: string, route = '/', end?: (page: Page) => Promise<void>): Promise<{ seen: Held[]; warnings: string[] }> {
+async function seenBy(ids: string[], { storageState, route = '/', end, unloaded = [] }: Journeys = {}): Promise<{ seen: Held[]; warnings: string[] }> {
   const spec = { id: 'shop', relFile: 'shop.md', lines: {}, frontmatter: { route, flows: ids.map((id) => ({ id, steps: [] })), invariants: [], checks: {} } } as unknown as Spec;
   const seen: Held[] = [];
+  const gone = (page: Page): Promise<void> => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined);
   const result = await runFlowPass({
     browser,
     spec,
@@ -87,10 +97,13 @@ async function seenBy(ids: string[], storageState?: string, route = '/', end?: (
     ...(storageState === undefined ? {} : { storageState }),
     flows: {
       run: async (page, { flow }) => {
-        await page.goto(`${site.url}${route}`);
-        seen.push(await held(page));
-        await leave(page);
-        await end?.(page);
+        if (unloaded.includes(flow.id)) await gone(page);
+        else {
+          await page.goto(`${site.url}${route}`);
+          seen.push(await held(page));
+          await leave(page);
+          await end?.(page);
+        }
         return { specId: 'shop', route: '/', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };
       },
     },
@@ -110,7 +123,7 @@ describe('the journeys of one spec', () => {
 
   // a server keeps a cart under the session cookie it gave: the next journey must be a new visitor to it
   it('are each a new visitor to a server that hands out sessions', async () => {
-    const { seen } = await seenBy(['add', 'check-out'], undefined, '/session');
+    const { seen } = await seenBy(['add', 'check-out'], { route: '/session' });
     const sessions = seen.map((found) => found.cookies.find((cookie) => cookie.startsWith('session=')));
     expect(sessions).toEqual([expect.stringMatching(/^session=\d+$/), expect.stringMatching(/^session=\d+$/)]);
     expect(sessions[1]).not.toBe(sessions[0]);
@@ -118,9 +131,23 @@ describe('the journeys of one spec', () => {
 
   // a browser's own error page has no storage of its own to clear: the rest is cleared all the same
   it('clear what is left also after a journey that ends on a page that did not load', async () => {
-    const { seen, warnings } = await seenBy(['add', 'check-out'], undefined, '/', (page) => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined));
+    const { seen, warnings } = await seenBy(['add', 'check-out'], { end: (page) => page.goto(`${site.url}/gone`).then(() => undefined, () => undefined) });
     expect(seen[1]).toMatchObject({ cookies: ['visit=1'], local: { theme: 'light' }, databases: [] });
     // the session storage of the app cannot be reached from there, and the next journey may find it: that is said
+    expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
+  });
+
+  // the tab was cleared before it, and nothing of the app has been in it since
+  it('give no warning after a journey whose page never loaded', async () => {
+    const { seen, warnings } = await seenBy(['add', 'no-load', 'check-out'], { unloaded: ['no-load'] });
+    const clean: Held = { cookies: ['visit=1'], local: { theme: 'light' }, session: {}, databases: [] };
+    expect(seen).toEqual([clean, clean]);
+    expect(warnings).toEqual([]);
+  });
+
+  // the pass itself loaded the app in the tab before the first journey, so what that wrote may still be there
+  it('say that session storage may be left when the first journey never loaded its page', async () => {
+    const { warnings } = await seenBy(['no-load', 'check-out'], { unloaded: ['no-load'] });
     expect(warnings).toEqual([expect.stringMatching(/^flow check-out of shop may see what the flow before it left in the browser: session storage was not cleared/)]);
   });
 
@@ -134,7 +161,7 @@ describe('the journeys of one spec', () => {
         origins: [{ origin, localStorage: [{ name: 'token', value: 't1' }] }],
       }),
     );
-    const { seen } = await seenBy(['add', 'check-out'], state);
+    const { seen } = await seenBy(['add', 'check-out'], { storageState: state });
     const signedIn: Held = { cookies: ['sid=abc', 'visit=1'], local: { theme: 'light', token: 't1' }, session: {}, databases: [] };
     expect(seen).toEqual([signedIn, signedIn]);
   });

@@ -33,7 +33,7 @@ jobs:
           node-version: 24
       - run: npm ci # installs smokejumper from your devDependencies
       - run: npm run build # skip this if your app needs no build
-      - uses: abhijitbansal/smokejumper/action@v0.8.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.1
         with:
           base-url: http://localhost:3000
           start-command: npm start # the action starts the app, waits for it and stops it
@@ -55,7 +55,7 @@ jobs:
         with:
           ref: ${{ github.event.deployment.sha }}
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@v0.8.0
+      - uses: abhijitbansal/smokejumper/action@v0.8.1
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all

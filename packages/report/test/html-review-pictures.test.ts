@@ -147,6 +147,16 @@ describe('the printed copy of the small findings', () => {
   it('holds no second picture', () => {
     expect(sources(reviewTab([said({ severity: 'low', evidence: 'a@375.png' })]))).toEqual(['screenshots/a@375.png']);
   });
+
+  it('of a line of several small findings stand with the point they belong to', () => {
+    const small = [said({ severity: 'low', title: 'The first gap', evidence: 'a@375.png' }), said({ severity: 'low', route: '/b', title: 'The second gap', evidence: 'b@375.png' })];
+    const html = reviewTab([{ ...said({ severity: 'low', title: '2 small layout points' }), small }]);
+    const at = (text: string): number => html.indexOf(text);
+    expect(sources(html)).toEqual(['screenshots/a@375.png', 'screenshots/b@375.png']);
+    const order = [at('The first gap'), at('src="screenshots/a@375.png"'), at('The second gap'), at('src="screenshots/b@375.png"')];
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
 });
 
 describe('the copy to send', () => {

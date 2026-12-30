@@ -69,6 +69,27 @@ function neutralPage(page: VisualPage, name: (file: string) => string): VisualPa
 interface Shown {
   pack: Pick<ReviewPack, 'runDir' | 'runWidths' | 'sharedCodeFindings' | 'instructions'>;
   told: Told;
+  /** the hash of a file of the run: both levels ask for every picture of the pack, and it is read once */
+  hashOf: (file: string) => Promise<string>;
+}
+
+const sha = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
+
+/** The hashes of the files of a run, each worked out when it is first asked for. */
+export function fileHashes(runDir: string): Shown['hashOf'] {
+  const known = new Map<string, Promise<string>>();
+  return (file) => {
+    const hash = known.get(file) ?? readRunBytes(runDir, file).then(sha);
+    known.set(file, hash);
+    return hash;
+  };
+}
+
+/** One hash for what the files of a job hold, in the order the job names them. */
+async function shownBy(files: readonly string[], hashOf: Shown['hashOf']): Promise<{ bytes: string[]; shown: string }> {
+  const bytes: string[] = [];
+  for (const file of files) bytes.push(await hashOf(file));
+  return { bytes, shown: sha(JSON.stringify(bytes)) };
 }
 
 /**
@@ -79,20 +100,18 @@ interface Shown {
  * one, and one whose reader was told of no known finding is whole, whatever is known by now. Lines of a check that no picture
  * shows are left out: they hold times, which no two runs share. None when a file cannot be read.
  */
-async function keysOf(job: VisualJob, { pack, told }: Shown, level: ReviewLevel): Promise<{ key: string; files: string[]; good: string[][] } | undefined> {
+async function keysOf(job: VisualJob, { pack, told, hashOf }: Shown, level: ReviewLevel): Promise<{ key: string; files: string[]; shown: string; good: string[][] } | undefined> {
   const files: string[] = [];
   const pages = job.pages.map((page) => neutralPage(page, (file) => `file-${files.push(file)}`));
   const wordsOf = (shown: VisualPage[], said: Told): string =>
     renderJobMarkdown({ job: 1, of: 1, pages: shown }, { runDir: '/run', sharedCodeFindings: seen(pack.sharedCodeFindings ?? []) }, said, pack.instructions);
   const untold = wordsOf(pages.map(({ known: _known, ...page }) => page), { siteWide: told.siteWide, routes: [] });
-  const sha = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
   try {
-    const bytes: string[] = [];
-    for (const file of files) bytes.push(sha(await readRunBytes(pack.runDir, file)));
+    const { bytes, shown } = await shownBy(files, hashOf);
     const both = [wordsOf(pages, told), untold];
     const thorough = both.map((words) => sha(JSON.stringify([STORE_FORMAT, words, bytes])));
     const own = level === 'thorough' ? thorough : both.map((words) => sha(JSON.stringify([STORE_FORMAT, words, bytes, level])));
-    return { key: own[0] as string, files, good: (level === 'thorough' ? [thorough] : [thorough, own]).map((keys) => [...new Set(keys)]) };
+    return { key: own[0] as string, files, shown, good: (level === 'thorough' ? [thorough] : [thorough, own]).map((keys) => [...new Set(keys)]) };
   } catch {
     // a picture that cannot be read is said by the job itself; it only means that nothing can be compared
     return undefined;
@@ -130,8 +149,9 @@ function renamer(from: readonly string[], to: readonly string[]): (text: string)
   return (text) => text.replace(any, (name) => names.get(name) ?? name);
 }
 
-/** The answer of a reading as the answer to this job, or why it is not one. */
-function answerFor(reading: Reading, files: readonly string[], routes: string[], pack: Shown['pack']): { text: string } | { problem: string } {
+/** The answer of a reading as the answer to this job, or why it is not one. The key was named by the pack of its run, which may be anybody's: the pictures were looked at by the ingest. */
+function answerFor(reading: Reading, { files, shown }: { files: readonly string[]; shown: string }, routes: string[], pack: Shown['pack']): { text: string } | { problem: string } {
+  if (reading.shown !== undefined && reading.shown !== shown) return { problem: 'it was given to other pictures' };
   if (reading.files.length !== files.length) return { problem: 'it names another number of files' };
   const answer = redactDeep(withTexts(reading.answer, renamer(reading.files, files)));
   const problem = jobProblem(answer, routes, pack.runWidths, idsOf(pack.instructions ?? [], routes));
@@ -157,14 +177,14 @@ export interface Reuse extends ReuseOptions {
   level: ReviewLevel;
 }
 
-async function storedAnswer(runsDir: string, key: string, { files, routes, model, pack, now, warn }: { files: string[]; routes: string[]; model: string | undefined; pack: Shown['pack']; now: number; warn: (text: string) => void }): Promise<{ stored: ReadBy; text: string } | undefined> {
+async function storedAnswer(runsDir: string, key: string, { job, routes, model, pack, now, warn }: { job: { files: readonly string[]; shown: string }; routes: string[]; model: string | undefined; pack: Shown['pack']; now: number; warn: (text: string) => void }): Promise<{ stored: ReadBy; text: string } | undefined> {
   const found = await readReadings(runsDir, key, now);
   if ('broken' in found) {
     warn(`the stored answer ${key}.json is not used: ${found.broken}`);
     return undefined;
   }
   for (const reading of found.readings.filter((one) => model === undefined || isModel(one, model))) {
-    const answer = answerFor(reading, files, routes, pack);
+    const answer = answerFor(reading, job, routes, pack);
     if ('problem' in answer) {
       warn(`the stored answer ${key}.json is not used: ${answer.problem}`);
       continue;
@@ -189,9 +209,9 @@ export async function reuseJobs(jobs: readonly VisualJob[], shown: Shown, { repo
     const routes = job.pages.map((page) => page.route);
     let found: Awaited<ReturnType<typeof storedAnswer>>;
     for (const keys of hashed === undefined || fresh === true ? [] : hashed.good) {
-      if (found !== undefined) break;
+      if (hashed === undefined || found !== undefined) break;
       for (const key of keys) {
-        const next = await storedAnswer(runsDir, key, { files: hashed?.files ?? [], routes, model, pack: shown.pack, now, warn });
+        const next = await storedAnswer(runsDir, key, { job: hashed, routes, model, pack: shown.pack, now, warn });
         if (next !== undefined && (found === undefined || Date.parse(next.stored.readAt) > Date.parse(found.stored.readAt))) found = next;
       }
     }
@@ -216,7 +236,12 @@ const jobSchema = z.object({
 });
 export type PackedJob = z.infer<typeof jobSchema>;
 
-const pageJobSchema = z.object({ job: z.string().regex(/^review\/pages-[1-9]\d{0,2}\.md$/), answer: z.string().regex(/^review\/pages-answer-[1-9]\d{0,2}\.json$/), routes: z.array(z.string()) });
+const pageJobSchema = z.object({
+  job: z.string().regex(/^review\/pages-[1-9]\d{0,2}\.md$/),
+  answer: z.string().regex(/^review\/pages-answer-[1-9]\d{0,2}\.json$/),
+  routes: z.array(z.string()),
+  elsewhere: z.array(z.object({ route: z.string(), widths: z.array(z.number()) })).optional(),
+});
 
 /** The picture jobs and the page jobs of `review/pack.json`; an entry that is not in the shape a pack writes is left out. */
 export async function packedJobs(runDir: string): Promise<{ pictures: PackedJob[]; pages: Array<z.infer<typeof pageJobSchema>> }> {
@@ -250,6 +275,16 @@ export function withStoredAnswers(review: Record<string, unknown>, jobs: readonl
   return kept === undefined ? review : { ...review, storedAnswers: kept };
 }
 
+/** Deletes the stored answers that are too old, for a pack: a project that attaches no more answers would keep the words of its pages for good. */
+export async function forgetOld(place: RunPlace, io: Io): Promise<void> {
+  if (place.id === null) return;
+  try {
+    await cleanStore(place.runsDir, Date.now());
+  } catch (e) {
+    io.err(`warning: old picture answers could not be deleted: ${plainLine(firstLine((e as Error).message))}\n`);
+  }
+}
+
 /** An answer as it is kept: masked by the ingest, without the folder of its run and without addresses, which no job shows. */
 function toKeep(rest: unknown, runDirs: readonly string[]): unknown {
   const shape = jobAnswerSchema.safeParse(rest);
@@ -279,8 +314,11 @@ export async function keepAnswers({ dir, place, report, jobs, parts, instruction
   if (runsDir === undefined || run === null || jobs.length === 0) return;
   const real = await realpath(dir);
   const now = Date.now();
-  try {
-    for (const { file, rest } of parts) {
+  const hashOf = fileHashes(dir);
+  const failure = (e: unknown): string => plainLine(firstLine((e as Error).message));
+  for (const { file, rest } of parts) {
+    // one that cannot be kept, such as one whose picture is gone, leaves the others alone
+    try {
       const at = await realpath(file).catch(() => file);
       const job = jobs.find((one) => join(real, one.answer) === at);
       if (job?.key === undefined || job.files === undefined || job.stored !== undefined) continue;
@@ -288,11 +326,11 @@ export async function keepAnswers({ dir, place, report, jobs, parts, instruction
       if (isTextOnly(rest as ReviewAnswer)) continue;
       const answer = toKeep(rest, [dir, real]);
       const problem = jobProblem(answer, job.routes, widths, idsOf(instructions, job.routes));
-      const failed = problem ?? (await keepReading(runsDir, job.key, { run, readAt: new Date(now).toISOString(), files: job.files, answer: answer as JobAnswer }, now));
+      const failed = problem ?? (await keepReading(runsDir, job.key, { run, readAt: new Date(now).toISOString(), files: job.files, shown: (await shownBy(job.files, hashOf)).shown, answer: answer as JobAnswer }, now));
       if (failed !== undefined && !quiet) io.err(`${plainLine(`the answer ${basename(file)} is attached, and not kept for a later run: ${failed}`)}\n`);
+    } catch (e) {
+      io.err(`warning: the answer ${plainLine(basename(file))} could not be kept for a later run: ${failure(e)}\n`);
     }
-    await cleanStore(runsDir, now);
-  } catch (e) {
-    io.err(`warning: the picture answers could not be kept for a later run: ${plainLine(firstLine((e as Error).message))}\n`);
   }
+  await forgetOld(place, io);
 }

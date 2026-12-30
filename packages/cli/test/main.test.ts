@@ -6,6 +6,28 @@ import { runCli } from '../src/program';
 // no input is known to get an error past a command, so the command line is made to fail
 vi.mock('../src/program', () => ({ runCli: vi.fn() }));
 
+const failedWrite = (code: string): Error => Object.assign(new Error(`write ${code}`), { code });
+
+describe('a pipe that no longer reads, as with `| head`', () => {
+  const exitCode = process.exitCode;
+  afterEach(() => {
+    process.exitCode = exitCode;
+  });
+
+  it.each(['stdout', 'stderr'] as const)('is no error on %s, however often it is told, and another failure still is', async (name) => {
+    vi.mocked(runCli).mockResolvedValue(1);
+    const before = process[name].listeners('error');
+    main();
+    await vi.waitFor(() => expect(process.exitCode).toBe(1));
+
+    const said = (code: string) => () => process[name].emit('error', failedWrite(code));
+    expect(said('EPIPE')).not.toThrow();
+    expect(said('EPIPE')).not.toThrow();
+    expect(said('ENOSPC')).toThrow('write ENOSPC');
+    for (const added of process[name].listeners('error')) if (!before.includes(added)) process[name].off('error', added as () => void);
+  });
+});
+
 describe('an error that escapes a command', () => {
   const exitCode = process.exitCode;
   afterEach(() => {

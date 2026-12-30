@@ -697,11 +697,12 @@ export interface Unresolved {
   absent?: true;
 }
 
-/** How a click says which of several it means, as the line to write. */
-const sayWhich = (alternatives: Action[], stepText: string | undefined): string =>
-  alternatives[0]?.kind !== 'click' || stepText === undefined
-    ? ''
-    : `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${stepText.trim().replace(/\.$/, '')} (nth 2)`;
+/**
+ * How a step says which of several it means, as the line to write. Every step that looks for something by a name takes the
+ * ending: a click, a fill, a select and a check (D646).
+ */
+const sayWhich = (stepText: string | undefined): string =>
+  stepText === undefined ? '' : `; to say which one, end the step with (nth N), 1 being the first in page order, as in: ${stepText.trim().replace(/\.$/, '')} (nth 2)`;
 
 /** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
 export async function whyUnresolved(scope: ActionScope, alternatives: Action[]): Promise<Unresolved | undefined> {
@@ -735,7 +736,7 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     // the controls are the ones to name; with none, or with no answer, the first matches
     const picked = controlsAt?.length ? controlsAt : [...Array(count).keys()];
     const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));
-    return { reason: `${severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none')}${sayWhich(alternatives, scope.stepText)}`, cause: 'ambiguous' };
+    return { reason: `${severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none')}${sayWhich(scope.stepText)}`, cause: 'ambiguous' };
   }
   return { reason: `no visible element is named "${name}"${await cover(scope.page)}`, absent: true };
 }

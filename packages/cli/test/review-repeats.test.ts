@@ -7,6 +7,8 @@ import { dropRepeats } from '../src/commands/review-repeats';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { gatingFinding, pg, project, report, review } from './review-shared';
+import { packFiles } from './pack-files';
+import { withoutMissing } from './attached-line';
 
 // An ingest drops a repeat itself and says which. A wrong drop is worse than a repeat: in doubt both stay.
 
@@ -51,7 +53,7 @@ async function ingest(files: Record<string, ReviewFinding[] | Record<string, unk
   const out = fakeIo(p.cwd);
   const exit = await runCli(['review', p.dir, ...args, ...extra], out.io);
   const stored = (JSON.parse(await readFile(join(p.dir, 'report.json'), 'utf8')) as Report).review;
-  return { code: exit, stderr: out.stderr(), titles: stored?.findings.map((f) => f.title), findings: stored?.findings };
+  return { code: exit, stderr: withoutMissing(out.stderr()), titles: stored?.findings.map((f) => f.title), findings: stored?.findings };
 }
 
 describe('review --ingest drops a repeat and says which', () => {
@@ -94,14 +96,14 @@ describe('review --ingest drops a repeat and says which', () => {
     const p = await project(run());
     expect((await review(p.cwd, [p.dir])).code).toBe(0);
     const read = (name: string) => readFile(join(p.dir, 'review', name), 'utf8');
-    expect(await read('pack.md')).toContain(
+    expect(await packFiles(p.dir)).toContain(
       '- A fault of the page frame (header, footer, menu, notice) or of a template that several routes share is one finding: write one of them as `route` and the others in `alsoOn`, a list of routes. Do not file it once per route or width.',
     );
     expect(await read('visual-1.md')).toContain('A fault that both pages of this job have is one finding: write one as `route` and the other in `alsoOn` (a list of routes).');
   });
 
   it('counts the findings by severity, the worst first', async () => {
-    const r = await ingest({ 'answer.json': [finding({ severity: 'low' }), finding({ route: '/about', title: 'A second fault', severity: 'high' }), finding({ title: 'A third fault', severity: 'low' })] });
+    const r = await ingest({ 'answer.json': [finding({ severity: 'low' }), finding({ route: '/about', title: 'A second fault', severity: 'high' }), finding({ title: 'A third fault', category: 'ux', severity: 'low' })] });
     expect(r.stderr).toBe('attached 3 findings (1 high, 2 low)\n');
   });
 

@@ -3,7 +3,7 @@ import { mergeAnswers } from '../src/commands/review-merge';
 
 // What holds only for several answer files together, and what the merge writes and warns of by itself.
 
-const finding = (over: Record<string, unknown> = {}) => ({ route: '/p', viewport: 375, category: 'layout', severity: 'low', confidence: 'high', title: 't', detail: 'd', evidence: 'e', loss: 'l', ...over });
+const finding = (over: Record<string, unknown> = {}) => ({ route: '/p', viewport: 375, category: 'ux', severity: 'low', confidence: 'high', title: 't', detail: 'd', evidence: 'e', loss: 'l', ...over });
 
 const part = (file: string, rest: Record<string, unknown>) => ({ file, rest: { reviewer: {}, findings: [], ...rest }, specUpdates: undefined });
 

@@ -145,13 +145,14 @@ describe('the answers of an economy review', () => {
 });
 
 describe('a pack of another level', () => {
-  it('removes the page jobs and the answers of the economy one, and says so', async () => {
+  it('removes the page jobs that it does not write again and the answers of the economy one, and says so', async () => {
     const { cwd, dir, files, put } = await packed(report([pg('/a', 1440)]));
     await put('pages-answer-1.json', { reviewer: helper, findings: [] });
+    await put('pages-2.md', {});
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain(`warning: removed 2 files of an earlier pack: ${join(dir, 'review', 'pages-answer-1.json')}, ${join(dir, 'review', 'pages-1.md')}\n`);
-    expect(await files()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md']);
+    expect(r.stderr).toContain(`warning: removed 2 files of an earlier pack: ${join(dir, 'review', 'pages-answer-1.json')}, ${join(dir, 'review', 'pages-2.md')}\n`);
+    expect(await files()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'pages-1.md', 'read-1.md', 'visual-1.md']);
   });
 });
 

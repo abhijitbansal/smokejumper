@@ -80,16 +80,16 @@ describe('the review ingest joins one fault of several pages', () => {
 
 describe('the review ingest keeps apart', () => {
   const heading = 'Typo in the page heading';
-  const says = (detail: string) => ({ category: 'layout', title: heading, detail });
+  const says = (detail: string) => ({ category: 'ux', title: heading, detail });
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     ['two categories', {}, { category: 'layout' }],
     ['one title in a visual and a layout finding', { category: 'visual' }, { category: 'layout' }],
     ['a button that does not open and one that does not close', { category: 'ux', title: '"Menu" button does not open the list' }, { category: 'ux', title: '"Menu" button does not close the list' }],
-    ['two edges', { category: 'layout', title: '"Save" button is cut off at the left edge' }, { category: 'layout', title: '"Save" button is cut off at the right edge' }],
-    ['two wordings of one title', { category: 'layout', title: 'The price is cut off' }, { category: 'layout', title: 'Price is clipped on the card' }],
-    ['the same words in another order', { category: 'visual', title: 'Banner covers the menu button' }, { category: 'visual', title: 'Menu button covers the banner' }],
-    ['two titles that differ in signs', { category: 'layout', title: 'C++ sample runs past the edge' }, { category: 'layout', title: 'C# sample runs past the edge' }],
+    ['two edges', { category: 'ux', title: '"Save" button is cut off at the left edge' }, { category: 'ux', title: '"Save" button is cut off at the right edge' }],
+    ['two wordings of one title', { category: 'ux', title: 'The price is cut off' }, { category: 'ux', title: 'Price is clipped on the card' }],
+    ['the same words in another order', { category: 'ux', title: 'Banner covers the menu button' }, { category: 'ux', title: 'Menu button covers the banner' }],
+    ['two titles that differ in signs', { category: 'ux', title: 'C++ sample runs past the edge' }, { category: 'ux', title: 'C# sample runs past the edge' }],
     ['two widths', { viewport: 375 }, { viewport: 1440 }],
     ['one width and every width', { viewport: 375 }, {}],
     ['two quoted texts', says('It says "Pricng".'), says('It says "Abuot".')],
@@ -116,7 +116,7 @@ describe('the review ingest keeps apart', () => {
     [[2, 1, 0]],
     [[1, 0, 2]],
   ])('all of one kind when one page has two of them, in the order %j', (order) => {
-    const card = (route: string, detail: string) => finding({ route, category: 'layout', title: 'Card button is cut off', detail });
+    const card = (route: string, detail: string) => finding({ route, category: 'ux', title: 'Card button is cut off', detail });
     const all = [card('/a', 'The button.'), card('/b', 'The first card.'), card('/b', 'The third card.')];
     const found = merged(order.map((i) => all[i]));
 
@@ -320,7 +320,7 @@ it('joins 200 findings of one title with long details in a few seconds', { timeo
   const routes = Array.from({ length: 200 }, (_, i) => `/page-${i + 1}`);
   const started = performance.now();
   const found = merged(
-    routes.map((route, i) => finding({ route, category: 'layout', detail: `${i} ${"the 'card' and the 'list' ".repeat(34)}` })),
+    routes.map((route, i) => finding({ route, category: 'ux', detail: `${i} ${"the 'card' and the 'list' ".repeat(34)}` })),
     routes,
   );
 
@@ -334,7 +334,7 @@ const anyFinding = fc.record({
   route: fc.constantFrom(...ROUTES),
   alsoOn: fc.option(fc.subarray(ROUTES), { nil: undefined }),
   viewport: fc.constantFrom(375, 1440, undefined),
-  category: fc.constantFrom('layout', 'wording'),
+  category: fc.constantFrom('ux', 'wording'),
   severity: fc.constantFrom('low', 'medium', 'high'),
   title: fc.constantFrom('Footer copyright year is wrong', 'Typo in heading'),
   detail: fc.constantFrom('It says "© 2019".', 'No quoted text, see /careers.', 'Another line of text.'),

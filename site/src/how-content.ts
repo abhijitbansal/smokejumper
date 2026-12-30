@@ -7,7 +7,7 @@
 import type { Head } from './content';
 
 /** The release this page describes. check-commands fails when it is not the pin of try-content.ts. */
-export const HOW_PIN = '0.8.0';
+export const HOW_PIN = '0.8.1';
 
 export const howMeta = {
   title: `How smokejumper ${HOW_PIN} works`,
@@ -237,7 +237,7 @@ export const files = {
       { depth: 0, name: '.claude/skills/smokejumper/', by: 'skills install', keep: 'your choice', what: '`SKILL.md`, its references and a marker file. Claude Code reads it.' },
       { depth: 0, name: '.agents/skills/smokejumper/', by: 'skills install', keep: 'your choice', what: 'The same files, for agents that read this folder.' },
       { depth: 0, name: '.claude/commands/', by: 'skills install', keep: 'your choice', what: 'Six files, `smokejumper-setup.md` to `smokejumper-specs.md`, and `.smokejumper.json`, which records what was written. A file you edited is never overwritten.' },
-      { depth: 0, name: '.claude/agents/', by: 'skills install', keep: 'your choice', what: '`smokejumper-reader.md`, the helper of the economy level, and its `.smokejumper.json`. It can only read and write files.' },
+      { depth: 0, name: '.claude/agents/', by: 'skills install', keep: 'your choice', what: '`smokejumper-reader.md`, the helper that reads the pages of an AI review, and its `.smokejumper.json`. It can only read and write files.' },
     ],
   } satisfies TreeData,
 } as const;
@@ -439,8 +439,8 @@ export const model = {
       { from: 'cli', to: 'report', text: 'writes the run and its verdict' },
       { from: 'agent', to: 'person', text: 'asks once: may screenshots and page text go to my model? (a public https site with a person present gets no question)' },
       { from: 'person', to: 'agent', text: 'yes. No answer is a no' },
-      { from: 'agent', to: 'cli', text: 'review: builds a pack from the files of the run, and a second job over the pictures only' },
-      { from: 'agent', to: 'report', text: 'reads the pack, looks at the pages, writes its answers' },
+      { from: 'agent', to: 'cli', text: 'review: builds a pack from the files of the run, with one job for every two pages' },
+      { from: 'agent', to: 'report', text: 'helper agents read the pictures and texts, and your agent joins their answers' },
       { from: 'agent', to: 'cli', text: 'review --ingest: the answers are checked, redacted and merged' },
       { from: 'cli', to: 'report', text: 'adds an "AI review (advisory)" section. The verdict does not change' },
     ],

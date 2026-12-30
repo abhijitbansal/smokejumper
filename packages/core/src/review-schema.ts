@@ -251,6 +251,8 @@ export const reviewAnswerSchema = z
     leaveOut: z.array(reviewLeaveOutSchema).max(MAX_REVIEW_DECISIONS).optional(),
     /** Findings of severity low that only look less tidy: those of one kind become one line of the report (D650). Not stored. */
     small: z.array(reviewRefSchema).max(MAX_REVIEW_DECISIONS).optional(),
+    /** What to do, for findings of any file that do not say it (D672). Not stored: it becomes their `suggestion`. */
+    fixes: z.array(z.object({ finding: reviewRefSchema, suggestion: z.string().trim().min(1).max(500) }).strict()).max(MAX_REVIEW_DECISIONS).optional(),
     /** What was found and what to do first, for a reader who opens nothing else (D541). Stored as `StoredReviewSummary`. */
     summary: z.array(reviewSummarySchema).max(MAX_SUMMARY_BULLETS).optional(),
     ...reviewOwnShape,

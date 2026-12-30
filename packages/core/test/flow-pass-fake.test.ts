@@ -7,7 +7,7 @@ import type { Spec } from '@smokejumper/spec';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { runFlowPass, type FlowPassInput } from '../src/flow-pass';
-import type { FlowExecutor, Judge } from '../src/types';
+import type { CheckPlugin, FlowExecutor, Judge } from '../src/types';
 import { freshRunDir } from './run-harness';
 
 /** What the browser was asked to do, and where its one tab stands. */
@@ -17,14 +17,19 @@ interface Tab {
   pictures: number;
 }
 
-function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; stopTrace?: () => void } = {}): Browser {
+function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; stopTrace?: () => void; reset?: (state: unknown) => Promise<void> } = {}): Browser {
   const page = {
     on: () => undefined,
     off: () => undefined,
     url: () => tab.at,
     close: async () => undefined,
+    mainFrame: () => undefined,
+    context: () => context,
+    /** the clearing of session storage, which a fake tab has none of */
+    evaluate: async () => undefined,
     goto: async (url: string) => {
-      tab.loads.push(url);
+      // leaving a page is no load of the app
+      if (url !== 'about:blank') tab.loads.push(url);
       over.load?.(url, tab.loads.length);
       tab.at = url;
       return { status: () => 200 };
@@ -36,6 +41,7 @@ function fakeBrowser(tab: Tab, over: { load?: (url: string, n: number) => void; 
     route: async () => undefined,
     cookies: async () => [],
     newPage: async () => page,
+    setStorageState: async (state: unknown) => over.reset?.(state),
     close: async () => undefined,
     tracing: { start: async () => undefined, stop: async () => over.stopTrace?.() },
   };
@@ -251,5 +257,136 @@ describe('an address that a flow step was not allowed to open', () => {
     const result = await runFlowPass(await input({ spec: spec('/cart'), guardDestructive: true, flows: refusing }));
 
     expect(result.page.skippedPaths).toEqual(['/#/logout', '/account/REDACTED/delete']);
+  });
+});
+
+describe('the reset between two journeys', () => {
+  /** Two journeys of one spec, the runs of them recorded, with what the browser does when it is reset. */
+  async function pass(reset: (state: unknown) => Promise<void>, over: { load?: (url: string) => void; judge?: Judge; invariants?: string[] } = {}) {
+    const ran: string[] = [];
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        ran.push(run.flow.id);
+        return flows('passed').run(page, run);
+      },
+    };
+    const two = twoFlows('/cart');
+    const result = await runFlowPass(
+      await input({
+        spec: { ...two, frontmatter: { ...two.frontmatter, invariants: over.invariants ?? [] } } as Spec,
+        flows: executor,
+        browser: fakeBrowser(tab, { reset, ...(over.load ? { load: over.load } : {}) }),
+        // the reset that never ends is raced by nothing, so the limit of it can be short
+        timeouts: { settleMs: 0, readMs: 50 },
+        ...(over.judge ? { judge: over.judge } : {}),
+      }),
+    );
+    return { result, ran };
+  }
+
+  it('does not run the next journey beside a reset that is still going, and says why', async () => {
+    const { result, ran } = await pass(() => new Promise<void>(() => undefined));
+    expect(ran).toEqual(['buy']);
+    expect(result.flows.map((flow) => [flow.flowId, flow.status, flow.error])).toEqual([
+      ['buy', 'passed', undefined],
+      ['pay', 'error', 'the flow did not run: the browser was not reset within 0.05 s'],
+    ]);
+    expect(result.warnings).toEqual(['the browser was not reset within 0.05 s, so no more is run or judged there for cart']);
+    expect(result.findings.map((finding) => [finding.target, finding.gating])).toEqual([['flow:pay:0', true]]);
+  });
+
+  it('does not judge a page beside a reset that is still going', async () => {
+    let judged = 0;
+    const { result } = await pass(() => new Promise<void>(() => undefined), { invariants: ['the total is right'], judge: { judge: async () => (judged++, []) } });
+    expect(judged).toBe(0);
+    expect(result.warnings).toContain('judge skipped for cart: the browser was not reset within 0.05 s');
+  });
+
+  // with the document still open, a reset can hang on its databases and end every journey after it
+  it('starts no reset when the tab cannot be left, says so, and goes on', async () => {
+    const states: unknown[] = [];
+    const { result, ran } = await pass(async (state) => void states.push(state), {
+      load: (url) => {
+        if (url === 'about:blank') throw new Error('page.goto: Timeout 50ms exceeded.\nCall log: ...');
+      },
+    });
+    expect([states, ran]).toEqual([[], ['buy', 'pay']]);
+    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: the tab could not be left: page.goto: Timeout 50ms exceeded.']);
+  });
+
+  it('goes on after a reset that failed, with a warning', async () => {
+    const { result, ran } = await pass(async () => {
+      throw new Error('Error setting storage state:\nTarget closed\nCall log: ...');
+    });
+    expect(ran).toEqual(['buy', 'pay']);
+    expect(result.warnings).toEqual(['flow pay of cart may see what the flow before it left in the browser: Error setting storage state: Target closed']);
+  });
+});
+
+describe('a check that learned about the visitor', () => {
+  /** The resets a listener check was told of over two journeys, with what leaving the tab does. */
+  async function told(over: Parameters<typeof fakeBrowser>[1] = {}): Promise<number> {
+    let count = 0;
+    const check: CheckPlugin = {
+      id: 'failed-requests',
+      listener: true,
+      create: () => ({ setup: async () => undefined, collect: async () => undefined, evaluate: async () => [], reset: () => void count++ }),
+    };
+    await runFlowPass(await input({ spec: twoFlows('/cart'), checks: [check], browser: fakeBrowser(tab, over), timeouts: { settleMs: 0 } }));
+    return count;
+  }
+
+  it('is told when the browser was put back', async () => {
+    expect(await told()).toBe(1);
+  });
+
+  it('is not told when nothing was put back', async () => {
+    expect(
+      await told({
+        load: (url) => {
+          if (url === 'about:blank') throw new Error('page.goto: Timeout');
+        },
+      }),
+    ).toBe(0);
+  });
+
+  // the browser clears the cookies first, so the sign-in is gone even when the storage could not be put back
+  it('is told also when the reset failed after it had begun', async () => {
+    expect(await told({ reset: async () => Promise.reject(new Error('Error setting storage state')) })).toBe(1);
+  });
+});
+
+describe('whether anybody has acted on the page', () => {
+  it('is told to the checks: nobody while the pass or the judge opens it, and as the executor says in a journey', async () => {
+    const said: Array<[string, boolean | undefined]> = [];
+    let opening: (() => boolean) | undefined;
+    const check: CheckPlugin = {
+      id: 'failed-requests',
+      listener: true,
+      create: (ctx) => {
+        opening = ctx.opening;
+        said.push(['load', opening?.()]);
+        return { setup: async () => undefined, collect: async () => undefined, evaluate: async () => [] };
+      },
+    };
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        said.push(['an executor that says nothing', opening?.()]);
+        run.setOpening?.(true);
+        said.push(['opens its page', opening?.()]);
+        run.setOpening?.(false);
+        said.push(['acts', opening?.()]);
+        return flows('passed').run(page, run);
+      },
+    };
+    const looks: Judge = { judge: async () => (said.push(['judge', opening?.()]), []) };
+    await runFlowPass(await input({ spec: spec('/cart', ['the total is right']), checks: [check], flows: executor, judge: looks, browser: fakeBrowser(tab), timeouts: { settleMs: 0 } }));
+    expect(said).toEqual([
+      ['load', true],
+      ['an executor that says nothing', false],
+      ['opens its page', true],
+      ['acts', false],
+      ['judge', true],
+    ]);
   });
 });

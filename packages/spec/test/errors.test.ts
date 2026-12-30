@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, SpecError, parseSpec, serializeSpec } from '../src/index';
+import { ConfigError, SpecError, parseSpec, serializeSpec, splitNth } from '../src/index';
 
 describe('SpecError and ConfigError', () => {
   it('SpecError puts file and line in the message and keeps them as fields', () => {
@@ -44,11 +44,42 @@ describe('serializeSpec output shape', () => {
 describe('a step that says which of several it means', () => {
   const read = (step: string): string[] => parseSpec(`---\nroute: /x\npurpose: p\nflows:\n  - id: f\n    steps:\n      - ${step}\n---\n`, '/r/x.md', '/r').spec.frontmatter.flows[0]?.steps ?? [];
 
-  it.each(['Click "Start" (nth 1)', 'Click Start (nth 12).'])('takes %s', (step) => {
+  it.each(['Click "Start" (nth 1)', 'Click Start (nth 12).', 'Click "Start" (nth 9999)'])('takes %s', (step) => {
     expect(read(step)).toEqual([step]);
   });
 
-  it.each(['Click "Start" (nth 0)', 'Click "Start" (nth -1)', 'Click "Start" (nth 1.5)', 'Click "Start" (nth two).', 'Click "Start" (nth )'])('refuses %s, and says what to write', (step) => {
-    expect(() => read(step)).toThrow('nth is a whole number from 1');
+  it.each(['Click "Start" (nth 0)', 'Click "Start" (nth -1)', 'Click "Start" (nth +2)', 'Click "Start" (nth 1.5)', 'Click "Start" (nth 2nd).', 'Click "Start" (nth 10000)', 'Click "Start" (nth 99999999999999999999999)'])(
+    'refuses %s, and says what to write',
+    (step) => {
+      expect(() => read(step)).toThrow('nth is a whole number from 1 to 9999');
+    },
+  );
+
+  // words in brackets that only begin with "nth" are part of what the step says
+  it.each(['Click "Raise" (nth degree)', 'Click "Start" (nth two).', 'Click "Start" (nth )'])('takes %s as it is written', (step) => {
+    expect(read(step)).toEqual([step]);
+    expect(splitNth(step)).toEqual({ text: step });
+  });
+
+  it('reads the number and keeps the full stop, however much white space stands before the bracket', () => {
+    expect(splitNth('Click "Start" \t  (nth 2).')).toEqual({ text: 'Click "Start".', nth: 2 });
+  });
+
+  it('reads a step with very long white space in a time that grows with its length', () => {
+    // a pattern that is tried again at every one of these spaces needs about 20 s; one that is not needs a millisecond
+    const step = `Click${' '.repeat(200_000)}Start`;
+    const started = performance.now();
+    expect(splitNth(step)).toEqual({ text: step });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  const expecting = (expectation: string) => () => parseSpec(`---\nroute: /x\npurpose: p\nflows:\n  - id: f\n    steps: [Click Start]\n    expect: '${expectation}'\n---\n`, '/r/x.md', '/r');
+
+  it.each(['shows "Done" (nth 2)', 'shows "Done" (nth 0).'])('refuses the expectation %s: it takes no nth', (expectation) => {
+    expect(expecting(expectation)).toThrow('`expect` takes no (nth N)');
+  });
+
+  it.each(['shows "Done (nth 2)"', 'shows the (nth degree) chart'])('takes the expectation %s', (expectation) => {
+    expect(expecting(expectation)).not.toThrow();
   });
 });

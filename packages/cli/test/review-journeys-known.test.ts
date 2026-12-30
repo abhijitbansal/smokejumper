@@ -7,6 +7,7 @@ import { runCli } from '../src/program';
 import { withoutEstimate } from './attached-line';
 import { fakeIo } from './fake-io';
 import { pg, project, report, review, TINY_PNG } from './review-shared';
+import { packFiles } from './pack-files';
 
 // What an earlier review reported on the page a journey ended on is listed under its picture, so it is not filed again.
 
@@ -66,13 +67,13 @@ type Listed = { findings: Array<{ title: string; run: string }> };
 type Packed = { routes: Array<{ route: string; known?: Listed; journeys?: Array<{ page?: { url: string; route: string; inPack?: true; listedUnder?: string; known?: Listed } }> }> };
 
 const packJson = async (dir: string): Promise<Packed> => JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8')) as Packed;
-const packMd = (dir: string): Promise<string> => readFile(join(dir, 'review', 'pack.md'), 'utf8');
+const packMd = (dir: string): Promise<string> => packFiles(dir);
 const knownOf = async (dir: string) => (JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) as Report).review?.known;
 const entry = (more: object = {}) => ({ route: '/done', url: DONE, category: 'wording', severity: 'medium', title: TITLE, run: FIRST, ...more });
 /** The lines of `pack.md` under the picture of the journeys of `/cart`. */
 const underPicture = (md: string): string[] => {
   const lines = md.split('\n');
-  const from = lines.findIndex((line) => line.includes('cart@1440-flows.png'));
+  const from = lines.findIndex((line) => line.startsWith('- ') && line.includes('cart@1440-flows.png'));
   return lines.slice(from + 1, lines.findIndex((line, i) => i > from && line.startsWith('- ')));
 };
 
@@ -81,7 +82,7 @@ describe('a journey that ends on a page an earlier review reported on', () => {
     const { cwd, dir } = await afterCrawl();
     const packed = fakeIo(cwd);
     expect(await runCli(['review', dir], packed.io)).toBe(0);
-    expect(withoutEstimate(packed.stderr())).toBe('packed 1 route, 1 picture job, 1 known finding\n');
+    expect(withoutEstimate(packed.stderr())).toBe('packed 1 route, 1 picture job, 1 page job, 1 reader, 1 known finding\n');
     const md = await packMd(dir);
     expect(underPicture(md)).toEqual([
       `  - It shows another page than this one, \`${DONE}\`: file what you see there under this route, and name that page in the \`detail\`.`,
@@ -267,9 +268,9 @@ describe('a page that --skip-unchanged leaves out', () => {
     expect(await review(p.cwd, [second])).toMatchObject({ code: 0 });
     const looked = join(second, 'review', 'visual-answer-1.json');
     await writeFile(looked, JSON.stringify({ reviewer: {}, findings: [] }));
-    const own = join(second, 'review', 'answer.json');
-    await writeFile(own, JSON.stringify({ reviewer: {}, findings: [] }));
-    expect(await review(p.cwd, [second, '--ingest', own, '--ingest', looked])).toMatchObject({ code: 0 });
+    const [read, own] = [join(second, 'review', 'pages-answer-1.json'), join(second, 'review', 'answer.json')];
+    for (const file of [read, own]) await writeFile(file, JSON.stringify({ reviewer: {}, findings: [] }));
+    expect(await review(p.cwd, [second, '--ingest', own, '--ingest', read, '--ingest', looked])).toMatchObject({ code: 0 });
 
     await texts(p.dir, now);
     await writeFile(join(p.dir, 'snapshots', 'other@1440.yml'), '- heading "New"\n');

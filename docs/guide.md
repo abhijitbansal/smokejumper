@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0**, **New in 0.7.0** or **New in 0.8.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0**, **New in 0.4.0**, **New in 0.5.0**, **New in 0.6.0**, **New in 0.7.0**, **New in 0.8.0** or **New in 0.8.1** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -262,7 +262,7 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - `--check` pairs two findings only where one fix would settle both, and names the findings without a box in one line.
 - `same` keeps what each finding adds, in a short form when the whole does not fit, and says which it shortened.
 - `leaveOut` can say that a finding repeats one of an earlier run.
-- `small` puts findings that only look less tidy into one line for each kind, with every place kept. What makes a visitor lose something keeps its own line.
+- Findings that only look less tidy share one line for each kind, with every place kept. `small` names them. A finding above low keeps its own line.
 - A picture job gives full paths, and the whole page first where one picture of it can be read.
 - A picture job that shows what one of an earlier run showed is not read again: its earlier answer is used, and the report says so. `--fresh` has it read anew.
 - `review` says what the review will cost, in tokens, before anything is read, and the skill asks you: thorough, economy or the code checks only. `--level economy` has a small model do the reading; it finds fewer faults, and the report says which level it was.
@@ -271,6 +271,13 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 - A usability idea is dropped as a repeat only when it asks for what a finding asks for.
 - `plan --pack` shows each page at the widest and the narrowest width of your config, the widths a run uses.
 - `analyze` flags only what costs time or data, never a page that is lighter than the others, and leaves the set-up of a connection out of a call's time.
+
+**New in 0.8.1.**
+
+- At the thorough level helpers on your strongest model read the pages, two each, with the pictures first and then the texts. Your own agent only joins what they found. In Claude Code this takes fewer tokens with the agent `smokejumper-reader`.
+- Every low finding about layout, looks or consistency shares a line without being sorted; `small` names those of the other kinds. In the report each point of such a line has its own pictures.
+- `fixes` of an answer says what to do for a finding that does not say it, and `--check` lists the findings above low that still have none.
+- `--check` names the model that each answer file says it is from.
 
 Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
 

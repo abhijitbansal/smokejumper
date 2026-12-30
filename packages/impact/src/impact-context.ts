@@ -112,6 +112,12 @@ export function createImpactCtx(opts: ComputeImpactOptions, projectRoot: string,
   const specsDir = projectDir(opts.specsDir, projectRoot);
   const cacheDir = projectDir(opts.cacheDir, projectRoot);
   const runsDir = runsDirOf(opts, projectRoot, warnings);
+  // "!(a)/**" reads as an exception and is the opposite: every path that does not start with a
+  for (const entry of (opts.ignore ?? []).filter((e) => e.startsWith('!('))) {
+    // as YAML takes it: in double quotes a backslash is written twice
+    const escaped = JSON.stringify(`!\\${entry.slice(1)}`);
+    warnings.push(`impact.ignore: "${entry}" is a pattern for everything but what stands in the brackets, so it ignores nearly every file; to take back a folder named in brackets, write ${escaped}`);
+  }
   return {
     ...git,
     opts,
