@@ -32,3 +32,28 @@ describe('what CI left out, on the terminal', () => {
     expect(boxText(richReport())).not.toContain('CI did not run everything');
   });
 });
+
+describe('a result that does not count (ci.gate: false), on the terminal', () => {
+  const ONLY = 'Report only: this run would have failed, but the config says ci.gate: false.';
+  const reportOnly = (exitCode: 0 | 1): Report => {
+    const report = ciReport();
+    return { ...report, run: { ...report.run, ci: { ai: 'off', gate: false } }, summary: { ...report.summary, exitCode } };
+  };
+
+  it.each([[false], [true]])('stands ahead of the verdict of the plain summary (quiet: %s)', (quiet) => {
+    const lines = summary(reportOnly(1), '/r/report.html', { quiet }).split('\n');
+    expect(lines[0]).toBe(ONLY);
+    expect(lines[1]).toMatch(/^smokejumper FAIL \(exit 1\)/);
+  });
+
+  it.each([[100], [50]])('is whole in the summary box of a terminal with %i columns, ahead of the counts', (columns) => {
+    const text = boxText(reportOnly(1), columns);
+    expect(text).toContain(ONLY);
+    expect(text.indexOf(ONLY)).toBeLessThan(text.indexOf('Gate:'));
+  });
+
+  it('is in neither when the run passed', () => {
+    expect(summary(reportOnly(0), '/r/report.html', {})).not.toContain('Report only');
+    expect(boxText(reportOnly(0))).not.toContain('Report only');
+  });
+});

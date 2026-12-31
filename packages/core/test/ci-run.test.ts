@@ -1,7 +1,7 @@
 // A run of `run --ci` (D610, D611): what the report says CI left out, and the exit code of one that asked for AI and had no
 // key. A pull request of a fork gets no secret, so a missing key is said and does not fail it; nothing else is excused.
 import { describe, expect, it } from 'vitest';
-import { buildReport, ciNote, ReportSchema, type ReportMeta, type RunOutcome } from '../src/index';
+import { buildReport, ciNote, reportOnlyNote, ReportSchema, type ReportMeta, type RunOutcome } from '../src/index';
 import { flowOf, meta, outcome, pageOf, raw, spec } from './report-builder-helpers';
 
 const built = (over: Partial<ReportMeta>, run: Partial<RunOutcome> = {}, findings: RunOutcome['findings'] = []) =>
@@ -40,6 +40,13 @@ describe('report.run.ci', () => {
     expect(ReportSchema.parse(report).run.ci).toEqual({ ai: 'no-key' });
   });
 
+  it('holds that the result does not count, and only that', () => {
+    const report = built({ ci: { ai: 'off', gate: false } });
+    expect(ReportSchema.parse(report).run.ci).toEqual({ ai: 'off', gate: false });
+    const counted = { ...report, run: { ...report.run, ci: { ai: 'off', gate: true } } };
+    expect(ReportSchema.safeParse(counted).success).toBe(false);
+  });
+
   it('is absent from a run that is no CI run', () => {
     expect(built({}).run).not.toHaveProperty('ci');
   });
@@ -73,11 +80,60 @@ describe('ciNote', () => {
     expect(ciNote(built({ ci: { ai: 'off' } }, { ...needsModel, ...everyCheck }))).toBe('CI did not run everything: AI off, so no model was called.');
   });
 
+  it('says that nothing was tested when the change affects no spec', () => {
+    const report = built({ ci: { ai: 'on' }, changed: { base: 'origin/main' } }, { pages: [], ...everyCheck });
+    expect(ciNote(report)).toBe('CI did not run everything: no spec is affected by this change, so nothing was tested.');
+  });
+
+  it('does not say that the change affects no spec when the run stopped before the first page of one', () => {
+    const impact = { affected: ['home'], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
+    const report = built({ ci: { ai: 'on' }, changed: { base: 'origin/main' }, crash: 'the browser closed', impact }, { pages: [], ...everyCheck });
+    expect(ciNote(report)).toBe('CI did not run everything: only the specs the change affects ran.');
+  });
+
+  // a crawl never calls a model, so "AI off" would read as a switch that somebody can turn
+  it.each(['off', 'on', 'no-key'] as const)('says of a crawl that it calls no model when ci.ai is %s', (ai) => {
+    const report = built({ mode: 'crawl', ci: { ai } }, { crawl: { maxPages: 50, moreFound: 0 }, ...everyCheck });
+    expect(ciNote(report)).toBe('CI did not run everything: a crawl calls no model.');
+  });
+
+  it.each([
+    [1, '1 more page was found and not opened (crawl.maxPages is 50)'],
+    [12, '12 more pages were found and not opened (crawl.maxPages is 50)'],
+  ])('says that a crawl stopped at its page limit with %d more found', (moreFound, words) => {
+    const report = built({ mode: 'crawl', ci: { ai: 'off' } }, { crawl: { maxPages: 50, moreFound }, ...everyCheck });
+    expect(ciNote(report)).toBe(`CI did not run everything: ${words}; a crawl calls no model.`);
+  });
+
   it('is null for a CI run of every spec with every check and AI', () => {
     expect(ciNote(built({ ci: { ai: 'on' } }, everyCheck))).toBeNull();
   });
 
   it('is null for a run that is no CI run, however narrow it was', () => {
     expect(ciNote(built({ changed: { base: 'origin/main' } }, { looked: { checks: [], rulesOff: [], off: ['perf'] } }))).toBeNull();
+  });
+});
+
+describe('reportOnlyNote', () => {
+  const reportOnly = { ci: { ai: 'off', gate: false } } as const;
+
+  it('says that the run would have failed when a finding gates, and the report keeps its own verdict', () => {
+    const report = built(reportOnly, {}, [raw()]);
+    expect(reportOnlyNote(report)).toBe('Report only: this run would have failed, but the config says ci.gate: false.');
+    expect(report.summary.exitCode).toBe(1);
+  });
+
+  it('says that the run did not complete when it is incomplete', () => {
+    expect(reportOnlyNote(built(reportOnly, needsModel))).toBe('Report only: this run did not complete, but the config says ci.gate: false.');
+  });
+
+  it.each([
+    ['nothing gates', reportOnly, []],
+    // a broken run fails the job all the same
+    ['the run crashed (exit 2)', { ...reportOnly, crash: 'the browser closed' }, [raw()]],
+    ['the result counts', { ci: { ai: 'off' as const } }, [raw()]],
+    ['the run is no CI run', {}, [raw()]],
+  ])('is null when %s', (_name, over, findings) => {
+    expect(reportOnlyNote(built(over, {}, findings))).toBeNull();
   });
 });

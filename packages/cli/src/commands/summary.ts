@@ -1,4 +1,4 @@
-import { countPhrase, countRun, darkWords, ciNote, type Report } from '@smokejumper/core';
+import { countPhrase, countRun, darkWords, ciNote, reportOnlyNote, type Report } from '@smokejumper/core';
 import { anomalyCount, redirectsOf, redirectWords } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
@@ -68,7 +68,9 @@ export interface SummaryOptions extends GlobalOptions {
 export function summary(report: Report, reportPath: string, opts: SummaryOptions): string {
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
+  const only = reportOnlyNote(report);
   const lines = [
+    ...(only === null ? [] : [only]),
     `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} finding${s.findings === 1 ? '' : 's'} (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
   ];
   lines.push(...incompleteLines(report));

@@ -55,8 +55,11 @@ export function withExample(text: string, path: string): string {
   return lines.join('\n');
 }
 
-/** `text` with every setting and every example on: the largest config the file can make. */
+/** `ci.app.serve` stands instead of `ci.app.start`: the loader refuses the two together (D676). */
+export const INSTEAD_OF_ANOTHER = 'ci.app.serve';
+
+/** `text` with every setting and every example on that can stand together: the largest config the file can make. */
 export function uncommentAll(text: string): string {
-  const examples = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && r.noDefault === true);
+  const examples = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && r.path !== INSTEAD_OF_ANOTHER && r.noDefault === true);
   return examples.reduce((on, row) => withExample(on, row.path), uncomment(text));
 }

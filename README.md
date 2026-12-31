@@ -61,8 +61,7 @@ checks:
   a11y:
     gate: true
 ```
-- `${NAME}` reads an environment variable; `${NAME:-text}` gives `text` when it is unset or empty.
-- `npx smokejumper init --print-config` prints every setting and writes nothing. Each one: [docs/config.md](docs/config.md).
+- `${NAME}` reads an environment variable; `${NAME:-text}` has a fallback. `npx smokejumper init --print-config` prints every setting. Each one: [docs/config.md](docs/config.md).
 ## Commands
 | Command | What it does |
 | --- | --- |
@@ -70,6 +69,7 @@ checks:
 | `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
 | `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. On a site that is not yours it obeys `robots.txt`. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
+| `smokejumper ci` | Run a whole CI job from the config: start the app, run the specs or a crawl, stop the app (`--print` shows the settings). |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |

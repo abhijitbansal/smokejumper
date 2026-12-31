@@ -40,6 +40,9 @@ Commands:
                               sources and the spec that covers it
   run [options]               run code checks, flows and the advisory judge for
                               the specs in the config
+  ci [options]                run a whole CI job as the ci block of the config
+                              says: start the app, run the specs or a crawl,
+                              stop the app
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
   ignore [options] [ids...]   record findings to ignore in
@@ -472,6 +475,51 @@ Limits:
 - The guard looks at cookies, not at `localStorage` or a header a script adds: a bearer token that an app sends to its API on another host is not covered. A request of a service worker is routed like the page's (measured with Chromium on Playwright 1.64.1), so service workers are not blocked.
 - A sign-in copied from Chrome is your real session. The app can log it out or rotate it, and trace files (`traces/*.zip`) hold the session cookie. Use a test account, and do not share a run directory.
 - A signed-in pass turns the browser's HTTP cache off, so it never reads a resource from cache.
+
+## ci
+
+```text
+Usage: smokejumper ci [options]
+
+run a whole CI job as the ci block of the config says: start the app, run the
+specs or a crawl, stop the app
+
+Options:
+  --print                         show the settings and where each comes from,
+                                  and do nothing else
+  --json                          print the result, or with --print the
+                                  settings, as one JSON object on stdout
+  --test <auto|specs|crawl|both>  what to run (wins over ci.test)
+  --gate <on|off>                 off: findings do not fail the job (wins over
+                                  ci.gate)
+  --checks <list>                 all, or check ids joined by commas (wins over
+                                  ci.checks)
+  --scope <changed|all>           the specs the diff affects, or every spec
+                                  (wins over ci.scope)
+  --base <ref>                    the git ref the change is compared with
+                                  (default: the base branch of the pull request)
+  --ai <off|on>                   whether a model is called (wins over ci.ai)
+  --no-judge                      skip the advisory judge
+  --start <command>               the command that starts the app (wins over
+                                  ci.app)
+  --serve <folder>                a folder of ready pages to serve (wins over
+                                  ci.app)
+  --base-url <url>                the address to test (wins over ci.app.url and
+                                  baseURL)
+  --wait <seconds>                how long the app may take to answer (wins over
+                                  ci.app.waitSeconds)
+  -h, --help                      display help for command
+```
+
+Runs a whole CI job from the [`ci` block of the config](config.md#ci). The [GitHub Action](action.md) calls it, and it does the same on your own machine.
+
+- **The app.** With `ci.app.start` it runs that command in a shell, in the folder of the config; with `ci.app.serve` it serves that folder itself; with neither, the app has to run already. It waits until the address answers, for at most `ci.app.waitSeconds`. An app that does not come up exits 2 with the last lines it printed. The app and the processes it started are stopped at the end, also after a failure and when the job is cancelled. What leaves them, such as a container of `docker compose up -d` or a daemon, stays, and a line says so when the address still answers; on Windows only the shell is stopped. An app that fails while it is tested is named with the last lines it printed. No other command runs `ci.app.start`.
+- **What runs.** With `ci.test: auto` the specs run when one is approved, and the site is crawled when none is: a draft never fails a run. `both` runs the specs and then the crawl. The specs run as `run --ci` does. The crawl uses the config's sign-in and headers, also when `ci.app.url` has another origin than `baseURL`, obeys `ci.checks`, never calls a model and leaves draft specs out.
+- **The exit code.** With two runs the worse one counts: 2, then 1, then 3, then 0. With `ci.gate: false` (or `--gate off`) the codes 1 and 3 become 0, and the report says that it would have failed. A 2 stays a 2.
+- **Look first.** `--print` shows every setting with its source (`flag`, `config` or `default`) and starts nothing (on GitHub it also writes the three folders below). The start command is shown as it is written, so no value of a variable appears.
+- **`--json`** prints one object: `exitCode`, `verdict` (what the runs say, which differs from `exitCode` when the gate is off), `test` (what was to run) and `runs`, one entry for each run that wrote a report, a partial one included, with `mode`, `id`, `dir`, `report` and `exitCode`.
+- **The model key.** A key in `SMOKEJUMPER_API_KEY` is also used under the name in `model.apiKeyEnv`, when that variable is empty. The app that is started gets neither, nor `SMOKEJUMPER_HEADERS`, the tokens of the runner (`GITHUB_TOKEN`, `GH_TOKEN`, `ACTIONS_*`) or the files through which a step reaches later steps (`GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_OUTPUT`, `GITHUB_STATE`, `GITHUB_STEP_SUMMARY`). This keeps them out of an app that prints its environment; it does not protect them from code that sets out to read them.
+- **On GitHub** it adds the `summary.md` of each run to the page of the job (`GITHUB_STEP_SUMMARY`) and writes these outputs (`GITHUB_OUTPUT`): `specs-path`, `cache-path`, `runs-path`, and after a run `exit-code`, `verdict`, `run-id`, `report`, `artifact-name` and `run-path`, with `crawl-run-id`, `crawl-report` and `crawl-run-path` for the crawl of `both`. The paths are relative to `GITHUB_WORKSPACE`; a folder outside it exits 2.
 
 ## plan
 
@@ -1409,7 +1457,8 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
-| `GITHUB_BASE_REF` | `run --ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
+| `GITHUB_BASE_REF` | `run --ci`, `ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
+| `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_WORKSPACE` | `ci` | Set by a GitHub runner: where the outputs and the page of the job are written, and the folder the paths in them are relative to. |
 | `CI` | `report`, `auth login`, and the eight commands that write a [run log](#the-run-log) | Set to anything but empty, `0` or `false`: `report` prints the report path instead of opening it, `auth login` exits 2 (there is no one to sign in), and the eight commands print the plain lines on stderr, even on a terminal and with `FORCE_COLOR` set (D340). |
 | `SMOKEJUMPER_PLAIN` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login` | Set to anything but empty, `0` or `false`: print the plain lines on stderr, as with `CI`, and nothing else changes (`report` still opens a browser, `auth login` still opens a window). For an agent whose shell is a pseudo-terminal and that sets no `CI`. |
 | `NO_COLOR` | the same eight commands | Not empty: no colour in the rich layout. `FORCE_COLOR` wins over it. No effect in the plain layout, which has no colour. |

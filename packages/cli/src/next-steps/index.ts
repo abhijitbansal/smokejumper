@@ -24,6 +24,7 @@ export const RULES: RuleTable = {
   impact: IMPACT_RULES,
   routes: ROUTES_RULES,
   run: RUN_RULES as readonly Rule<'run'>[],
+  ci: [],
   baseline: BASELINE_RULES,
   ignore: [],
   report: [],
@@ -44,6 +45,7 @@ export const SILENT: Readonly<Partial<Record<CommandName, string>>> = {
   report: 'it opens the page that holds every next step (the findings, their fixes, the comparison); a line after it would repeat the page',
   ignore: 'it says itself what it wrote and that the file is to be committed; what changes shows in the next run',
   logs: 'it only reads the tool\'s own log; there is no state to move on from',
+  ci: 'it is the job of a pull request, where no hint is printed, and each run in it says where its report is',
   comment: 'it runs in CI, where no hint is printed, and what it does ends at the pull request',
 };
 

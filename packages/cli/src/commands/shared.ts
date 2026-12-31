@@ -513,6 +513,7 @@ async function openRunFolder(args: ExecuteArgs, setup: RunSetup): Promise<RunFol
   if (dirty !== null && !setup.cli.quiet) io.err(`warning: ${dirty}\n`);
 
   const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { user: setup.user, root: config.root });
+  if (io.invocation !== undefined) io.invocation.runFolder = { runRef, runDir };
   if (session) {
     session.log.adopt(runId);
     session.log.event({

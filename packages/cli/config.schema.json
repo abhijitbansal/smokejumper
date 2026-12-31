@@ -965,6 +965,30 @@
       "default": {},
       "type": "object",
       "properties": {
+        "test": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "auto",
+                "specs",
+                "crawl",
+                "both"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "auto",
+          "description": "For smokejumper ci: auto (the specs when one is approved, else a crawl), specs, crawl or both."
+        },
+        "gate": {
+          "default": true,
+          "type": "boolean",
+          "description": "For smokejumper ci: false reports only, so findings never fail the job."
+        },
         "checks": {
           "default": "all",
           "anyOf": [
@@ -1004,7 +1028,7 @@
               }
             }
           ],
-          "description": "For run --ci: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on."
+          "description": "In CI: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on."
         },
         "scope": {
           "anyOf": [
@@ -1021,7 +1045,7 @@
             }
           ],
           "default": "changed",
-          "description": "For run --ci: changed (the specs the pull request affects) or all."
+          "description": "In CI: changed (the specs the pull request affects) or all."
         },
         "ai": {
           "anyOf": [
@@ -1038,7 +1062,34 @@
             }
           ],
           "default": "off",
-          "description": "For run --ci: off, or on to let the model run journeys and judge, with your own key."
+          "description": "In CI: off, or on to let the model run journeys and judge, with your own key."
+        },
+        "app": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "string",
+              "description": "For smokejumper ci: the command that starts the app, as you type it in a shell."
+            },
+            "serve": {
+              "type": "string",
+              "minLength": 1,
+              "description": "For smokejumper ci: a folder of ready pages to serve, instead of start."
+            },
+            "url": {
+              "type": "string",
+              "description": "For smokejumper ci: the address to test when it is not baseURL."
+            },
+            "waitSeconds": {
+              "default": 300,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "For smokejumper ci: how long the app may take to answer."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

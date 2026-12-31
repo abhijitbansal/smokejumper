@@ -79,8 +79,12 @@ describe('runConfigOf: the settings of a project run', () => {
     expect(keys).toContain('concurrency');
   });
 
-  it('has one entry for every row of CONFIG_REFERENCE when every setting is given, in the order of the table', () => {
+  it.each([
+    ['ci.app.start', { start: 'npm start' }],
+    ['ci.app.serve', { serve: 'dist' }],
+  ])('has one entry for every row of CONFIG_REFERENCE when every setting is given, with %s of the two that exclude each other, in the order of the table', (given, app) => {
     const config = configOf({
+      ci: { app: { ...app, url: 'http://localhost:4321' } },
       auth: { admin: { storageState: 'a.json' } },
       http: { headers: { 'x-bypass': 'value-1' }, credentials: { username: 'ci', password: 'pw-pw-pw-pw' } },
       app: { version: '1.0.0' },
@@ -89,7 +93,13 @@ describe('runConfigOf: the settings of a project run', () => {
       checks: { ...configOf().checks, 'outside-links': { enabled: true } },
     });
 
-    expect(run({ config }).settings.map((s) => s.key)).toEqual(CONFIG_REFERENCE.map((row) => row.path));
+    expect(run({ config }).settings.map((s) => s.key)).toEqual(CONFIG_REFERENCE.map((row) => row.path).filter((path) => path === given || !['ci.app.start', 'ci.app.serve'].includes(path)));
+  });
+
+  it('says of the start command only that it is set, since a command can hold a secret', () => {
+    const config = configOf({ ci: { app: { start: 'TOKEN=abc123 npm start' } } });
+
+    expect(setting('ci.app.start', { config })).toEqual({ key: 'ci.app.start', value: 'set', state: 'set' });
   });
 
   it('writes http.ignoreHTTPSErrors as its default false when the config leaves it out, so every value is text and the report parses', () => {

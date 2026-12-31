@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, reportOnlyNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -426,7 +426,9 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
   const gate = gateCounts(report);
-  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  const only = reportOnlyNote(report);
+  // in the paragraph of the summary, never one of its own: `spliceReview` puts the review after the first paragraph
+  let summary = `${only === null ? '' : `**${only}** `}${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
   const review = renderReviewBlock(report);

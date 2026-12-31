@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, ciNote, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, gatePhrase, ranChecks, darkWords, ciNote, reportOnlyNote, type PageResult, type Report } from '@smokejumper/core';
 import { cardCounts, mustFixOrder } from '@smokejumper/report';
 import { anomalyLine, redirectLines, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
@@ -141,6 +141,8 @@ function gateRows(report: SummaryReport, inner: number): string[] {
 function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
+  const only = reportOnlyNote(report);
+  if (only !== null) for (const row of wordRows(only, inner)) add([row, 'warn']);
   for (const row of [...gateRows(report, inner), ...countRows(report, inner)]) add([row]);
   // cards, as the header of the report page and `history` count them: one word, one number
   const { must, should } = cardCounts(report);

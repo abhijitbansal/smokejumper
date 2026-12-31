@@ -14,6 +14,7 @@ Run every command as `npx --no-install smokejumper <command>`, from the project 
 - [impact](#impact)
 - [routes](#routes)
 - [run](#run)
+- [ci](#ci)
 - [baseline](#baseline)
 - [ignore](#ignore)
 - [report](#report)
@@ -61,6 +62,9 @@ Commands:
                               sources and the spec that covers it
   run [options]               run code checks, flows and the advisory judge for
                               the specs in the config
+  ci [options]                run a whole CI job as the ci block of the config
+                              says: start the app, run the specs or a crawl,
+                              stop the app
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
   ignore [options] [ids...]   record findings to ignore in
@@ -277,6 +281,43 @@ Options:
                          over ci.checks)
   --ai <off|on>          with --ci: whether a model is called (wins over ci.ai)
   -h, --help             display help for command
+```
+
+## ci
+
+A whole CI job from the `ci` block of the config: starts the app, runs the specs or a crawl, stops the app. `--print` shows the settings and does nothing else; without it the start command of the config runs, so read it first.
+
+```text
+Usage: smokejumper ci [options]
+
+run a whole CI job as the ci block of the config says: start the app, run the
+specs or a crawl, stop the app
+
+Options:
+  --print                         show the settings and where each comes from,
+                                  and do nothing else
+  --json                          print the result, or with --print the
+                                  settings, as one JSON object on stdout
+  --test <auto|specs|crawl|both>  what to run (wins over ci.test)
+  --gate <on|off>                 off: findings do not fail the job (wins over
+                                  ci.gate)
+  --checks <list>                 all, or check ids joined by commas (wins over
+                                  ci.checks)
+  --scope <changed|all>           the specs the diff affects, or every spec
+                                  (wins over ci.scope)
+  --base <ref>                    the git ref the change is compared with
+                                  (default: the base branch of the pull request)
+  --ai <off|on>                   whether a model is called (wins over ci.ai)
+  --no-judge                      skip the advisory judge
+  --start <command>               the command that starts the app (wins over
+                                  ci.app)
+  --serve <folder>                a folder of ready pages to serve (wins over
+                                  ci.app)
+  --base-url <url>                the address to test (wins over ci.app.url and
+                                  baseURL)
+  --wait <seconds>                how long the app may take to answer (wins over
+                                  ci.app.waitSeconds)
+  -h, --help                      display help for command
 ```
 
 ## baseline

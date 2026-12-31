@@ -56,7 +56,7 @@ export function narrowedBy(ctx: Pick<HintContext, 'given'>): string | undefined 
  */
 export const CALLS_A_MODEL: ReadonlySet<string> = new Set(['run', 'plan']);
 
-/** The commands that make no model call, each with the reason. A test fails for a command of the program in neither list. */
+/** The commands that make no model call, or that no hint offers, each with the reason. A test fails for a command of the program in neither list. */
 export const CALLS_NO_MODEL: Readonly<Record<string, string>> = {
   init: 'it writes a config file',
   'auth from-chrome': 'it copies a sign-in from the browser',
@@ -76,6 +76,7 @@ export const CALLS_NO_MODEL: Readonly<Record<string, string>> = {
   history: 'it reads the reports of past runs',
   'spec proposals': 'it prints what a review proposed',
   'spec accept': 'it applies one proposal',
+  ci: 'it calls one only when the config or `--ai on` says so, and no hint offers it',
   comment: 'it posts the summary of a report',
   'skills install': 'it copies files',
   'skills status': 'it compares files',

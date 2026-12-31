@@ -246,7 +246,7 @@ export const ReportSchema = z.object({
     baseURL: z.string(),
     devServer: z.boolean(),
     changed: z.object({ base: z.string() }).optional(),
-    ci: z.object({ ai: z.enum(['off', 'on', 'no-key']) }).optional(),
+    ci: z.object({ ai: z.enum(['off', 'on', 'no-key']), gate: z.literal(false).optional() }).optional(),
     judge: z.enum(['off', 'advisory']),
     safety: z.object({ skippedPaths: z.array(reportName).max(50), more: z.number().int().min(0) }).optional(),
     crawlAuth: z.string().optional(),

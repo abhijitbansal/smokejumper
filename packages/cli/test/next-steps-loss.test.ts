@@ -80,6 +80,11 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--ci': 'scope',
   '--scope': 'scope',
   '--checks': 'scope',
+  '--test': 'scope',
+  '--start': 'scope',
+  '--serve': 'scope',
+  '--wait': 'other',
+  '--gate': 'other',
   // other: how a result is printed or named; --cwd and --config are program options that a hint repeats from the context and not from this table (next-steps-carry.test.ts, H3)
   '--json': 'other',
   '--quiet': 'other',

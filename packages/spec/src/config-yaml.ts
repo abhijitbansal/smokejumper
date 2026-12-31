@@ -244,12 +244,19 @@ function noValue(path: readonly string[], where: string): ConfigError {
   return new ConfigError(`${where}: ${block} holds a key with no value that looks like a key and its value: put a space after the ":" (key: value)`);
 }
 
+/**
+ * Settings that are taken as written. A shell reads the start command, so the value of a variable pasted into it would be run as
+ * code: a branch name can hold some. The shell has the environment itself. A folder to serve is as fixed as the command.
+ */
+const AS_WRITTEN: ReadonlySet<string> = new Set([settingId(['ci', 'app', 'start']), settingId(['ci', 'app', 'serve'])]);
+
 /** A new value with each text substituted. Keys are never changed, and nothing that was put in is read again. */
 function settle(value: unknown, path: readonly string[], walk: Walk): unknown {
   walk.values += 1;
   if (walk.values > MAX_VALUES) throw new ConfigError(`${walk.where}: ${TOO_MANY_ALIASES}`);
   if (value === null) throw noValue(path, walk.where);
   if (typeof value === 'string') {
+    if (AS_WRITTEN.has(settingId(path))) return value;
     const fail: Fail = (problem) => {
       throw new ConfigError(`${walk.where}: ${settingName(path)}: ${problem}`);
     };
