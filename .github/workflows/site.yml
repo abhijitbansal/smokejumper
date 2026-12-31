@@ -17,8 +17,15 @@ on:
       - 'packages/spec/src/config-reference.ts'
       - 'packages/report/src/html/theme.ts'
       - '.github/workflows/site.yml'
+      # what the last step runs: a false finding on the site shows on the pull request that makes it
+      - 'action/**'
+      - 'packages/checks/**'
+      - 'scripts/local-registry.ts'
 permissions:
   contents: read
+concurrency:
+  group: site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   site:
     runs-on: ubuntu-latest

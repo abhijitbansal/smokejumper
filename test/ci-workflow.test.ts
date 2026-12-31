@@ -133,6 +133,9 @@ describe('the job that runs the Action', () => {
         CRAWL_RUN_ID: '${{ steps.sj.outputs.crawl-run-id }}',
         WANT_CRAWL: '${{ matrix.crawl }}',
         WANT_OWN_CLI: '${{ matrix.own }}',
+        CRAWL_REPORT: '${{ steps.sj.outputs.crawl-report }}',
+        COMMENT: '${{ steps.sj.outputs.comment }}',
+        WANT_COMMENT: '${{ matrix.comment && github.event.pull_request.head.repo.full_name == github.repository }}',
       },
       run: 'node scripts/ci-action-check.ts',
     });
@@ -144,7 +147,7 @@ describe('the job that runs the Action', () => {
     expect(runs).toEqual(expect.arrayContaining(['pnpm build', 'pnpm pack --pack-destination "$RUNNER_TEMP/pack"']));
     expect(runs).toContain('npm install --no-save --no-package-lock --ignore-scripts "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
     // the version of this commit is not on npm, so the case in which the Action installs it takes it from here
-    expect(runs).toContain('node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
+    expect(job.steps.slice(0, at).map((step) => step.run)).toContain('node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
   });
 
   it('is the one job that may write the comment on a pull request', () => {
@@ -197,6 +200,10 @@ describe('site workflow', () => {
         'packages/spec/src/config-reference.ts',
         'packages/report/src/html/theme.ts',
         '.github/workflows/site.yml',
+        // what the last step runs: a false finding on the site shows on the pull request that makes it
+        'action/**',
+        'packages/checks/**',
+        'scripts/local-registry.ts',
       ].sort(),
     );
   });

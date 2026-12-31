@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util';
 
 const NAME = 'smokejumper';
 const NPM = 'https://registry.npmjs.org';
+const START_MS = 20_000;
 
 interface Input {
   file: string;
@@ -48,8 +49,11 @@ export async function startRegistry({ file, upstream, port }: Input): Promise<Se
     } else if (request.url === `/${NAME}`) {
       const version = { ...manifest, dist: { tarball: urlOf(server) + tarball, integrity } };
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ name: NAME, 'dist-tags': { latest: manifest.version }, versions: { [manifest.version]: version } }));
+    } else if (!request.url?.startsWith('/')) {
+      // joined to the address of npm, it would name another host
+      response.writeHead(400).end();
     } else {
-      response.writeHead(307, { location: upstream + (request.url ?? '/') }).end();
+      response.writeHead(307, { location: upstream + request.url }).end();
     }
   });
   await new Promise<void>((done, failed) => server.once('error', failed).listen(port, '127.0.0.1', done));
@@ -68,11 +72,12 @@ async function serve(file: string): Promise<void> {
 /** The step of the job: it ends when the other process answers. That one shares no stream with it, or the step would wait for its end. */
 async function start(file: string): Promise<void> {
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', '--package', file], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  const limit = setTimeout(() => child.kill(), START_MS);
   const { url, version } = await new Promise<Started>((done, failed) => {
     child.once('message', (message: Started | { error: string }) => ('error' in message ? failed(new Error(message.error)) : done(message)));
     child.once('error', failed);
     child.once('exit', (code) => failed(new Error(`the registry ended with exit code ${code} before it answered`)));
-  });
+  }).finally(() => clearTimeout(limit));
   child.unref();
   if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `npm_config_registry=${url}\n`);
   process.stdout.write(`${NAME} ${version} is served at ${url} (process ${child.pid})\n`);

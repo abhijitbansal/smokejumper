@@ -46,6 +46,7 @@ It needs no input. An input that is set wins over the config.
 | `artifact-name` | Name of the artifact this job uploaded: `smokejumper-<run-id>` with `/` written as `-` (`smokejumper-pr-42-<id>` for the run `pr-42/<id>`). GitHub expressions have no replace function, so a later job that downloads the artifact (`actions/download-artifact`) takes the name from this output, not from `run-id`. Empty when no run directory was written. |
 | `report` | Path of the `report.json` of that run. Empty when there is none. |
 | `crawl-run-id`, `crawl-report` | The same two for the crawl that ran beside the specs (`ci.test: both`). Empty otherwise. |
+| `comment` | How the step that writes the pull request comment ended: `success`, `failure` or `skipped`. A failure there never fails the job. |
 
 Read them in a later step with `steps.<id>.outputs.<name>`, giving the action step an `id`. The job still fails on a non-zero exit code; use `if: always()` on a later step to read the outputs after a failure.
 

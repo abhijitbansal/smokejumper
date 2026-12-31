@@ -43,6 +43,12 @@ async function registry(file: string): Promise<string> {
 }
 
 describe('the local registry', () => {
+  it('listens on the loopback only', async () => {
+    const server = await startRegistry({ file: await packed(), upstream: 'http://127.0.0.1:9', port: 0 });
+    servers.push(server);
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
+  });
+
   it('names the version of the packed file, its address and its integrity', async () => {
     const file = await packed();
     const url = await registry(file);
