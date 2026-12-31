@@ -1,0 +1,79 @@
+# One run of the Action with a real model (plan 0.9, task 14), with no account: the runner hosts the model, and a small server in
+# front of it refuses every request without the key of this job. The next commit takes the file out again.
+name: ai-proof
+on:
+  push:
+    branches: [feat/v0.9.0]
+    paths: [.github/workflows/ai-proof.yml]
+permissions:
+  contents: read
+jobs:
+  ai-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OLLAMA_VERSION: v0.40.26
+      OLLAMA_SHA256: af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d
+      OLLAMA_CONTEXT_LENGTH: '8192'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Fetch the model beside the build
+        run: |
+          (
+            set -e
+            curl -fsSL -o "$RUNNER_TEMP/ollama.tar.zst" "https://github.com/ollama/ollama/releases/download/$OLLAMA_VERSION/ollama-linux-amd64.tar.zst"
+            echo "$OLLAMA_SHA256  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+            mkdir -p "$RUNNER_TEMP/ollama"
+            tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama"
+            nohup "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+            curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:11434/api/version
+            "$RUNNER_TEMP/ollama/bin/ollama" pull gemma4:e2b > /dev/null 2>&1
+            # loads the model, so the first call of the run does not pay for it
+            curl -fsS http://127.0.0.1:11434/api/generate -d '{"model":"gemma4:e2b","prompt":"Say hi.","stream":false,"keep_alive":"30m"}' | head -c 300
+          ) & model=$!
+          pnpm install --frozen-lockfile
+          pnpm build
+          (cd packages/cli && pnpm pack --pack-destination "$RUNNER_TEMP/pack")
+          wait "$model"
+      - run: node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz
+      - id: key
+        name: A key of this job, and the server that asks for it
+        run: |
+          key="sk-job-$(openssl rand -hex 16)"
+          echo "::add-mask::$key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          GATE_KEY="$key" nohup node action/ai-proof/keygate.mjs 11999 > "$RUNNER_TEMP/gate.log" 2>&1 &
+      - id: sj
+        uses: ./action
+        with:
+          working-directory: action/ai-proof
+          api-key: ${{ steps.key.outputs.key }}
+          github-token: ''
+          retention-days: '1'
+      - name: What the model server saw
+        if: always()
+        run: cat "$RUNNER_TEMP/gate.log"
+      - name: The model was called and judged the page
+        env:
+          REPORT: ${{ steps.sj.outputs.report }}
+        run: |
+          node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(process.env.REPORT, "utf8"));
+            const verdicts = (report.judgments ?? []).map((j) => j.verdict);
+            console.log(JSON.stringify({ calls: report.summary.modelCalls, costUsd: report.summary.costUsd, flows: report.flows.map((f) => f.status), judgments: report.judgments, exit: report.summary.exitCode }));
+            if (!(report.summary.modelCalls > 1) || verdicts.length === 0 || verdicts.some((v) => v !== "pass")) process.exit(1);
+          '
+      - name: The key is in no file of the run
+        if: always()
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::the key is empty"; exit 1; }
+          if grep -rqF -- "$KEY" action/ai-proof/.smokejumper; then echo "::error::a file of the run holds the key"; exit 1; fi
+          echo "the key is in no file of the run"
