@@ -14,8 +14,12 @@ const FARTHER_PX = 40;
 const MAX_SCROLL_STEPS = 40;
 /** All steps of a page, those between two boxes too. */
 const MAX_SCROLL_STEPS_PAGE = 120;
-/** After each step, so that a script that listens to the scroll has moved the box. */
+/** After each step, beside the wait for a frame, so that a script that listens to the scroll has moved the box. */
 const SCROLL_STEP_MS = 60;
+/** The longest wait for one frame: a machine without a graphics card takes this long for a heavy page. */
+const FRAME_MS = 2000;
+/** The whole way down, on such a page. */
+const WALK_MS = 60_000;
 /** At the end of the way, for a script that lets the box glide after the scroll. */
 const GLIDE_MS = 600;
 const MAX_SCROLLED_BOXES = 50;
@@ -471,6 +475,14 @@ function atStep(arg: { selectors: string[]; open: boolean[]; first: boolean; max
   return { boxes, y, over, near: rects.map((r) => r !== null && r.bottom >= 0 && r.top < window.innerHeight) };
 }
 
+/** Ends when the page has drawn once more, or after `ms`: what a script does at a scroll or in a frame is then done, however slow the machine. */
+function drawn(ms: number): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, ms);
+    requestAnimationFrame(() => done());
+  });
+}
+
 function backTo(top: number): void {
   window.scrollTo({ top, left: window.scrollX, behavior: 'instant' });
 }
@@ -492,10 +504,13 @@ const isPast = (past: number | null | undefined): boolean => typeof past === 'nu
  * a row of cards sideways with the page. No style says so, so the page is scrolled past the box and its texts are looked at
  * (D529). The answer is the boxes of `selectors` whose every clipped text was inside the edge at some place of the way down. One whose texts are
  * not the same in number on the way is drawn anew and is not judged: it is not in the answer. The page goes back to where it was.
+ * `late` says that the time ran out on the way.
  */
-async function shownByScroll(page: Page, selectors: readonly string[]): Promise<Set<string>> {
+async function shownByScroll(page: Page, selectors: readonly string[]): Promise<{ shown: Set<string>; late: boolean }> {
   const asked = selectors.slice(0, MAX_SCROLLED_BOXES);
-  if (asked.length === 0) return new Set();
+  if (asked.length === 0) return { shown: new Set(), late: false };
+  const end = Date.now() + WALK_MS;
+  let late = false;
   const look = async (open: boolean[], first = false): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, open, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, rightEdge, isNoColour, isIndentedAway, isDrawnOtherwise, isImageReplaced, holdsText, pastEdge]));
   const start = await look(asked.map(() => true), true);
   const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
@@ -513,7 +528,10 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
   try {
     let over = start.over;
     for (let n = 0; n < MAX_SCROLL_STEPS_PAGE && !over && isOpen(); n++) {
+      late = Date.now() >= end;
+      if (late) break;
       await page.waitForTimeout(SCROLL_STEP_MS);
+      await evalInPage(page, drawn, FRAME_MS);
       const step = await look(open());
       see(step);
       over = step.over;
@@ -521,16 +539,18 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
     }
     if (hidden.some((left, box) => judged[box] === true && left.size > 0) && !start.over) {
       await page.waitForTimeout(GLIDE_MS);
+      await evalInPage(page, drawn, FRAME_MS);
       see(await look(open()));
     }
   } finally {
     await evalInPage(page, backTo, start.y);
   }
-  return new Set(asked.filter((_, box) => judged[box] === true && hidden[box]?.size === 0));
+  return { shown: new Set(asked.filter((_, box) => judged[box] === true && hidden[box]?.size === 0)), late };
 }
 
 class OverflowSession implements CheckSession {
   private result: ScanResult | null = null;
+  private walkLate = false;
   constructor(private readonly ctx: CheckContext) {}
 
   async setup(): Promise<void> {}
@@ -552,14 +572,16 @@ class OverflowSession implements CheckSession {
     const kept = second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`));
     const stays = kept.filter((c) => c.kind === 'page-scroll');
     // a page that cannot be read on the way down shows nothing: every finding stays
-    const shown = await shownByScroll(page, kept.flatMap((c) => (c.kind === 'clip' && c.ignoreIdx < 0 ? [c.selector] : []))).catch(() => new Set<string>());
+    const walk = await shownByScroll(page, kept.flatMap((c) => (c.kind === 'clip' && c.ignoreIdx < 0 ? [c.selector] : []))).catch(() => ({ shown: new Set<string>(), late: false }));
+    this.walkLate = walk.late;
     const whole = stays.some((c) => c.ignoreIdx < 0) ? [] : wholePageScroll(first, second, stays.length > 0);
-    this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept.filter((c) => c.kind !== 'clip' || !shown.has(c.selector))] };
+    this.result = { ...second, late: first.late || second.late, candidates: [...whole, ...kept.filter((c) => c.kind !== 'clip' || !walk.shown.has(c.selector))] };
   }
 
   warnings(): string[] {
     const r = this.result;
     const notes = r?.late ? [`overflow stopped after ${BUDGET_MS / 1000} s and examined part of the page only`] : [];
+    if (this.walkLate) notes.push(`overflow stopped scrolling after ${WALK_MS / 1000} s, as the page draws slowly: text it calls clipped may come into view further down`);
     return r?.capped ? [...notes, `overflow examined ${r.examined} of ${r.total} elements`] : notes;
   }
 

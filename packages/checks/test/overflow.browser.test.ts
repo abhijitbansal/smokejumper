@@ -39,6 +39,12 @@ describe('overflow check', () => {
     expect([summarize(r), r.warnings]).toEqual([[], []]);
   });
 
+  // a runner without a graphics card draws a heavy page a few times a second: the way down must not be faster than the page
+  it('takes a timeline so too when the page draws only every 400 ms', async () => {
+    const r = await run('clean-scroll-slow-frames.html', 375);
+    expect([summarize(r), r.warnings]).toEqual([[], []]);
+  });
+
   // 37 windows apart on a phone: a walk of a fixed length from the first box ends before the second
   it('takes a second timeline far below the first so too', async () => {
     const r = await run('clean-scroll-two-timelines.html', 375);
