@@ -45,7 +45,7 @@ The comment, the report and the logs carry text from the pull request and its pa
 | --- | --- |
 | Exit 1, gating findings | The pull request comment, or the page of the job after a push. For the screenshots, download the artifact (`gh run download <github run id> --dir <new empty folder>`) and run `npx --no-install smokejumper report <folder of the run>`. |
 | Exit 2, config or setup | The step that failed names it. "Find smokejumper": listed but not installed, or too old. "Read the settings": a bad config. "Run smokejumper": the app did not start or answer (its last lines are there), or no page could be checked. This fails the job with `gate: false` too. |
-| Exit 3, incomplete | The comment names what did not run: a budget, a check that threw, or a flow that needs a model. |
+| Exit 3, incomplete | The comment names what did not run; what was checked still counts. A check that did not finish, or a page that did not answer: run the job once more. When it comes back, the page is heavy for the runner: set `concurrency: 1` in the config, so that one page is open at a time. A time or money limit: raise `budget.maxMinutes` or `budget.maxUsdPerRun` after the user's yes, and `timeout-minutes` of the workflow with the first. A flow that needs a model: step 9. |
 | Passed, "would have failed" | `gate: false` is set. The findings are in the comment and count for nothing yet. |
 | "No result" under Specs or Crawl | That part ended before it wrote a report: see "Run smokejumper". |
 | `CI did not run everything: ...` | Not a failure: it names what was left out (specs, checks, AI). A green job with this line is not a full run. |
