@@ -34,6 +34,12 @@ test('sends a link to a file of the repository to GitHub, since the site does no
   ]);
 });
 
+test('sends every way to write such a link to the right place', () => {
+  const GITHUB = 'https://github.com/abhijitbansal/smokejumper/blob/main/';
+  const hrefs = inline('[a](./docs/a.md) [b](/docs/b.md) [c](#exit-codes) [d](https://d.example/) [e](//e.example/)').filter((p) => p.type === 'link').map((p) => p.href);
+  assert.deepEqual(hrefs, [`${GITHUB}docs/a.md`, `${GITHUB}docs/b.md`, `${GITHUB}README.md#exit-codes`, 'https://d.example/', '//e.example/']);
+});
+
 test('splits a text into words, code and links', () => {
   assert.deepEqual(inline('See `run --x` and [the sites](https://a.example/#t).'), [
     { type: 'text', text: 'See ' },

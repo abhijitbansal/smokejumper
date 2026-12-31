@@ -43,7 +43,11 @@ export function releases(readme: string): Release[] {
 }
 
 /** README.md names the files of the repository by their path, which the site does not serve. */
-const onGitHub = (href: string): string => (/^[a-z]+:|^#/i.test(href) ? href : `https://github.com/abhijitbansal/smokejumper/blob/main/${href}`);
+const onGitHub = (href: string): string => {
+  if (/^([a-z]+:|\/\/)/i.test(href)) return href;
+  const path = href.startsWith('#') ? `README.md${href}` : href.replace(/^\.?\//, '');
+  return `https://github.com/abhijitbansal/smokejumper/blob/main/${path}`;
+};
 
 /** A text with its `code` and [links](address) apart. */
 export function inline(text: string): Piece[] {
