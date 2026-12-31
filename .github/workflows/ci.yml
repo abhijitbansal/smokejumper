@@ -144,16 +144,15 @@ jobs:
       - run: npx playwright install chromium
       - run: pnpm eval
 
-  # The Action, run for real: the package packed from this commit, installed into the small app of action/test-app, once
-  # on the clean app and once with a planted fault (D614). The second run must fail, so it alone goes on, and the next step
-  # fails the job unless it ended with exit code 1.
+  # The Action, run for real with the package packed from this commit, on each way a repository can be set up (D614, D685). The
+  # planted fault must fail, so that case alone goes on, and the next step fails the job unless each one ended as its row says.
   action:
     name: action (${{ matrix.case }})
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.run), 'action')
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # for the pull request comment of the clean run; a fork's token stays read-only whatever this says
+    # for the pull request comment of the case with both runs; a fork's token stays read-only whatever this says
     permissions:
       contents: read
       pull-requests: write
@@ -161,8 +160,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { case: clean app, start: npm start, outcome: success, exit: '0', comment: true }
-          - { case: planted fault, start: npm start -- --planted-fault, outcome: failure, exit: '1', comment: false }
+          - { case: clean app, folder: action/test-app, outcome: success, exit: '0', verdict: '0' }
+          - { case: planted fault, folder: action/test-app, start: npm start -- --planted-fault, outcome: failure, exit: '1', verdict: '1' }
+          # no package.json: the Action installs its own version of the CLI
+          - { case: plain HTML site, folder: action/test-site, outcome: success, exit: '0', verdict: '0', own: true }
+          - { case: report only, folder: action/test-app/report-only, outcome: success, exit: '0', verdict: '1' }
+          - { case: specs and crawl, folder: action/test-app/both, outcome: success, exit: '0', verdict: '0', crawl: true, comment: true }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -177,12 +180,12 @@ jobs:
         working-directory: packages/cli
       - run: npm install --no-save --no-package-lock --ignore-scripts "$RUNNER_TEMP"/pack/smokejumper-*.tgz
         working-directory: action/test-app
+      - run: node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz
       - id: sj
         uses: ./action
         continue-on-error: ${{ matrix.outcome == 'failure' }}
         with:
-          working-directory: action/test-app
-          base-url: http://127.0.0.1:3000
+          working-directory: ${{ matrix.folder }}
           start-command: ${{ matrix.start }}
           github-token: ${{ matrix.comment && github.token || '' }}
       - env:
@@ -193,6 +196,15 @@ jobs:
           RUN_ID: ${{ steps.sj.outputs.run-id }}
           ARTIFACT_NAME: ${{ steps.sj.outputs.artifact-name }}
           REPORT: ${{ steps.sj.outputs.report }}
+          VERDICT: ${{ steps.sj.outputs.verdict }}
+          WANT_VERDICT: ${{ matrix.verdict }}
+          CRAWL_RUN_ID: ${{ steps.sj.outputs.crawl-run-id }}
+          WANT_CRAWL: ${{ matrix.crawl }}
+          WANT_OWN_CLI: ${{ matrix.own }}
+          CRAWL_REPORT: ${{ steps.sj.outputs.crawl-report }}
+          COMMENT: ${{ steps.sj.outputs.comment }}
+          # a fork's token cannot write one
+          WANT_COMMENT: ${{ matrix.comment && github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/ci-action-check.ts
 
   # The one required check of `main`. It waits for every other job and passes only when each one the plan named has passed.

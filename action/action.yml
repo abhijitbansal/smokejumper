@@ -82,6 +82,9 @@ outputs:
   crawl-report:
     description: Path of the report.json of that crawl. Empty otherwise.
     value: ${{ steps.run.outputs.crawl-report }}
+  comment:
+    description: "How the step that writes the pull request comment ended: success, failure or skipped. A failure there never fails the job."
+    value: ${{ steps.comment.outcome }}
 
 runs:
   using: composite

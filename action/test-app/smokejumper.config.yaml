@@ -2,3 +2,5 @@ baseURL: http://127.0.0.1:3000
 # every spec, whatever the pull request changes: this app is here to run the Action, not to be diffed
 ci:
   scope: all
+  app:
+    start: npm start

@@ -1,0 +1,5 @@
+# A site with no package.json: the Action brings smokejumper, serves this folder and crawls it.
+baseURL: http://localhost:4173
+ci:
+  app:
+    serve: .

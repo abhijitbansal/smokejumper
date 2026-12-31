@@ -1,7 +1,7 @@
 name: site
 # Builds the showcase site in site/ and checks the commands it shows against the docs, on a pull request that touches the site, the
-# files that check reads or this file (D375, final review of 0.3.0: skill-site F8). The site is outside the workspace, so ci.yml never
-# reaches it, and pages.yml deploys only after a merge to main. This job deploys nothing.
+# files that check reads or this file (D375, final review of 0.3.0: skill-site F8). Then smokejumper checks the built site (D686). The
+# site is outside the workspace, so ci.yml never reaches it, and pages.yml deploys only after a merge to main. This job deploys nothing.
 on:
   pull_request:
     paths:
@@ -17,8 +17,15 @@ on:
       - 'packages/spec/src/config-reference.ts'
       - 'packages/report/src/html/theme.ts'
       - '.github/workflows/site.yml'
+      # what the last step runs: a false finding on the site shows on the pull request that makes it
+      - 'action/**'
+      - 'packages/checks/**'
+      - 'scripts/local-registry.ts'
 permissions:
   contents: read
+concurrency:
+  group: site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   site:
     runs-on: ubuntu-latest
@@ -46,3 +53,19 @@ jobs:
       - name: Check the built pages and the Try it link
         working-directory: site
         run: pnpm run check:build
+      # The Action on this site, as any repository has it (site/smokejumper.config.yaml). The site lists no smokejumper, so the
+      # Action installs its own, which comes from this commit: see scripts/local-registry.ts.
+      - name: Install smokejumper's workspace
+        run: pnpm install --frozen-lockfile
+      - name: Build the CLI
+        run: pnpm build
+      - name: Pack the CLI
+        working-directory: packages/cli
+        run: pnpm pack --pack-destination "$RUNNER_TEMP/pack"
+      - name: Serve the packed CLI in the place of npm
+        run: node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz
+      - name: Check the built site with smokejumper
+        uses: ./action
+        with:
+          working-directory: site
+          github-token: ''

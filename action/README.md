@@ -1,7 +1,7 @@
 # smokejumper GitHub Action
 
 > [!NOTE]
-> This page is about `abhijitbansal/smokejumper/action@v0.9.0` and later. A project that has smokejumper in its dependencies needs 0.9.0 or newer there too, because the Action calls `smokejumper ci`; a project that does not list it needs nothing. This repository's own CI runs the Action on `ubuntu-latest` against the small app in [test-app/](test-app/), once on the clean app, which must pass, and once with a planted fault, which must fail it (the `action` job of [ci.yml](../.github/workflows/ci.yml)). Not shown on a runner: a private repository, a pull request from a fork, a protected preview, a `deployment_status` event, a named run, what the uploaded artifact holds, and macOS or Windows runners.
+> This page is about `abhijitbansal/smokejumper/action@v0.9.0` and later. A project that has smokejumper in its dependencies needs 0.9.0 or newer there too, because the Action calls `smokejumper ci`; a project that does not list it needs nothing. This repository's own CI runs the Action on `ubuntu-latest` in five set-ups (the `action` job of [ci.yml](../.github/workflows/ci.yml)): a small app that must pass, the same app with a planted fault, which must fail the job, the fault in a job that only reports, the specs with a crawl, and a [plain HTML site](test-site/) for which the Action installs its own Smokejumper. Not shown on a runner: a private repository, a pull request from a fork, a protected preview, a `deployment_status` event, a named run, what the uploaded artifact holds, and macOS or Windows runners.
 
 A composite action that runs [`smokejumper ci`](../docs/cli.md#ci): it tests your app as the [`ci` block](../docs/config.md#ci) of your config says, uploads the run, upserts one pull request comment, and fails the job when the result counts and is a failure. [`smokejumper init --ci`](../docs/cli.md#init) writes the workflow for your project. Complete examples for a Node.js app, a plain HTML site, a preview deploy and AI with any provider are in [docs/action.md](../docs/action.md).
 
@@ -46,6 +46,7 @@ It needs no input. An input that is set wins over the config.
 | `artifact-name` | Name of the artifact this job uploaded: `smokejumper-<run-id>` with `/` written as `-` (`smokejumper-pr-42-<id>` for the run `pr-42/<id>`). GitHub expressions have no replace function, so a later job that downloads the artifact (`actions/download-artifact`) takes the name from this output, not from `run-id`. Empty when no run directory was written. |
 | `report` | Path of the `report.json` of that run. Empty when there is none. |
 | `crawl-run-id`, `crawl-report` | The same two for the crawl that ran beside the specs (`ci.test: both`). Empty otherwise. |
+| `comment` | How the step that writes the pull request comment ended: `success`, `failure` or `skipped`. A failure there never fails the job. |
 
 Read them in a later step with `steps.<id>.outputs.<name>`, giving the action step an `id`. The job still fails on a non-zero exit code; use `if: always()` on a later step to read the outputs after a failure.
 

@@ -10,8 +10,10 @@ const RECHECK_MS = 1000;
 const BUDGET_MS = 10_000;
 /** How much farther than every named element another must reach to be named beside them. */
 const FARTHER_PX = 40;
-/** Steps of half a window each: enough for a box that stays on screen for twenty windows. */
+/** Steps of half a window each that a box may be on screen: enough for one that stays there for twenty windows. */
 const MAX_SCROLL_STEPS = 40;
+/** All steps of a page, those between two boxes too. */
+const MAX_SCROLL_STEPS_PAGE = 120;
 /** After each step, so that a script that listens to the scroll has moved the box. */
 const SCROLL_STEP_MS = 60;
 /** At the end of the way, for a script that lets the box glide after the scroll. */
@@ -443,24 +445,30 @@ function pastEdge(el: Element, max: number): Array<number | null> {
 interface Step {
   boxes: Array<Array<number | null>>;
   y: number;
-  /** every box is above the window, or the page goes no further down */
+  /** every open box is above the window, or the page goes no further down */
   over: boolean;
+  /** by box: it is open and in the window */
+  near: boolean[];
 }
 
-/** Where the texts of the boxes stand now; then the page goes on: to just above the first box, and half a window at a time. */
-function atStep(arg: { selectors: string[]; first: boolean; max: number }): Step {
+/**
+ * Where the texts of the boxes stand now; then the page goes on: to just above the first box, and half a window at a time. It never
+ * jumps from one box to the next: a page that animates with the scroll would stop half way, and the checks after this one see that.
+ */
+function atStep(arg: { selectors: string[]; open: boolean[]; first: boolean; max: number }): Step {
   // a selector that fits several boxes does not say which one was measured, so none of them is judged
   const found = arg.selectors.map((selector) => {
     const all = document.querySelectorAll(selector);
     return all.length === 1 ? (all[0] as Element) : null;
   });
   const boxes = found.map((el) => (el === null ? [] : pastEdge(el, arg.max)));
-  const rects = found.flatMap((el) => (el === null ? [] : [el.getBoundingClientRect()]));
+  const rects = found.map((el, i) => (el === null || !arg.open[i] ? null : el.getBoundingClientRect()));
+  const ahead = rects.filter((r) => r !== null && r.bottom >= 0) as DOMRect[];
   const y = window.scrollY;
-  const over = rects.every((r) => r.bottom < 0) || y + window.innerHeight >= document.documentElement.scrollHeight - 1;
-  const start = Math.max(y, y + Math.min(...rects.map((r) => r.top)) - window.innerHeight);
+  const over = ahead.length === 0 || y + window.innerHeight >= document.documentElement.scrollHeight - 1;
+  const start = y + Math.min(...ahead.map((r) => r.top)) - window.innerHeight;
   if (!over) window.scrollTo({ top: arg.first && start > y ? start : y + window.innerHeight / 2, left: window.scrollX, behavior: 'instant' });
-  return { boxes, y, over };
+  return { boxes, y, over, near: rects.map((r) => r !== null && r.bottom >= 0 && r.top < window.innerHeight) };
 }
 
 function backTo(top: number): void {
@@ -473,6 +481,7 @@ function stepOf(value: unknown): Step {
     boxes: listOf(step['boxes'], MAX_SCROLLED_BOXES).map((texts) => listOf(texts, MAX_SCROLLED_TEXTS).map((past) => (past === null ? null : numberOf(past)))),
     y: numberOf(step['y']),
     over: flagOf(step['over']),
+    near: listOf(step['near'], MAX_SCROLLED_BOXES).map(flagOf),
   };
 }
 
@@ -487,8 +496,8 @@ const isPast = (past: number | null | undefined): boolean => typeof past === 'nu
 async function shownByScroll(page: Page, selectors: readonly string[]): Promise<Set<string>> {
   const asked = selectors.slice(0, MAX_SCROLLED_BOXES);
   if (asked.length === 0) return new Set();
-  const look = async (first: boolean): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, rightEdge, isNoColour, isIndentedAway, isDrawnOtherwise, isImageReplaced, holdsText, pastEdge]));
-  const start = await look(true);
+  const look = async (open: boolean[], first = false): Promise<Step> => stepOf(await evalInPage(page, atStep, { selectors: asked, open, first, max: MAX_SCROLLED_TEXTS }, [styleOf, isScrollX, isClipX, rightEdge, isNoColour, isIndentedAway, isDrawnOtherwise, isImageReplaced, holdsText, pastEdge]));
+  const start = await look(asked.map(() => true), true);
   const hidden = start.boxes.map((texts) => new Set(texts.flatMap((past, i) => (isPast(past) ? [i] : []))));
   // a box whose text list was cut has texts nobody looked at
   const judged = start.boxes.map((texts, box) => texts.length > 0 && texts.length < MAX_SCROLLED_TEXTS && (hidden[box]?.size ?? 0) > 0);
@@ -497,18 +506,22 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
       if (texts.length !== start.boxes[box]?.length) judged[box] = false;
       texts.forEach((past, i) => past !== null && !isPast(past) && hidden[box]?.delete(i));
     });
-  const isOpen = (): boolean => hidden.some((left, box) => judged[box] === true && left.size > 0);
+  // one that stays on screen, such as a bar at the top, does not use up the steps of those below it
+  const steps = asked.map(() => 0);
+  const open = (): boolean[] => hidden.map((left, box) => judged[box] === true && left.size > 0 && (steps[box] ?? 0) < MAX_SCROLL_STEPS);
+  const isOpen = (): boolean => open().includes(true);
   try {
     let over = start.over;
-    for (let n = 0; n < MAX_SCROLL_STEPS && !over && isOpen(); n++) {
+    for (let n = 0; n < MAX_SCROLL_STEPS_PAGE && !over && isOpen(); n++) {
       await page.waitForTimeout(SCROLL_STEP_MS);
-      const step = await look(false);
+      const step = await look(open());
       see(step);
       over = step.over;
+      step.near.forEach((isNear, box) => void (isNear && (steps[box] = (steps[box] ?? 0) + 1)));
     }
-    if (isOpen() && !start.over) {
+    if (hidden.some((left, box) => judged[box] === true && left.size > 0) && !start.over) {
       await page.waitForTimeout(GLIDE_MS);
-      see(await look(false));
+      see(await look(open()));
     }
   } finally {
     await evalInPage(page, backTo, start.y);

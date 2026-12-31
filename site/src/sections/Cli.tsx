@@ -66,7 +66,8 @@ export function Cli() {
         <div className="cli__more">
           <div className="logbox" data-reveal>
             <h3>{cli.log.title}</h3>
-            <p className="logbox__path" aria-label={cli.log.path}>
+            <p className="logbox__path">
+              <span className="visually-hidden">{cli.log.path}</span>
               <span aria-hidden="true">
                 <span ref={typed}>{cli.log.path}</span>
                 <i className="caret" />

@@ -120,7 +120,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 | `types` | `typecheck` and `build` | not for texts |
 | `browser` | the browser tests, in six parts of about the same length | those of the changed packages and of every package that depends on them |
 | `eval` | the fixture eval | not for texts |
-| `action` | the Action itself, with the package packed from this commit, against `action/test-app`: the clean app must pass, a planted fault must fail with exit code 1 | not for texts |
+| `action` | the Action itself, with the package packed from this commit, in five set-ups: a clean app and one with a planted fault, which must fail with exit code 1 (`action/test-app`), a plain HTML site for which the Action installs its own CLI (`action/test-site`, from `scripts/local-registry.ts`), a job that only reports, and the specs with a crawl | not for texts |
 | `verify` | reads how all the others ended | always; it is the one required check |
 
 - **In doubt, everything runs.** Texts are `docs/`, `skills/`, `commands/`, `site/` (it has a workflow of its own), `.changeset/`, `.agents/` and the texts at the root. A file under `src/` or `test/` of a package counts for that package. Any other path runs everything: a config, the lockfile, a workflow, a fixture, a script, a new folder.
