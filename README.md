@@ -114,7 +114,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 ### 0.9.1
 
 - **New: a CI page on the site.** It shows [how to set up GitHub Actions](https://abhijitbansal.github.io/smokejumper/ci.html) by asking your coding agent, or by hand.
-- **Fixed: a very large page no longer ends a CI job as incomplete** because the accessibility check gave up after 15 seconds. It now waits as long as the page answers.
+- **Fixed: the accessibility check no longer gives up after 15 seconds.** A very large page could need longer in CI, and the job ended as incomplete. It now has up to 10 minutes.
 - **Fixed: "set up CI" loads the skill.** Before, an agent could miss it. The skill also says what to do when a job did not check everything.
 - **The AI review is that of 0.8.2,** so there is no new score.
 

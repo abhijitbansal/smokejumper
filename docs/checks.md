@@ -223,7 +223,7 @@ Limits (D96): in a Next.js app, a `<Link>` prefetch can preload an eager image o
 
 ## a11y
 
-Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`, and reports violations only. axe is injected as source text, so the page's Content Security Policy cannot block it; a run longer than 15 s becomes a warning.
+Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`, and reports violations only. axe is injected as source text, so the page's Content Security Policy cannot block it. The scan has no limit of its own: the page pass waits for it as long as the page answers, 10 minutes at most (D691).
 
 The scan makes no request of its own: it reads the page as it stands, and only waits for audio and video to say how long they are.
 
