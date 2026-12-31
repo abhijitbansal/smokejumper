@@ -6,7 +6,7 @@
 
 1. **Look at the project.** Which of these is it?
    - It has a `package.json`: Smokejumper is installed and listed there ("Check the CLI is there" in [SKILL.md](../SKILL.md)).
-   - It is plain HTML with no `package.json`: nothing is installed into it, now or in CI. Every command below is then `npx --yes smokejumper@0.9.0` in place of `npx --no-install smokejumper`. That downloads Smokejumper to the cache of npm, so ask for it in step 2. When the user gave another way to start it, use that and download nothing.
+   - It is plain HTML with no `package.json`: nothing is installed into it, now or in CI. Every command below is then `npx --yes smokejumper@0.9.1` in place of `npx --no-install smokejumper`. That downloads Smokejumper to the cache of npm, so ask for it in step 2. When the user gave another way to start it, use that and download nothing.
    - Does the user work with pull requests? `gh pr list --state all --limit 1`, run in the project, shows one if so. When `gh` is missing or fails, you do not know: ask in step 2.
    - Is the repository private (`gh repo view --json visibility`)? Its jobs use the paid minutes of the account: say so in step 2.
 2. **Ask the user once, in one message,** with these recommendations, and only the lines that apply:

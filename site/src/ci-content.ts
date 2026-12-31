@@ -10,7 +10,7 @@ import type { Head } from './content';
 const REPO = 'https://github.com/abhijitbansal/smokejumper';
 
 /** The release the page installs. check-commands fails when it is not the pin of try-content.ts. */
-export const CI_PIN = '0.9.0';
+export const CI_PIN = '0.9.1';
 
 export const ciMeta = {
   title: `Set up smokejumper ${CI_PIN} in CI`,
