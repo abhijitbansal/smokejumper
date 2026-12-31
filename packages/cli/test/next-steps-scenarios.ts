@@ -211,6 +211,8 @@ export function variantsOf(command: CommandName): Variant[] {
       return [v('report: opened', outcomeOf('report', { opened: true, reportPath: '/r/report.html' }))];
     case 'logs':
       return [v('logs: listed', outcomeOf('logs', { sub: 'list', logs: 3 }, { sub: 'list' })), v('logs: showed one', outcomeOf('logs', { sub: 'show', logs: 1 }, { sub: 'show' }))];
+    case 'ci':
+      return [v('ci: two runs', outcomeOf('ci', { runs: 2 }))];
     case 'comment':
       return [v('comment: created', outcomeOf('comment', { action: 'created' }))];
   }

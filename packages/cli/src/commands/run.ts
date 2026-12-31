@@ -24,7 +24,7 @@ import { useConfig, withSession, type Session } from '../session';
 import { redirectsAuthProblem } from './redirects-auth';
 import { runNameFrom } from './run-name';
 import { darkAsked, executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
-import { ciRunOf } from './ci-run';
+import { ciRunOf, type CiJob } from './ci-run';
 import { collectTag, selectByTags } from './spec-tags';
 
 export interface RunOptions extends GlobalOptions {
@@ -54,6 +54,8 @@ export interface RunOptions extends GlobalOptions {
   checks?: string;
   scope?: string;
   ai?: string;
+  /** set by `smokejumper ci` only (D680) */
+  ciJob?: CiJob;
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -206,7 +208,7 @@ function impactOf(options: RunOptions, base: string, config: ResolvedConfig, all
 }
 
 /** Says why the spec files cannot be used and returns true when one is invalid; the warnings of the others go to stderr unless `--quiet`. */
-function reportSpecProblems(options: RunOptions, loaded: LoadedSpecs, io: Io): boolean {
+export function reportSpecProblems(options: Pick<RunOptions, 'quiet'>, loaded: LoadedSpecs, io: Io): boolean {
   if (loaded.errors.length > 0) {
     io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
     for (const err of loaded.errors) io.err(`  ${errorText(err.message)}\n`);

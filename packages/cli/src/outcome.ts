@@ -168,6 +168,11 @@ export interface CommentFacts {
   action: string | null;
 }
 
+export interface CiFacts {
+  /** how many runs wrote a report; null with `--print` and before one was tried */
+  runs: number | null;
+}
+
 export interface SkillsFacts {
   sub: 'install' | 'status';
   /** installed or updated copies (install), or copies that `status` found not current and that `install` can fix or skip (an obsolete file is neither) */
@@ -195,6 +200,7 @@ export interface FactsByCommand {
   impact: ImpactFacts;
   routes: RoutesFacts;
   run: RunFacts;
+  ci: CiFacts;
   baseline: BaselineFacts;
   ignore: IgnoreFacts;
   report: ReportFacts;
@@ -214,7 +220,7 @@ export type CommandName = keyof FactsByCommand;
 
 /** The commands in the order `buildProgram` registers them. */
 export const COMMAND_NAMES: readonly CommandName[] = [
-  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'ignore', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
+  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'ci', 'baseline', 'ignore', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
 ];
 
 /**
@@ -238,6 +244,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   impact: { affected: null, newRoutes: 0, newDynamic: 0, escalated: false },
   routes: { routes: null, withoutSpec: null },
   run: emptyRun('run'),
+  ci: { runs: null },
   baseline: { ...emptyRun('run'), entries: null },
   ignore: { entries: null },
   report: { opened: false, reportPath: null },

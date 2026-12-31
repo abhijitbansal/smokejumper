@@ -198,7 +198,7 @@ describe('the table of next steps', () => {
     }
     // positive control: both kinds exist
     expect(RULES.run.length).toBeGreaterThan(0);
-    expect(Object.keys(SILENT)).toEqual(['report', 'ignore', 'logs', 'comment']);
+    expect(Object.keys(SILENT)).toEqual(['report', 'ignore', 'logs', 'ci', 'comment']);
   });
 
   it('covers every command of the real program: a new command with no row and no reason for none fails here', () => {

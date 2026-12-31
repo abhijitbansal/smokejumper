@@ -1,0 +1,213 @@
+// `smokejumper ci` (D676, D680): one CI job from the config. It starts or serves the app, runs the specs, a crawl or both by the code
+// that `run` and `crawl` use, tells GitHub the result and always stops the app. A workflow, and a person who wants to know what the
+// workflow will say, call the same command.
+import { stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import type { Command } from 'commander';
+import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
+import { openApp } from '../ci/app';
+import { appEnv, runEnv } from '../ci/env';
+import { writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
+import { ciSettings, type CiFlags, type CiSettings } from '../ci/settings';
+import { errorText } from '../error-text';
+import { givenFlags, type GivenFlag } from '../given-flags';
+import type { Io } from '../io';
+import { knownSecrets } from '../log/secrets';
+import { newInvocation, setOutcome } from '../outcome';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
+import { scrubberFor } from '../provenance/known-secrets';
+import { jsonText, plainLine, redactTyped } from '../text';
+import { checkList, isError, type CiJob } from './ci-run';
+import { runCrawl } from './crawl';
+import { reportSpecProblems, runRun } from './run';
+import { guarded, type GlobalOptions } from './shared';
+
+export interface CiOptions extends GlobalOptions, CiFlags {
+  print?: boolean;
+  json?: boolean;
+}
+
+interface Job {
+  config: ResolvedConfig;
+  settings: CiSettings;
+}
+
+/** The order in which one result of two hides the other: a broken setup, then a failure, then a run that did not complete. */
+const WORST_FIRST = [2, 1, 3, 0] as const;
+
+/** The exit code of a job with these runs. None is a job that tested nothing. */
+export function worstExit(codes: readonly number[]): CiExit {
+  if (codes.length === 0) return 2;
+  return WORST_FIRST.find((code) => codes.includes(code)) ?? 2;
+}
+
+const isFolder = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() ?? false;
+
+/** Reads the config and the specs once and settles what the job does; an exit code when it cannot be done. */
+async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
+  // quiet: each run says itself which config it reads
+  const { cwd, config, search } = await loadProjectConfig(io, { ...options, quiet: true, needed: true });
+  if (config === null) {
+    io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
+    return 2;
+  }
+  const folder = join(config.root, config.specsDir);
+  const loaded = await loadSpecs(folder, config.root);
+  // a spec that cannot be read is never a reason to crawl instead; a crawl that was asked for warns about it itself
+  if ((options.test ?? config.ci.test) !== 'crawl' && reportSpecProblems({ quiet: true }, loaded, io)) return 2;
+  const settings = ciSettings(options, config, loaded.specs, await isFolder(folder));
+  if (isError(settings)) {
+    io.err(`error: ${errorText(settings.error)}\n`);
+    return 2;
+  }
+  return { config, settings };
+}
+
+function appWords({ app }: CiSettings): string {
+  if (app.kind === 'start') return `started with: ${plainLine(app.command)}`;
+  return app.kind === 'serve' ? `served from ${plainLine(app.folder)}` : 'has to run already';
+}
+
+/** What `--print` shows: each setting with its source. The start command is printed as it is written, never with the value of a variable. */
+function printSettings({ config, settings }: Job, json: boolean, io: Io): void {
+  const url = plainLine(redactTyped(settings.url));
+  if (json) return io.out(`${jsonText({ config: config.file, ...settings, url })}\n`);
+  const { from, folders } = settings;
+  const rows: Array<[string, string, string?]> = [
+    ['config', plainLine(config.file ?? '')],
+    ['test', `${settings.test} (${settings.why})`, from.test],
+    ['gate', settings.gate ? 'on' : 'off (report only)', from.gate],
+    ['app', appWords(settings), from.app],
+    ['url', url, from.url],
+    ['wait', `${settings.waitSeconds} s`, from.waitSeconds],
+    ['checks', settings.checks, from.checks],
+    ['scope', settings.scope, from.scope],
+    ['ai', settings.ai === 'on' && !settings.judge ? 'on, without the judge' : settings.ai, from.ai],
+    ['specs', plainLine(folders.specs)],
+    ['runs', plainLine(folders.runs)],
+    ['cache', plainLine(folders.cache)],
+  ];
+  io.out(rows.map(([name, value, source]) => `${name.padEnd(7)} ${value}${source === undefined ? '' : `  [${source}]`}\n`).join(''));
+}
+
+/** The headers of the wait: those of the config and of the environment, and the basic auth of a protected preview. */
+function waitHeaders({ http }: ResolvedConfig): Record<string, string> {
+  const { credentials } = http;
+  const basic: Record<string, string> = credentials === undefined ? {} : { authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString('base64')}` };
+  return { ...basic, ...http.headers };
+}
+
+/** Does one run with facts of its own: with those of the command, a second run would overwrite where the first one is. Its secrets stay shared, so that a later line cannot quote one. */
+async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<{ exitCode: number; run?: CiRunResult }> {
+  const invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
+  const exitCode = await start({ ...io, invocation });
+  const { runRef, reportPath } = invocation.facts as { runRef?: string | null; reportPath?: string | null };
+  // no folder: the run stopped before it had one, and said why
+  if (!runRef || !reportPath) return { exitCode };
+  const dir = dirname(reportPath);
+  return { exitCode, run: { mode, id: runRef, dir, report: join(dir, 'report.json'), exitCode } };
+}
+
+/** The flags of `ci` that `run` has too, for the setup that the report of the run stores. */
+const RUN_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--base', '--scope', '--checks', '--ai', '--no-judge']);
+
+async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
+  const checks = checkList(settings.checks);
+  if (isError(checks) || checks === undefined) throw new Error(`checks that were settled are refused: ${settings.checks}`);
+  const ciJob: CiJob = { gate: settings.gate, checks };
+  const { config, cwd, quiet, verbose } = options;
+  const shared = { ...(config === undefined ? {} : { config }), ...(cwd === undefined ? {} : { cwd }), ...(quiet ? { quiet } : {}), ...(verbose ? { verbose } : {}), ciJob };
+  const done: Awaited<ReturnType<typeof oneRun>>[] = [];
+  if (settings.test !== 'crawl') {
+    const run = {
+      ...shared, ci: true, baseUrl: settings.url, scope: settings.scope, checks: settings.checks, ai: settings.ai,
+      ...(options.base === undefined ? {} : { base: options.base }), ...(settings.judge ? {} : { judge: false }),
+    };
+    done.push(await oneRun('run', io, (own) => runRun(run, own, flags.filter((f) => RUN_FLAGS.has(f.flag)))));
+  }
+  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, [])));
+  const verdict = worstExit(done.map((d) => d.exitCode));
+  return { exitCode: settings.gate || verdict === 2 ? verdict : 0, verdict, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
+}
+
+const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, runs: [] };
+
+/** Brings the app up, runs the tests and stops the app, whatever happens in between. */
+async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
+  const { config, settings } = job;
+  const say = (line: string): void => {
+    if (!options.quiet) io.err(`ci: ${line}\n`);
+  };
+  const env = runEnv(io.env, config);
+  const withHeaders = applyEnvHeaders(config, env);
+  say(`${settings.why}; the app ${appWords(settings)}`);
+  const app = await openApp({
+    plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
+    ...(config.http.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
+    mask: scrubberFor([...knownSecrets(config, env), ...(io.env.GITHUB_TOKEN ? [io.env.GITHUB_TOKEN] : [])]),
+    // what the app printed is the reason of an error, so `--quiet` keeps it
+    say: (line) => io.err(`  ${line}\n`),
+  });
+  if ('error' in app) {
+    io.err(`error: ${errorText(app.error)}\n`);
+    return NOTHING_TESTED;
+  }
+  try {
+    return await runTests(job, options, { ...io, env }, flags);
+  } finally {
+    await app.stop();
+  }
+}
+
+const lastLine = ({ exitCode, verdict }: CiResult): string => {
+  if (exitCode !== 0) return `failed (exit ${exitCode})`;
+  return verdict === 0 ? 'passed' : 'report only: findings do not fail this job';
+};
+
+export async function runCi(options: CiOptions, io: Io, flags: readonly GivenFlag[] = []): Promise<number> {
+  let result = NOTHING_TESTED;
+  const code = await guarded(io, options, async () => {
+    const job = await jobOf(options, io);
+    if (typeof job === 'number') return job;
+    // also before a run: a folder that GitHub cannot take is said before anything is tested
+    await writeGitHubFolders(job.settings.folders, io.env);
+    if (options.print) {
+      printSettings(job, options.json === true, io);
+      return 0;
+    }
+    result = await testApp(job, options, io, flags);
+    setOutcome(io, 'ci', { runs: result.runs.length });
+    return result.exitCode;
+  });
+  if (options.print) return code;
+  const written = await guarded(io, options, async () => {
+    await writeGitHubFiles(result, io.env);
+    return code;
+  });
+  if (written !== code) result = { ...result, exitCode: 2 };
+  if (options.json) io.out(`${jsonText(result)}\n`);
+  io.err(`smokejumper ci: ${lastLine(result)}\n`);
+  return result.exitCode;
+}
+
+export function register(program: Command, io: Io, setCode: (code: number) => void): void {
+  program
+    .command('ci')
+    .description('run a whole CI job as the ci block of the config says: start the app, run the specs or a crawl, stop the app')
+    .option('--print', 'show the settings and where each comes from, and do nothing else')
+    .option('--json', 'print the result, or with --print the settings, as one JSON object on stdout')
+    .option('--test <auto|specs|crawl|both>', 'what to run (wins over ci.test)')
+    .option('--gate <on|off>', 'off: findings do not fail the job (wins over ci.gate)')
+    .option('--checks <list>', 'all, or check ids joined by commas (wins over ci.checks)')
+    .option('--scope <changed|all>', 'the specs the diff affects, or every spec (wins over ci.scope)')
+    .option('--base <ref>', 'the git ref the change is compared with (default: the base branch of the pull request)')
+    .option('--ai <off|on>', 'whether a model is called (wins over ci.ai)')
+    .option('--no-judge', 'skip the advisory judge')
+    .option('--start <command>', 'the command that starts the app (wins over ci.app)')
+    .option('--serve <folder>', 'a folder of ready pages to serve (wins over ci.app)')
+    .option('--base-url <url>', 'the address to test (wins over ci.app.url and baseURL)')
+    .option('--wait <seconds>', 'how long the app may take to answer (wins over ci.app.waitSeconds)')
+    .action(async (_opts: CiOptions, cmd: Command) => {
+      setCode(await runCi(cmd.optsWithGlobals<CiOptions>(), io, givenFlags(cmd)));
+    });
+}

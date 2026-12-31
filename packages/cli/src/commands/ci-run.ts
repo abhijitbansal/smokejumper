@@ -8,6 +8,16 @@ import { plainLine, redactTyped } from '../text';
 import type { RunOptions } from './run';
 import { modelAvailable } from './shared';
 
+/** What `smokejumper ci` hands to the runs it starts (D680); no flag of `run` or `crawl` sets it. */
+export interface CiJob {
+  /** false: `ci.gate` is off, and the report says that its result does not count */
+  gate: boolean;
+  checks: 'all' | ConfigCheckId[];
+}
+
+/** What a report says of a run of a job that does not gate. */
+export const reportOnly = (job: CiJob | undefined): Pick<RunCi, 'gate'> => (job?.gate === false ? { gate: false } : {});
+
 export interface CiRun {
   options: RunOptions;
   config: ResolvedConfig;
@@ -71,7 +81,7 @@ function scopeOptions(options: RunOptions, scope: CiScope, io: Io): RunOptions {
 }
 
 /** The config with every check that the list leaves out switched off, as `checks.<id>.enabled: false` does (D580). It only narrows. */
-function onlyChecks(config: ResolvedConfig, wanted: 'all' | ConfigCheckId[]): ResolvedConfig {
+export function onlyChecks(config: ResolvedConfig, wanted: 'all' | ConfigCheckId[]): ResolvedConfig {
   if (wanted === 'all') return config;
   const checks = Object.fromEntries(
     CONFIG_CHECK_IDS.map((id) => [id, wanted.includes(id) ? config.checks[id] : { ...config.checks[id], enabled: false }]),
@@ -96,6 +106,6 @@ export function ciRunOf(options: RunOptions, config: ResolvedConfig, io: Io): Ci
   return {
     options: ai === 'off' ? { ...scoped, model: false } : scoped,
     config: onlyChecks(config, flags.checks ?? config.ci.checks),
-    ci: { ai: ai === 'off' ? 'off' : modelAvailable(io, config, {}) ? 'on' : 'no-key' },
+    ci: { ai: ai === 'off' ? 'off' : modelAvailable(io, config, {}) ? 'on' : 'no-key', ...reportOnly(options.ciJob) },
   };
 }
