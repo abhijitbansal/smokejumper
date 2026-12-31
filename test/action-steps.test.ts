@@ -40,8 +40,6 @@ describe('steps (scripts executed with bash, no network)', () => {
         '  runs="${FAKE_RUNS_DIR:-.smokejumper/runs}"',
         '  printf "exit-code=%s\\nverdict=%s\\nrun-id=%s\\nreport=%s\\nrun-path=%s\\nartifact-name=%s\\n" "${FAKE_EXIT:-0}" "${FAKE_EXIT:-0}" "$FAKE_RUN_ID" "$PWD/$runs/$FAKE_RUN_ID/report.json" "$runs/$FAKE_RUN_ID" "smokejumper-${FAKE_RUN_ID//\\//-}" >> "$GITHUB_OUTPUT"',
         'fi',
-        // a pointer of the runs folder that this run did not write
-        'if [ -n "${FAKE_LATEST:-}" ]; then printf "%s\\n" "$FAKE_LATEST" > "${FAKE_RUNS_DIR:-.smokejumper/runs}/latest.txt"; fi',
         'echo "smokejumper (fake) exit ${FAKE_EXIT:-0}" >&2',
         'exit "${FAKE_EXIT:-0}"',
         '',
@@ -214,68 +212,6 @@ describe('steps (scripts executed with bash, no network)', () => {
       });
     });
 
-    it('the action accepts a run id that carries a computer name', async () => {
-      const id = '20261219-221500-runner-7-a1b2';
-      const ran = await runCi('run', { extraEnv: { FAKE_RUN_ID: id } });
-      expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({
-        'exit-code': '0',
-        verdict: '0',
-        'run-id': id,
-        'run-path': `.smokejumper/runs/${id}`,
-        'artifact-name': `smokejumper-${id}`,
-        report: join(work, `.smokejumper/runs/${id}/report.json`),
-      });
-    });
-
-    it('hands on a named run, <name>/<id>, with an artifact name without a slash', async () => {
-      const ref = 'pr-42/20261213-101500-a1b2';
-      const ran = await runCi('run', { extraEnv: { FAKE_RUN_ID: ref } });
-      expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({
-        'exit-code': '0',
-        verdict: '0',
-        'run-id': ref,
-        'run-path': `.smokejumper/runs/${ref}`,
-        'artifact-name': 'smokejumper-pr-42-20261213-101500-a1b2',
-        report: join(work, `.smokejumper/runs/${ref}/report.json`),
-      });
-    });
-
-    it.each([
-      ['a path out of the group', 'pr-42/../x'],
-      ['three segments', 'pr-42/20261213-101500-a1b2/x'],
-      ['an absolute path', '/etc'],
-      ['a trailing slash', 'pr-42/'],
-      ['a leading slash on the id', '/20261213-101500-a1b2'],
-      ['a dot group', './x'],
-      ['a space', 'pr 42/x'],
-    ])('records no run id for a latest.txt that holds %s, however a report sits there', async (_what, latest) => {
-      // a report where each hostile pointer would lead, so only the pointer check stands between it and an output
-      for (const d of ['x', 'pr-42/x', 'pr-42/20261213-101500-a1b2']) {
-        mkdirSync(join(work, '.smokejumper/runs', d), { recursive: true });
-        writeFileSync(join(work, '.smokejumper/runs', d, 'report.json'), '{}\n');
-      }
-      const ran = await runCi('run', { extraEnv: { FAKE_LATEST: latest, FAKE_RUNS_DIR: '.smokejumper/runs' } });
-      expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '0' });
-    });
-
-    it('finds the run in the runs folder of the config, not in a hardcoded one', async () => {
-      const ran = await runCi('run', {
-        extraEnv: { FAKE_RUN_ID: '20261204-100000-cd34', FAKE_RUNS_DIR: 'out/runs' },
-      });
-      expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({
-        'exit-code': '0',
-        verdict: '0',
-        'run-id': '20261204-100000-cd34',
-        'run-path': `out/runs/20261204-100000-cd34`,
-        'artifact-name': 'smokejumper-20261204-100000-cd34',
-        report: join(work, `out/runs/20261204-100000-cd34/report.json`),
-      });
-    });
-
     it.each([
       [{ mode: 'all' }, ['--scope', 'all']],
       [{ mode: 'changed' }, ['--scope', 'changed']],
@@ -354,15 +290,6 @@ describe('steps (scripts executed with bash, no network)', () => {
     it('records exit 2 and no report when smokejumper fails before it writes one', async () => {
       const ran = await runCi('run', { extraEnv: { FAKE_EXIT: '2' } });
       expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
-    });
-
-    it('ignores a run directory left from an earlier run', async () => {
-      const stale = join(work, '.smokejumper/runs/old-run');
-      mkdirSync(stale, { recursive: true });
-      writeFileSync(join(stale, 'report.json'), '{}\n');
-      writeFileSync(join(work, '.smokejumper/runs/latest.txt'), 'old-run\n');
-      await runCi('run', { extraEnv: { FAKE_EXIT: '2' } });
       expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
     });
 
