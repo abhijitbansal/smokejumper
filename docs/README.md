@@ -5,7 +5,7 @@
 | Doc | What it is |
 | --- | --- |
 | [../README.md](../README.md) | The overview, and the page npm shows. |
-| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.7.0, 0.8.0, 0.8.1 and 0.8.2 marked on each part. |
+| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0, 0.4.0, 0.5.0, 0.6.0, 0.7.0, 0.8.0, 0.8.1, 0.8.2 and 0.9.0 marked on each part. |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
 | [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.9.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |

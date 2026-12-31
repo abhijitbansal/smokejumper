@@ -117,11 +117,11 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **Update the package in your project together with the Action.** With an older one the job stops and says so.
 - **New: all CI settings stand in the config,** in the `ci` block: specs, a crawl or both, fail or only report, and how your app starts.
 - **New: `smokejumper ci`** runs the same job on your computer, and `ci --print` shows what it will do.
-- **New: `init --ci` writes both files for you,** report only at first. `--on push` is for a project without pull requests.
-- **New: CI for a site of plain HTML files,** also with no `package.json`.
-- **New: one secret, `SMOKEJUMPER_API_KEY`, for any AI provider.** AI stays off in CI until you write `ci.ai: on`, and the comment says what it cost.
+- **New: `init --ci` writes both files,** report only at first; for a config you have it prints the lines to add. It also sets up a site of plain HTML files.
+- **New: one secret, `SMOKEJUMPER_API_KEY`, for any AI provider.** AI stays off in CI until you write `ci.ai: on`. It works on approved specs, not in a crawl; the comment estimates the cost.
 - **Changed: one comment with a part for the specs and one for the crawl,** when a job runs both.
-- **Changed: a workflow you have keeps working,** but `start-command` now runs in the folder of the config, and `wait-timeout` takes 1 to 3600 seconds.
+- **Changed: an old workflow keeps working, but** `start-command` runs in the folder of the config, its address must be free, and `wait-timeout` takes 1 to 3600 seconds.
+- **Changed: the app that the job starts gets no GitHub token and no model key.** If your app needs the key itself, give it a second variable with another name.
 - **Fixed: text that moves into view as you scroll** is no longer called clipped far down a long page, or on a slow machine such as a CI runner.
 - **Fixed: notes about missing response headers** no longer come and go between two runs on a slow machine.
 - **The AI review is that of 0.8.2,** so there is no new score.
