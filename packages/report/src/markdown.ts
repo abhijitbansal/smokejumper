@@ -37,6 +37,8 @@ export interface MarkdownOptions {
   pullCommit?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
+  /** The most characters of the body. Default 60,000; half of it for each part of a comment on two runs. */
+  maxChars?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
   comparison?: Pick<ComparedRun, 'verdict' | 'coverage' | 'failedBefore'>;
 }
@@ -296,17 +298,17 @@ function changedFiles(files: readonly string[]): string {
 }
 
 /**
- * The blocks as the comment body, under MAX_BODY_CHARS. Blocks are kept whole, in order, while they
+ * The blocks as the comment body, under `maxChars`. Blocks are kept whole, in order, while they
  * fit with the truncation note; the first block that does not fit ends the comment. A block that
  * is not `whole` (a table) may keep its leading lines when that makes it fit, so a long table
  * still shows its first rows; a `whole` block (a draft's open <details> and <pre>) is dropped
  * instead of cut, because a cut inside it would leave the tags open.
  */
-function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>): string {
+function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>, maxChars: number): string {
   const text = (list: readonly string[][]): string => list.map((b) => b.join('\n')).join('\n\n');
   const all = `${text(blocks)}\n`;
-  if (all.length <= MAX_BODY_CHARS) return all;
-  const room = MAX_BODY_CHARS - TRUNCATED_NOTE.length;
+  if (all.length <= maxChars) return all;
+  const room = maxChars - TRUNCATED_NOTE.length;
   const kept: string[][] = [];
   let used = 0; // length of text(kept)
   for (const block of blocks) {
@@ -648,5 +650,15 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addAnalysisBlock(sections, report);
 
   sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)} · [Guide](${GUIDE_URL}) · [GitHub](${SOURCE_URL})</sub>`]);
-  return cap(sections.blocks, sections.whole);
+  return cap(sections.blocks, sections.whole, opts.maxChars ?? MAX_BODY_CHARS);
+}
+
+/** One comment on the two runs of a job: the marker once, then each run under its heading, the specs first, with half the room each. */
+export function renderTwoRuns(runs: ReadonlyArray<{ report: Report; opts: MarkdownOptions }>): string {
+  const ordered = [...runs].sort((a, b) => Number(a.report.run.mode === 'crawl') - Number(b.report.run.mode === 'crawl'));
+  const parts = ordered.map(({ report, opts }) => {
+    const body = renderMarkdown(report, { ...opts, maxChars: MAX_BODY_CHARS / 2 });
+    return `# ${report.run.mode === 'crawl' ? 'Crawl' : 'Specs'}\n\n${body.slice(COMMENT_MARKER.length).trim()}\n`;
+  });
+  return `${COMMENT_MARKER}\n${parts.join('\n')}`;
 }

@@ -664,7 +664,8 @@ create or update the smokejumper comment on a pull request from a report.json
 (token from GITHUB_TOKEN)
 
 Options:
-  --report <file>      the report.json of a run
+  --report <file>      the report.json of a run (give it twice for the specs and
+                       the crawl of one job)
   --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
   --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
                        event)

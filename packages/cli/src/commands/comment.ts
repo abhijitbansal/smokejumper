@@ -2,7 +2,7 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
-import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type CompareExtras, type ComparedRun } from '@smokejumper/report';
+import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, renderTwoRuns, upsertPrComment, type CompareExtras, type ComparedRun, type MarkdownOptions } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import { resolveChoice } from '../compare/choice';
 import { buildCompareExtras, scanFor } from '../compare/extras';
@@ -15,7 +15,8 @@ import type { RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
 export interface CommentOptions extends GlobalOptions {
-  report?: string;
+  /** the report.json of a run, or of the two runs of one job */
+  report?: string | string[];
   repo?: string;
   pr?: string;
   /** Test seam: the fetch the GitHub API calls use (default: the global fetch). */
@@ -220,13 +221,38 @@ function targetOf(options: CommentOptions, io: Io, fail: Fail): { repo: string; 
   return { repo, issueNumber };
 }
 
+/** The report in `path` with what its text needs beside it; an exit code when it cannot be read. */
+async function readForComment(path: string, options: CommentOptions, io: Io, fail: Fail): Promise<{ report: Report; opts: MarkdownOptions } | number> {
+  const file = resolve(io.cwd, options.cwd ?? '.', path);
+  const report = await readReportFile(file, fail);
+  if (typeof report === 'number') return report;
+  const runUrl = runUrlFrom(io.env);
+  const draftOptions = await draftOptionsFor(report, file, options, io, fail);
+  if (typeof draftOptions === 'number') return draftOptions;
+  const comparison = await comparisonOf(report, file, options);
+  const pullCommit = pullCommitOf(report, io.env);
+  return { report, opts: { ...(pullCommit === undefined ? {} : { pullCommit }), ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) } };
+}
+
+/** The text of the comment: of one run, or of the specs and the crawl of a job. */
+async function bodyOf(paths: readonly string[], options: CommentOptions, io: Io, fail: Fail): Promise<string | number> {
+  const runs: Array<{ report: Report; opts: MarkdownOptions }> = [];
+  for (const path of paths) {
+    const run = await readForComment(path, options, io, fail);
+    if (typeof run === 'number') return run;
+    runs.push(run);
+  }
+  const [first] = runs;
+  return runs.length === 1 && first !== undefined ? renderMarkdown(first.report, first.opts) : renderTwoRuns(runs);
+}
+
 /**
  * `smokejumper comment --report <report.json> [--repo <owner/name>] [--pr <n>]`: renders the
  * report as the PR Markdown (linking the Actions run when GITHUB_SERVER_URL, GITHUB_REPOSITORY
  * and GITHUB_RUN_ID are set) and creates or updates the one smokejumper comment on the pull
  * request. The repository and number come from the flags, else from GITHUB_REPOSITORY and the
  * GITHUB_EVENT_PATH event; the token from GITHUB_TOKEN, the API from GITHUB_API_URL when set.
- * Prints `created|updated comment <id>`. Exit 0, or 2 on bad input or a GitHub error.
+ * With `--report` twice, the specs and the crawl of one job share the comment. Prints `created|updated comment <id>`. Exit 0, or 2 on bad input or a GitHub error.
  */
 export async function runComment(options: CommentOptions, io: Io): Promise<number> {
   // a message quotes the config, the report or GitHub's answer: one plain line with no credential (D424)
@@ -235,19 +261,14 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
     if (hint !== undefined) io.err(`hint: ${errorText(hint)}\n`);
     return 2;
   };
-  if (options.report === undefined || options.report === '') return fail('missing --report <report.json>');
+  const paths = [options.report ?? []].flat();
+  if (paths.length === 0 || paths.includes('')) return fail('missing --report <report.json>');
+  if (paths.length > 2) return fail('--report can be given twice at most (the specs and the crawl of one job)');
   if (options.pr !== undefined && !/^[1-9]\d*$/.test(options.pr)) return fail(`--pr must be a positive integer (got "${options.pr}")`);
   if (options.repo !== undefined && !isRepo(options.repo)) return fail(`--repo must be owner/name (got "${options.repo}")`);
 
-  const file = resolve(io.cwd, options.cwd ?? '.', options.report);
-  const report = await readReportFile(file, fail);
-  if (typeof report === 'number') return report;
-  const runUrl = runUrlFrom(io.env);
-  const draftOptions = await draftOptionsFor(report, file, options, io, fail);
-  if (typeof draftOptions === 'number') return draftOptions;
-  const comparison = await comparisonOf(report, file, options);
-  const pullCommit = pullCommitOf(report, io.env);
-  const body = renderMarkdown(report, { ...(pullCommit === undefined ? {} : { pullCommit }), ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
+  const body = await bodyOf(paths, options, io, fail);
+  if (typeof body === 'number') return body;
 
   const target = targetOf(options, io, fail);
   if (typeof target === 'number') return target;
@@ -276,7 +297,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('comment')
     .description('create or update the smokejumper comment on a pull request from a report.json (token from GITHUB_TOKEN)')
-    .requiredOption('--report <file>', 'the report.json of a run')
+    .requiredOption('--report <file>', 'the report.json of a run (give it twice for the specs and the crawl of one job)', (file: string, before: string[] = []) => [...before, file])
     .option('--repo <owner/name>', 'repository (default: GITHUB_REPOSITORY)')
     .option('--pr <n>', 'pull request number (default: the GITHUB_EVENT_PATH event)')
     .action(async (_opts: CommentOptions, cmd: Command) => {
