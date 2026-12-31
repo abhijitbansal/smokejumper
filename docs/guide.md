@@ -295,13 +295,15 @@ Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs
 
 ## 11. Pull requests and CI
 
-`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). For GitHub, `npx smokejumper init --ci` writes a workflow that runs `npx smokejumper run --ci` on each pull request ([docs/action.md](action.md)).
+`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). For GitHub, `npx smokejumper init --ci` writes a workflow that runs `npx smokejumper ci` on each pull request ([docs/action.md](action.md)).
 
 **New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
 
 **New in 0.7.0.** The [GitHub Action](action.md) is released, and `init --ci` writes the workflow for it. A `ci` block in the config says what CI runs: which checks, only what changed or everything, AI off (the default) or on. The report names what a CI run left out, and a pull request from a fork does not fail for having no model key.
 
-Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-codes).
+**New in 0.9.0.** `npx smokejumper ci` is the whole job in one command: it starts your app or serves a folder of HTML files, runs the specs or a crawl, and stops the app. The `ci` block of the config says all of it, so the workflow stays a few fixed lines and you can run the job on your computer first. A project with no approved spec is crawled. `ci.gate: false` reports and fails nothing. A repository with no `package.json` needs no install: the Action brings its own Smokejumper.
+
+Reference: [cli.md, ci](cli.md#ci), [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-codes).
 
 ## 12. The agent skill
 

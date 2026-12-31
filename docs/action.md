@@ -12,7 +12,7 @@ See what a job would do before you push: `npx smokejumper ci --print` shows each
 
 ## A Node.js app
 
-`npx smokejumper init --ci` writes this workflow for your project, with the package manager and the build script read from it, and the actions pinned to commit SHAs ([cli.md](cli.md#init)). It marks what it could not tell.
+`npx smokejumper init --ci` writes this workflow for your project, with the package manager and the build script read from it, and the actions pinned to commit SHAs ([cli.md](cli.md#init)). It marks what it could not tell. With `--on push` it writes one for a repository without pull requests: each push to the default branch is tested, the token may only read, and the results are on the page of the job.
 
 ```yaml
 # smokejumper.config.yaml
@@ -53,10 +53,13 @@ jobs:
 - `fetch-depth: 0` gives the diff its base branch. With a shallow clone git cannot compare, so every spec runs.
 - Install your dependencies and build before the Action. It uses the Smokejumper of your project: the nearest `node_modules/.bin/smokejumper` from `working-directory` up to the workspace, else one on the `PATH`. When a `package.json` lists it and it is not installed, the job ends with exit code 2 and says so.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.yaml`; the workflow file itself must be in the repository root's `.github/workflows/`.
+- The app runs as the same user as the job. Smokejumper gives it neither the model key nor the token, but code that runs as that user can look further than its own variables. What protects your secrets is that GitHub gives a pull request from a fork none.
 - Pin the Action to a release tag of this repository, or to a commit SHA.
 - Two jobs of one pull request share the one comment. Give all but one of them `github-token: ''`; their results are on the pages of the jobs.
 
 ## A plain HTML site
+
+`npx --yes smokejumper@0.9.0 init --ci` writes both files here too, and adds nothing else to install.
 
 A repository with no `package.json` needs no install and no build. The Action installs its own version of Smokejumper outside your files, and Smokejumper serves the folder the way GitHub Pages does:
 

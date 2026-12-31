@@ -146,28 +146,31 @@ The order is the numbered comments in `computeImpact` ([impact.ts](../packages/i
 
 ## 7. CI run
 
-What the run checks comes from the `ci` block of the config ([config.md](config.md#ci)).
+Everything the job does comes from the `ci` block of the config ([config.md](config.md#ci)), and `smokejumper ci` does it, on a runner as on a laptop.
 
 ```mermaid
 sequenceDiagram
   participant PR as Pull request
   participant A as Action
-  participant P as Preview or app
-  participant S as smokejumper
+  participant S as smokejumper ci
+  participant P as App or preview
   participant G as GitHub API
   PR->>A: workflow starts
-  A->>A: validate inputs, restore the action cache
-  A->>A: install Chromium
-  A->>P: poll base-url until 2xx or 3xx
-  A->>S: run --ci --base-url <url> --json
-  S->>P: page passes and flow passes
-  S-->>A: report.json, exit code
-  A->>A: save cache, upload the run directory
+  A->>A: validate inputs, find or install smokejumper
+  A->>S: ci --print
+  S-->>A: folders to cache, or a config error
+  A->>A: restore the action cache, install Chromium
+  A->>S: ci
+  S->>P: start or serve, ask until 2xx or 3xx
+  S->>P: specs, a crawl or both
+  S->>P: stop what it started
+  S-->>A: outputs, job summary, exit code
+  A->>A: save cache, upload the run folder
   A->>G: comment (upsert, found by the marker)
   A-->>PR: exit with the CLI's exit code
 ```
 
-[action/action.yml](../action/action.yml) is a composite action: input validation, cache restore and save, Chromium install, a wait for `base-url`, the run step that keeps the exit code, the artifact upload, the comment step (only on `pull_request` events) and a final step that exits with the saved code. `upsertPrComment` finds its earlier comment by `COMMENT_MARKER`, so repeated runs leave one comment. See [action.md](action.md).
+[action/action.yml](../action/action.yml) is a composite action: input validation, finding or installing the CLI, cache restore and save, Chromium install, the run step that keeps the exit code, the artifact upload, the comment step (only on `pull_request` events) and a final step that exits with the saved code. `upsertPrComment` finds its earlier comment by `COMMENT_MARKER`, so repeated runs leave one comment. The command is [ci.ts](../packages/cli/src/commands/ci.ts): the settings, the app and the files for GitHub are in [packages/cli/src/ci](../packages/cli/src/ci), and the runs are those of `run` and `crawl`. See [action.md](action.md).
 
 ## 8. AI review and spec refresh
 

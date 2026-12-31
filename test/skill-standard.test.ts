@@ -102,8 +102,8 @@ describe('the size of the browser download', () => {
     [...readFileSync(join(root, 'skills', 'smokejumper', file), 'utf8').matchAll(/[a-z]+ \d+ ?MB/g)].map((m) => `${file}: ${m[0]}`),
   );
 
-  it('is given as about 300 MB wherever the skill gives it: in the compatibility line and in the question', () => {
-    expect(sizes).toEqual(['SKILL.md: about 300 MB', 'SKILL.md: about 300 MB']);
+  it('is given as about 300 MB wherever the skill gives it: in the compatibility line and in the two questions', () => {
+    expect(sizes).toEqual(['SKILL.md: about 300 MB', 'SKILL.md: about 300 MB', 'references/ci.md: about 300 MB']);
   });
 });
 

@@ -103,7 +103,7 @@ Commands:
 
 ## init
 
-Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a GitHub workflow ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.
+Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a workflow and the `ci` block ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.
 
 ```text
 Usage: smokejumper init [options]
