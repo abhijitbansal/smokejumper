@@ -23,6 +23,7 @@ const skillMd = readFileSync(join(repoRoot, 'skills', 'smokejumper', 'SKILL.md')
 const { commandLines, promptLines, slash, install } = await import('../src/content.ts');
 const tryContent = await import('../src/try-content.ts');
 const { tryCommandLines, trySlashLines, tryPrompts, PIN, PLAYWRIGHT } = tryContent;
+const { CI_PIN, ciCommandLines, ciPrompts, settings: ciSettings } = await import('../src/ci-content.ts');
 
 const problems = [];
 let checked = 0;
@@ -95,14 +96,15 @@ for (const run of [install.config.excerpt, install.config.block ?? []]) {
 }
 const skillDir = join(here, '..', '..', 'skills', 'smokejumper');
 let checkedTry = 0;
-/** Lines the page shows that nothing here can check against the docs: they are counted apart and printed (T27). */
+/** Lines the two pages show that nothing here can check against the docs: they are counted apart and printed (T27). */
 const uncheckedTry = [];
 
 const skillPin = /pinned to version (\d+\.\d+\.\d+)/.exec(skillMd)?.[1];
 if (skillPin !== PIN) problems.push(`try page pins smokejumper@${PIN}, but skills/smokejumper/SKILL.md pins ${skillPin ?? 'nothing'}`);
 if (!quickstart.includes(`playwright@${PLAYWRIGHT}`)) problems.push(`try page names Playwright ${PLAYWRIGHT}: not found as playwright@${PLAYWRIGHT} in docs/quickstart.md`);
 
-for (const line of tryCommandLines) {
+if (CI_PIN !== PIN) problems.push(`the CI page installs ${CI_PIN}, but the try page pins ${PIN}`);
+for (const line of [...tryCommandLines, ...ciCommandLines]) {
   // The installer's own flags (-a, -y) belong to `skills`, not to this repository: check the part the docs print.
   if (line.startsWith('npx skills add')) {
     checkedTry += 1;
@@ -115,7 +117,7 @@ for (const line of tryCommandLines) {
   if (pkg && pkg !== PIN) problems.push(`${line}: version ${pkg} is not the pinned ${PIN}`);
   const pw = /\bplaywright@(\S+)/.exec(line)?.[1];
   if (pw && pw !== PLAYWRIGHT) problems.push(`${line}: Playwright ${pw} is not ${PLAYWRIGHT}`);
-  const m = /^npx smokejumper\s+(.*)$/.exec(line);
+  const m = /^npx (?:--yes smokejumper@\S+|smokejumper)\s+(.*)$/.exec(line);
   if (!m) {
     if (/^npx playwright(?!@)/.test(line)) problems.push(`${line}: not pinned; write npx playwright@${PLAYWRIGHT} (pnpm and Yarn can resolve another version, F13)`);
     // npm, npx playwright, npx skills remove, rm, git, ls: not this CLI, so nothing here can check them.
@@ -128,7 +130,7 @@ for (const line of tryCommandLines) {
 
 // A prompt must be something the skill routes: a phrase of the skill's own text, found in the file it names.
 const weakPrompts = [];
-for (const p of tryPrompts) {
+for (const p of [...tryPrompts, ...ciPrompts]) {
   checkedTry += 1;
   const file = join(skillDir, p.ground.file);
   if (!readFileSync(file, 'utf8').toLowerCase().includes(p.ground.phrase.toLowerCase())) {
@@ -164,20 +166,21 @@ for (const line of howCommandLines) {
 const readmeBlock = /^## Config\n[\s\S]*?^```yaml\n([\s\S]*?)^```/m.exec(readme)?.[1];
 if (!readmeBlock) problems.push('README.md has no YAML block in its Config section');
 const blocks = [
+  ...ciSettings.cards.filter((c) => c.yaml).map((c) => [`CI page, "${c.name}"`, c.yaml]),
   ...(howContent.config?.cards ?? []).filter((c) => c.yaml).map((c) => [`how page, "${c.name}"`, c.yaml]),
   ...(readmeBlock ? [['README.md Config', readmeBlock.split('\n')]] : []),
 ];
-if (blocks.length < 2) problems.push('how-content.ts: config.cards shows no YAML block');
+if (!howContent.config?.cards?.some((c) => c.yaml)) problems.push('how-content.ts: config.cards shows no YAML block');
 for (const [where, lines] of blocks) problems.push(...checkBlock(sources, lines).map((p) => `${where}: ${p}`));
 
 // The clean-up (T1, T2, T9, and the slash commands): order and exact paths, in scripts/check-cleanup.mjs.
 const uninstall = readFileSync(join(docsDir, 'uninstall.md'), 'utf8');
 problems.push(...checkCleanup(readUninstall(uninstall), slash.names, uninstall + JSON.stringify(tryContent)));
 console.log(`checked ${checked} smokejumper command lines against docs/cli.md and docs/review.md`);
-console.log(`checked ${checkedTry} commands and prompts of the Try it page against the docs, SKILL.md and the pin ${PIN}`);
-console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the Try it page (shell, git, npm and installer lines):`);
+console.log(`checked ${checkedTry} commands and prompts of the Try it and CI pages against the docs, SKILL.md and the pin ${PIN}`);
+console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the Try it and CI pages (shell, git, npm and installer lines):`);
 for (const line of uncheckedTry) console.log(`  ${line}`);
-console.log(`${tryPrompts.length - weakPrompts.length} of ${tryPrompts.length} prompts hold a phrase of the skill in the words the user says`);
+console.log(`${tryPrompts.length + ciPrompts.length - weakPrompts.length} of ${tryPrompts.length + ciPrompts.length} prompts hold a phrase of the skill in the words the user says`);
 console.log(`checked ${checkedSlash} slash command names and lines, and ${checkedConfig} lines of the config excerpt, against commands/, SKILL.md and the config sources`);
 console.log(`checked the setting names of ${blocks.length} example configs against packages/spec/src/config-reference.ts`);
 console.log(`checked ${checkedHow} smokejumper command lines and the version pins of the How it works page`);

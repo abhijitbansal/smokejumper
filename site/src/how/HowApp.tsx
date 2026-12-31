@@ -1,7 +1,6 @@
 import { Flow, Sequence, Tree } from '../components/Diagram';
-import { Headline } from '../components/Head';
 import { PageNav } from '../components/PageNav';
-import { Lines, Rich, Section } from '../components/Prose';
+import { Exits, Lines, PageHero, Points, Rich, Section } from '../components/Prose';
 import {
   command,
   comparing,
@@ -17,37 +16,10 @@ import {
   page,
   parts,
   verdict,
-  type Need,
 } from '../how-content';
 import { useReveals } from '../lib/hooks';
-import { stagger } from '../lib/style';
-import { Still } from '../scene/Still';
 
 const rows = (lines: readonly string[]) => lines.map((text) => ({ text }));
-
-function Hero() {
-  return (
-    <header className="try-hero">
-      <div className="try-hero__still" aria-hidden="true">
-        <Still />
-      </div>
-      <div className="wrap try-hero__inner">
-        <p className="eyebrow hero-in" style={stagger(0)}>
-          {howHero.kicker}
-        </p>
-        <Headline head={howHero.title} as="h1" className="display display--hook hero-in" />
-        <p className="lede hero-in" style={stagger(2)}>
-          {howHero.sub}
-        </p>
-        <ul className="chips hero-in" style={stagger(3)} aria-label={needs.kicker}>
-          {howHero.chips.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
-      </div>
-    </header>
-  );
-}
 
 function Toc() {
   return (
@@ -63,28 +35,6 @@ function Toc() {
         </ul>
       </div>
     </nav>
-  );
-}
-
-/** Cards with a name and a sentence, in one or two columns. */
-function Points({ items }: { items: readonly Need[] }) {
-  return (
-    <ul className="how-points">
-      {items.map((p, i) => (
-        <li key={p.name} className="try-card" data-reveal style={stagger(i % 2)}>
-          <h3 className="try-card__title">{p.name}</h3>
-          <p className="try-p">
-            <Rich text={p.body} />
-          </p>
-          {p.yaml ? (
-            <pre className="excerpt" tabIndex={0}>
-              <code>{p.yaml.join('\n')}</code>
-            </pre>
-          ) : null}
-          {p.lines ? <Lines lines={rows(p.lines)} /> : null}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -175,14 +125,7 @@ function Verdict() {
       <Note text={verdict.gates} />
       <div className="try-card" data-reveal>
         <h3 className="try-card__title">{verdict.exitsLabel}</h3>
-        <dl className="how-exits">
-          {verdict.exits.map((e) => (
-            <div key={e.code}>
-              <dt>{e.code}</dt>
-              <dd>{e.body}</dd>
-            </div>
-          ))}
-        </dl>
+        <Exits items={verdict.exits} />
       </div>
     </Section>
   );
@@ -247,7 +190,7 @@ export function HowApp() {
       <PageNav current="how" />
       {/* the class "try" gives the page the reading layout of the Try it page */}
       <main id="top" ref={root} className="try how">
-        <Hero />
+        <PageHero {...howHero} chipsLabel={needs.kicker} />
         <Toc />
         <Needs />
         <Parts />

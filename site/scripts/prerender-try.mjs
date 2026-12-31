@@ -1,4 +1,4 @@
-// Writes the text of the Try it, How it works and Changelog pages into their files in dist/, so every step and
+// Writes the text of the Try it, CI, How it works and Changelog pages into their files in dist/, so every step and
 // command reads with scripts off. Run after `vite build` (npm run build does it). Each page then wakes up with
 // hydrateRoot in its own src/*-main.tsx. (The file keeps its name: npm scripts and docs call it.)
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const marker = '<div id="root"></div>';
 const pages = [
   { file: 'try.html', module: '/src/try/TryApp.tsx', app: 'TryApp' },
+  { file: 'ci.html', module: '/src/ci/CiApp.tsx', app: 'CiApp' },
   { file: 'how.html', module: '/src/how/HowApp.tsx', app: 'HowApp' },
   { file: 'changelog.html', module: '/src/changelog/ChangelogApp.tsx', app: 'ChangelogApp' },
 ];

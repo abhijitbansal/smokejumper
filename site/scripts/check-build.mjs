@@ -10,14 +10,16 @@ import { checkPreview, pngSize, SIZE } from './link-preview.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const problems = [];
-const TRY_WORDS = 650;
+/** The Try it and CI pages are a start, not a manual (owner, 2026-12-24): what is longer belongs in docs/. */
+const START_WORDS = 650;
 
 const read = (file) => readFileSync(join(root, file), 'utf8');
 const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 const { tryNav, tryMeta, tryCommandLines, tryPrompts, tryFooter } = await import('../src/try-content.ts');
-const { nav, site, howNav, captures } = await import('../src/content.ts');
+const ci = await import('../src/ci-content.ts');
+const { nav, site, ciNav, howNav, captures } = await import('../src/content.ts');
 const { logMeta, logNav } = await import('../src/changelog-content.ts');
 const { inline, releases } = await import('../src/lib/changelog.ts');
 const { menuAfter } = await import('../src/lib/menu.ts');
@@ -96,24 +98,23 @@ if (!problems.length) {
     if (!icon.includes(part)) problems.push(`dist/favicon.svg is not the mark of the report (THEME.favicon of packages/report): it lacks ${part}`);
   }
 
-  // The npm link is in the bar of all three pages. The main page is drawn by scripts, so look in its source.
+  // The npm link is in the bar of every page. The main page is drawn by scripts, so look in its source.
   if (!/href=\{site\.npm\}/.test(read('src/components/Nav.tsx'))) problems.push('src/components/Nav.tsx does not link to site.npm');
-  for (const [name, html] of [['try.html', tryPage], ['how.html', existsSync(join(dist, 'how.html')) ? read('dist/how.html') : '']]) {
+  for (const [name, html] of [['try.html', tryPage], ...['ci.html', 'how.html'].map((f) => [f, existsSync(join(dist, f)) ? read(`dist/${f}`) : ''])]) {
     const end = /<nav class="nav__end"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
     if (!end.includes(`href="${site.npm}"`)) problems.push(`dist/${name}: the top bar has no link to the npm package`);
   }
 
+  checkCiPage(mainPage, tryPage, bundles);
   checkHowPage(mainPage, tryPage, bundles);
   checkChangelogPage(mainPage, tryPage);
 
-  // A shared link shows a title, a text and a picture on all three pages.
-  for (const file of ['index.html', 'try.html', 'how.html', 'changelog.html']) if (existsSync(join(dist, file))) problems.push(...checkPreview(file, read(`dist/${file}`)));
+  // A shared link shows a title, a text and a picture on every page.
+  for (const file of ['index.html', 'try.html', 'ci.html', 'how.html', 'changelog.html']) if (existsSync(join(dist, file))) problems.push(...checkPreview(file, read(`dist/${file}`)));
   const picture = existsSync(join(dist, 'og.png')) ? pngSize(readFileSync(join(dist, 'og.png'))) : undefined;
   if (picture?.width !== SIZE.width || picture?.height !== SIZE.height) problems.push(`dist/og.png is missing or not a PNG of ${SIZE.width} x ${SIZE.height}`);
 
-  // The Try it page is a start, not a manual (owner, 2026-12-24): what is longer belongs in docs/.
-  const words = /<main[\s\S]*<\/main>/.exec(tryPage)?.[0].replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length ?? 0;
-  if (!words || words > TRY_WORDS) problems.push(`dist/try.html: ${words} words in <main>, the limit is ${TRY_WORDS}: move detail to docs/`);
+  checkLength('try.html', tryPage);
 
   // T24, the section menu under 76 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
   // holds a link to every section of the main page. The main page draws its own menu by script from the same component.
@@ -161,6 +162,34 @@ if (!problems.length) {
   const listed = [...read('CAPTURES.md').matchAll(/^\| `([a-z0-9-]+)` \|/gm)].map((m) => m[1]).sort();
   const known = Object.keys(captures).sort();
   if (JSON.stringify(listed) !== JSON.stringify(known)) problems.push(`CAPTURES.md lists [${listed.join(', ')}] but content.ts has [${known.join(', ')}]`);
+}
+
+/** The words a reader sees in `<main>`. */
+function checkLength(name, html) {
+  const words = /<main[\s\S]*<\/main>/.exec(html)?.[0].replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean).length ?? 0;
+  if (!words || words > START_WORDS) problems.push(`dist/${name}: ${words} words in <main>, the limit is ${START_WORDS}: move detail to docs/`);
+}
+
+/** The CI page: every page links to it, it marks itself, and its commands, prompts and settings read with scripts off. */
+function checkCiPage(mainPage, tryPage, bundles) {
+  const { ciMeta, ciToc, ciFooter, ciCommandLines, ciPrompts, settings, result } = ci;
+  if (!existsSync(join(dist, 'ci.html'))) return void problems.push('dist/ci.html is missing: run npm run build first');
+  const html = read('dist/ci.html');
+  const need = (ok, text) => {
+    if (!ok) problems.push(text);
+  };
+  const has = (text) => html.includes(escapeHtml(text));
+  need(html.includes(`<title>${escapeHtml(ciMeta.title)}</title>`), `dist/ci.html: <title> is not "${ciMeta.title}" (ci-content.ts ciMeta)`);
+  need(new RegExp(`<a class="nav__try[^>]*href="${ciNav.href}"[^>]*aria-current="page"`).test(html), 'dist/ci.html: the CI link of the bar is missing or lacks aria-current="page"');
+  need(/class="skip"[^>]*href="#top"|href="#top"[^>]*class="skip"/.test(html), 'dist/ci.html: no skip link to #top');
+  need(!/\b(?:href|src)="\/(?!\/)/.test(html), 'dist/ci.html: a root-absolute link');
+  need(!/classList\.add\(['"]js['"]\)/.test(html) && /classList\.add\(['"]js['"]\)/.test(read('src/ci-main.tsx')), 'the "js" class of dist/ci.html must come from src/ci-main.tsx, not from an inline script');
+  need(tryPage.includes(`href="${ciNav.href}"`) && mainPage.includes(`href="${ciNav.href}"`), `the Try it page or the <noscript> of the main page does not link to ${ciNav.href}`);
+  need(/href=\{ciNav\.href\}/.test(read('src/components/Nav.tsx')) && bundles.some((f) => readFileSync(join(dist, 'assets', f), 'utf8').includes(ciNav.href)), `the bar of the main page does not link to ${ciNav.href}`);
+  for (const t of ciToc.items) need(html.includes(`id="${t.id}"`), `dist/ci.html: no section with id "${t.id}"`);
+  for (const text of [...ciCommandLines, ...ciPrompts.map((p) => p.say), ...settings.cards.flatMap((c) => ('yaml' in c ? [c.yaml.join('\n')] : [])), ciFooter]) need(has(text), `dist/ci.html: not in the markup: ${text}`);
+  need(result.exits.map((e) => e.code).join() === how.verdict.exits.map((e) => e.code).join(), 'ci-content.ts: the exit codes are not those of how-content.ts');
+  checkLength('ci.html', html);
 }
 
 /**
@@ -256,4 +285,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(`dist/try.html and the nav link are in place; ${tryCommandLines.length} commands and ${tryPrompts.length} prompts are in its markup`);
+console.log(`dist/ci.html is in place; ${ci.ciCommandLines.length} commands and ${ci.ciPrompts.length} prompts are in its markup`);
 console.log(`dist/how.html is in place; ${how.howCommandLines.length} commands and ${how.howSequences.length + how.howFlows.length + how.howTrees.length} diagrams are in its markup`);
