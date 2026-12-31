@@ -457,6 +457,10 @@ runs:
         case "$SJ_EXIT_CODE" in
           0)
             case "$SJ_VERDICT" in
+              '')
+                echo "::error::smokejumper: it ended without a result (see the Run smokejumper step)"
+                exit 2
+                ;;
               [1-9]) echo "::notice::smokejumper: report only (ci.gate is off): with the gate on, this job would have failed with exit code $SJ_VERDICT" ;;
             esac
             exit 0
