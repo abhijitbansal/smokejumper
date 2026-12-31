@@ -28,6 +28,12 @@ test('stops at a line it cannot read, so no change is left out in silence', () =
   assert.throws(() => releases('# tool\n'), /What changed/);
 });
 
+test('sends a link to a file of the repository to GitHub, since the site does not have that file', () => {
+  assert.deepEqual(inline('[Action](docs/action.md#inputs)'), [
+    { type: 'link', text: 'Action', href: 'https://github.com/abhijitbansal/smokejumper/blob/main/docs/action.md#inputs' },
+  ]);
+});
+
 test('splits a text into words, code and links', () => {
   assert.deepEqual(inline('See `run --x` and [the sites](https://a.example/#t).'), [
     { type: 'text', text: 'See ' },
