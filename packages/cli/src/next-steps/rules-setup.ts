@@ -8,8 +8,14 @@ const hasOwnConfig = (o: Initialised): boolean => o.configCreated || (o.configEx
 
 export const INIT_RULES: readonly Rule<'init'>[] = [
   {
+    id: 'init-ci',
+    when: (o) => o.ciReady,
+    reason: () => 'try the job of the workflow here first',
+    command: () => words('ci'),
+  },
+  {
     id: 'init-crawl',
-    when: (o) => hasOwnConfig(o) && o.startURL !== null,
+    when: (o) => hasOwnConfig(o) && !o.ciReady && o.startURL !== null,
     reason: () => 'start your app, then crawl it',
     command: (o) => words('crawl', ext(o.startURL ?? '', 'url')),
   },

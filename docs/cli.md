@@ -103,12 +103,16 @@ write a starter config, the specs folder, an auth setup stub and .gitignore
 lines (never overwrites)
 
 Options:
-  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
-                      (default: detected from package.json and app/)
-  --print-config      print the starter config to stdout and write nothing
-  --ci                also write a GitHub workflow for pull requests, from the
-                      package manager and the scripts of the project
-  -h, --help          display help for command
+  --framework <name>        impact-map adapter: nextjs-app, astro, vite or
+                            generic (default: detected from package.json and
+                            app/)
+  --print-config            print the starter config to stdout and write nothing
+  --ci                      also write a GitHub workflow and the ci block of a
+                            new config, from the files and scripts of the
+                            project
+  --on <pull_request|push>  when the workflow of --ci runs: on pull requests
+                            (default), or on a push to the default branch
+  -h, --help                display help for command
 ```
 
 Writes these files into the working directory, and never overwrites one:
@@ -128,13 +132,17 @@ Writes these files into the working directory, and never overwrites one:
 - In a folder below a project whose config commands use there (found by the rule of [Where the config is looked for](#where-the-config-is-looked-for)), `init` writes nothing. It prints `skipped smokejumper.config.* (<path> is the config used here)` on stdout and `next: to give this folder its own config: npx smokejumper init --cwd .` on stderr, and exits 0. It does not open that config. `--cwd <dir>` writes the files into that folder, as before, so a second app of a monorepo has its own config. If the search stopped for safety where a config stands above, that is a config too, one that is not used here: `init` writes nothing, prints `skipped smokejumper.config.* (one stands above, but <the reason>)` and the same `next:` line. Where no config stands above, `init` writes in the working directory and prints no warning.
 - `init` reads and writes real files only, so a folder someone else made cannot lead it elsewhere or leave it waiting. When `package.json`, `.gitignore`, the `smokejumper` or `smokejumper/specs` folder, or a file it would write, is a link (or a pipe or another special file), it exits 2 before it writes anything: `error: init does not use .gitignore: it is a link, and init reads and writes real files only. Nothing was written.` A linked config that exists is skipped like any other: `init` does not write it. It does read it, as every command does, through a link too: the linked file is read.
 - Without `--ci`, `init` writes no CI workflow and ends with `no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions`, unless the repository has `.github/workflows/smokejumper.yml` (or `.yaml`) already.
-- `--ci` does all of the above and also writes `.github/workflows/smokejumper.yml` at the root of the git repository (in the working directory when there is none). The workflow runs on `pull_request` only, one Linux job of at most 15 minutes, with `contents: read` and `pull-requests: write`, and calls [the Action](action.md) at the tag of the installed version. It never overwrites a workflow. What it takes from the project:
-  - The package manager and the install command, from the lockfile of the app folder or of a folder above it, and `packageManager` in `package.json`. No lockfile, two of them, one that disagrees with `packageManager`, or bun: the install step is one that fails until you replace it.
-  - The build step from the `build` script (none, when there is none); the start command from the `start` script, else `preview`. The `dev` script is never taken. With neither, a failing step marks the line to fill in.
-  - The address, from a port in the start script, else the default port of `next`, `vite` or `astro`, else `baseURL` of the config when it is on the runner itself. Where the port is not written in the script, the line is marked `# CHECK`.
+- `--ci` does all of the above, writes `.github/workflows/smokejumper.yml` at the root of the git repository (in the working directory when there is none), and sets the [`ci` block](config.md) in a config it creates. The workflow only gets your project ready and calls [the Action](action.md) at the tag of the installed version; what is tested is in the config. It is one Linux job of at most 15 minutes and never overwrites a workflow. What it takes from the project:
+  - The package manager and the install command, from the lockfile of the app folder or of a folder above it, and `packageManager` in `package.json`. No lockfile, two of them, one that disagrees with `packageManager`, or bun: the install step is one that fails until you replace it. With no `package.json` there is no install step.
+  - The build step from the `build` script (none, when there is none).
+  - `ci.app.start` from the `start` script, else `preview`. The `dev` script is never taken. `ci.app.url` is a port in that script, else the default port of `next`, `vite` or `astro`, else `baseURL` of the config when it is on the runner itself; where the port is not written in the script, the line is marked `# CHECK`.
+  - `ci.app.serve` when nothing starts or builds the site: the first of `docs`, `site`, `public` and the folder itself with an `index.html`, marked `# CHECK`. Smokejumper serves that folder, so a site of plain HTML files needs no server.
+  - With neither, a step of the workflow fails until you fill in `ci.app`.
   - The Node version from `.nvmrc` or `.node-version`, else 24.
-- stdout then says `created <file>`, one `fill in <what>: <why>` line for each thing the workflow cannot work without (a project that does not list Smokejumper as a dependency is one), one `check <what>: <why>` line for each thing to look at, and which repository secret `ci.ai: on` needs (`SMOKEJUMPER_API_KEY`). No secret is written into any file.
-- Exit 0, or 2 for a bad `--framework`, `--ci` with `--print-config`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
+- A config that `--ci` creates has `ci.gate: false`: CI reports and fails nothing until you have looked at the first results and removed that line. A config that exists is not changed: `init` prints the lines to add.
+- `--on pull_request` (the default) runs the workflow on pull requests, with `contents: read` and `pull-requests: write`. `--on push` is for a repository where you push to the default branch: it runs on each push to it, with `contents: read` only, and the results are on the page of the job. The branch is the one the clone names (`origin/HEAD`), else `main`, marked `# CHECK`.
+- stdout then says `created <file>`, one `fill in <what>: <why>` line for each thing the workflow cannot work without, one `check <what>: <why>` line for each thing to look at, whether the Action brings its own copy of Smokejumper (when the project does not list it), and which repository secret `ci.ai: on` needs. That is always `SMOKEJUMPER_API_KEY`, whatever `model.apiKeyEnv` says. No secret is written into any file. When the config says how the app starts, the `next:` line is `npx smokejumper ci`: the same job, on your computer.
+- Exit 0, or 2 for a bad `--framework` or `--on`, `--on` without `--ci`, `--ci` with `--print-config`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
 
 ## auth
 

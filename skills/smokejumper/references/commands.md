@@ -112,12 +112,16 @@ write a starter config, the specs folder, an auth setup stub and .gitignore
 lines (never overwrites)
 
 Options:
-  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
-                      (default: detected from package.json and app/)
-  --print-config      print the starter config to stdout and write nothing
-  --ci                also write a GitHub workflow for pull requests, from the
-                      package manager and the scripts of the project
-  -h, --help          display help for command
+  --framework <name>        impact-map adapter: nextjs-app, astro, vite or
+                            generic (default: detected from package.json and
+                            app/)
+  --print-config            print the starter config to stdout and write nothing
+  --ci                      also write a GitHub workflow and the ci block of a
+                            new config, from the files and scripts of the
+                            project
+  --on <pull_request|push>  when the workflow of --ci runs: on pull requests
+                            (default), or on a push to the default branch
+  -h, --help                display help for command
 ```
 
 ## auth from-chrome

@@ -91,6 +91,7 @@ const baselineVariants = (): Variant[] => [
 const initVariants = (): Variant[] => [
   v('init: created a config', outcomeOf('init', { configCreated: true, framework: 'vite', startURL: 'http://localhost:5173' }, { hasConfig: null })),
   v('init: a config was already there', outcomeOf('init', { configExisted: true, framework: 'generic', startURL: 'http://localhost:3000' })),
+  v('init --ci: the config says how the app starts', outcomeOf('init', { configCreated: true, framework: 'generic', startURL: 'http://localhost:3000', ciReady: true })),
   v('init: a config above is used', outcomeOf('init', { configExisted: true, configAbove: true })),
   v('init: its address cannot go into a command', outcomeOf('init', { configCreated: true, startURL: 'http://a/\nb' })),
   v('init: printed the template and wrote nothing', outcomeOf('init', {})),
