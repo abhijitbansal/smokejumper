@@ -544,6 +544,8 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
     }
   } finally {
     await evalInPage(page, backTo, start.y);
+    // the checks after this one read the page as it is at the top
+    await evalInPage(page, drawn, FRAME_MS);
   }
   return { shown: new Set(asked.filter((_, box) => judged[box] === true && hidden[box]?.size === 0)), late };
 }
