@@ -124,7 +124,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **Changed: the app that the job starts gets no GitHub token and no model key.** If your app needs the key itself, give it a second variable with another name.
 - **Fixed: text that moves into view as you scroll** is no longer called clipped far down a long page, or on a slow machine such as a CI runner.
 - **Fixed: notes about missing response headers** no longer come and go between two runs on a slow machine.
-- **The AI review is that of 0.8.2,** so there is no new score.
+- **The AI review is that of 0.8.2,** so there is no new score. In CI it was tried with a self-hosted model, not yet with a paid provider.
 
 ### 0.8.2
 
