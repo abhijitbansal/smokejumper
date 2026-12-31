@@ -398,7 +398,7 @@ describe('runCli on the skills command', () => {
     const s = await setup();
     const f = fakeIo(s.project);
     expect(await runCli(['init', '--bogus'], f.io)).toBe(2);
-    expect(f.stderr()).toContain('accepted options for init: --framework <name>, --print-config, --ci, -V, --version');
+    expect(f.stderr()).toContain('accepted options for init: --framework <name>, --print-config, --ci, --on <pull_request|push>, -V, --version');
     expect(f.stderr()).not.toContain('accepted commands');
   });
 });

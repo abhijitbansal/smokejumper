@@ -1,14 +1,16 @@
 name: smokejumper
-description: Run smokejumper against a deployed app, upload the run directory and upsert one pull request comment.
+description: Test a web app as the ci block of smokejumper.config.yaml says, upload the run and upsert one pull request comment.
 
 # Every value reaches a script through env:, never as an expression inside run:
 # (script injection). test/action.test.ts enforces it.
+# What the job does is in the config. An input that is set wins over it, so none that the config knows has a default.
 inputs:
   base-url:
-    description: URL of the app to test, such as a preview deploy or a server started earlier in the job. It must answer 2xx or 3xx.
-    required: true
+    description: "URL of the app to test, such as a preview deploy. It must answer 2xx or 3xx. Leave it empty: ci.app.url of the config, else its baseURL."
+    required: false
+    default: ''
   start-command:
-    description: "Shell command that starts the app, such as `npm start`. The action runs it in working-directory in the background before it waits for base-url, and stops it, with its child processes, after the run. Leave it empty to test a server you started yourself or a preview deploy."
+    description: "Shell command that starts the app, such as `npm start`. It runs in the folder of the config and is stopped, with the processes it started, after the run. Leave it empty: ci.app of the config says how the app starts, or which folder is served."
     required: false
     default: ''
   base-ref:
@@ -31,24 +33,24 @@ inputs:
     required: false
     default: ${{ github.token }}
   headers:
-    description: "HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret (for Vercel: `x-vercel-protection-bypass:` followed by the bypass secret; see docs/action.md). They are sent with the wait for base-url and, through SMOKEJUMPER_HEADERS, with every request smokejumper makes to the app's own origin, and to no other origin, except that an app redirect to another origin carries them to that origin and to every later hop of the same redirect chain. A Playwright trace records them, so leave upload-traces at 'false'."
+    description: "HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret (for Vercel: `x-vercel-protection-bypass:` followed by the bypass secret; see docs/action.md). They are sent, through SMOKEJUMPER_HEADERS, while the app is waited for and with every request smokejumper makes to the app's own origin, and to no other origin, except that an app redirect to another origin carries them to that origin and to every later hop of the same redirect chain. A Playwright trace records them, so leave upload-traces at 'false'."
     required: false
   working-directory:
-    description: Directory that holds smokejumper.config.yaml (or .yml), relative to the workspace.
+    description: Directory that holds smokejumper.config.yaml (or .yml), or one below it, relative to the workspace.
     required: false
     default: .
   specs-dir:
-    description: Folder of the spec files (the config's specsDir), relative to working-directory. Part of the cache key.
+    description: "No longer needed: the folder is read from the config (specsDir). A value that differs from it only prints a warning."
     required: false
-    default: smokejumper/specs
+    default: ''
   runs-dir:
-    description: Folder the runs are written to (the config's runsDir), relative to working-directory. The run this job wrote is uploaded as the artifact, never the whole folder.
+    description: "No longer needed: the folder is read from the config (runsDir). A value that differs from it only prints a warning."
     required: false
-    default: .smokejumper/runs
+    default: ''
   wait-timeout:
-    description: Seconds to wait for base-url to answer 2xx or 3xx before failing.
+    description: "Seconds the app may take to answer 2xx or 3xx, from 1 to 3600. Leave it empty: ci.app.waitSeconds of the config (300)."
     required: false
-    default: '300'
+    default: ''
   upload-traces:
     description: "'true' also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves them out."
     required: false
@@ -60,17 +62,29 @@ inputs:
 
 outputs:
   exit-code:
-    description: "smokejumper's exit code: 0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete. Empty when the run step never ran."
+    description: "What the job ends with: 0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete. Empty when the run step never ran."
     value: ${{ steps.run.outputs.exit-code }}
+  verdict:
+    description: "What the runs say, with the same numbers. It differs from exit-code only when ci.gate is off, where findings do not fail the job."
+    value: ${{ steps.run.outputs.verdict }}
   run-id:
-    description: Id of the run directory this job wrote, relative to runs-dir, as `<id>` or `<name>/<id>` for a named run. Empty when it wrote none.
+    description: Id of the run this job wrote, relative to the runs folder, as `<id>` or `<name>/<id>` for a named run. With `ci.test` `both` it is the run of the specs. Empty when there is none.
     value: ${{ steps.run.outputs.run-id }}
   artifact-name:
-    description: Name of the artifact this job uploaded, `smokejumper-<run-id>` with `/` written as `-`. Use it to download the artifact in a later job. Empty when no run directory was written.
+    description: Name of the artifact this job uploaded, `smokejumper-<run-id>` with `/` written as `-`. Use it to download the artifact in a later job. Empty when no run was written.
     value: ${{ steps.run.outputs.artifact-name }}
   report:
-    description: Path of the report.json this job wrote. Empty when it wrote none.
+    description: Path of the report.json of that run. Empty when there is none.
     value: ${{ steps.run.outputs.report }}
+  crawl-run-id:
+    description: Id of the crawl that ran beside the specs (`ci.test` `both`). Empty otherwise.
+    value: ${{ steps.run.outputs.crawl-run-id }}
+  crawl-report:
+    description: Path of the report.json of that crawl. Empty otherwise.
+    value: ${{ steps.run.outputs.crawl-report }}
+  comment:
+    description: "How the step that writes the pull request comment ended: success, failure or skipped. A failure there never fails the job."
+    value: ${{ steps.comment.outcome }}
 
 runs:
   using: composite
@@ -123,9 +137,15 @@ runs:
           true | false) ;;
           *) fail "upload-traces must be one of: true, false (got $(printf '%q' "$SJ_UPLOAD_TRACES"))" ;;
         esac
-        case "$SJ_WAIT_TIMEOUT" in
-          '' | *[!0-9]*) fail "wait-timeout must be a whole number of seconds (got $(printf '%q' "$SJ_WAIT_TIMEOUT"))" ;;
-        esac
+        if [ -n "$SJ_WAIT_TIMEOUT" ]; then
+          wait_message="wait-timeout must be a whole number of seconds from 1 to 3600 (got $(printf '%q' "$SJ_WAIT_TIMEOUT"))"
+          case "$SJ_WAIT_TIMEOUT" in
+            *[!0-9]*) fail "$wait_message" ;;
+          esac
+          if [ "${#SJ_WAIT_TIMEOUT}" -gt 4 ] || [ "$((10#$SJ_WAIT_TIMEOUT))" -lt 1 ] || [ "$((10#$SJ_WAIT_TIMEOUT))" -gt 3600 ]; then
+            fail "$wait_message"
+          fi
+        fi
         retention_message="retention-days must be a whole number of days from 1 to 90 (got $(printf '%q' "$SJ_RETENTION_DAYS"))"
         case "$SJ_RETENTION_DAYS" in
           '' | *[!0-9]*) fail "$retention_message" ;;
@@ -134,12 +154,165 @@ runs:
           fail "$retention_message"
         fi
         case "$SJ_BASE_URL" in
-          http://?* | https://?*) ;;
+          '' | http://?* | https://?*) ;;
           *) fail "base-url must be an http:// or https:// URL (got $(printf '%q' "$SJ_BASE_URL"))" ;;
         esac
         case "$SJ_BASE_URL" in
           *[[:space:]]* | *[[:cntrl:]]*) fail "base-url must not contain spaces or control characters" ;;
         esac
+
+    # The project's own smokejumper: the nearest install from working-directory up to the workspace, else one on the PATH.
+    # A project that names it nowhere, such as a site of plain files, gets this version, in a folder of the runner. A project
+    # that names it and has not installed it is told so: another version than the one it asked for would test it.
+    - id: cli
+      name: Find smokejumper
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SJ_VERSION: '0.9.0'
+      run: |
+        fail() {
+          printf '::error::smokejumper: %s\n' "$1"
+          exit 2
+        }
+        if ! command -v node > /dev/null; then
+          fail 'this runner has no Node.js. Add actions/setup-node before this action (22.18 or later)'
+        fi
+        names_it() {
+          node -e '
+            let manifest;
+            try {
+              manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8").replace(/^\uFEFF/, ""));
+            } catch {
+              process.exit(2);
+            }
+            const lists = [manifest?.dependencies, manifest?.devDependencies, manifest?.optionalDependencies];
+            process.exit(lists.some((list) => list?.smokejumper !== undefined) ? 0 : 1);
+          ' "$1"
+        }
+        bin=''
+        named=''
+        unreadable=''
+        # Both without links, or a workspace that is reached by one would never be recognised as the top.
+        dir="$(pwd -P)"
+        top="$(cd -P "${GITHUB_WORKSPACE:-/}" && pwd)"
+        while :; do
+          if [ -z "$bin" ] && [ -x "$dir/node_modules/.bin/smokejumper" ]; then
+            bin="$dir/node_modules/.bin/smokejumper"
+          fi
+          if [ -z "$named" ] && [ -f "$dir/package.json" ]; then
+            answer=0
+            names_it "$dir/package.json" || answer=$?
+            case "$answer" in
+              0) named="$dir/package.json" ;;
+              2) unreadable="$dir/package.json" ;;
+            esac
+          fi
+          if [ "$dir" = "$top" ] || [ "$dir" = "$(dirname "$dir")" ]; then
+            break
+          fi
+          dir="$(dirname "$dir")"
+        done
+        if [ -z "$bin" ]; then
+          bin="$(command -v smokejumper || true)"
+        fi
+        if [ -z "$bin" ] && [ -n "$named" ] && [ -f "$(dirname "$named")/.pnp.cjs" ]; then
+          fail "$named lists smokejumper, and Yarn Plug'n'Play makes no node_modules to run it from. Set nodeLinker: node-modules in .yarnrc.yml"
+        fi
+        if [ -z "$bin" ] && [ -n "$named" ]; then
+          fail "smokejumper is not installed, and $named lists it. Install the dependencies of the project before this action (npm ci)"
+        fi
+        if [ -z "$bin" ] && [ -n "$unreadable" ]; then
+          fail "$unreadable is not valid JSON, so it is not known which smokejumper the project wants"
+        fi
+        if [ -z "$bin" ]; then
+          own="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper"
+          mkdir -p "$own"
+          echo "smokejumper: the project does not list smokejumper, so $SJ_VERSION is installed outside it"
+          npm install --prefix "$own" --ignore-scripts --no-audit --no-fund "smokejumper@$SJ_VERSION" || fail "npm could not install smokejumper@$SJ_VERSION (see the lines above)"
+          bin="$own/node_modules/.bin/smokejumper"
+          echo "playwright=$own/node_modules/.bin/playwright" >> "$GITHUB_OUTPUT"
+        fi
+        echo "smokejumper: using $bin"
+        # A smokejumper without the command answers `ci --help` with its general help and exit code 0, so the text is read.
+        case "$("$bin" ci --help 2> /dev/null || true)" in
+          'Usage: smokejumper ci'*) ;;
+          *)
+            version="$("$bin" --version)" || fail "$bin does not start with Node.js $(node --version) (see the lines above). It needs 22.18 or later"
+            fail "the smokejumper of this project ($version) has no ci command; it needs 0.9.0 or later. Update it (npm i -D smokejumper@latest)"
+            ;;
+        esac
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+    # Reads the config before anything is downloaded: a mistake in it ends the job here, and its folders are what the job
+    # caches and uploads. The arguments go to the run step as they are, one per NUL, so both steps see the same settings.
+    - id: plan
+      name: Read the settings
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SJ_BIN: ${{ steps.cli.outputs.bin }}
+        SJ_BASE_URL: ${{ inputs.base-url }}
+        SJ_START_COMMAND: ${{ inputs.start-command }}
+        SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        SJ_MODE: ${{ inputs.mode }}
+        SJ_BASE_REF: ${{ inputs.base-ref }}
+        SJ_JUDGE: ${{ inputs.judge }}
+        SJ_SPECS_DIR: ${{ inputs.specs-dir }}
+        SJ_RUNS_DIR: ${{ inputs.runs-dir }}
+      run: |
+        args=()
+        flag() {
+          if [ -n "${2//[[:space:]]/}" ]; then
+            args+=("$1" "$2")
+          fi
+        }
+        flag --base-url "$SJ_BASE_URL"
+        flag --start "$SJ_START_COMMAND"
+        flag --wait "$SJ_WAIT_TIMEOUT"
+        flag --scope "$SJ_MODE"
+        # The base of the pull request (GITHUB_BASE_REF) is what `ci` takes by itself; another ref is passed.
+        if [ -n "$SJ_BASE_REF" ] && [ "$SJ_BASE_REF" != "${GITHUB_BASE_REF:-}" ]; then
+          # A branch name needs origin/ to resolve in a CI checkout. A ref that has it already, or a full
+          # commit id (a short hex word may be a branch name), is used as given.
+          base="origin/$SJ_BASE_REF"
+          if [[ "$SJ_BASE_REF" == origin/* ]] || [[ "$SJ_BASE_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+            base="$SJ_BASE_REF"
+          fi
+          flag --base "$base"
+        fi
+        case "$SJ_JUDGE" in
+          true) args+=(--ai on) ;;
+          false) args+=(--no-judge) ;;
+        esac
+        file="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-args"
+        : > "$file"
+        if [ "${#args[@]}" -gt 0 ]; then
+          printf '%s\0' "${args[@]}" > "$file"
+        fi
+        echo "args=$file" >> "$GITHUB_OUTPUT"
+        "$SJ_BIN" ci --print "${args[@]}" || {
+          code=$?
+          echo "::error::smokejumper: the settings of this job cannot be used (see the lines above)"
+          exit "$code"
+        }
+        # specs-dir and runs-dir are from the time when the Action did not read the config.
+        same_folder() {
+          node -e '
+            const { resolve } = require("node:path");
+            const [given, workspace, used] = process.argv.slice(1);
+            const top = require("node:fs").realpathSync(workspace);
+            process.exit(resolve(given) === resolve(top, used) ? 0 : 1);
+          ' "$1" "${GITHUB_WORKSPACE:-$PWD}" "$2"
+        }
+        check_folder() {
+          used="$(sed -n "s/^$3=//p" "$GITHUB_OUTPUT")"
+          if [ -n "$2" ] && ! same_folder "$2" "$used"; then
+            printf '::warning::smokejumper: %s is %q, and the config says %s, which is used\n' "$1" "$2" "$used"
+          fi
+        }
+        check_folder specs-dir "$SJ_SPECS_DIR" specs-path
+        check_folder runs-dir "$SJ_RUNS_DIR" runs-path
 
     # restore + save instead of actions/cache: its post step runs only on success, so a run
     # with gating findings would never save the actions it resolved. The key also hashes any
@@ -148,31 +321,8 @@ runs:
       name: Restore the action cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: ${{ inputs.working-directory }}/.smokejumper/cache
-        key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}
-
-    # Started before Chromium is installed, so the app boots while the browser downloads. The command
-    # runs in its own process group (job control), so the stop step can end it with its children.
-    # Its output goes to a file: nothing of it keeps the step open, and the wait step shows it on failure.
-    - id: start
-      name: Start the app
-      if: inputs.start-command != ''
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        SJ_START_COMMAND: ${{ inputs.start-command }}
-      run: |
-        if [ -z "${SJ_START_COMMAND//[[:space:]]/}" ]; then
-          exit 0
-        fi
-        log="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-app.log"
-        set -m
-        bash -c "$SJ_START_COMMAND" > "$log" 2>&1 < /dev/null &
-        pid=$!
-        set +m
-        echo "pid=$pid" >> "$GITHUB_OUTPUT"
-        echo "log=$log" >> "$GITHUB_OUTPUT"
-        echo "smokejumper: started the app (process $pid); its output goes to $log"
+        path: ${{ steps.plan.outputs.cache-path }}
+        key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/**', steps.plan.outputs.specs-path), format('{0}/**', steps.plan.outputs.cache-path)) }}
 
     # The browser cache is keyed on the runner OS, the CPU architecture (x64 and ARM64 jobs must not share
     # binaries) and the Playwright version the CLI depends on (test/action.test.ts keeps the version equal).
@@ -184,13 +334,21 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1
 
-    # Installed before the wait, so a preview that is still deploying builds meanwhile. The exact version
-    # means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs.
+    # Installed before the run waits for the app, so a preview that is still deploying builds meanwhile. The exact
+    # version means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs. The Action's own
+    # copy of the CLI brings its Playwright, so a repository that installs nothing has no say in where that comes from (.npmrc).
     - id: browser
       name: Install Chromium
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: npx playwright@1.64.1 install chromium
+      env:
+        SJ_PLAYWRIGHT: ${{ steps.cli.outputs.playwright }}
+      run: |
+        if [ -n "$SJ_PLAYWRIGHT" ]; then
+          "$SJ_PLAYWRIGHT" install chromium
+        else
+          npx playwright@1.64.1 install chromium
+        fi
 
     - id: browser-save
       name: Save the Chromium cache
@@ -200,87 +358,23 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1
 
-    - id: wait
-      name: Wait for base-url
-      shell: bash
-      env:
-        SJ_BASE_URL: ${{ inputs.base-url }}
-        SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
-        SJ_HEADERS: ${{ inputs.headers }}
-        SJ_START_LOG: ${{ steps.start.outputs.log }}
-      run: |
-        # A protected preview answers 401 without its headers. They go to curl through a file (`--header @file`),
-        # never on the command line, where `ps` would show them.
-        header_args=()
-        if [ -n "${SJ_HEADERS//[[:space:]]/}" ]; then
-          header_file="$(mktemp)"
-          trap 'rm -f "$header_file"' EXIT
-          while IFS= read -r line || [ -n "$line" ]; do
-            line="${line%$'\r'}"
-            if [ -n "${line//[[:space:]]/}" ]; then
-              printf '%s\n' "$line" >> "$header_file"
-            fi
-          done <<< "$SJ_HEADERS"
-          header_args=(--header "@$header_file")
-        fi
-        deadline=$(( $(date +%s) + 10#$SJ_WAIT_TIMEOUT ))
-        while :; do
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "${header_args[@]}" "$SJ_BASE_URL" || true)"
-          case "$status" in
-            2?? | 3??)
-              echo "smokejumper: $SJ_BASE_URL answered $status"
-              exit 0
-              ;;
-          esac
-          if [ "$(date +%s)" -ge "$deadline" ]; then
-            case "$status" in '' | 000) status='no answer' ;; esac
-            # What the start-command printed is the likely cause. A line that starts with :: would be a workflow command.
-            if [ -n "$SJ_START_LOG" ] && [ -f "$SJ_START_LOG" ]; then
-              echo "::group::smokejumper: app log (the last 50 lines the start-command printed)"
-              tail -n 50 "$SJ_START_LOG" | sed 's/::/: :/g'
-              echo "::endgroup::"
-            fi
-            echo "::error::smokejumper: $SJ_BASE_URL did not answer 2xx or 3xx within $SJ_WAIT_TIMEOUT s (last status: $status). Check that the app is deployed and that this runner can reach it."
-            exit 2
-          fi
-          sleep 5
-        done
-
+    # `smokejumper ci` starts or serves the app, waits for it, tests it and stops it. It writes the result to the outputs of
+    # this step and to the page of the job.
     - id: run
       name: Run smokejumper
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        SJ_BASE_URL: ${{ inputs.base-url }}
-        SJ_BASE_REF: ${{ inputs.base-ref }}
-        SJ_MODE: ${{ inputs.mode }}
-        SJ_JUDGE: ${{ inputs.judge }}
+        SJ_BIN: ${{ steps.cli.outputs.bin }}
+        SJ_ARGS: ${{ steps.plan.outputs.args }}
+        SJ_CACHE_PATH: ${{ steps.plan.outputs.cache-path }}
         SJ_API_KEY: ${{ inputs.api-key }}
         SJ_HEADERS: ${{ inputs.headers }}
-        SJ_RUNS_DIR: ${{ inputs.runs-dir }}
       run: |
-        # `run --ci` runs what the ci block of the config says; an input that is set wins over it.
-        args=(run --ci --base-url "$SJ_BASE_URL" --json)
-        if [ -n "$SJ_MODE" ]; then
-          args+=(--scope "$SJ_MODE")
-        fi
-        # The base of the pull request (GITHUB_BASE_REF) is what `run --ci` takes by itself; another ref is passed.
-        if [ -n "$SJ_BASE_REF" ] && [ "$SJ_BASE_REF" != "${GITHUB_BASE_REF:-}" ]; then
-          # A branch name needs origin/ to resolve in a CI checkout. A ref that has it already, or a full
-          # commit id (a short hex word may be a branch name), is used as given.
-          base="origin/$SJ_BASE_REF"
-          if [[ "$SJ_BASE_REF" == origin/* ]] || [[ "$SJ_BASE_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-            base="$SJ_BASE_REF"
-          fi
-          args+=(--base "$base")
-        fi
-        if [ -z "$SJ_BASE_REF${GITHUB_BASE_REF:-}" ] && [ "$SJ_MODE" != all ]; then
-          echo "::warning::smokejumper: base-ref is empty (github.base_ref is set only on pull_request events), so with ci.scope changed every spec runs"
-        fi
-        case "$SJ_JUDGE" in
-          true) args+=(--ai on) ;;
-          false) args+=(--no-judge) ;;
-        esac
+        args=()
+        while IFS= read -r -d '' arg; do
+          args+=("$arg")
+        done < "$SJ_ARGS"
         # An empty api-key leaves a SMOKEJUMPER_API_KEY from the job env in place.
         if [ -n "$SJ_API_KEY" ]; then
           export SMOKEJUMPER_API_KEY="$SJ_API_KEY"
@@ -292,114 +386,65 @@ runs:
           export SMOKEJUMPER_HEADERS="$SJ_HEADERS"
         fi
         unset SJ_HEADERS
-
-        # `npx --no-install` exits 1 when the CLI is not a dependency of the project, the same code as "gating
-        # findings", so say what is wrong and record exit 2 (a setup error) before anything runs.
-        if ! npx --no-install smokejumper --version > /dev/null; then
-          echo "::error::smokejumper: smokejumper is not installed in $PWD (the working-directory). Add it to the project (npm i -D smokejumper) and install your dependencies before this action."
-          echo "exit-code=2" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-
-        runs="$SJ_RUNS_DIR"
-        before="$(cat "$runs/latest.txt" 2>/dev/null || true)"
-        json="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-report.json"
         code=0
-        npx --no-install smokejumper "${args[@]}" > "$json" || code=$?
+        "$SJ_BIN" ci "${args[@]}" || code=$?
+        # Written here too, for a smokejumper that ended before it could write it.
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
-
-        # The run directory is the one latest.txt names, if this run wrote it. A named run (--run-id or
-        # SMOKEJUMPER_RUN_ID) writes `<name>/<id>`; each segment must be plain, so the value never leads out of the runs folder.
-        safe_segment() {
-          case "$1" in
-            '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;;
-          esac
-        }
-        run_id="$(cat "$runs/latest.txt" 2>/dev/null || true)"
-        case "$run_id" in
-          */*) safe_segment "${run_id%%/*}" && safe_segment "${run_id#*/}" || run_id='' ;;
-          *) safe_segment "$run_id" || run_id='' ;;
-        esac
-        if [ -n "$run_id" ] && [ "$run_id" != "$before" ] && [ -f "$runs/$run_id/report.json" ]; then
-          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          # An artifact name cannot hold `/`.
-          echo "artifact-name=smokejumper-${run_id//\//-}" >> "$GITHUB_OUTPUT"
-          echo "report=$PWD/$runs/$run_id/report.json" >> "$GITHUB_OUTPUT"
-        elif [ -s "$json" ]; then
-          # A runsDir outside .smokejumper/runs: --json printed the same report.
-          echo "report=$json" >> "$GITHUB_OUTPUT"
-        fi
-        if [ -d .smokejumper/cache ]; then
+        if [ -d "${GITHUB_WORKSPACE:-$PWD}/$SJ_CACHE_PATH" ]; then
           echo "cache-dir=present" >> "$GITHUB_OUTPUT"
         fi
-        echo "smokejumper exited with $code (0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete)"
-
-    # The group the start step created, with the app's child processes. A process id that is not a number, or
-    # is 0 or 1, is never signalled: `kill -- -1` would reach every process the job owns.
-    - id: stop
-      name: Stop the app
-      if: always() && steps.start.outputs.pid != ''
-      shell: bash
-      env:
-        SJ_START_PID: ${{ steps.start.outputs.pid }}
-      run: |
-        case "$SJ_START_PID" in
-          '' | *[!0-9]*) exit 0 ;;
-        esac
-        pid=$((10#$SJ_START_PID))
-        if [ "$pid" -le 1 ]; then
-          exit 0
-        fi
-        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-        echo "smokejumper: stopped the app (process $pid)"
 
     - id: cache-save
       name: Save the action cache
       if: always() && steps.run.outputs.cache-dir == 'present' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: ${{ inputs.working-directory }}/.smokejumper/cache
+        path: ${{ steps.plan.outputs.cache-path }}
         key: ${{ steps.cache.outputs.cache-primary-key }}
 
-    # Only the run this job wrote: the runs folder can hold earlier runs, and a run id is
-    # the only proof that this job produced the folder. Traces stay out unless upload-traces
-    # is 'true' (the second path line is an exclusion, or empty).
+    # Only the runs this job wrote: the runs folder can hold earlier ones. Traces stay out unless upload-traces is 'true'
+    # (the lines with ! are exclusions). A line for a run that does not exist is empty.
     - id: upload
-      name: Upload the run directory
-      if: always() && steps.run.outputs.run-id != ''
+      name: Upload the run
+      if: always() && steps.run.outputs.artifact-name != ''
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ${{ steps.run.outputs.artifact-name }}
         path: |
-          ${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/
-          ${{ inputs.upload-traces != 'true' && format('!{0}/{1}/{2}/traces/**', inputs.working-directory, inputs.runs-dir, steps.run.outputs.run-id) || '' }}
+          ${{ steps.run.outputs.run-path != '' && format('{0}/', steps.run.outputs.run-path) || '' }}
+          ${{ steps.run.outputs.crawl-run-path != '' && format('{0}/', steps.run.outputs.crawl-run-path) || '' }}
+          ${{ inputs.upload-traces != 'true' && steps.run.outputs.run-path != '' && format('!{0}/traces/**', steps.run.outputs.run-path) || '' }}
+          ${{ inputs.upload-traces != 'true' && steps.run.outputs.crawl-run-path != '' && format('!{0}/traces/**', steps.run.outputs.crawl-run-path) || '' }}
         retention-days: ${{ inputs.retention-days }}
         if-no-files-found: warn
         # .smokejumper is a dot directory; upload-artifact skips hidden paths by default.
         include-hidden-files: true
 
-    # The page of the job shows the result too: a pull request from a fork gets no comment.
-    - id: summary
-      name: Show the result on the page of the job
-      if: always() && steps.run.outputs.report != ''
-      shell: bash
-      env:
-        SJ_REPORT: ${{ steps.run.outputs.report }}
-      run: |
-        summary="$(dirname "$SJ_REPORT")/summary.md"
-        if [ -f "$summary" ]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
-
     # A fork's pull request gets a read-only token: the comment then fails without failing the job.
     - id: comment
       name: Upsert the pull request comment
-      if: always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.report != ''
+      if: always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.artifact-name != ''
       continue-on-error: true
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        SJ_BIN: ${{ steps.cli.outputs.bin }}
         SJ_REPORT: ${{ steps.run.outputs.report }}
-      run: npx --no-install smokejumper comment --report "$SJ_REPORT"
+        SJ_CRAWL_REPORT: ${{ steps.run.outputs.crawl-report }}
+        SJ_MISSING: ${{ steps.run.outputs.missing }}
+      run: |
+        reports=()
+        for report in "$SJ_REPORT" "$SJ_CRAWL_REPORT"; do
+          if [ -n "$report" ]; then
+            reports+=(--report "$report")
+          fi
+        done
+        # One of the two parts of `both` ended before its report: the comment has to say so, or it shows the other part's verdict only.
+        if [ -n "$SJ_MISSING" ]; then
+          reports+=(--missing "$SJ_MISSING")
+        fi
+        "$SJ_BIN" comment "${reports[@]}"
 
     - id: exit
       name: Exit with the smokejumper result
@@ -407,12 +452,22 @@ runs:
       shell: bash
       env:
         SJ_EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        SJ_VERDICT: ${{ steps.run.outputs.verdict }}
       run: |
         case "$SJ_EXIT_CODE" in
-          0) exit 0 ;;
-          1) echo "::error::smokejumper: gating findings (see the pull request comment or the uploaded run directory)" ;;
+          0)
+            case "$SJ_VERDICT" in
+              '')
+                echo "::error::smokejumper: it ended without a result (see the Run smokejumper step)"
+                exit 2
+                ;;
+              [1-9]) echo "::notice::smokejumper: report only (ci.gate is off): with the gate on, this job would have failed with exit code $SJ_VERDICT" ;;
+            esac
+            exit 0
+            ;;
+          1) echo "::error::smokejumper: gating findings (see the page of this job, the pull request comment or the uploaded run)" ;;
           2) echo "::error::smokejumper: config or infrastructure error (see the Run smokejumper step)" ;;
-          3) echo "::error::smokejumper: the run did not complete (the budget ran out, or a check did not finish; see the pull request comment)" ;;
+          3) echo "::error::smokejumper: the run did not complete (the budget ran out, or a check did not finish; see the page of this job)" ;;
           '' | *[!0-9]*)
             echo "::error::smokejumper: no usable exit code was recorded"
             exit 2

@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, gateCounts, isCheckId, pagesPhrase, strengthPhrase, redactText, darkWords, ciNote, reportOnlyNote, shownStatus, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { GUIDE_URL, SOURCE_URL } from './home';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { cardCounts } from './card-counts';
@@ -37,6 +37,8 @@ export interface MarkdownOptions {
   pullCommit?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
+  /** The most characters of the body. Default 60,000; half of it for each part of a comment on two runs. */
+  maxChars?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
   comparison?: Pick<ComparedRun, 'verdict' | 'coverage' | 'failedBefore'>;
 }
@@ -296,17 +298,17 @@ function changedFiles(files: readonly string[]): string {
 }
 
 /**
- * The blocks as the comment body, under MAX_BODY_CHARS. Blocks are kept whole, in order, while they
+ * The blocks as the comment body, under `maxChars`. Blocks are kept whole, in order, while they
  * fit with the truncation note; the first block that does not fit ends the comment. A block that
  * is not `whole` (a table) may keep its leading lines when that makes it fit, so a long table
  * still shows its first rows; a `whole` block (a draft's open <details> and <pre>) is dropped
  * instead of cut, because a cut inside it would leave the tags open.
  */
-function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>): string {
+function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>, maxChars: number): string {
   const text = (list: readonly string[][]): string => list.map((b) => b.join('\n')).join('\n\n');
   const all = `${text(blocks)}\n`;
-  if (all.length <= MAX_BODY_CHARS) return all;
-  const room = MAX_BODY_CHARS - TRUNCATED_NOTE.length;
+  if (all.length <= maxChars) return all;
+  const room = maxChars - TRUNCATED_NOTE.length;
   const kept: string[][] = [];
   let used = 0; // length of text(kept)
   for (const block of blocks) {
@@ -426,7 +428,9 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
   const gate = gateCounts(report);
-  let summary = `${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  const only = reportOnlyNote(report);
+  // in the paragraph of the summary, never one of its own: `spliceReview` puts the review after the first paragraph
+  let summary = `${only === null ? '' : `**${only}** `}${leadSentence(report, verdict)} ${mode} ${cell(report.run.baseURL)}: ${pagesPhrase(gate)}; ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
   const review = renderReviewBlock(report);
@@ -646,5 +650,21 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   addAnalysisBlock(sections, report);
 
   sections.blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)} · [Guide](${GUIDE_URL}) · [GitHub](${SOURCE_URL})</sub>`]);
-  return cap(sections.blocks, sections.whole);
+  return cap(sections.blocks, sections.whole, opts.maxChars ?? MAX_BODY_CHARS);
+}
+
+/** The two parts of a job that runs both, in the order of the comment. */
+export type JobPart = 'specs' | 'crawl';
+export const PART_HEADING: Readonly<Record<JobPart, string>> = { specs: 'Specs', crawl: 'Crawl' };
+/** What stands under the heading of a part that ended before it wrote a report: without it, the verdict of the other part would read as that of the job. */
+export const NO_RESULT = 'No result: this part of the job ended before it wrote a report. The log of the job says why.';
+
+export const partOfReport = (report: Report): JobPart => (report.run.mode === 'crawl' ? 'crawl' : 'specs');
+
+/** One comment on the two parts of a job: the marker once, then each under its heading, the specs first, with half the room each. `missing` is the part that has no report. */
+export function renderTwoRuns(runs: ReadonlyArray<{ report: Report; opts: MarkdownOptions }>, missing?: JobPart): string {
+  const parts = runs.map(({ report, opts }) => ({ part: partOfReport(report), text: renderMarkdown(report, { ...opts, maxChars: MAX_BODY_CHARS / 2 }).slice(COMMENT_MARKER.length).trim() }));
+  if (missing !== undefined) parts.push({ part: missing, text: NO_RESULT });
+  const ordered = parts.sort((a, b) => Number(a.part === 'crawl') - Number(b.part === 'crawl'));
+  return `${COMMENT_MARKER}\n${ordered.map(({ part, text }) => `# ${PART_HEADING[part]}\n\n${text}\n`).join('\n')}`;
 }

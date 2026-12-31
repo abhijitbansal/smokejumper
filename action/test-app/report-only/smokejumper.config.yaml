@@ -1,0 +1,7 @@
+# The app with its fault, in a job that only reports: it has to pass and say that it would have failed.
+baseURL: http://127.0.0.1:3000
+ci:
+  test: crawl
+  gate: false
+  app:
+    start: node ../server.js --planted-fault

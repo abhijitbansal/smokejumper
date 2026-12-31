@@ -1,5 +1,25 @@
 # smokejumper
 
+## 0.9.0
+
+### Minor Changes
+
+- 736cd93: **What can turn red:** a job of the Action in a repository with no approved spec crawls the app now. Before, it had nothing that could fail and passed untested. Set `ci.gate: false` to only report. Update Smokejumper in your project together with the Action: the new Action stops with exit code 2 when it finds an older one.
+  
+  - **New: `smokejumper ci` runs the whole CI job from the config,** on GitHub and on your computer: it starts your app or serves a folder of HTML files, runs the specs, a crawl or both, and stops the app. `ci --print` shows every setting and where it comes from.
+  - **New in the `ci` block:** `test`, `gate` and `app` (`start`, `serve`, `url`, `waitSeconds`), so the workflow stays the same when your settings change.
+  - **New: CI for a site of plain HTML files.** With no `package.json` the Action brings its own Smokejumper, and nothing is added to your files.
+  - **New: one secret for any AI provider.** `SMOKEJUMPER_API_KEY` serves the provider that `model` names. AI stays off until `ci.ai: on`. It was tried in CI with a self-hosted model, not yet with a paid provider.
+  - **New: `init --ci` fills in the `ci` block of a new config,** report only at first, and `--on push` is for a repository without pull requests.
+  - **Changed: `init --ci` writes how the app starts into the config,** no longer into the workflow. A workflow you have keeps working: the inputs `start-command`, `base-url`, `mode` and `judge` win over the config. The differences: `start-command` runs in the folder of the config and its address must be free, a start command that fails ends the job at once, and `wait-timeout` takes 1 to 3600 seconds.
+  - **Changed: the app that the job starts gets no GitHub token and no model key.** If your app needs the key itself, give it a second variable with another name.
+  - **Changed: the comment has a part for the specs and one for the crawl** when a job runs both. `comment --report` can be given twice.
+
+### Patch Changes
+
+- 4476572: Text that comes into view as the page is scrolled is no longer called clipped when another such box stands far above it on a long page, or when a slow machine, such as a CI runner, draws the page only a few times a second.
+- 042a346: A heavy page on a slow machine, such as a CI runner, now gets 12 seconds instead of 5 to answer the security check, so notes about missing response headers no longer come and go between two runs of the same site.
+
 ## 0.8.2
 
 ### Patch Changes

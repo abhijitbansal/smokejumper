@@ -40,6 +40,9 @@ Commands:
                               sources and the spec that covers it
   run [options]               run code checks, flows and the advisory judge for
                               the specs in the config
+  ci [options]                run a whole CI job as the ci block of the config
+                              says: start the app, run the specs or a crawl,
+                              stop the app
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
   ignore [options] [ids...]   record findings to ignore in
@@ -100,12 +103,16 @@ write a starter config, the specs folder, an auth setup stub and .gitignore
 lines (never overwrites)
 
 Options:
-  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
-                      (default: detected from package.json and app/)
-  --print-config      print the starter config to stdout and write nothing
-  --ci                also write a GitHub workflow for pull requests, from the
-                      package manager and the scripts of the project
-  -h, --help          display help for command
+  --framework <name>        impact-map adapter: nextjs-app, astro, vite or
+                            generic (default: detected from package.json and
+                            app/)
+  --print-config            print the starter config to stdout and write nothing
+  --ci                      also write a GitHub workflow and the ci block of a
+                            new config, from the files and scripts of the
+                            project
+  --on <pull_request|push>  when the workflow of --ci runs: on pull requests
+                            (default), or on a push to the default branch
+  -h, --help                display help for command
 ```
 
 Writes these files into the working directory, and never overwrites one:
@@ -125,13 +132,17 @@ Writes these files into the working directory, and never overwrites one:
 - In a folder below a project whose config commands use there (found by the rule of [Where the config is looked for](#where-the-config-is-looked-for)), `init` writes nothing. It prints `skipped smokejumper.config.* (<path> is the config used here)` on stdout and `next: to give this folder its own config: npx smokejumper init --cwd .` on stderr, and exits 0. It does not open that config. `--cwd <dir>` writes the files into that folder, as before, so a second app of a monorepo has its own config. If the search stopped for safety where a config stands above, that is a config too, one that is not used here: `init` writes nothing, prints `skipped smokejumper.config.* (one stands above, but <the reason>)` and the same `next:` line. Where no config stands above, `init` writes in the working directory and prints no warning.
 - `init` reads and writes real files only, so a folder someone else made cannot lead it elsewhere or leave it waiting. When `package.json`, `.gitignore`, the `smokejumper` or `smokejumper/specs` folder, or a file it would write, is a link (or a pipe or another special file), it exits 2 before it writes anything: `error: init does not use .gitignore: it is a link, and init reads and writes real files only. Nothing was written.` A linked config that exists is skipped like any other: `init` does not write it. It does read it, as every command does, through a link too: the linked file is read.
 - Without `--ci`, `init` writes no CI workflow and ends with `no CI workflow written: npx smokejumper init --ci writes one for GitHub Actions`, unless the repository has `.github/workflows/smokejumper.yml` (or `.yaml`) already.
-- `--ci` does all of the above and also writes `.github/workflows/smokejumper.yml` at the root of the git repository (in the working directory when there is none). The workflow runs on `pull_request` only, one Linux job of at most 15 minutes, with `contents: read` and `pull-requests: write`, and calls [the Action](action.md) at the tag of the installed version. It never overwrites a workflow. What it takes from the project:
-  - The package manager and the install command, from the lockfile of the app folder or of a folder above it, and `packageManager` in `package.json`. No lockfile, two of them, one that disagrees with `packageManager`, or bun: the install step is one that fails until you replace it.
-  - The build step from the `build` script (none, when there is none); the start command from the `start` script, else `preview`. The `dev` script is never taken. With neither, a failing step marks the line to fill in.
-  - The address, from a port in the start script, else the default port of `next`, `vite` or `astro`, else `baseURL` of the config when it is on the runner itself. Where the port is not written in the script, the line is marked `# CHECK`.
+- `--ci` does all of the above, writes `.github/workflows/smokejumper.yml` at the root of the git repository (in the working directory when there is none), and sets the [`ci` block](config.md) in a config it creates. The workflow only gets your project ready and calls [the Action](action.md) at the tag of the installed version; what is tested is in the config. It is one Linux job of at most 15 minutes, and a newer push ends the job of an older one. Raise `timeout-minutes` for `ci.test: both`, where each of the two runs may take `budget.maxMinutes` (10). `init` never overwrites a workflow. What it takes from the project:
+  - The package manager and the install command, from the lockfile of the app folder or of a folder above it, and `packageManager` in `package.json`. No lockfile, two of them, one that disagrees with `packageManager`, or bun: the install step is one that fails until you replace it. With no `package.json` there is no install step.
+  - The build step from the `build` script (none, when there is none).
+  - `ci.app.start` from the `start` script, else `preview`. The `dev` script is never taken. `ci.app.url` is a port in that script, else the default port of `next`, `vite` or `astro`, else `baseURL` of the config when it is on the runner itself; where the port is not written in the script, the line is marked `# CHECK`.
+  - `ci.app.serve` when nothing starts or builds the site: the first of `docs`, `site`, `public` and the folder itself with an `index.html`, marked `# CHECK`. Smokejumper serves that folder, so a site of plain HTML files needs no server.
+  - With neither, a step of the workflow fails until you fill in `ci.app`.
   - The Node version from `.nvmrc` or `.node-version`, else 24.
-- stdout then says `created <file>`, one `fill in <what>: <why>` line for each thing the workflow cannot work without (a project that does not list Smokejumper as a dependency is one), one `check <what>: <why>` line for each thing to look at, and which repository secret `ci.ai: on` needs (`SMOKEJUMPER_API_KEY`). No secret is written into any file.
-- Exit 0, or 2 for a bad `--framework`, `--ci` with `--print-config`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
+- A config that `--ci` creates has `ci.gate: false`: CI reports and fails nothing until you have looked at the first results and removed that line. A config that exists is not changed: `init` prints what to add.
+- `--on pull_request` (the default) runs the workflow on pull requests, with `contents: read` and `pull-requests: write`. `--on push` is for a repository where you push to the default branch: it runs on each push to it, with `contents: read` only, and the results are on the page of the job. The branch is the one the clone names (`origin/HEAD`), else `main`, marked `# CHECK`.
+- stdout then says `created <file>`, one `fill in <what>: <why>` line for each thing the workflow cannot work without, one `check <what>: <why>` line for each thing to look at, whether the Action brings its own copy of Smokejumper (when the project does not list it), and which repository secret `ci.ai: on` needs. That is always `SMOKEJUMPER_API_KEY`, whatever `model.apiKeyEnv` says. No secret is written into any file. When the config says how the app starts, the `next:` line is `npx smokejumper ci`: the same job, on your computer.
+- Exit 0, or 2 for a bad `--framework` or `--on`, `--on` without `--ci`, `--ci` with `--print-config`, a `--config` flag, a missing directory, a link or a special file where it writes, or where it reads anything but an existing config, or a file that cannot be written.
 
 ## auth
 
@@ -472,6 +483,51 @@ Limits:
 - The guard looks at cookies, not at `localStorage` or a header a script adds: a bearer token that an app sends to its API on another host is not covered. A request of a service worker is routed like the page's (measured with Chromium on Playwright 1.64.1), so service workers are not blocked.
 - A sign-in copied from Chrome is your real session. The app can log it out or rotate it, and trace files (`traces/*.zip`) hold the session cookie. Use a test account, and do not share a run directory.
 - A signed-in pass turns the browser's HTTP cache off, so it never reads a resource from cache.
+
+## ci
+
+```text
+Usage: smokejumper ci [options]
+
+run a whole CI job as the ci block of the config says: start the app, run the
+specs or a crawl, stop the app
+
+Options:
+  --print                         show the settings and where each comes from,
+                                  and do nothing else
+  --json                          print the result, or with --print the
+                                  settings, as one JSON object on stdout
+  --test <auto|specs|crawl|both>  what to run (wins over ci.test)
+  --gate <on|off>                 off: findings do not fail the job (wins over
+                                  ci.gate)
+  --checks <list>                 all, or check ids joined by commas (wins over
+                                  ci.checks)
+  --scope <changed|all>           the specs the diff affects, or every spec
+                                  (wins over ci.scope)
+  --base <ref>                    the git ref the change is compared with
+                                  (default: the base branch of the pull request)
+  --ai <off|on>                   whether a model is called (wins over ci.ai)
+  --no-judge                      skip the advisory judge
+  --start <command>               the command that starts the app (wins over
+                                  ci.app)
+  --serve <folder>                a folder of ready pages to serve (wins over
+                                  ci.app)
+  --base-url <url>                the address to test (wins over ci.app.url and
+                                  baseURL)
+  --wait <seconds>                how long the app may take to answer (wins over
+                                  ci.app.waitSeconds)
+  -h, --help                      display help for command
+```
+
+Runs a whole CI job from the [`ci` block of the config](config.md#ci). The [GitHub Action](action.md) calls it, and it does the same on your own machine.
+
+- **The app.** With `ci.app.start` it runs that command in a shell, in the folder of the config; with `ci.app.serve` it serves that folder itself; with neither, the app has to run already. It waits until the address answers, for at most `ci.app.waitSeconds`. An app that does not come up exits 2 with the last lines it printed. The app and the processes it started are stopped at the end, also after a failure and when the job is cancelled. What leaves them, such as a container of `docker compose up -d` or a daemon, stays, and a line says so when the address still answers; on Windows only the shell is stopped. An app that fails while it is tested is named with the last lines it printed. No other command runs `ci.app.start`.
+- **What runs.** With `ci.test: auto` the specs run when one is approved, and the site is crawled when none is: a draft never fails a run. `both` runs the specs and then the crawl. The specs run as `run --ci` does. The crawl uses the config's sign-in and headers, also when `ci.app.url` has another origin than `baseURL`, obeys `ci.checks`, never calls a model and leaves draft specs out.
+- **The exit code.** With two runs the worse one counts: 2, then 1, then 3, then 0. With `ci.gate: false` (or `--gate off`) the codes 1 and 3 become 0, and the report says that it would have failed. A 2 stays a 2, and a run that checked no page at all (its time was up, or no page loaded) ends the job with 2, so a job that tested nothing is never green.
+- **Look first.** `--print` shows every setting with its source (`flag`, `config` or `default`) and starts nothing (on GitHub it also writes the three folders below). The start command is shown as it is written, so no value of a variable appears.
+- **`--json`** prints one object: `exitCode`, `verdict` (what the runs say, which differs from `exitCode` when the gate is off), `test` (what was to run) and `runs`, one entry for each run that wrote a report, a partial one included, with `mode`, `id`, `dir`, `report` and `exitCode`.
+- **The model key.** A key in `SMOKEJUMPER_API_KEY` is also used under the name in `model.apiKeyEnv`, when that variable is empty. The app that is started gets neither, nor `SMOKEJUMPER_HEADERS`, the tokens of the runner (`GITHUB_TOKEN`, `GH_TOKEN`, `ACTIONS_RUNTIME_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and its URL) or the files through which a step reaches later steps (`GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_OUTPUT`, `GITHUB_STATE`, `GITHUB_STEP_SUMMARY`). This keeps them out of an app that prints its environment; it does not protect them from code that sets out to read them.
+- **On GitHub** it adds the `summary.md` of each run to the page of the job (`GITHUB_STEP_SUMMARY`) and writes these outputs (`GITHUB_OUTPUT`): `specs-path`, `cache-path`, `runs-path`, and after a run `exit-code`, `verdict`, `run-id`, `report`, `artifact-name` and `run-path`, with `crawl-run-id`, `crawl-report` and `crawl-run-path` for the crawl of `both`, and `missing` (`specs` or `crawl`) when one part of `both` wrote no report. The paths are relative to `GITHUB_WORKSPACE`; a folder outside it exits 2.
 
 ## plan
 
@@ -1066,16 +1122,19 @@ create or update the smokejumper comment on a pull request from a report.json
 (token from GITHUB_TOKEN)
 
 Options:
-  --report <file>      the report.json of a run
-  --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
-  --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
-                       event)
-  -h, --help           display help for command
+  --report <file>          the report.json of a run (give it twice for the specs
+                           and the crawl of one job)
+  --missing <specs|crawl>  the part of a job with both that wrote no report: the
+                           comment says so
+  --repo <owner/name>      repository (default: GITHUB_REPOSITORY)
+  --pr <n>                 pull request number (default: the GITHUB_EVENT_PATH
+                           event)
+  -h, --help               display help for command
 ```
 
-Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The [GitHub Action](action.md) runs it after `run`. Its tests use a fake GitHub API, and the `action` job of this repository's CI tries it on the repository's own pull requests.
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The [GitHub Action](action.md) runs it after `ci`. Its tests use a fake GitHub API, and the `action` job of this repository's CI tries it on the repository's own pull requests.
 
-- `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
+- `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`). Give it twice for the specs and the crawl of one job (`ci.test: both`): both share the one comment, the specs first, under the headings `Specs` and `Crawl`, with at most 30,000 characters each. When one of the two cannot be read, nothing is posted (exit 2), and a third is refused. `--missing specs` or `--missing crawl`, beside one `--report`, says under the heading of that part that it wrote no report, so that the other part's verdict is not read as that of the job.
 - The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, a sentence that on a failed run is the verdict sentence of the page, with the findings behind the problems (`8 problems must be fixed (34 findings).`; a page that did not load is a route that could not be checked, said after them and not counted among them), the counts, and a table of the new findings (one row per defect, so a defect that repeats on several routes is one row marked `seen on N routes` with a folded route list, and findings that the report joins into one card are one row with the places folded; gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit (60,000 characters): whole blocks are kept and the rest is replaced by a truncation note, so a draft's collapsed block is never cut open. The report is redacted before it is rendered, so a secret that a hand-edited `report.json`, or one written before its shape was known, holds is not posted (D373). When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
 - What the run checked less: when `--report` is the `report.json` in a run folder, the run is compared with the earlier run beside it as the report page does it, and the headline (`This run checked less than the earlier run. ...`) and up to 5 changes (`checked less:`, `judged more softly:`) stand under the verdict. Below them stand the line `Run <ref> failed and also ...`, when a failed earlier run is to be named, and `Not fixed, and not failing now:` with up to 20 of those problems, each with its level, source, route, message, id and why, then `…and <n> more.`. These two also stand there when there is no headline, as for a run narrowed with `--spec`, `--tag` or `--changed`. Any other file, such as a copy of a `report.json` somewhere else, has no earlier run beside it, so the comment has no such lines; nor has it when the comparison cannot be built. Neither is an error. The earlier runs are found from the folders alone, so this never loads the config.
 - Drafts of new routes: when the report lists `drafts`, each draft's text is read from the report's own directory (`drafts[].file` is relative to it) and shown in a collapsed block. A path that leaves that directory (`..`, an absolute path, a symlink that points out of it) is never read, and a draft that cannot be read, is not a regular file (a directory, or the report directory itself) or is larger than 262144 bytes is skipped; stderr gets `warning: skipped the draft for <route> (<file>): <why>` and the comment is still posted, without the text: in its place the comment says `The draft text is not shown here. Draft it again with smokejumper plan <route> (the spec goes in <specsDir>/).` A shown draft is cut at 8000 characters (at a line end) with a line that says the full file is in the run artifact, and is followed by the adopt line. The adopt line names the whole route, so the copied command runs, and the config's `specsDir` (read from the working directory, or `--config`; an invalid config exits 2); it is `smokejumper/specs/` without one. A `specsDir` that holds a value of `${...}` is not named in these two sentences (they then say `your specs folder`; the list of changed spec files still shows their paths); one written in the file is redacted like the rest of the comment, and a [known secret](#known-secrets) of the config in it is masked. `summary.md` of a run names the folder by the same rule. Reading `specsDir` reads the config, which runs no code. Still run `comment` only on a config you trust: never in a privileged job (one that holds a write token) that has checked out a pull request from a fork. See [DECISIONS.md D164](DECISIONS.md).
@@ -1409,7 +1468,8 @@ Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` 
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
-| `GITHUB_BASE_REF` | `run --ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
+| `GITHUB_BASE_REF` | `run --ci`, `ci` | The base branch of the pull request, which a GitHub runner sets: with `ci.scope: changed` and no `--base`, the diff is taken against `origin/<that branch>`. |
+| `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_WORKSPACE` | `ci` | Set by a GitHub runner: where the outputs and the page of the job are written, and the folder the paths in them are relative to. |
 | `CI` | `report`, `auth login`, and the eight commands that write a [run log](#the-run-log) | Set to anything but empty, `0` or `false`: `report` prints the report path instead of opening it, `auth login` exits 2 (there is no one to sign in), and the eight commands print the plain lines on stderr, even on a terminal and with `FORCE_COLOR` set (D340). |
 | `SMOKEJUMPER_PLAIN` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login` | Set to anything but empty, `0` or `false`: print the plain lines on stderr, as with `CI`, and nothing else changes (`report` still opens a browser, `auth login` still opens a window). For an agent whose shell is a pseudo-terminal and that sets no `CI`. |
 | `NO_COLOR` | the same eight commands | Not empty: no colour in the rich layout. `FORCE_COLOR` wins over it. No effect in the plain layout, which has no colour. |

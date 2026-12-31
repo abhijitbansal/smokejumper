@@ -8,6 +8,16 @@ import { plainLine, redactTyped } from '../text';
 import type { RunOptions } from './run';
 import { modelAvailable } from './shared';
 
+/** What `smokejumper ci` hands to the runs it starts (D680); no flag of `run` or `crawl` sets it. */
+export interface CiJob {
+  /** false: `ci.gate` is off, and the report says that its result does not count */
+  gate: boolean;
+  checks: 'all' | ConfigCheckId[];
+}
+
+/** What a report says of a run of a job that does not gate. */
+export const reportOnly = (job: CiJob | undefined): Pick<RunCi, 'gate'> => (job?.gate === false ? { gate: false } : {});
+
 export interface CiRun {
   options: RunOptions;
   config: ResolvedConfig;
@@ -16,29 +26,29 @@ export interface CiRun {
 }
 
 /** The flags that only `--ci` reads, as they were typed and checked. */
-interface CiFlags {
+interface CheckedFlags {
   checks?: 'all' | ConfigCheckId[];
   scope?: CiScope;
   ai?: CiAi;
 }
 
-const typed = (value: string): string => `"${plainLine(redactTyped(value))}"`;
+export const typed = (value: string): string => `"${plainLine(redactTyped(value))}"`;
 
-function oneOf<T extends string>(flag: string, value: string | undefined, accepted: readonly T[]): T | undefined | { error: string } {
+export function oneOf<T extends string>(flag: string, value: string | undefined, accepted: readonly T[]): T | undefined | { error: string } {
   if (value === undefined || (accepted as readonly string[]).includes(value)) return value as T | undefined;
   return { error: `${flag} ${typed(value)} is not accepted. Accepted: ${accepted.join(', ')}` };
 }
 
-function checkList(value: string | undefined): CiFlags['checks'] | { error: string } {
+export function checkList(value: string | undefined): CheckedFlags['checks'] | { error: string } {
   if (value === undefined || value === 'all') return value;
   const ids = value.split(',');
   if (ids.every((id) => (CONFIG_CHECK_IDS as readonly string[]).includes(id))) return ids as ConfigCheckId[];
   return { error: `--checks ${typed(value)} is not all or a list of check ids joined by commas. Accepted ids: ${CONFIG_CHECK_IDS.join(', ')}` };
 }
 
-const isError = (value: unknown): value is { error: string } => typeof value === 'object' && value !== null && 'error' in value;
+export const isError = (value: unknown): value is { error: string } => typeof value === 'object' && value !== null && 'error' in value;
 
-function flagsOf(options: RunOptions): CiFlags | { error: string } {
+function flagsOf(options: RunOptions): CheckedFlags | { error: string } {
   const checks = checkList(options.checks);
   if (isError(checks)) return checks;
   const scope = oneOf('--scope', options.scope, CI_SCOPES);
@@ -71,7 +81,7 @@ function scopeOptions(options: RunOptions, scope: CiScope, io: Io): RunOptions {
 }
 
 /** The config with every check that the list leaves out switched off, as `checks.<id>.enabled: false` does (D580). It only narrows. */
-function onlyChecks(config: ResolvedConfig, wanted: 'all' | ConfigCheckId[]): ResolvedConfig {
+export function onlyChecks(config: ResolvedConfig, wanted: 'all' | ConfigCheckId[]): ResolvedConfig {
   if (wanted === 'all') return config;
   const checks = Object.fromEntries(
     CONFIG_CHECK_IDS.map((id) => [id, wanted.includes(id) ? config.checks[id] : { ...config.checks[id], enabled: false }]),
@@ -96,6 +106,6 @@ export function ciRunOf(options: RunOptions, config: ResolvedConfig, io: Io): Ci
   return {
     options: ai === 'off' ? { ...scoped, model: false } : scoped,
     config: onlyChecks(config, flags.checks ?? config.ci.checks),
-    ci: { ai: ai === 'off' ? 'off' : modelAvailable(io, config, {}) ? 'on' : 'no-key' },
+    ci: { ai: ai === 'off' ? 'off' : modelAvailable(io, config, {}) ? 'on' : 'no-key', ...reportOnly(options.ciJob) },
   };
 }

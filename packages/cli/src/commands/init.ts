@@ -17,7 +17,7 @@ import {
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
-import { ciPlace, ciRefusal, workflowThere, writeCiWorkflow, type CiPlace } from '../init/ci';
+import { CI_EVENTS, ciPlace, ciRefusal, ciValues, planCi, workflowThere, writeCiWorkflow, type CiEvent, type CiPlace, type CiPlan, type CiRequest } from '../init/ci';
 import { create, errno, InitFileError, reason } from '../init/files';
 import { refusedTarget } from '../init/targets';
 import { WORKFLOW_FILE } from '../init/workflow';
@@ -28,6 +28,7 @@ export interface InitOptions extends GlobalOptions {
   framework?: string;
   printConfig?: boolean;
   ci?: boolean;
+  on?: string;
 }
 
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
@@ -218,10 +219,10 @@ async function sayExistingConfig(options: InitOptions, io: Io, say: (line: strin
 }
 
 /** Writes the starter config for the chosen or the detected framework, and says so. */
-async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, authSetupFile: string): Promise<void> {
+async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, authSetupFile: string, plan: CiPlan | null): Promise<void> {
   const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
   if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-  const configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework, authSetupFile));
+  const configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework, authSetupFile, plan === null ? undefined : ciValues(plan, defaultBaseUrl(detection.framework))));
   setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
   say(configCreated ? `created ${CONFIG_FILE} (framework ${detection.framework}: ${detection.why})` : `skipped ${CONFIG_FILE} (already exists)`);
 }
@@ -241,8 +242,8 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
 }
 
 /** With `--ci`, the workflow; without it, one line that names the flag, unless the repository has the workflow. */
-async function finishCi(place: CiPlace, request: Parameters<typeof writeCiWorkflow>[1], asked: boolean, io: Io, say: (line: string) => void): Promise<void> {
-  if (asked) await writeCiWorkflow(place, request, io, say);
+async function finishCi(place: CiPlace, request: Omit<CiRequest, 'plan'>, plan: CiPlan | null, io: Io, say: (line: string) => void): Promise<void> {
+  if (plan !== null) await writeCiWorkflow(place, { ...request, plan }, io, say);
   else if ((await workflowThere(place)) === null) say(`no CI workflow written: ${await startedAs(io)} init --ci writes one for GitHub Actions`);
 }
 
@@ -250,7 +251,7 @@ async function finishCi(place: CiPlace, request: Parameters<typeof writeCiWorkfl
  * `smokejumper init`: writes smokejumper.config.yaml (framework detected, or --framework),
  * smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the legend of the spec keys and no entry, D351) and
  * smokejumper/auth.setup.mts (`.ts` in a "type": "module" package), and appends the run-directory and auth-state lines to
- * .gitignore. With `--ci` it also writes the GitHub workflow of the project, at the root of the repository (D612). It never
+ * .gitignore. With `--ci` it also writes the GitHub workflow of the project, at the root of the repository, and sets `ci` in a config it creates (D612, D683). It never
  * overwrites a file, and writes no config when a YAML one exists; each file it leaves alone is listed as
  * skipped. A leftover code config is left, with a warning (D428). Exit 0, or 2 on bad input or a file error.
  */
@@ -263,6 +264,9 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
   }
   if (options.ci === true && options.printConfig === true) return fail('--ci and --print-config do not go together: --print-config writes nothing');
+  if (options.on !== undefined && options.ci !== true) return fail('--on goes with --ci: it says when the workflow runs');
+  const event = options.on ?? 'pull_request';
+  if (!(CI_EVENTS as readonly string[]).includes(event)) return fail(`--on must be one of ${CI_EVENTS.join(', ')} (got "${event}")`);
   const framework = chosenFramework(options, fail);
   if (typeof framework === 'number') return framework;
   const { chosen } = framework;
@@ -298,13 +302,14 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       (options.ci === true ? await ciRefusal(cwd, place) : null);
     if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
+    const plan = options.ci === true ? await planCi(cwd, place, event as CiEvent) : null;
     if (existing !== null) await sayExistingConfig(options, io, say, existing);
     else {
-      await createConfig(cwd, io, say, pkg, chosen, authSetupFile);
+      await createConfig(cwd, io, say, pkg, chosen, authSetupFile, plan);
       await warnLeftovers(cwd, io);
     }
     await createScaffold(cwd, say, authSetupFile);
-    await finishCi(place, { cwd, cwdOption: options.cwd, configName: existing ?? CONFIG_FILE }, options.ci === true, io, say);
+    await finishCi(place, { cwd, cwdOption: options.cwd, configName: existing ?? CONFIG_FILE, configExisted: existing !== null }, plan, io, say);
     return 0;
   } catch (e) {
     return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
@@ -317,7 +322,8 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
     .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
     .option('--print-config', 'print the starter config to stdout and write nothing')
-    .option('--ci', 'also write a GitHub workflow for pull requests, from the package manager and the scripts of the project')
+    .option('--ci', 'also write a GitHub workflow and the ci block of a new config, from the files and scripts of the project')
+    .option('--on <pull_request|push>', 'when the workflow of --ci runs: on pull requests (default), or on a push to the default branch')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
     });

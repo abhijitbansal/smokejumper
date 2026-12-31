@@ -17,6 +17,8 @@ interface Manifest {
 export interface Project {
   /** the folder of the app from the root of the repository, with `/`; '' at the root */
   appDir: string;
+  /** there is a package.json in the folder of the app */
+  hasManifest: boolean;
   /** the folder of the lockfile the same way, or '' when there is none */
   installDir: string;
   /** the manager whose commands run the scripts */
@@ -25,7 +27,7 @@ export interface Project {
   berry: boolean;
   /** why the install command cannot be told, or null */
   unknownInstall: string | null;
-  /** what else the project lacks for the Action to work, each as a sentence */
+  /** what else the project lacks for the Action to run the smokejumper it lists, each as a sentence */
   lacking: string[];
   /** `packageManager` for pnpm/action-setup: the folder of the package.json that names pnpm, or null when none does */
   pnpmManifestDir: string | null;
@@ -44,7 +46,7 @@ const LOCKFILES: ReadonlyArray<readonly [string, Manager]> = [
   ['bun.lockb', 'bun'],
 ];
 
-async function isThere(path: string): Promise<boolean> {
+export async function isThere(path: string): Promise<boolean> {
   try {
     await lstat(path);
     return true;
@@ -54,7 +56,7 @@ async function isThere(path: string): Promise<boolean> {
 }
 
 /** The text of a real file, or null: a link is not followed, so nothing outside the repository is read. */
-async function textOf(path: string): Promise<string | null> {
+export async function textOf(path: string): Promise<string | null> {
   try {
     return (await lstat(path)).isFile() ? await readFile(path, 'utf8') : null;
   } catch {
@@ -74,7 +76,7 @@ async function manifestOf(dir: string): Promise<Manifest | null> {
     return null;
   }
   const scripts = Object.fromEntries(Object.entries(record(json.scripts)).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== ''));
-  const dependencies = new Set(['dependencies', 'devDependencies'].flatMap((field) => Object.keys(record(json[field]))));
+  const dependencies = new Set(['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((field) => Object.keys(record(json[field]))));
   const named = typeof json.packageManager === 'string' ? /^(npm|pnpm|yarn|bun)@(\d+)/.exec(json.packageManager) : null;
   return { scripts, dependencies, manager: named === null ? null : { name: named[1] as Manager, major: Number(named[2]) } };
 }
@@ -157,6 +159,7 @@ export async function readProject(cwd: string, root: string): Promise<Project> {
 
   return {
     appDir: rel(root, cwd),
+    hasManifest: await isThere(join(cwd, 'package.json')),
     installDir: lock === null ? '' : rel(root, lock.dir),
     // with no sure answer the scripts run through npm, which every runner has and which only runs them
     manager: family ?? 'npm',

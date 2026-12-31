@@ -41,7 +41,7 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
   ),
   ...listed(...RULES.map((rule) => `checks.security.rules.${rule}`)),
   // what CI switched off is read from the run too: `looked.off` and `run.ci`
-  ...listed('ci.checks', 'ci.scope', 'ci.ai'),
+  ...listed('ci.test', 'ci.gate', 'ci.checks', 'ci.scope', 'ci.ai', 'ci.app.start', 'ci.app.serve', 'ci.app.url', 'ci.app.waitSeconds'),
   // which checks ran is read from what each run recorded it did, as above
   ...listed(...['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links', 'vitals', 'perf', 'layout', 'content', 'page-basics', 'outside-links', 'keyboard'].map((id) => `checks.${id}.enabled`)),
 ] as Array<[string, Direction]>);

@@ -508,6 +508,15 @@ h3 {
   min-height: 1.6em;
   overflow-wrap: anywhere;
 }
+/* the whole path for a screen reader; the one on screen is typed letter by letter */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .caret {
   display: inline-block;
   width: 0.55em;

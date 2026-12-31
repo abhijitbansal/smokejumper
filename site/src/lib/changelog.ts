@@ -42,13 +42,20 @@ export function releases(readme: string): Release[] {
   }));
 }
 
+/** README.md names the files of the repository by their path, which the site does not serve. */
+const onGitHub = (href: string): string => {
+  if (/^([a-z]+:|\/\/)/i.test(href)) return href;
+  const path = href.startsWith('#') ? `README.md${href}` : href.replace(/^\.?\//, '');
+  return `https://github.com/abhijitbansal/smokejumper/blob/main/${path}`;
+};
+
 /** A text with its `code` and [links](address) apart. */
 export function inline(text: string): Piece[] {
   const pieces: Piece[] = [];
   let at = 0;
   for (const m of text.matchAll(/`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g)) {
     if (m.index > at) pieces.push({ type: 'text', text: text.slice(at, m.index) });
-    pieces.push(m[1] !== undefined ? { type: 'code', text: m[1] } : { type: 'link', text: m[2]!, href: m[3]! });
+    pieces.push(m[1] !== undefined ? { type: 'code', text: m[1] } : { type: 'link', text: m[2]!, href: onGitHub(m[3]!) });
     at = m.index + m[0].length;
   }
   if (at < text.length) pieces.push({ type: 'text', text: text.slice(at) });

@@ -37,7 +37,7 @@ describe('CONFIG_REFERENCE covers the accepted keys', () => {
   });
 
   it('has a row for every value of the resolved default config, so a key that resolveConfig adds cannot go without one', () => {
-    const sections = new Set([...Object.keys(NESTED_KEYS), ...CONFIG_CHECK_IDS.map((id) => `checks.${id}`), 'checks.security.rules']);
+    const sections = new Set([...Object.keys(NESTED_KEYS), ...CONFIG_CHECK_IDS.map((id) => `checks.${id}`), 'checks.security.rules', 'ci.app']);
     const leaves: string[] = [];
     const walk = (value: unknown, path: string): void => {
       const isSection = path === '' || sections.has(path);
@@ -105,6 +105,9 @@ describe('CONFIG_REFERENCE defaults', () => {
       'crawl.auth',
       'checks.outside-links.enabled',
       'concurrency',
+      'ci.app.start',
+      'ci.app.serve',
+      'ci.app.url',
     ]);
   });
 
@@ -122,6 +125,9 @@ describe('CONFIG_REFERENCE defaults', () => {
     ['crawl.auth', 'admin'],
     ['checks.outside-links.enabled', true],
     ['concurrency', 4],
+    ['ci.app.start', 'npm run preview'],
+    ['ci.app.serve', 'dist'],
+    ['ci.app.url', 'http://localhost:4321'],
   ] as const)('gives the example of %s as data, a secret in it as ${NAME}', (path, example) => {
     expect(rowOf(path)?.example).toEqual(example);
   });

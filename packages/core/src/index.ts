@@ -137,8 +137,8 @@ export {
   type StoppedNavigationWatch,
 } from './destructive-paths';
 export { countPhrase, countRun, fixCounts, judgmentSummary, ranChecks, wasRefused, redirectedAsExpected, shownStatus, type JourneyCounts, type RunCounts } from './run-counts';
-export { gateCounts, gatePhrase, pagesPhrase, strengthPhrase, type GateCounts } from './gate';
-export { ciNote } from './ci-note';
+export { checkedAnyPage, gateCounts, gatePhrase, pagesPhrase, strengthPhrase, type GateCounts } from './gate';
+export { ciNote, reportOnlyNote } from './ci-note';
 export { pageLimitSentence } from './page-limit';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

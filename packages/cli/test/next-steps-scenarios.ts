@@ -91,6 +91,7 @@ const baselineVariants = (): Variant[] => [
 const initVariants = (): Variant[] => [
   v('init: created a config', outcomeOf('init', { configCreated: true, framework: 'vite', startURL: 'http://localhost:5173' }, { hasConfig: null })),
   v('init: a config was already there', outcomeOf('init', { configExisted: true, framework: 'generic', startURL: 'http://localhost:3000' })),
+  v('init --ci: the config says how the app starts', outcomeOf('init', { configCreated: true, framework: 'generic', startURL: 'http://localhost:3000', ciReady: true })),
   v('init: a config above is used', outcomeOf('init', { configExisted: true, configAbove: true })),
   v('init: its address cannot go into a command', outcomeOf('init', { configCreated: true, startURL: 'http://a/\nb' })),
   v('init: printed the template and wrote nothing', outcomeOf('init', {})),
@@ -211,6 +212,8 @@ export function variantsOf(command: CommandName): Variant[] {
       return [v('report: opened', outcomeOf('report', { opened: true, reportPath: '/r/report.html' }))];
     case 'logs':
       return [v('logs: listed', outcomeOf('logs', { sub: 'list', logs: 3 }, { sub: 'list' })), v('logs: showed one', outcomeOf('logs', { sub: 'show', logs: 1 }, { sub: 'show' }))];
+    case 'ci':
+      return [v('ci: two runs', outcomeOf('ci', { runs: 2 }))];
     case 'comment':
       return [v('comment: created', outcomeOf('comment', { action: 'created' }))];
   }

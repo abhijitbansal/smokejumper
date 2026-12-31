@@ -1,0 +1,7 @@
+# Smokejumper checks its own site: site.yml runs the Action in this folder on a pull request that touches the site.
+# The site is not in the workspace and lists no smokejumper, so the Action installs its own.
+baseURL: http://localhost:4173
+ci:
+  test: crawl
+  app:
+    serve: dist

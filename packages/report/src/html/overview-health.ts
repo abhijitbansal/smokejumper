@@ -2,7 +2,7 @@
  * The first block of the Overview: did the run pass, in one sentence; what it covered; whether anything was slow; whether an AI
  * looked. Every fact is read from the report's data.
  */
-import { ciNote, countPhrase, countRun, gateCounts, gatePhrase,type Finding, type Report } from '@smokejumper/core';
+import { ciNote, reportOnlyNote, countPhrase, countRun, gateCounts, gatePhrase,type Finding, type Report } from '@smokejumper/core';
 import { levelOf, reviewState } from '../classify';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
@@ -112,7 +112,9 @@ function verdictBlock(ctx: PageCtx): string {
   const gate = `<small data-field="gate">${e(COPY.overview.gate(gatePhrase(gateCounts(report))))}</small>`;
   const note = ciNote(report);
   const ci = note === null ? '' : `<p class="cause" data-field="ci">${e(note)}</p>`;
-  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(word)}</strong> <span>${e(sentence)}</span> ${gate}</div>${cause}${ci}${explained}`;
+  const only = reportOnlyNote(report);
+  const reportOnly = only === null ? '' : `<p class="cause" data-field="report-only">${e(only)}</p>`;
+  return `${reportOnly}<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(word)}</strong> <span>${e(sentence)}</span> ${gate}</div>${cause}${ci}${explained}`;
 }
 
 type SlowBand = 'warn' | 'fail';

@@ -1,7 +1,8 @@
 /**
- * The GitHub workflow of `init --ci` (D612). It runs on `pull_request` only, never `pull_request_target`: the job builds and
- * starts the code of the pull request, so it gets no more than reading the repository and writing one comment, and a fork gets
- * no secret. No `run:` holds an expression, and every command comes from a fixed set.
+ * The GitHub workflow of `init --ci` (D612, D683). It runs on `pull_request`, never `pull_request_target`, or on a push to the default
+ * branch: the job builds and starts the code of the change, so it gets no more than reading the repository and, on a pull request,
+ * writing one comment, and a fork gets no secret. What the job does is in the config. No `run:` holds an expression, and every
+ * command comes from a fixed set.
  */
 import type { Project } from './workflow-project';
 
@@ -13,14 +14,15 @@ const SETUP_NODE = 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 
 const SETUP_PNPM = 'pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4';
 const NODE = '24';
 
+/** When the job runs. For a push: the branch, and why its name was not read when it was not. */
+export type Trigger = { on: 'pull_request' } | { on: 'push'; branch: string; assumed: string | null };
+
 export interface WorkflowInput {
   version: string;
   project: Project;
-  /** `baseURL` of the config, or null when the config could not be read */
-  baseURL: string | null;
-  /** `specsDir` and `runsDir` as the config says them; null when the config or the environment gives none to write */
-  specsDir: string | null;
-  runsDir: string | null;
+  /** why `ci.app` of the config still has to be filled in, and in which file; null when it is there or its lines were printed */
+  noApp: { config: string; why: string } | null;
+  trigger: Trigger;
 }
 
 export interface Workflow {
@@ -29,6 +31,8 @@ export interface Workflow {
   fillIn: string[];
   /** what `init` read but the user should look at */
   check: string[];
+  /** what the user should know */
+  notes: string[];
 }
 
 interface Parts extends Workflow {
@@ -38,9 +42,9 @@ interface Parts extends Workflow {
 const quoted = (value: string): string => JSON.stringify(value);
 
 /** A step that fails at once, with the line to fill in named: an empty or guessed command would fail later and say less. */
-function failingStep(parts: Parts, what: string, why: string): void {
-  parts.fillIn.push(`the ${what}: ${why}`);
-  parts.lines.push(`      # FILL IN: ${why}. Replace this step.`, `      - run: echo 'smokejumper - fill in the ${what} in ${WORKFLOW_FILE}' && exit 1`);
+function failingStep(parts: Parts, what: string, why: string, then: string): void {
+  parts.fillIn.push(`${what}: ${why}`);
+  parts.lines.push(`      # FILL IN: ${why}. ${then}.`, `      - run: echo 'smokejumper - fill in ${what}' && exit 1`);
 }
 
 const run = (parts: Parts, command: string, dir: string): void => {
@@ -70,89 +74,37 @@ function installSteps(parts: Parts, project: Project): void {
   }
   if (project.berry) run(parts, 'corepack enable', '');
   if (project.unknownInstall !== null) {
-    failingStep(parts, 'install command', project.unknownInstall);
+    failingStep(parts, `the install command`, project.unknownInstall, 'Replace this step');
     return;
   }
   const install = { npm: 'npm ci', pnpm: 'pnpm install --frozen-lockfile', yarn: `yarn install ${project.berry ? '--immutable' : '--frozen-lockfile'}`, bun: 'bun install --frozen-lockfile' };
   run(parts, install[project.manager], project.installDir);
 }
 
-function startCommand({ manager, scripts }: Project): { command: string; script: string } | null {
-  if (scripts.start !== null) return { command: `${manager} start`, script: scripts.start };
-  if (scripts.preview !== null) return { command: `${manager} run preview`, script: scripts.preview };
-  return null;
-}
-
-/** The port a script states, or else the one its tool takes by default. */
-function portOf(script: string): { port: number; why: string } | null {
-  const stated = /(?:^|\s)(?:(?:--port|-p)[= ]|PORT=)(\d{2,5})(?=\s|$)/.exec(script)?.[1];
-  if (stated !== undefined) return { port: Number(stated), why: '' };
-  const tools: ReadonlyArray<readonly [RegExp, number, string]> = [
-    [/^next (?:start|dev)(?=\s|$)/, 3000, 'next'],
-    [/^vite preview(?=\s|$)/, 4173, 'vite preview'],
-    [/^astro (?:preview|dev)(?=\s|$)/, 4321, 'astro'],
-    [/^vite(?: dev| serve)?(?=\s+-|\s*$)/, 5173, 'vite'],
-  ];
-  const found = tools.find(([pattern]) => pattern.test(script.trim()));
-  return found === undefined ? null : { port: found[1], why: `${found[2]} serves ${found[1]} by default` };
-}
-
-/** `baseURL` of the config when it is an address on the runner itself: anything else is not the app this job starts. */
-function localURL(baseURL: string | null): URL | null {
-  if (baseURL === null || !URL.canParse(baseURL)) return null;
-  const url = new URL(baseURL);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  return local && (url.protocol === 'http:' || url.protocol === 'https:') && url.username === '' && url.password === '' && url.search === '' ? url : null;
-}
-
-/** The address the started app answers on: from its script, else from the config, else left to fill in. */
-function baseAddress(baseURL: string | null, script: string | null): { url: string; marker: 'check' | 'fill in' | null; why: string } {
-  const config = localURL(baseURL);
-  const found = script === null ? null : portOf(script);
-  const path = config === null || config.pathname === '/' ? '' : config.pathname;
-  if (found !== null) return { url: `http://localhost:${found.port}${path}`, marker: found.why === '' ? null : 'check', why: found.why };
-  // origin and path only: a path is percent-encoded, a fragment is not, and `${{ }}` in the file would be evaluated by GitHub
-  if (config !== null) {
-    return { url: `${config.origin}${path}`, marker: 'check', why: 'taken from baseURL in smokejumper.config.yaml: is it where your start command serves?' };
-  }
-  return { url: 'http://localhost:3000', marker: 'fill in', why: 'the address your app answers on once it has started' };
-}
-
-/** A folder input of the Action, when the config names another one than the default: only a plain path in the repository is written. */
-function folderInput(parts: Parts, name: 'specs-dir' | 'runs-dir', value: string | null): void {
-  if (value === null || value === (name === 'specs-dir' ? 'smokejumper/specs' : '.smokejumper/runs')) return;
-  if (/^[A-Za-z0-9._][A-Za-z0-9._/-]*$/.test(value) && !value.split('/').includes('..')) parts.lines.push(`          ${name}: ${quoted(value)}`);
-  else parts.check.push(`${name}: set it to the folder your config names, from the folder of the app`);
-}
-
-function actionStep(parts: Parts, input: WorkflowInput, start: { command: string; script: string } | null): void {
-  const address = baseAddress(input.baseURL, start?.script ?? null);
-  if (address.marker === 'fill in') parts.fillIn.push(`base-url: ${address.why}`);
-  if (address.marker === 'check') parts.check.push(`base-url: ${address.why}`);
-  const mark = address.marker === null ? '' : `  # ${address.marker.toUpperCase()}: ${address.why}`;
-  parts.lines.push(`      - uses: abhijitbansal/smokejumper/action@v${input.version}`, '        with:', `          base-url: ${address.url}${mark}`);
-  parts.lines.push(start === null ? '          # start-command:  # FILL IN: the command that starts your app' : `          start-command: ${start.command}`);
-  if (input.project.appDir !== '') parts.lines.push(`          working-directory: ${quoted(input.project.appDir)}`);
-  folderInput(parts, 'specs-dir', input.specsDir);
-  folderInput(parts, 'runs-dir', input.runsDir);
+function actionStep(parts: Parts, { version, project }: WorkflowInput): void {
+  parts.lines.push(`      - uses: abhijitbansal/smokejumper/action@v${version}`, '        with:');
+  if (project.appDir !== '') parts.lines.push(`          working-directory: ${quoted(project.appDir)}`);
   parts.lines.push(
     '          # used only when ci.ai is on: create the repository secret SMOKEJUMPER_API_KEY. A fork gets no secret.',
     '          api-key: ${{ secrets.SMOKEJUMPER_API_KEY }}',
   );
 }
 
-const head = (version: string): string[] => [
-  `# Written by \`smokejumper init --ci\` (smokejumper ${version}). Each pull request gets the run that the \`ci\` block of`,
+/** What starts the job and what it may do. A push writes no comment, so it may only read. */
+function triggerLines(trigger: Trigger): string[] {
+  if (trigger.on === 'pull_request') {
+    return ['on:', '  pull_request:', '', 'permissions:', '  contents: read', '  # for the one comment on the pull request', '  pull-requests: write'];
+  }
+  const mark = trigger.assumed === null ? '' : `  # CHECK: ${trigger.assumed}`;
+  return ['on:', '  push:', `    branches: [${quoted(trigger.branch)}]${mark}`, '', 'permissions:', '  contents: read'];
+}
+
+const head = (version: string, trigger: Trigger): string[] => [
+  `# Written by \`smokejumper init --ci\` (smokejumper ${version}). ${trigger.on === 'push' ? 'Each push to the branch below' : 'Each pull request'} gets the run that the \`ci\` block of`,
   '# smokejumper.config.yaml describes: https://github.com/abhijitbansal/smokejumper/blob/main/docs/action.md',
   'name: smokejumper',
   '',
-  'on:',
-  '  pull_request:',
-  '',
-  'permissions:',
-  '  contents: read',
-  '  # for the one comment on the pull request',
-  '  pull-requests: write',
+  ...triggerLines(trigger),
   '',
   'concurrency:',
   '  group: smokejumper-${{ github.ref }}',
@@ -165,21 +117,29 @@ const head = (version: string): string[] => [
   '    steps:',
   `      - uses: ${CHECKOUT}`,
   '        with:',
-  '          # the history is what `run --ci` compares the change with',
-  '          fetch-depth: 0',
+  ...(trigger.on === 'push' ? [] : ['          # the history is what the pull request is compared with', '          fetch-depth: 0']),
   '          persist-credentials: false',
 ];
 
-export function renderWorkflow(input: WorkflowInput): Workflow {
-  const { project } = input;
-  const parts: Parts = { lines: head(input.version), fillIn: [...project.lacking], check: [], text: '' };
-  if (!project.listsSmokejumper) parts.fillIn.push(`the dependency: npm install --save-dev smokejumper@${input.version} (the Action runs the one your project installs)`);
-  nodeSteps(parts, project);
+/** The steps that make the app ready. Plain files in a repository that has no smokejumper need none. */
+function buildSteps(parts: Parts, project: Project): void {
+  if (!project.hasManifest && !project.listsSmokejumper) {
+    parts.lines.push('      # no package.json: nothing to install and nothing to build');
+    return;
+  }
   installSteps(parts, project);
   if (project.scripts.build) run(parts, `${project.manager} run build`, project.appDir);
   else parts.lines.push('      # package.json has no build script');
-  const start = startCommand(project);
-  if (start === null) failingStep(parts, 'start command', 'package.json has no start or preview script');
-  actionStep(parts, input, start);
-  return { text: `${parts.lines.join('\n')}\n`, fillIn: parts.fillIn, check: parts.check };
+}
+
+export function renderWorkflow(input: WorkflowInput): Workflow {
+  const { project, trigger, noApp, version } = input;
+  const parts: Parts = { lines: head(version, trigger), fillIn: project.listsSmokejumper ? [...project.lacking] : [], check: [], notes: [], text: '' };
+  if (trigger.on === 'push' && trigger.assumed !== null) parts.check.push(`the branch in the workflow: ${trigger.assumed}`);
+  if (!project.listsSmokejumper) parts.notes.push(`the project does not list smokejumper, so the Action brings its own copy of ${version}`);
+  nodeSteps(parts, project);
+  buildSteps(parts, project);
+  if (noApp !== null) failingStep(parts, `ci.app in ${noApp.config}`, noApp.why, 'Then delete this step');
+  actionStep(parts, input);
+  return { text: `${parts.lines.join('\n')}\n`, fillIn: parts.fillIn, check: parts.check, notes: parts.notes };
 }

@@ -20,6 +20,8 @@ export interface InitFacts {
   startURL: string | null;
   /** nothing was written because a config above the folder is the one commands use here */
   configAbove: boolean;
+  /** the workflow of `--ci` is there and the config says how the app starts, so `ci` can be tried here */
+  ciReady: boolean;
 }
 
 export interface AuthFacts {
@@ -168,6 +170,11 @@ export interface CommentFacts {
   action: string | null;
 }
 
+export interface CiFacts {
+  /** how many runs wrote a report; null with `--print` and before one was tried */
+  runs: number | null;
+}
+
 export interface SkillsFacts {
   sub: 'install' | 'status';
   /** installed or updated copies (install), or copies that `status` found not current and that `install` can fix or skip (an obsolete file is neither) */
@@ -195,6 +202,7 @@ export interface FactsByCommand {
   impact: ImpactFacts;
   routes: RoutesFacts;
   run: RunFacts;
+  ci: CiFacts;
   baseline: BaselineFacts;
   ignore: IgnoreFacts;
   report: ReportFacts;
@@ -214,7 +222,7 @@ export type CommandName = keyof FactsByCommand;
 
 /** The commands in the order `buildProgram` registers them. */
 export const COMMAND_NAMES: readonly CommandName[] = [
-  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'ignore', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
+  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'ci', 'baseline', 'ignore', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
 ];
 
 /**
@@ -232,12 +240,13 @@ const emptyRun = (via: RunFacts['via']): RunFacts => ({
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
 export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
-  init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false },
+  init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false, ciReady: false },
   auth: { sub: 'from-chrome', name: null, saved: false, specs: null },
   crawl: emptyRun('crawl'),
   impact: { affected: null, newRoutes: 0, newDynamic: 0, escalated: false },
   routes: { routes: null, withoutSpec: null },
   run: emptyRun('run'),
+  ci: { runs: null },
   baseline: { ...emptyRun('run'), entries: null },
   ignore: { entries: null },
   report: { opened: false, reportPath: null },
@@ -278,6 +287,8 @@ export interface Invocation {
   outcome: Outcome | undefined;
   /** what the person typed, set by `runCli` before the action runs */
   given?: Given;
+  /** the folder of the run this command line made, set as soon as it exists: a run that stopped early leaves its partial report there */
+  runFolder?: { runRef: string; runDir: string };
   /** the command printed its next steps itself (a run, before `report:`), so `runCli` does not print them again */
   hintsShown: boolean;
 }

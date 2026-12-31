@@ -1,6 +1,7 @@
 import { Command, CommanderError } from 'commander';
 import { register as registerAnalyze } from './commands/analyze';
 import { register as registerAuth } from './commands/auth';
+import { register as registerCi } from './commands/ci';
 import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
 import { register as registerCompare } from './commands/compare';
@@ -43,6 +44,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerImpact(program, io, setCode);
   registerRoutes(program, io, setCode);
   registerRun(program, io, setCode);
+  registerCi(program, io, setCode);
   registerBaseline(program, io, setCode);
   registerIgnore(program, io, setCode);
   registerReport(program, io, setCode);

@@ -331,7 +331,7 @@ describe('security session', () => {
       expect(out).toEqual({ targets: [], warnings: [CUT_WARNING] });
     });
 
-    it('gives up on a DOM read after 5 seconds, says so and reports the rest', async () => {
+    it('gives up on a DOM read after 12 seconds, as a heavy page on a CI runner needs more than 5, says so and reports the rest', async () => {
       vi.useFakeTimers();
       const fake = fakePage('http://app.test/a');
       const page = Object.assign(fake.page, { evaluate: () => new Promise(() => undefined) });
@@ -340,12 +340,12 @@ describe('security session', () => {
       fake.respond(Promise.resolve(SERVER));
       let done = false;
       const collected = check.collect(page).then(() => (done = true));
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(11_999);
       expect(done).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
       await collected;
       expect((await check.evaluate()).map((f) => f.target)).toEqual(['server-disclosure x-powered-by']);
-      expect(check.warnings?.()).toEqual(['security: the page could not be read: it gave no answer in 5000 ms']);
+      expect(check.warnings?.()).toEqual(['security: the page could not be read: it gave no answer in 12000 ms']);
     });
 
     // the list of API origins is read by the URL rule alone here, so it stands for a rule that has a bug

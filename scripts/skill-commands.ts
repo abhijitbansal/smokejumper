@@ -9,7 +9,7 @@ export interface CommandHelp {
 
 /** One line of advice per leaf command path ('run', 'skills install'), in the order of the file. A new command needs a line here. */
 export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
-  init: 'Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a GitHub workflow ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.',
+  init: 'Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a workflow and the `ci` block ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.',
   'auth from-chrome':
     "Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential), also for `--origin` (a host the CLI names), `--default-port` and `--endpoint` (no dialog may show).",
   'auth login':
@@ -20,6 +20,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
   run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the user name from the run id.',
+  ci: 'A whole CI job from the `ci` block of the config: starts the app, runs the specs or a crawl, stops the app. `--print` shows the settings and does nothing else; without it the start command of the config runs, so read it first.',
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   ignore:
     "Only when the user asks: `smokejumper ignore <id> --reason <why>` keeps a finding from failing runs (`--everywhere <id>`: on every page). Ids are `findings[].id`. `--list` shows them, `--undo <id>` takes one back.",

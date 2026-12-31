@@ -54,7 +54,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('init: a framework that does not exist writes nothing', async () => {
     const { outcome } = await outcomeOf(['init', '--framework', 'bogus'], await project(false));
 
-    expect(outcome).toEqual({ command: 'init', code: 2, hasConfig: null, configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false });
+    expect(outcome).toEqual({ command: 'init', code: 2, hasConfig: null, configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false, ciReady: false });
   });
 
   it.each([

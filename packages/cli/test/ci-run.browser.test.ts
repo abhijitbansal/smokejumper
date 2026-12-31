@@ -120,6 +120,6 @@ describe('run --ci', () => {
 
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('no specs affected by origin/main...HEAD');
-    expect(r.stderr).toContain('CI did not run everything: only the specs the change affects ran; AI off, so no model was called.');
+    expect(r.stderr).toContain('CI did not run everything: no spec is affected by this change, so nothing was tested; AI off, so no model was called.');
   });
 });

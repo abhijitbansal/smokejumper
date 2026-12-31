@@ -1,0 +1,7 @@
+# The specs and a crawl in one job.
+baseURL: http://127.0.0.1:3000
+ci:
+  test: both
+  scope: all
+  app:
+    start: node ../server.js

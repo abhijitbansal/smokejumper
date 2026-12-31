@@ -10,6 +10,8 @@ export interface ActiveSettings {
   baseURL: string;
   framework: string;
   authSetupFile: string;
+  /** what `init --ci` sets below `ci`, by dotted path, each as it stands in the file; without it the block is off like any other */
+  ci?: Readonly<Record<string, string>>;
 }
 
 /** The first line of the file: an editor with the YAML language server reads the schema from it. Only an editor fetches it. */
@@ -111,6 +113,19 @@ function entry(key: string, node: Tree | Leaf): string[] {
   return [...explanations.map(comment), ...body(key, node).slice(explanations.length).map(comment)];
 }
 
+/** A block that is on, with the settings of `values` on and every other one commented inside it. */
+function activeBlock(key: string, node: Tree, values: Readonly<Record<string, string>>, path = ''): string[] {
+  const lines = [...node].flatMap(([k, n]) => {
+    const at = `${path}${k}`;
+    const value = values[at];
+    // set, so it is no example any more
+    if (value !== undefined && isLeaf(n)) return [comment(n.doc), `${scalar(k)}: ${value}`];
+    if (!isLeaf(n) && Object.keys(values).some((set) => set.startsWith(`${at}.`))) return activeBlock(k, n, values, `${at}.`);
+    return isLeaf(n) ? [...docs(n), ...yaml(k, n.value)].map(comment) : body(k, n).map(comment);
+  });
+  return [`${scalar(key)}:`, ...lines.map((line) => `  ${line}`)];
+}
+
 const HEADER = [
   'Every setting of smokejumper, explained in docs/config.md of its repository. One that is off shows its default.',
   'To switch a setting on, remove the `# ` in front of its line; for a block, toggle the comment of all its lines.',
@@ -154,6 +169,7 @@ function sorted(rows: readonly ConfigRow[]): Tree {
  * a commented setting, a setting with no default as a commented example with a second mark. A section is one block.
  */
 export function renderConfigTemplate(rows: readonly ConfigRow[], active: ActiveSettings): string {
-  const entries = [...sorted(rows)].flatMap(([key, node]) => ['', ...entry(key, node)]);
+  const { ci } = active;
+  const entries = [...sorted(rows)].flatMap(([key, node]) => ['', ...(key === 'ci' && ci !== undefined && !isLeaf(node) ? activeBlock(key, node, ci) : entry(key, node))]);
   return [SCHEMA_LINE, ...HEADER, '', ...activeLines(active), ...entries, ''].join('\n');
 }

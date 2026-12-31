@@ -28,6 +28,34 @@ describe('a pipe that no longer reads, as with `| head`', () => {
   });
 });
 
+describe('a command that never ends', () => {
+  const exitCode = process.exitCode;
+  afterEach(() => {
+    process.exitCode = exitCode;
+    vi.restoreAllMocks();
+  });
+
+  // Node ends such a process with 0 when nothing is left to do, and a CI job would then be green without a result
+  it('leaves exit code 2 and one line, not a pass', () => {
+    vi.mocked(runCli).mockReturnValue(new Promise(() => undefined));
+    const before = process.listeners('beforeExit');
+    let said = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      said += String(chunk);
+      return true;
+    });
+
+    main();
+    const added = process.listeners('beforeExit').filter((listener) => !before.includes(listener));
+    for (const listener of added) {
+      listener.call(process, 0);
+      process.off('beforeExit', listener);
+    }
+
+    expect([process.exitCode, said]).toEqual([2, 'error: smokejumper ended before its command did, so there is no result\n']);
+  });
+});
+
 describe('an error that escapes a command', () => {
   const exitCode = process.exitCode;
   afterEach(() => {

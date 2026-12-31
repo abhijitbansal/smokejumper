@@ -1,4 +1,4 @@
-import { checkKeys, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, TOP_KEYS, type ConfigCheckId } from './config';
+import { checkKeys, CI_APP_KEYS, DEFAULT_EXCLUDE_QUERY, DEFAULT_LOGIN_PATHS, NESTED_KEYS, TOP_KEYS, type ConfigCheckId } from './config';
 import { DEFAULT_PERF } from './perf';
 import { DEFAULT_VIEWPORTS } from './screens';
 import { SECURITY_RULES, type SecurityRuleId } from './security';
@@ -142,9 +142,16 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
   row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: 4 }),
-  row('ci.checks', 'value', 'none', 'For run --ci: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on.', { default: 'all' }),
-  row('ci.scope', 'value', 'none', 'For run --ci: changed (the specs the pull request affects) or all.', { default: 'changed' }),
-  row('ci.ai', 'value', 'none', 'For run --ci: off, or on to let the model run journeys and judge, with your own key.', { default: 'off' }),
+  row('ci.test', 'value', 'none', 'For smokejumper ci: auto (the specs when one is approved, else a crawl), specs, crawl or both.', { default: 'auto' }),
+  row('ci.gate', 'value', 'none', 'For smokejumper ci: false reports only, so findings never fail the job.', { default: true }),
+  row('ci.checks', 'value', 'none', 'In CI: all, or a list of check ids. It only narrows what checks.<id>.enabled leaves on.', { default: 'all' }),
+  row('ci.scope', 'value', 'none', 'In CI: changed (the specs the pull request affects) or all.', { default: 'changed' }),
+  row('ci.ai', 'value', 'none', 'In CI: off, or on to let the model run journeys and judge, with your own key.', { default: 'off' }),
+  // a command may hold what its author should not have written there, so a report only says that it is set
+  row('ci.app.start', 'set', 'none', 'For smokejumper ci: the command that starts the app, as you type it in a shell.', { noDefault: true, example: 'npm run preview' }),
+  row('ci.app.serve', 'path', 'none', 'For smokejumper ci: a folder of ready pages to serve, instead of start.', { noDefault: true, example: 'dist' }),
+  row('ci.app.url', 'origin', 'none', 'For smokejumper ci: the address to test when it is not baseURL.', { noDefault: true, example: 'http://localhost:4321' }),
+  row('ci.app.waitSeconds', 'value', 'none', 'For smokejumper ci: how long the app may take to answer.', { default: 300 }),
 ];
 
 /**
@@ -158,6 +165,7 @@ export function configLeafPaths(): string[] {
     const nested = NESTED_KEYS[top];
     if (nested === undefined) return [top];
     return nested.flatMap((key) => {
+      if (top === 'ci' && key === 'app') return CI_APP_KEYS.map((k) => `ci.app.${k}`);
       if (top !== 'checks') return [`${top}.${key}`];
       return checkKeys(key as ConfigCheckId).flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.${key}.${k}`]));
     });

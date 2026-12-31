@@ -8,6 +8,7 @@ import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { redactTyped } from '../text';
+import { onlyChecks, reportOnly, type CiJob } from './ci-run';
 import { stateCoversOrigin } from './crawl-auth';
 import { redirectsAuthProblem } from './redirects-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
@@ -31,6 +32,8 @@ export interface CrawlOptions extends GlobalOptions {
   exclude?: string[];
   /** crawl the pages robots.txt disallows too, for this run (D439) */
   ignoreRobots?: boolean;
+  /** set by `smokejumper ci` only (D680) */
+  ciJob?: CiJob;
 }
 
 /** `crawl.robots`: `auto` obeys robots.txt only for a site that is not the config's `baseURL` (none, with no config). */
@@ -167,8 +170,11 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
   const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
-  const config = crawlConfig(found, start, foreign, cwd, io);
-  const specs = found && !foreign ? await readSpecs(config, io) : [];
+  const { ciJob } = options;
+  const config = onlyChecks(crawlConfig(found, start, foreign, cwd, io), ciJob?.checks ?? 'all');
+  const known = found && !foreign ? await readSpecs(config, io) : [];
+  // a finding on a page with a draft spec does not gate, so in CI a draft would hide what is wrong with its page (D678)
+  const specs = ciJob === undefined ? known : known.filter((s) => s.frontmatter.status === 'approved');
   const exclusion = exclusionOf(config, options.exclude, { crawl: true, anonymous: foreign });
 
   return {
@@ -185,6 +191,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     ...(found !== null && new URL(found.baseURL).origin !== start.origin ? { projectOrigin: new URL(found.baseURL).origin } : {}),
     ...(foreign && found ? { anonymous: true, notices: [notice] } : {}),
     ...(found === null ? { noConfig: true } : {}),
+    // a crawl never calls a model, whatever `ci.ai` says
+    ...(ciJob === undefined ? {} : { ci: { ai: 'off' as const, ...reportOnly(ciJob) } }),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
