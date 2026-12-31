@@ -98,12 +98,18 @@ describe('writeGitHubFiles', () => {
     expect(existsSync(env.GITHUB_STEP_SUMMARY as string)).toBe(false);
   });
 
-  it('adds the summary of each run to the page of the job and keeps what is there', async () => {
+  it('adds the summary of each run to the page of the job under a heading of its own, and keeps what is there', async () => {
     await writeFile(env.GITHUB_STEP_SUMMARY as string, 'an earlier step\n');
 
-    await writeGitHubFiles({ exitCode: 1, verdict: 1, test: 'both', runs: [await runOf('run', 'a', '# specs\n'), await runOf('crawl', 'b', '# crawl')] }, env);
+    await writeGitHubFiles({ exitCode: 1, verdict: 1, test: 'both', runs: [await runOf('run', 'a', '## PASS\n'), await runOf('crawl', 'b', '## FAIL')] }, env);
 
-    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('an earlier step\n# specs\n\n# crawl\n\n');
+    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('an earlier step\n# Specs\n\n## PASS\n\n# Crawl\n\n## FAIL\n\n');
+  });
+
+  it('adds no heading to the summary of a single run', async () => {
+    await writeGitHubFiles({ exitCode: 0, verdict: 0, test: 'crawl', runs: [await runOf('crawl', 'b', '## PASS\n')] }, env);
+
+    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('## PASS\n\n');
   });
 
   it.each(['\n', '\r'])('refuses a value with a line break (%j) and writes none of the outputs', async (end) => {

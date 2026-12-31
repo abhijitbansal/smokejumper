@@ -91,10 +91,10 @@ describe('ciNote', () => {
     expect(ciNote(report)).toBe('CI did not run everything: only the specs the change affects ran.');
   });
 
-  // a crawl never calls a model, so "AI off" would read as a switch that somebody can turn
-  it.each(['off', 'on', 'no-key'] as const)('says of a crawl that it calls no model when ci.ai is %s', (ai) => {
+  // it left nothing out: a crawl never calls a model, so "AI off" would read as a switch that somebody can turn
+  it.each(['off', 'on', 'no-key'] as const)('is null for a crawl that opened every page with every check when ci.ai is %s', (ai) => {
     const report = built({ mode: 'crawl', ci: { ai } }, { crawl: { maxPages: 50, moreFound: 0 }, ...everyCheck });
-    expect(ciNote(report)).toBe('CI did not run everything: a crawl calls no model.');
+    expect(ciNote(report)).toBeNull();
   });
 
   it.each([

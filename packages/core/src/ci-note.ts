@@ -2,11 +2,10 @@
 // (D611, D677). The terminal, summary.md and the page all print these.
 import type { Report } from './types';
 
-/** What a crawl left out: it takes no diff and never calls a model, whatever `ci.scope` and `ci.ai` say. */
+/** The pages that a crawl found and did not open. */
 function crawlParts({ crawl }: Report['run']): string[] {
   const more = crawl?.moreFound ?? 0;
-  const cut = crawl === undefined || more === 0 ? [] : [`${more} more ${more === 1 ? 'page was' : 'pages were'} found and not opened (crawl.maxPages is ${crawl.maxPages})`];
-  return [...cut, 'a crawl calls no model'];
+  return crawl === undefined || more === 0 ? [] : [`${more} more ${more === 1 ? 'page was' : 'pages were'} found and not opened (crawl.maxPages is ${crawl.maxPages})`];
 }
 
 function aiParts(ai: NonNullable<Report['run']['ci']>['ai']): string[] {
@@ -25,7 +24,10 @@ export function ciNote(report: Report): string | null {
   else if (changed !== undefined) parts.push('only the specs the change affects ran');
   const off = looked?.off ?? [];
   if (off.length > 0) parts.push(`checks switched off: ${off.join(', ')}`);
-  parts.push(...(mode === 'crawl' ? crawlParts(report.run) : aiParts(ci.ai)));
+  if (mode === 'crawl') parts.push(...crawlParts(report.run));
+  // a crawl never calls a model, whatever `ci.ai` says: that alone leaves nothing out
+  if (mode === 'crawl' && parts.length > 0) parts.push('a crawl calls no model');
+  if (mode !== 'crawl') parts.push(...aiParts(ci.ai));
   const unrun = report.summary.flows.needModel ?? 0;
   // an incomplete run (exit 3) has a line of its own that names these flows
   if (report.summary.exitCode !== 3) {

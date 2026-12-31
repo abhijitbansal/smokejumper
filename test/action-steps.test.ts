@@ -1,14 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { connect, type AddressInfo } from 'node:net';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadAction, step, evaluateEnv, runScript, parseOutputs, CACHE_SHA, UPLOAD_ARTIFACT_SHA, type Ran } from './action-shared';
 
-describe('steps (scripts executed with bash, no network beyond loopback)', () => {
+describe('steps (scripts executed with bash, no network)', () => {
   let dir: string;
   let bin: string;
+  let cli: string;
   let work: string;
   let runnerTemp: string;
   let outputFile: string;
@@ -21,18 +20,17 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     for (const d of [bin, work, runnerTemp]) mkdirSync(d, { recursive: true });
     outputFile = join(dir, 'github-output');
     writeFileSync(outputFile, '');
-    // A stand-in for `npx`: records its arguments and the API key it sees, writes a run dir
-    // (like createRunDir + the report writer) when FAKE_RUN_ID is set, prints JSON on stdout
-    // when FAKE_STDOUT is set, and exits with FAKE_EXIT.
+    // A stand-in for the CLI that the step `cli` found: it records its arguments and the secrets it sees, writes the outputs that
+    // `smokejumper ci` writes (FAKE_OUTPUTS, or those of a run named FAKE_RUN_ID), and exits with FAKE_EXIT.
+    cli = join(bin, 'smokejumper');
     writeFileSync(
-      join(bin, 'npx'),
+      cli,
       [
         '#!/usr/bin/env bash',
-        // the install check (`npx --no-install smokejumper --version`) is answered on its own, so FAKE_ARGS keeps the arguments of the real command
-        'if [ "${3:-}" = "--version" ]; then',
-        '  echo "0.0.0-fake"',
-        '  if [ "${FAKE_VERSION_EXIT:-0}" != 0 ]; then echo "npm error npx canceled due to missing packages (fake)" >&2; fi',
-        '  exit "${FAKE_VERSION_EXIT:-0}"',
+        'if [ "$1 ${2:-}" = "ci --print" ]; then',
+        '  if [ -n "${FAKE_PRINT_EXIT:-}" ]; then echo "error: the config is broken (fake)" >&2; exit "$FAKE_PRINT_EXIT"; fi',
+        '  printf "specs-path=%s\\ncache-path=%s\\nruns-path=%s\\n" "${FAKE_SPECS_PATH:-smokejumper/specs}" ".smokejumper/cache" "${FAKE_RUNS_DIR:-.smokejumper/runs}" >> "$GITHUB_OUTPUT"',
+        '  exit 0',
         'fi',
         'printf "%s\\n" "$@" > "$FAKE_ARGS"',
         'printf "%s" "${SMOKEJUMPER_API_KEY-<unset>}" > "$FAKE_KEY"',
@@ -40,19 +38,16 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         'printf "%s" "${SMOKEJUMPER_HEADERS-<unset>}" > "$FAKE_HEADERS"',
         'if [ -n "${FAKE_RUN_ID:-}" ]; then',
         '  runs="${FAKE_RUNS_DIR:-.smokejumper/runs}"',
-        '  mkdir -p "$runs/$FAKE_RUN_ID"',
-        '  printf "{\\"schemaVersion\\":1}\\n" > "$runs/$FAKE_RUN_ID/report.json"',
-        '  printf "%s\\n" "$FAKE_RUN_ID" > "$runs/latest.txt"',
+        '  printf "exit-code=%s\\nverdict=%s\\nrun-id=%s\\nreport=%s\\nrun-path=%s\\nartifact-name=%s\\n" "${FAKE_EXIT:-0}" "${FAKE_EXIT:-0}" "$FAKE_RUN_ID" "$PWD/$runs/$FAKE_RUN_ID/report.json" "$runs/$FAKE_RUN_ID" "smokejumper-${FAKE_RUN_ID//\\//-}" >> "$GITHUB_OUTPUT"',
         'fi',
-        // a latest.txt of the test's own making (a pointer the CLI would never write), over the one above
+        // a pointer of the runs folder that this run did not write
         'if [ -n "${FAKE_LATEST:-}" ]; then printf "%s\\n" "$FAKE_LATEST" > "${FAKE_RUNS_DIR:-.smokejumper/runs}/latest.txt"; fi',
-        'if [ -n "${FAKE_STDOUT:-}" ]; then printf "{\\"schemaVersion\\":1}\\n"; fi',
         'echo "smokejumper (fake) exit ${FAKE_EXIT:-0}" >&2',
         'exit "${FAKE_EXIT:-0}"',
         '',
       ].join('\n'),
     );
-    chmodSync(join(bin, 'npx'), 0o755);
+    chmodSync(cli, 0o755);
   });
 
   afterEach(() => {
@@ -64,6 +59,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
       HOME: dir,
       GITHUB_OUTPUT: outputFile,
+      GITHUB_WORKSPACE: work,
       RUNNER_TEMP: runnerTemp,
       FAKE_ARGS: join(dir, 'args'),
       FAKE_KEY: join(dir, 'key'),
@@ -83,9 +79,9 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     'github-token': 'ghs_fake',
     headers: '',
     'working-directory': '.',
-    'specs-dir': 'smokejumper/specs',
-    'runs-dir': '.smokejumper/runs',
-    'wait-timeout': '300',
+    'specs-dir': '',
+    'runs-dir': '',
+    'wait-timeout': '',
     'upload-traces': 'false',
     'retention-days': '7',
   };
@@ -98,6 +94,17 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     const s = step(action, id);
     const env = evaluateEnv(s.env, { inputs: { ...INPUTS, ...opts.inputs }, steps: opts.steps ?? {} });
     return runScript(s.run ?? '', { cwd: work, env: baseEnv({ ...env, ...opts.extraEnv }), scriptDir: dir });
+  }
+
+  /** The steps `plan` and `run`, as the runner does them: each has an output file of its own, and a failed plan ends the job. */
+  async function runCi(_id: 'run', opts: Parameters<typeof runStepScript>[1] = {}): Promise<Ran> {
+    const planOutput = join(dir, 'plan-output');
+    writeFileSync(planOutput, '');
+    const steps = { cli: { bin: cli } };
+    const plan = await runStepScript('plan', { ...opts, steps, extraEnv: { ...opts.extraEnv, GITHUB_OUTPUT: planOutput } });
+    if (plan.code !== 0) return plan;
+    const run = await runStepScript('run', { ...opts, steps: { ...steps, plan: parseOutputs(planOutput) } });
+    return { code: run.code, stdout: plan.stdout + run.stdout, stderr: plan.stderr + run.stderr };
   }
 
   const args = () => readFileSync(join(dir, 'args'), 'utf8').trimEnd().split('\n');
@@ -118,12 +125,17 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       }
     });
 
+    it('accepts no input at all: the config says what the job does', async () => {
+      expect((await runStepScript('validate', { inputs: { 'base-url': '', 'wait-timeout': '' } })).code).toBe(0);
+    });
+
     it('rejects a judge other than true, false or empty, a bad wait-timeout and a base-url that is not http(s)', async () => {
       const cases: Array<[Partial<typeof INPUTS>, string]> = [
         [{ judge: 'yes' }, 'judge must be one of: true, false'],
         [{ 'wait-timeout': 'soon' }, 'wait-timeout must be a whole number of seconds'],
         [{ 'wait-timeout': '-5' }, 'wait-timeout must be a whole number of seconds'],
-        [{ 'base-url': '' }, 'base-url must be an http:// or https:// URL'],
+        [{ 'wait-timeout': '0' }, 'wait-timeout must be a whole number of seconds from 1 to 3600'],
+        [{ 'wait-timeout': '3601' }, 'wait-timeout must be a whole number of seconds from 1 to 3600'],
         [{ 'base-url': 'ftp://example.com' }, 'base-url must be an http:// or https:// URL'],
         [{ 'base-url': 'https://example.com/a b' }, 'base-url must not contain spaces or control characters'],
         [{ 'upload-traces': 'yes' }, 'upload-traces must be one of: true, false'],
@@ -139,8 +151,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       }
     });
 
-    it('accepts retention-days at 1 and 90 and upload-traces true', async () => {
-      for (const inputs of [{ 'retention-days': '1' }, { 'retention-days': '90' }, { 'upload-traces': 'true' }]) {
+    it('accepts wait-timeout at 1 and 3600, retention-days at 1 and 90 and upload-traces true', async () => {
+      for (const inputs of [{ 'wait-timeout': '1' }, { 'wait-timeout': '3600' }, { 'retention-days': '1' }, { 'retention-days': '90' }, { 'upload-traces': 'true' }]) {
         const ran = await runStepScript('validate', { inputs });
         expect(ran.code, JSON.stringify(inputs)).toBe(0);
       }
@@ -180,45 +192,51 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
   });
 
   describe('run', () => {
-    const RUN = ['--no-install', 'smokejumper', 'run', '--ci', '--base-url', 'http://127.0.0.1:3100', '--json'];
+    const RUN = ['ci', '--base-url', 'http://127.0.0.1:3100'];
 
-    it('runs `run --ci`, so the ci block of the config decides, and records the exit code without failing', async () => {
-      const ran = await runStepScript('run', {
+    it('runs `ci`, so the ci block of the config decides, and records the exit code without failing', async () => {
+      const ran = await runCi('run', {
         inputs: { 'api-key': 'sk-test' },
-        extraEnv: { GITHUB_BASE_REF: 'main', FAKE_EXIT: '1', FAKE_RUN_ID: '20261203-150000-ab12', FAKE_STDOUT: '1' },
+        extraEnv: { GITHUB_BASE_REF: 'main', FAKE_EXIT: '1', FAKE_RUN_ID: '20261203-150000-ab12' },
       });
       expect(ran.code).toBe(0);
-      // the base of the pull request is what run --ci takes by itself: no --base, --scope, --ai or --no-judge
+      // the base of the pull request is what ci takes by itself: no --base, --scope, --ai or --no-judge
       expect(args()).toEqual(RUN);
       expect(ran.stdout).not.toContain('::warning::');
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('sk-test');
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '1',
+        verdict: '1',
         'run-id': '20261203-150000-ab12',
+        'run-path': `.smokejumper/runs/20261203-150000-ab12`,
         'artifact-name': 'smokejumper-20261203-150000-ab12',
-        report: join(work, '.smokejumper/runs/20261203-150000-ab12/report.json'),
+        report: join(work, `.smokejumper/runs/20261203-150000-ab12/report.json`),
       });
     });
 
     it('the action accepts a run id that carries a computer name', async () => {
       const id = '20261219-221500-runner-7-a1b2';
-      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: id } });
+      const ran = await runCi('run', { extraEnv: { FAKE_RUN_ID: id } });
       expect(ran.code).toBe(0);
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '0',
+        verdict: '0',
         'run-id': id,
+        'run-path': `.smokejumper/runs/${id}`,
         'artifact-name': `smokejumper-${id}`,
         report: join(work, `.smokejumper/runs/${id}/report.json`),
       });
     });
 
-    it('finds a named run, whose latest.txt holds <name>/<id>, and names an artifact without a slash', async () => {
+    it('hands on a named run, <name>/<id>, with an artifact name without a slash', async () => {
       const ref = 'pr-42/20261213-101500-a1b2';
-      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: ref } });
+      const ran = await runCi('run', { extraEnv: { FAKE_RUN_ID: ref } });
       expect(ran.code).toBe(0);
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '0',
+        verdict: '0',
         'run-id': ref,
+        'run-path': `.smokejumper/runs/${ref}`,
         'artifact-name': 'smokejumper-pr-42-20261213-101500-a1b2',
         report: join(work, `.smokejumper/runs/${ref}/report.json`),
       });
@@ -238,22 +256,23 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         mkdirSync(join(work, '.smokejumper/runs', d), { recursive: true });
         writeFileSync(join(work, '.smokejumper/runs', d, 'report.json'), '{}\n');
       }
-      const ran = await runStepScript('run', { extraEnv: { FAKE_LATEST: latest, FAKE_RUNS_DIR: '.smokejumper/runs' } });
+      const ran = await runCi('run', { extraEnv: { FAKE_LATEST: latest, FAKE_RUNS_DIR: '.smokejumper/runs' } });
       expect(ran.code).toBe(0);
       expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '0' });
     });
 
-    it('finds the run in the runs-dir input, not in a hardcoded folder', async () => {
-      const ran = await runStepScript('run', {
-        inputs: { 'runs-dir': 'out/runs' },
+    it('finds the run in the runs folder of the config, not in a hardcoded one', async () => {
+      const ran = await runCi('run', {
         extraEnv: { FAKE_RUN_ID: '20261204-100000-cd34', FAKE_RUNS_DIR: 'out/runs' },
       });
       expect(ran.code).toBe(0);
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '0',
+        verdict: '0',
         'run-id': '20261204-100000-cd34',
+        'run-path': `out/runs/20261204-100000-cd34`,
         'artifact-name': 'smokejumper-20261204-100000-cd34',
-        report: join(work, 'out/runs/20261204-100000-cd34/report.json'),
+        report: join(work, `out/runs/20261204-100000-cd34/report.json`),
       });
     });
 
@@ -263,37 +282,38 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       [{ judge: 'true' }, ['--ai', 'on']],
       [{ judge: 'false' }, ['--no-judge']],
     ])('passes the flag that wins over the ci block for %o', async (inputs, flags) => {
-      await runStepScript('run', { inputs, extraEnv: { GITHUB_BASE_REF: 'main', FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { inputs, extraEnv: { GITHUB_BASE_REF: 'main', FAKE_RUN_ID: 'r1' } });
       expect(args()).toEqual([...RUN, ...flags]);
     });
 
     it('sets no key when api-key is empty', async () => {
-      const ran = await runStepScript('run', { inputs: { mode: 'all', judge: 'true' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      const ran = await runCi('run', { inputs: { mode: 'all', judge: 'true' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('<unset>');
       expect(parseOutputs(outputFile)['exit-code']).toBe('0');
     });
 
     it('keeps a SMOKEJUMPER_API_KEY from the job env when api-key is empty', async () => {
-      await runStepScript('run', { extraEnv: { SMOKEJUMPER_API_KEY: 'from-job-env', FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { extraEnv: { SMOKEJUMPER_API_KEY: 'from-job-env', FAKE_RUN_ID: 'r1' } });
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('from-job-env');
     });
 
-    it('warns when there is no base to compare with, and passes none', async () => {
-      const ran = await runStepScript('run', { inputs: { 'base-ref': '' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+    // the CLI says itself what no base means, and only where it matters
+    it('passes no base when there is none to compare with', async () => {
+      const ran = await runCi('run', { inputs: { 'base-ref': '' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
       expect(args()).toEqual(RUN);
-      expect(ran.stdout).toContain('::warning::smokejumper: base-ref is empty');
+      expect(ran.stdout).not.toContain('::warning::');
     });
 
     it('does not warn about the base when mode is all', async () => {
-      const ran = await runStepScript('run', { inputs: { 'base-ref': '', mode: 'all' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      const ran = await runCi('run', { inputs: { 'base-ref': '', mode: 'all' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.stdout).not.toContain('::warning::');
     });
 
     it('hands the headers input to smokejumper in SMOKEJUMPER_HEADERS, never as an argument', async () => {
       const headers = 'x-vercel-protection-bypass: tok-5f1c9e\r\nx-other: 2';
-      const ran = await runStepScript('run', { inputs: { headers }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      const ran = await runCi('run', { inputs: { headers }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
       expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe(headers);
       expect(args().join('\n')).not.toContain('tok-5f1c9e');
@@ -301,9 +321,9 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     });
 
     it('sets no SMOKEJUMPER_HEADERS when headers is empty, and keeps one from the job env', async () => {
-      await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe('<unset>');
-      await runStepScript('run', { extraEnv: { SMOKEJUMPER_HEADERS: 'x-from-job: 1', FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { extraEnv: { SMOKEJUMPER_HEADERS: 'x-from-job: 1', FAKE_RUN_ID: 'r1' } });
       expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe('x-from-job: 1');
     });
 
@@ -318,42 +338,21 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       ['a 40-digit hex word with an uppercase letter is a branch name', '0123456789ABCDEF0123456789abcdef01234567', 'origin/0123456789ABCDEF0123456789abcdef01234567'],
       ['a 41-digit hex word is a branch name', '0123456789abcdef0123456789abcdef012345670', 'origin/0123456789abcdef0123456789abcdef012345670'],
     ])('passes the --base ref the diff is taken against: %s', async (_name, baseRef, expected) => {
-      const ran = await runStepScript('run', { inputs: { 'base-ref': baseRef }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      const ran = await runCi('run', { inputs: { 'base-ref': baseRef }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
       expect(args()).toEqual([...RUN, '--base', expected]);
     });
 
     it('passes a hostile base-ref as one argument, never as shell code', async () => {
       const hostile = 'x"; touch pwned; echo "$(touch pwned2)';
-      await runStepScript('run', { inputs: { 'base-ref': hostile }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { inputs: { 'base-ref': hostile }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(args()).toContain(`origin/${hostile}`);
       expect(() => readFileSync(join(work, 'pwned'))).toThrow();
       expect(() => readFileSync(join(work, 'pwned2'))).toThrow();
     });
 
-    it('records exit 2 with an error naming the missing install, and runs nothing, when smokejumper is not installed (final review C1)', async () => {
-      const ran = await runStepScript('run', { extraEnv: { FAKE_VERSION_EXIT: '1', FAKE_RUN_ID: 'r1', FAKE_EXIT: '1' } });
-      expect(ran.code).toBe(0);
-      expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
-      const errors = ran.stdout.split('\n').filter((l) => l.startsWith('::error::'));
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toMatch(/smokejumper is not installed/);
-      expect(errors[0]).toContain('npm i -D smokejumper');
-      expect(errors[0]).not.toMatch(/gating findings/);
-      expect(existsSync(join(dir, 'args'))).toBe(false);
-      expect(existsSync(join(work, '.smokejumper'))).toBe(false);
-    });
-
-    it('does not run the install check as the real command, and passes it when the CLI answers', async () => {
-      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
-      expect(ran.code).toBe(0);
-      expect(ran.stdout).not.toContain('::error::');
-      expect(args()).toContain('run');
-      expect(parseOutputs(outputFile)['exit-code']).toBe('0');
-    });
-
     it('records exit 2 and no report when smokejumper fails before it writes one', async () => {
-      const ran = await runStepScript('run', { extraEnv: { FAKE_EXIT: '2' } });
+      const ran = await runCi('run', { extraEnv: { FAKE_EXIT: '2' } });
       expect(ran.code).toBe(0);
       expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
     });
@@ -363,240 +362,59 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       mkdirSync(stale, { recursive: true });
       writeFileSync(join(stale, 'report.json'), '{}\n');
       writeFileSync(join(work, '.smokejumper/runs/latest.txt'), 'old-run\n');
-      await runStepScript('run', { extraEnv: { FAKE_EXIT: '2' } });
+      await runCi('run', { extraEnv: { FAKE_EXIT: '2' } });
       expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
     });
 
-    it('falls back to the --json output when the run directory is elsewhere (a custom runsDir)', async () => {
-      await runStepScript('run', { extraEnv: { FAKE_STDOUT: '1' } });
-      const outputs = parseOutputs(outputFile);
-      expect(outputs).toEqual({ 'exit-code': '0', report: join(runnerTemp, 'smokejumper-report.json') });
-      expect(readFileSync(outputs.report as string, 'utf8')).toBe('{"schemaVersion":1}\n');
+    it.each([
+      ['start-command', '--start', 'npm start'],
+      ['wait-timeout', '--wait', '600'],
+    ])('passes %s as %s, and nothing when it is empty', async (input, flag, value) => {
+      await runCi('run', { inputs: { [input]: value }, extraEnv: { GITHUB_BASE_REF: 'main' } });
+      expect(args()).toEqual([...RUN, flag, value]);
+      await runCi('run', { inputs: { [input]: '' }, extraEnv: { GITHUB_BASE_REF: 'main' } });
+      expect(args()).toEqual(RUN);
+    });
+
+    it('passes no argument at all when no input is set', async () => {
+      await runCi('run', { inputs: { 'base-url': '', 'start-command': '  ' }, extraEnv: { GITHUB_BASE_REF: 'main' } });
+      expect(args()).toEqual(['ci']);
+    });
+
+    it('passes a hostile start-command of several lines as one argument, never as code of the step', async () => {
+      const hostile = 'x"; touch pwned; echo "$(touch pwned2)\nsecond line';
+      await runCi('run', { inputs: { 'start-command': hostile }, extraEnv: { GITHUB_BASE_REF: 'main' } });
+      expect(args()).toEqual([...RUN, '--start', ...hostile.split('\n')]);
+      expect(() => readFileSync(join(work, 'pwned'))).toThrow();
+      expect(() => readFileSync(join(work, 'pwned2'))).toThrow();
+    });
+
+    it('ends before anything is installed when the settings cannot be used', async () => {
+      const ran = await runCi('run', { extraEnv: { FAKE_PRINT_EXIT: '2' } });
+      expect(ran.code).toBe(2);
+      expect(ran.stderr).toContain('the config is broken (fake)');
+      expect(ran.stdout).toContain('::error::smokejumper: the settings of this job cannot be used');
+      expect(() => args()).toThrow();
+    });
+
+    it.each([
+      ['specs-dir', 'e2e', 'smokejumper/specs'],
+      ['runs-dir', 'out/runs', '.smokejumper/runs'],
+    ])('warns that %s is not the folder of the config, which is used', async (input, given, used) => {
+      const ran = await runCi('run', { inputs: { [input]: given } });
+      expect(ran.code).toBe(0);
+      expect(ran.stdout).toContain(`::warning::smokejumper: ${input} is ${given}, and the config says ${used}, which is used`);
+    });
+
+    it('does not warn about folders that are those of the config, however they are written', async () => {
+      const ran = await runCi('run', { inputs: { 'specs-dir': './smokejumper/specs/', 'runs-dir': '.smokejumper/runs' } });
+      expect(ran.stdout).not.toContain('::warning::');
     });
 
     it('tells the cache save step whether a cache directory exists', async () => {
       mkdirSync(join(work, '.smokejumper/cache'), { recursive: true });
-      await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
+      await runCi('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(parseOutputs(outputFile)['cache-dir']).toBe('present');
-    });
-  });
-
-  describe('start and stop (the start-command input)', () => {
-    // A server that lives in a child of the start shell (the command has two parts, so bash cannot exec it away)
-    // and logs one line, like `npm start`, whose node process is a child of npm.
-    const SERVER = [
-      "const http = require('node:http');",
-      "const server = http.createServer((_req, res) => res.end('up'));",
-      "server.listen(0, '127.0.0.1', () => {",
-      "  require('node:fs').writeFileSync('port.txt', String(server.address().port));",
-      "  console.log('listening on ' + server.address().port);",
-      '});',
-    ].join('\n');
-    const COMMAND = '"$NODE" server.js; echo app-exited';
-
-    /** True when a connection to the port is accepted, false when it is refused. */
-    const reachable = (port: number): Promise<boolean> =>
-      new Promise((resolve) => {
-        const socket = connect(port, '127.0.0.1');
-        socket.once('connect', () => (socket.destroy(), resolve(true)));
-        socket.once('error', () => resolve(false));
-      });
-
-    /** True while a process with this id exists (signal 0 only checks). */
-    const isRunning = (pid: number): boolean => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
-    /** Polls until `done` holds, at most `attempts` times (every 50 ms): the app and its shutdown are asynchronous. */
-    async function until(done: () => boolean | Promise<boolean>, what: string, attempts = 200): Promise<void> {
-      for (let i = 0; i < attempts; i++) {
-        if (await done()) return;
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      throw new Error(`timed out waiting for ${what}`);
-    }
-
-    const portFile = () => join(work, 'port.txt');
-    const startApp = () =>
-      runStepScript('start', { inputs: { 'start-command': COMMAND }, extraEnv: { NODE: process.execPath } });
-
-    let started: Record<string, string> | undefined;
-    afterEach(async () => {
-      // never leave a server behind when a test failed half way
-      const pid = started?.pid;
-      started = undefined;
-      if (pid !== undefined) await runStepScript('stop', { steps: { start: { pid } } });
-    });
-
-    it('starts the command in the background, returns at once, and reports its process id and log file', async () => {
-      writeFileSync(join(work, 'server.js'), SERVER);
-      const ran = await startApp();
-      expect(ran.code).toBe(0);
-      started = parseOutputs(outputFile);
-      expect(Object.keys(started).sort()).toEqual(['log', 'pid']);
-      expect(started.pid).toMatch(/^\d+$/);
-      expect(started.log).toBe(join(runnerTemp, 'smokejumper-app.log'));
-      await until(() => existsSync(portFile()), 'the app to listen');
-      const port = Number(readFileSync(portFile(), 'utf8'));
-      expect(await reachable(port)).toBe(true);
-      await until(() => readFileSync(started?.log as string, 'utf8').includes(`listening on ${port}`), 'the app log line');
-      // nothing of the app's output reaches the step's own stdout, so the runner's log stays quiet
-      expect(ran.stdout + ran.stderr).not.toContain('listening');
-    });
-
-    it('stops the command and its child processes, so the port is free after the stop step', async () => {
-      writeFileSync(join(work, 'server.js'), SERVER);
-      await startApp();
-      started = parseOutputs(outputFile);
-      await until(() => existsSync(portFile()), 'the app to listen');
-      const port = Number(readFileSync(portFile(), 'utf8'));
-      expect(await reachable(port)).toBe(true);
-      const stopped = await runStepScript('stop', { steps: { start: { pid: started.pid as string } } });
-      expect(stopped.code).toBe(0);
-      await until(async () => !(await reachable(port)), 'the port to close');
-      await until(() => !isRunning(Number(started?.pid)), 'the start shell to end');
-      // `echo app-exited` never ran: the start shell was stopped with the server, not left to finish after it
-      expect(readFileSync(started.log as string, 'utf8')).not.toContain('app-exited');
-    });
-
-    it('does nothing for an empty start-command and records no process id', async () => {
-      for (const command of ['', '   ']) {
-        const ran = await runStepScript('start', { inputs: { 'start-command': command } });
-        expect(ran.code).toBe(0);
-        expect(parseOutputs(outputFile)).toEqual({});
-      }
-    });
-
-    it('stop does nothing without a process id and ignores one that is not a number or no longer runs', async () => {
-      for (const pid of ['', 'abc', '1; touch pwned', '999999']) {
-        const ran = await runStepScript('stop', { steps: { start: { pid } } });
-        expect(ran.code, `pid "${pid}"`).toBe(0);
-      }
-      expect(() => readFileSync(join(work, 'pwned'))).toThrow();
-    });
-
-    it('prints the start log from the wait step when the app never answers, so a crashed start is visible', async () => {
-      const closed = createServer();
-      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-      const closedPort = (closed.address() as AddressInfo).port;
-      await new Promise<void>((resolve) => closed.close(() => resolve()));
-      const log = join(runnerTemp, 'app.log');
-      writeFileSync(log, 'Error: boot failed: missing DATABASE_URL\n');
-      const ran = await runStepScript('wait', {
-        inputs: { 'base-url': `http://127.0.0.1:${closedPort}/`, 'wait-timeout': '0' },
-        steps: { start: { pid: '4242', log } },
-      });
-      expect(ran.code).toBe(2);
-      expect(ran.stdout).toContain('did not answer 2xx or 3xx within 0 s (last status: no answer)');
-      expect(ran.stdout).toContain('boot failed: missing DATABASE_URL');
-    });
-
-    it('prints no app log from the wait step when no start-command was used', async () => {
-      const closed = createServer();
-      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-      const closedPort = (closed.address() as AddressInfo).port;
-      await new Promise<void>((resolve) => closed.close(() => resolve()));
-      const ran = await runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${closedPort}/`, 'wait-timeout': '0' } });
-      expect(ran.code).toBe(2);
-      expect(ran.stdout).not.toContain('app log');
-    });
-  });
-
-  describe('wait', () => {
-    let server: Server;
-    let port: number;
-    let status = 200;
-
-    beforeAll(async () => {
-      server = createServer((_req, res) => {
-        res.statusCode = status;
-        if (status >= 300 && status < 400) res.setHeader('location', '/elsewhere');
-        res.end('ok');
-      });
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      port = (server.address() as AddressInfo).port;
-    });
-
-    afterAll(async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    });
-
-    it('returns once base-url answers 2xx or 3xx', async () => {
-      for (const code of [200, 204, 302]) {
-        status = code;
-        const ran = await runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${port}/` } });
-        expect(ran.code, `status ${code}`).toBe(0);
-        expect(ran.stdout).toContain(`answered ${code}`);
-      }
-    });
-
-    it('fails with exit 2 and the last status when base-url keeps answering 5xx', async () => {
-      status = 503;
-      const ran = await runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${port}/`, 'wait-timeout': '0' } });
-      expect(ran.code).toBe(2);
-      expect(ran.stdout).toContain('::error::');
-      expect(ran.stdout).toContain('did not answer 2xx or 3xx within 0 s (last status: 503)');
-    });
-
-    describe('a protected preview (the headers input)', () => {
-      let guarded: Server;
-      let guardedPort: number;
-      const seen: Array<Record<string, string | string[] | undefined>> = [];
-
-      beforeAll(async () => {
-        guarded = createServer((req, res) => {
-          seen.push(req.headers);
-          res.statusCode = req.headers['x-bypass'] === 'tok-5f1c9e' && req.headers['x-second'] === 'two words' ? 200 : 401;
-          res.end('ok');
-        });
-        await new Promise<void>((resolve) => guarded.listen(0, '127.0.0.1', resolve));
-        guardedPort = (guarded.address() as AddressInfo).port;
-      });
-      afterAll(async () => {
-        await new Promise<void>((resolve) => guarded.close(() => resolve()));
-      });
-
-      const wait = (headers: string, extraEnv: Record<string, string> = {}) =>
-        runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${guardedPort}/`, 'wait-timeout': '0', headers }, extraEnv });
-
-      it('sends every header line to the preview, so a 401 without them becomes a 200 with them', async () => {
-        const without = await wait('');
-        expect(without.code).toBe(2);
-        expect(without.stdout).toContain('(last status: 401)');
-        seen.length = 0;
-        const ran = await wait('X-Bypass: tok-5f1c9e\r\n\r\nX-Second:   two words  \n');
-        expect(ran.code).toBe(0);
-        expect(ran.stdout).toContain('answered 200');
-        expect(seen.at(-1)?.['x-bypass']).toBe('tok-5f1c9e');
-        expect(seen.at(-1)?.['x-second']).toBe('two words');
-      });
-
-      it('keeps the header values out of the log and the process arguments, and removes its temporary file', async () => {
-        const tmp = join(dir, 'tmp');
-        mkdirSync(tmp);
-        const ran = await wait('X-Bypass: tok-5f1c9e\nX-Second: two words', { TMPDIR: tmp });
-        expect(ran.code).toBe(0);
-        expect(ran.stdout + ran.stderr).not.toContain('tok-5f1c9e');
-        expect(readdirSync(tmp)).toEqual([]);
-        const script = loadAction().action.runs.steps.find((s) => s.id === 'wait')?.run ?? '';
-        expect(script).not.toMatch(/--header\s+"\$/); // never a header value on the curl command line
-        expect(script).toContain('--header "@$header_file"');
-      });
-    });
-
-    it('fails with exit 2 when nothing listens at base-url', async () => {
-      const closed = createServer();
-      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-      const closedPort = (closed.address() as AddressInfo).port;
-      await new Promise<void>((resolve) => closed.close(() => resolve()));
-      const ran = await runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${closedPort}/`, 'wait-timeout': '0' } });
-      expect(ran.code).toBe(2);
-      expect(ran.stdout).toContain('(last status: no answer)');
     });
   });
 
@@ -605,9 +423,10 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const { action } = loadAction();
       const restore = step(action, 'cache');
       expect(restore.uses).toBe(`actions/cache/restore@${CACHE_SHA}`);
-      expect(restore.with?.path).toBe('${{ inputs.working-directory }}/.smokejumper/cache');
+      // the folders of the config, relative to the workspace, wherever the config is
+      expect(restore.with?.path).toBe('${{ steps.plan.outputs.cache-path }}');
       expect(restore.with?.key).toBe(
-        "smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}",
+        "smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/**', steps.plan.outputs.specs-path), format('{0}/**', steps.plan.outputs.cache-path)) }}",
       );
       const save = step(action, 'cache-save');
       expect(save.uses).toBe(`actions/cache/save@${CACHE_SHA}`);
@@ -618,66 +437,69 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       );
     });
 
-    it('uploads only this run directory, even when an earlier step failed, and never the whole runs directory', () => {
+    it('uploads only the runs of this job, even when an earlier step failed, and never the whole runs directory', () => {
       const { action } = loadAction();
       const upload = step(action, 'upload');
       expect(upload.uses).toBe(`actions/upload-artifact@${UPLOAD_ARTIFACT_SHA}`);
-      // no run-id means this run wrote nothing: uploading `<runs-dir>//` would send every earlier run
-      expect(upload.if).toBe("always() && steps.run.outputs.run-id != ''");
+      // no artifact name means this job wrote no run
+      expect(upload.if).toBe("always() && steps.run.outputs.artifact-name != ''");
       const lines = String(upload.with?.path).split('\n').filter((l) => l.trim() !== '');
-      expect(lines[0]).toBe('${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/');
+      // an empty path is an empty line, never the folder above
+      expect(lines.slice(0, 2)).toEqual([
+        "${{ steps.run.outputs.run-path != '' && format('{0}/', steps.run.outputs.run-path) || '' }}",
+        "${{ steps.run.outputs.crawl-run-path != '' && format('{0}/', steps.run.outputs.crawl-run-path) || '' }}",
+      ]);
       expect(String(upload.with?.['include-hidden-files'])).toBe('true');
       // the artifact name has no `/`, which a named run's id (`<name>/<id>`) has
       expect(upload.with?.name).toBe('${{ steps.run.outputs.artifact-name }}');
       expect(upload.with?.['retention-days']).toBe('${{ inputs.retention-days }}');
     });
 
-    it('leaves the traces out of the upload unless upload-traces is true', () => {
+    it('leaves the traces of both runs out of the upload unless upload-traces is true', () => {
       const { action } = loadAction();
       const lines = String(step(action, 'upload').with?.path).split('\n').filter((l) => l.trim() !== '');
-      expect(lines).toHaveLength(2);
-      expect(lines[1]).toBe(
-        "${{ inputs.upload-traces != 'true' && format('!{0}/{1}/{2}/traces/**', inputs.working-directory, inputs.runs-dir, steps.run.outputs.run-id) || '' }}",
-      );
+      expect(lines.slice(2)).toEqual([
+        "${{ inputs.upload-traces != 'true' && steps.run.outputs.run-path != '' && format('!{0}/traces/**', steps.run.outputs.run-path) || '' }}",
+        "${{ inputs.upload-traces != 'true' && steps.run.outputs.crawl-run-path != '' && format('!{0}/traces/**', steps.run.outputs.crawl-run-path) || '' }}",
+      ]);
     });
 
-    it('every smokejumper command in a script runs with npx --no-install, so it never downloads a package by that name', () => {
+    it('every smokejumper command in a script is the CLI that the step `cli` found, so none is downloaded by that name', () => {
       const { action } = loadAction();
       const scripts = action.runs.steps.map((s) => s.run ?? '').join('\n');
-      expect(scripts).not.toMatch(/npx\s+smokejumper/);
-      // the install check, the run and the comment
-      expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(3);
-    });
-
-    it('puts summary.md of the run on the page of the job, on every event, so a pull request from a fork has a readable result', async () => {
-      const { action } = loadAction();
-      const summary = step(action, 'summary');
-      expect(summary.if).toBe("always() && steps.run.outputs.report != ''");
-      const page = join(dir, 'job-summary');
-      const ran = async (report: string) => {
-        writeFileSync(page, 'before\n');
-        const env = { ...baseEnv({ GITHUB_STEP_SUMMARY: page }), ...evaluateEnv(summary.env, { steps: { run: { report } } }) };
-        const r = await runScript(summary.run ?? '', { cwd: work, env, scriptDir: dir });
-        return [r.code, readFileSync(page, 'utf8')];
-      };
-
-      writeFileSync(join(work, 'summary.md'), '## smokejumper: PASS\n');
-      expect(await ran(join(work, 'report.json'))).toEqual([0, 'before\n## smokejumper: PASS\n']);
-      // a report that --json printed has no folder of a run beside it
-      expect(await ran(join(runnerTemp, 'smokejumper-report.json'))).toEqual([0, 'before\n']);
+      expect(scripts).not.toMatch(/npx[^\n]*smokejumper/);
+      for (const id of ['plan', 'run', 'comment']) {
+        expect(step(action, id).env?.SJ_BIN, id).toBe('${{ steps.cli.outputs.bin }}');
+        expect(step(action, id).run, id).toMatch(/"\$SJ_BIN" (ci|comment) /);
+      }
+      // the one install names the exact version
+      expect(scripts.match(/npm install[^\n]*/g)).toEqual([expect.stringMatching(/ "smokejumper@\$SJ_VERSION"/)]);
     });
 
     it('comments on pull requests only, with the token from github-token, without failing the job, and not at all with an empty token', async () => {
       const { action } = loadAction();
       const comment = step(action, 'comment');
-      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.report != ''");
+      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.artifact-name != ''");
       expect(comment['continue-on-error']).toBe(true);
-      expect(comment.env).toEqual({ GITHUB_TOKEN: '${{ inputs.github-token }}', SJ_REPORT: '${{ steps.run.outputs.report }}' });
+      expect(comment.env).toEqual({
+        GITHUB_TOKEN: '${{ inputs.github-token }}',
+        SJ_BIN: '${{ steps.cli.outputs.bin }}',
+        SJ_REPORT: '${{ steps.run.outputs.report }}',
+        SJ_CRAWL_REPORT: '${{ steps.run.outputs.crawl-report }}',
+      });
       const report = join(work, '.smokejumper/runs/r1/report.json');
-      const ran = await runStepScript('comment', { steps: { run: { report } } });
+      const ran = await runStepScript('comment', { steps: { cli: { bin: cli }, run: { report } } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['--no-install', 'smokejumper', 'comment', '--report', report]);
+      expect(args()).toEqual(['comment', '--report', report]);
       expect(readFileSync(join(dir, 'token'), 'utf8')).toBe('ghs_fake');
+    });
+
+    it.each([
+      ['both runs', { report: '/w/a/report.json', 'crawl-report': '/w/b/report.json' }, ['--report', '/w/a/report.json', '--report', '/w/b/report.json']],
+      ['the crawl alone, when the specs wrote no report', { 'crawl-report': '/w/b/report.json' }, ['--report', '/w/b/report.json']],
+    ])('comments on %s', async (_what, run: Record<string, string>, expected) => {
+      expect((await runStepScript('comment', { steps: { cli: { bin: cli }, run } })).code).toBe(0);
+      expect(args()).toEqual(['comment', ...expected]);
     });
   });
 
@@ -686,11 +508,20 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const { action } = loadAction();
       const exit = step(action, 'exit');
       expect(exit.if).toBe("always() && steps.run.outputs.exit-code != ''");
-      expect(exit.env).toEqual({ SJ_EXIT_CODE: '${{ steps.run.outputs.exit-code }}' });
+      expect(exit.env).toEqual({ SJ_EXIT_CODE: '${{ steps.run.outputs.exit-code }}', SJ_VERDICT: '${{ steps.run.outputs.verdict }}' });
       for (const code of ['0', '1', '2', '3']) {
         const ran = await runStepScript('exit', { steps: { run: { 'exit-code': code } } });
         expect(ran.code, `saved code ${code}`).toBe(Number(code));
       }
+    });
+
+    it.each([
+      ['1', '::notice::smokejumper: report only (ci.gate is off): with the gate on, this job would have failed with exit code 1\n'],
+      ['0', ''],
+      ['', ''],
+    ])('a job that passes says what the runs said when that is worse: verdict "%s"', async (verdict, said) => {
+      const ran = await runStepScript('exit', { steps: { run: { 'exit-code': '0', verdict } } });
+      expect(ran).toEqual({ code: 0, stdout: said, stderr: '' });
     });
 
     it('exits 2 when no usable code was saved', async () => {

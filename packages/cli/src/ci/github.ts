@@ -86,7 +86,8 @@ function outputsOf({ exitCode, verdict, test, runs }: CiResult, env: Env): Recor
 /** Writes the summary of each run to the page of the job and the results as outputs of the step, where GitHub asks for them. The outputs come last: nothing after them can still change the exit code. */
 export async function writeGitHubFiles(result: CiResult, env: Env): Promise<void> {
   for (const run of env.GITHUB_STEP_SUMMARY ? result.runs : []) {
-    await appendFile(env.GITHUB_STEP_SUMMARY as string, `${(await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd()}\n\n`);
+    const heading = result.runs.length > 1 ? `# ${run.mode === 'crawl' ? 'Crawl' : 'Specs'}\n\n` : '';
+    await appendFile(env.GITHUB_STEP_SUMMARY as string, `${heading}${(await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd()}\n\n`);
   }
   if (env.GITHUB_OUTPUT) await writeOutputs(env.GITHUB_OUTPUT, outputsOf(result, env));
 }

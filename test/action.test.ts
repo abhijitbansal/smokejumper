@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
+import { resolveConfig } from '../packages/spec/src/config';
 import { root, loadAction, step, referencedInputs, undeclaredInputs, expressionsInRunScripts, ACCEPTED_INPUTS, CLI_PLAYWRIGHT_VERSION, CACHE_SHA, UPLOAD_ARTIFACT_SHA, unpinnedUses, warningBoxes, type Step, type Action } from './action-shared';
 
 describe('action.yml shape', () => {
@@ -13,18 +14,17 @@ describe('action.yml shape', () => {
     expect(action.runs.using).toBe('composite');
   });
 
-  it('declares exactly the inputs, with the required flag and defaults as specified', () => {
+  // An input with a default of its own would win over the config, so those that the config knows are empty.
+  it('declares exactly the inputs, none required, with the defaults as specified', () => {
     const { action } = loadAction();
     expect(Object.keys(action.inputs).sort()).toEqual(ACCEPTED_INPUTS);
     for (const [name, input] of Object.entries(action.inputs)) {
       expect(input.description, `inputs.${name}.description`).toMatch(/\S/);
       if (input.default !== undefined) expect(typeof input.default, `inputs.${name}.default is a string`).toBe('string');
     }
-    expect(action.inputs['base-url']).toMatchObject({ required: true });
-    expect(action.inputs['base-url']?.default).toBeUndefined();
     const defaults = Object.fromEntries(Object.entries(action.inputs).map(([k, v]) => [k, v.default]));
     expect(defaults).toEqual({
-      'base-url': undefined,
+      'base-url': '',
       'start-command': '',
       'base-ref': '${{ github.base_ref }}',
       mode: '',
@@ -33,13 +33,13 @@ describe('action.yml shape', () => {
       'github-token': '${{ github.token }}',
       headers: undefined,
       'working-directory': '.',
-      'specs-dir': 'smokejumper/specs',
-      'runs-dir': '.smokejumper/runs',
-      'wait-timeout': '300',
+      'specs-dir': '',
+      'runs-dir': '',
+      'wait-timeout': '',
       'upload-traces': 'false',
       'retention-days': '7',
     });
-    for (const name of ACCEPTED_INPUTS.filter((n) => n !== 'base-url')) {
+    for (const name of ACCEPTED_INPUTS) {
       expect(action.inputs[name]?.required, `inputs.${name}.required`).not.toBe(true);
     }
   });
@@ -66,21 +66,19 @@ describe('action.yml shape', () => {
     expect(undeclaredInputs(bad)).toEqual(['artifact-name', 'verbose']);
   });
 
-  it('runs steps in order: validate, restore the cache, start the app, restore and install Chromium, wait, run, stop the app, save, upload, summary, comment, exit', () => {
+  it('runs steps in order: validate, find the CLI, read the settings, restore the caches, install Chromium, run, save, upload, comment, exit', () => {
     const { action } = loadAction();
     expect(action.runs.steps.map((s) => s.id)).toEqual([
       'validate',
+      'cli',
+      'plan',
       'cache',
-      'start',
       'browser-cache',
       'browser',
       'browser-save',
-      'wait',
       'run',
-      'stop',
       'cache-save',
       'upload',
-      'summary',
       'comment',
       'exit',
     ]);
@@ -116,20 +114,23 @@ describe('action.yml shape', () => {
 
   it('runs project commands from working-directory', () => {
     const { action } = loadAction();
-    for (const id of ['start', 'browser', 'run', 'comment']) {
+    for (const id of ['cli', 'plan', 'browser', 'run', 'comment']) {
       expect(step(action, id)['working-directory'], id).toBe('${{ inputs.working-directory }}');
     }
   });
 
   // GitHub expressions have no replace function, so a later job cannot derive the artifact name from run-id.
-  it('exposes the exit code, the run id, the artifact name and the report path as outputs of the run step', () => {
+  it('exposes the exit code, the verdict, the runs, the artifact name and the report paths as outputs of the run step', () => {
     const { action } = loadAction() as { action: Action & { outputs?: Record<string, { description?: string; value?: string }> } };
-    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['artifact-name', 'exit-code', 'report', 'run-id']);
+    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['artifact-name', 'crawl-report', 'crawl-run-id', 'exit-code', 'report', 'run-id', 'verdict']);
     expect(Object.fromEntries(Object.entries(action.outputs ?? {}).map(([k, v]) => [k, v.value]))).toEqual({
       'exit-code': '${{ steps.run.outputs.exit-code }}',
       'run-id': '${{ steps.run.outputs.run-id }}',
       'artifact-name': '${{ steps.run.outputs.artifact-name }}',
       report: '${{ steps.run.outputs.report }}',
+      verdict: '${{ steps.run.outputs.verdict }}',
+      'crawl-run-id': '${{ steps.run.outputs.crawl-run-id }}',
+      'crawl-report': '${{ steps.run.outputs.crawl-report }}',
     });
     for (const [name, output] of Object.entries(action.outputs ?? {})) expect(output.description, `outputs.${name}.description`).toMatch(/\S/);
   });
@@ -191,6 +192,19 @@ describe('Action examples', () => {
     const refs = [...readFileSync(file, 'utf8').matchAll(/smokejumper\/action@([^\s`)"']+)/g)].map((m) => m[1] as string);
     expect(refs.length).toBeGreaterThan(0);
     expect(refs.filter((ref) => !/^v(?:[1-9]\d*\.\d+|0\.(?:[7-9]|[1-9]\d+))\.\d+$/.test(ref))).toEqual([]);
+  });
+});
+
+describe('config examples of the Action', () => {
+  const text = readFileSync(join(root, 'docs', 'action.md'), 'utf8');
+  const blocks = [...text.matchAll(/```yaml\n(# smokejumper\.config\.yaml\n[\s\S]*?)```/g)].map((m) => m[1] as string);
+
+  it('are there: a Node.js app, a plain HTML site and a provider', () => {
+    expect(blocks).toHaveLength(3);
+  });
+
+  it.each(blocks)('is a config that smokejumper accepts:\n%s', (block) => {
+    expect(() => resolveConfig(parse(block), root, null)).not.toThrow();
   });
 });
 
