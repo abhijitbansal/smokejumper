@@ -179,6 +179,21 @@ describe('openApp: stopping a command', () => {
   const LEAVES = `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
 const server = spawn(process.execPath, ['app.mjs'], { detached: true, stdio: 'inherit' }); writeFileSync('pid', String(server.pid)); server.unref();`;
 
+  it('takes a password and a token out of the address that still answers', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'leaves.mjs'), LEAVES);
+    const typed = `${url.replace('http://', 'http://me:Zq9Zq9@')}?token=Zq8Zq8`;
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} leaves.mjs` }, url: typed, cwd, env: { PORT: String(port) } });
+    try {
+      await (opened as RunningApp).stop();
+
+      expect(said).toEqual([expect.stringContaining(' still answers after the app was stopped')]);
+      expect(said.join('')).not.toMatch(/Zq9Zq9|Zq8Zq8/);
+    } finally {
+      process.kill(Number(await readFile(join(cwd, 'pid'), 'utf8')));
+    }
+  });
+
   it('says that a server which left the group still answers, and does not wait for it', async () => {
     const { cwd, port, url } = await appFolder();
     await writeFile(join(cwd, 'leaves.mjs'), LEAVES);

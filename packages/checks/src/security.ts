@@ -47,7 +47,7 @@ const ANSWERS_ITS_ROUTE = new Set([404, 410]);
 
 export const HEADER_SETTLE_MS = 5000;
 /** Longest the page may take to answer the DOM read: it runs in the page's own world, which the page can stall. */
-export const DOM_READ_MS = 15_000;
+export const DOM_READ_MS = 12_000;
 
 /** What is kept of one response; the header array it was read from is dropped. */
 interface ResponseFacts {

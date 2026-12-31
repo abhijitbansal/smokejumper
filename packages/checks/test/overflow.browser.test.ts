@@ -45,6 +45,16 @@ describe('overflow check', () => {
     expect([summarize(r), r.warnings]).toEqual([[], []]);
   });
 
+  it('leaves the page only when it has drawn itself at the top again', async () => {
+    let first = '';
+    const reader: CheckPlugin = {
+      id: 'console', listener: false,
+      create: () => ({ setup: async () => {}, collect: async (page: Page) => void (first = await page.evaluate(() => getComputedStyle(document.querySelector('.track') as Element).transform)), evaluate: async () => [] }),
+    };
+    await run('clean-scroll-slow-frames.html', 375, { checks: [overflow, reader] });
+    expect(first).toBe('matrix(1, 0, 0, 1, 0, 0)');
+  });
+
   // 37 windows apart on a phone: a walk of a fixed length from the first box ends before the second
   it('takes a second timeline far below the first so too', async () => {
     const r = await run('clean-scroll-two-timelines.html', 375);

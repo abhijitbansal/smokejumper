@@ -526,7 +526,7 @@ describe('steps (scripts executed with bash, no network)', () => {
       expect(exit.if).toBe("always() && steps.run.outputs.exit-code != ''");
       expect(exit.env).toEqual({ SJ_EXIT_CODE: '${{ steps.run.outputs.exit-code }}', SJ_VERDICT: '${{ steps.run.outputs.verdict }}' });
       for (const code of ['0', '1', '2', '3']) {
-        const ran = await runStepScript('exit', { steps: { run: { 'exit-code': code } } });
+        const ran = await runStepScript('exit', { steps: { run: { 'exit-code': code, verdict: code } } });
         expect(ran.code, `saved code ${code}`).toBe(Number(code));
       }
     });
@@ -534,10 +534,14 @@ describe('steps (scripts executed with bash, no network)', () => {
     it.each([
       ['1', '::notice::smokejumper: report only (ci.gate is off): with the gate on, this job would have failed with exit code 1\n'],
       ['0', ''],
-      ['', ''],
     ])('a job that passes says what the runs said when that is worse: verdict "%s"', async (verdict, said) => {
       const ran = await runStepScript('exit', { steps: { run: { 'exit-code': '0', verdict } } });
       expect(ran).toEqual({ code: 0, stdout: said, stderr: '' });
+    });
+
+    it('fails a job whose command ended with 0 and wrote no result', async () => {
+      const ran = await runStepScript('exit', { steps: { run: { 'exit-code': '0', verdict: '' } } });
+      expect([ran.code, ran.stdout]).toEqual([2, '::error::smokejumper: it ended without a result (see the Run smokejumper step)\n']);
     });
 
     it('exits 2 when no usable code was saved', async () => {

@@ -7,7 +7,7 @@ import type { Command } from 'commander';
 import { checkedAnyPage, type Report } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
 import { openApp } from '../ci/app';
-import { appEnv, runEnv } from '../ci/env';
+import { KEY_ENV, appEnv, runEnv } from '../ci/env';
 import { withoutJobCommands, writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
 import { ciSettings, type CiFlags, type CiSettings } from '../ci/settings';
 import { errorText } from '../error-text';
@@ -93,12 +93,19 @@ function printSettings({ config, settings }: Job, json: boolean, io: Io): void {
     ['wait', `${settings.waitSeconds} s`, from.waitSeconds],
     ['checks', settings.checks, from.checks],
     ['scope', settings.scope, from.scope],
-    ['ai', settings.ai === 'on' && !settings.judge ? 'on, without the judge' : settings.ai, from.ai],
+    ['ai', aiWords(settings), from.ai],
     ['specs', plainLine(folders.specs)],
     ['runs', plainLine(folders.runs)],
     ['cache', plainLine(folders.cache)],
   ];
   io.out(rows.map(([name, value, source]) => `${name.padEnd(7)} ${withoutJobCommands(value)}${source === undefined ? '' : `  [${source}]`}\n`).join(''));
+}
+
+const callsNoModel = ({ ai, test }: Job['settings']): boolean => ai === 'on' && test === 'crawl';
+
+function aiWords(settings: Job['settings']): string {
+  if (callsNoModel(settings)) return 'on, but a crawl calls no model';
+  return settings.ai === 'on' && !settings.judge ? 'on, without the judge' : settings.ai;
 }
 
 /** The headers of the wait: those of the config and of the environment, and the basic auth of a protected preview. */
@@ -170,10 +177,11 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   const env = runEnv(io.env, config);
   const withHeaders = applyEnvHeaders(config, env);
   say(withoutJobCommands(`${settings.why}; the app ${appWords(settings)}`));
+  if (callsNoModel(settings)) say('ci.ai is on, but a crawl calls no model: AI works on approved specs');
   const app = await openApp({
     plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
     ...(config.http.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
-    mask: scrubberFor([...knownSecrets(config, env), ...(io.env.GITHUB_TOKEN ? [io.env.GITHUB_TOKEN] : [])]),
+    mask: scrubberFor([...knownSecrets(config, env), ...[io.env[KEY_ENV], io.env.GITHUB_TOKEN, io.env.GH_TOKEN].filter((secret) => secret !== undefined && secret !== '') as string[]]),
     // what the app printed is the reason of an error, so `--quiet` keeps it
     say: (line) => io.err(`  ${line}\n`),
   });

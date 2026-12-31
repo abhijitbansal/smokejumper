@@ -59,19 +59,18 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 The skill pins the CLI version (D235), and the pins move only at release (step 3). The skill of a new version can route to commands that the published CLI does not have: the 0.2.0 skill routes to `skills status`, `skills install`, `auth`, `routes`, `analyze`, `runs`, `--run-id` and YAML specs, none of which 0.1.0 has. Between the merge to `main` and the publish, a user who installs the skill from git (the Claude Code plugin, a copy from GitHub, and `npx skills add` once the repository is public) gets that skill, and when the CLI is missing it installs the older pinned version, where those commands fail with exit 2. So merge the release pull request to `main` and publish within the same sitting: do not leave the merged `main` unreleased, and do not merge a skill change that needs a newer CLI before that CLI is on npm.
 
-## The 0.8.2 release: what is already done
+## The 0.9.0 release: what is already done
 
-The version, the changelog and the pins of 0.8.2 are set in one pull request from the branch `worktree-skill-audit-captures`, the way 0.3.0 to 0.8.1 did it (D383, D400). `<PR>` below is its number (`gh pr list --head worktree-skill-audit-captures` prints it). The release commit `chore(release): smokejumper 0.8.2` ran `changeset version` and moved the other pins, and the gate, the build and the package check of steps 1 to 5 below passed on that branch. So steps 2 to 5 are done there, and the worked example below (0.2.0) is the pattern, not a to-do list. What is left for the owner is, in this order:
+The version, the changelog and the pins of 0.9.0 are set in pull request #33 from the branch `feat/v0.9.0`, the way 0.3.0 to 0.8.2 did it (D383, D400). The release commit `chore(release): smokejumper 0.9.0` ran `changeset version` and moved the other pins. So steps 2 to 5 below are done there, and the worked example (0.2.0) is the pattern, not a to-do list. What is left is, in this order:
 
-1. Squash merge pull request `<PR>` (step 6 below: the `verify` check must be green, then `gh pr merge <PR> --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/worktree-skill-audit-captures main` exits 0), as step 6 says for `release/v0.2.0`. On any other exit code do not tag. Look at `git diff origin/worktree-skill-audit-captures main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. Do not rebase the branch, because `main` already holds it as one commit. The merge deploys the site, because the pull request changes `site/`.
-2. Tag the merge: `git tag v0.8.2`, then `git push origin v0.8.2` (step 6). This also starts the publish. The tag comes first because the workflow that `init --ci` of 0.8.2 writes names the Action at this tag, so without the tag it fails in every project. CI ran the Action of this branch for real (the `action` job).
-3. The tag publishes the version ("Publishing by a tag" above; the entry on npmjs.com must be there first). Watch it: `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. It waits for the `ci` run of `main`, so it takes about 15 minutes after a merge (estimated).
-4. Push no second tag: earlier releases also had one named `smokejumper@<version>`, made by `changeset publish`, which is no longer run.
-5. Verify (step 9, with 0.8.2 for 0.2.0): `npm view smokejumper@0.8.2 version` prints `0.8.2`, `npm view smokejumper@0.8.2 maintainers` names only the owner, `npm view smokejumper@0.8.2 gitHead`, when it prints a commit, prints the one `v0.8.2` names, and in an empty directory `npx -y smokejumper@0.8.2 --version` prints `0.8.2`. A publish that says it skipped `smokejumper` is a failure, not a release (step 9). Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page, `try.html`: the pin on them is `0.8.2`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site: until then the Changelog page shows 0.8.2 without one.
-6. Create the GitHub release for the tag `v0.8.2` ("After the release" below).
-7. Try the released Action once in another repository: `npx smokejumper init --ci`, and one pull request there ("After the release" below).
+1. The owner squash merges pull request #33 (step 6 below: the `verify` check must be green, then `gh pr merge 33 --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/feat/v0.9.0 main` exits 0). On any other exit code do not tag. Look at `git diff origin/feat/v0.9.0 main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. The merge deploys the site.
+2. Tag the merge, when the owner says so: `git tag v0.9.0`, then `git push origin v0.9.0`. **This publishes** ("Publishing by a tag" above).
+3. Watch it: `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. It waits for the `ci` run of `main`.
+4. Verify (step 9, with 0.9.0 for 0.2.0): `npm view smokejumper@0.9.0 version` prints `0.9.0`, `npm view smokejumper@0.9.0 maintainers` names only the owner, `npm view smokejumper@0.9.0 gitHead`, when it prints a commit, prints the one `v0.9.0` names, and in an empty directory `npx -y smokejumper@0.9.0 --version` prints `0.9.0`. Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page: the pin on them is `0.9.0`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site.
+5. Create the GitHub release for the tag `v0.9.0` ("After the release" below).
+6. Foundry's draft pull request (abhijitbansal/foundry#66) changes the temporary end of its workflow to the one line that uses the Action at the tag `v0.9.0`, and runs once more. Foundry lists no smokejumper, so this run is also the proof that the Action brings the CLI from the real npm. The owner merges it.
 
-Merge and publish in one sitting (the section above): until the publish, the skill and the Try it page on `main` name a version that npm does not have.
+Merge and publish in one sitting (the section above): until the publish, the skill, the Try it page and the Action on `main` name a version that npm does not have.
 
 ## Steps
 
@@ -105,6 +104,7 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.2.0`, adds the 0.2.0 entry to `packages/cli/CHANGELOG.md` and deletes the changeset files. Then move the other pins by hand (D235):
 
    - `.claude-plugin/plugin.json`: `version`.
+   - `action/action.yml`: `SJ_VERSION`, the version that a CI job installs for a repository that lists no smokejumper. A test compares it with the package.
    - `skills/smokejumper/SKILL.md`, in "Check the CLI is there": the three `smokejumper@` install commands, and the words "pinned to version 0.2.0". No test reads those words, so check them yourself. The sentence about a copy made by hand from 0.1.0 names an old skill, not a pin: leave it.
    - `docs/review.md`: the `smokejumper@` install command. Its note that 0.1.0 had no size limit is history: leave it.
    - `README.md`: a block for the new version at the top of its list of releases: what is new, the user-facing problems that are fixed, what behaves differently (`AGENTS.md`). A test fails while the version of the package has none.
@@ -115,7 +115,7 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    The `playwright@` pins move only when the `playwright` dependency of the package does. Run `npx -y pnpm@12.23.0 test` again, because step 1 ran on the old version: the tests fail until `plugin.json` and the `smokejumper@` pins name the new one. Review the changelog, then commit:
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json action/action.yml README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
    git add -u .changeset
    git commit
    ```
@@ -171,4 +171,5 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
 - Create the GitHub release, with the owner's yes, once the version is on npm. Write the notes for a user, from the README block and the changelog entry of the version: new, fixed, changed, how to upgrade (the CLI, and the skill for both ways to install it), known issues. Then `gh release create v0.4.0 --verify-tag --title "smokejumper 0.4.0" --notes-file <file>` and `gh release view v0.4.0`. `--verify-tag` stops when the tag is not on GitHub, so the command never makes one. No workflow runs on a release event; look again before you create one (`grep -n 'release:' .github/workflows/*.yml`). No attribution line.
 - From 0.7.0: with the owner's yes, once the version is on npm, run `npx smokejumper init --ci` in another repository and open one pull request there. CI of this repository tries the Action from a packed build, not from the registry and not from another repository.
+- From 0.9.0: once the version is on npm, one pull request runs the released Action in a repository that lists no smokejumper, such as a site of plain HTML files. Only that shows that the Action installs its version from the real npm: CI uses a stand-in (D685).
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.

@@ -57,6 +57,18 @@ describe('smokejumper ci --print', () => {
     expect(json.stdout + json.stderr + text.stdout + text.stderr).not.toContain('sekret-value-1');
   });
 
+  it('says that a crawl calls no model when AI is on, in the settings and in the job', async () => {
+    const files = config({ ci: { ai: 'on', app: { start: MARKS } } });
+
+    const print = await ci(['ci', '--print'], files);
+    const job = await ci(['ci'], files);
+    const specs = await ci(['ci', '--print'], { ...files, 'smokejumper/specs/home.md': APPROVED });
+
+    expect(print.stdout).toContain('\nai      on, but a crawl calls no model  [config]\n');
+    expect(job.stderr).toContain('ci: ci.ai is on, but a crawl calls no model: AI works on approved specs\n');
+    expect(specs.stdout).toContain('\nai      on  [config]\n');
+  });
+
   it('writes the folders of the project for the steps that cache and upload them', async () => {
     const cwd = await tempProject(config({ specsDir: 'qa/specs', runsDir: 'out/runs' }));
     const f = fakeIo(cwd, { GITHUB_WORKSPACE: cwd, GITHUB_OUTPUT: join(cwd, 'output.txt') });

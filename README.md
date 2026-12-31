@@ -10,7 +10,7 @@
 - **A report that says what to fix first.** A card per finding names the element and the fix; known secrets are masked. It shows the run setup, and what is new, fixed or slower since an earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh draft specs. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
-- **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
+- **Tests what you changed, in CI too.** `run --changed` runs only the pages a git diff touches ([how](docs/impact.md)); `init --ci` writes the GitHub workflow ([how](docs/action.md)).
 - **Made for agents.** A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read `report.json`, fix and rerun. Nothing prompts.
 ## What it catches
 | Check | What it finds | Fails the build |
@@ -110,6 +110,21 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 ## What changed
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.9.0
+
+- **This can turn a green job red:** the GitHub Action now crawls a project that has no approved spec. Before, such a job tested nothing and passed. To only report, set `ci.gate: false`.
+- **Update the package in your project together with the Action.** With an older one the job stops and says so.
+- **New: all CI settings stand in the config,** in the `ci` block: specs, a crawl or both, fail or only report, and how your app starts.
+- **New: `smokejumper ci`** runs the same job on your computer, and `ci --print` shows what it will do.
+- **New: `init --ci` writes both files,** report only at first; for a config you have it prints the lines to add. It also sets up a site of plain HTML files.
+- **New: one secret, `SMOKEJUMPER_API_KEY`, for any AI provider.** AI stays off in CI until you write `ci.ai: on`. It works on approved specs, not in a crawl; the comment estimates the cost.
+- **Changed: one comment with a part for the specs and one for the crawl,** when a job runs both.
+- **Changed: an old workflow keeps working, but** `start-command` runs in the folder of the config, its address must be free, and `wait-timeout` takes 1 to 3600 seconds.
+- **Changed: the app that the job starts gets no GitHub token and no model key.** If your app needs the key itself, give it a second variable with another name.
+- **Fixed: text that moves into view as you scroll** is no longer called clipped far down a long page, or on a slow machine such as a CI runner.
+- **Fixed: notes about missing response headers** no longer come and go between two runs on a slow machine.
+- **The AI review is that of 0.8.2,** so there is no new score.
 
 ### 0.8.2
 

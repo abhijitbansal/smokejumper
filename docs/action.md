@@ -111,6 +111,15 @@ ci:
 - A crawl calls no model: AI runs flows that no rule can take, and the advisory judge of a spec.
 - With `ci.ai: on` and no key, the run says so and does not fail for the flows that need a model. A pull request from a fork gets no secret, and still gets the code checks and a result.
 
+## Updating a workflow from 0.8 or earlier
+
+Your workflow keeps working: its inputs win over the config. Update the package in the project to 0.9.0 or later in the same change, then check these:
+
+- A project with no approved spec is crawled now, and the crawl can fail the job. `ci.gate: false` only reports.
+- `start-command` runs in the folder of the config. Nothing else may answer at the address before it starts, and a command that ends with an error ends the job at once.
+- The app that is started gets no `GITHUB_TOKEN`, no `GH_TOKEN`, no `SMOKEJUMPER_API_KEY` and not the variable that `model.apiKeyEnv` names. If the app needs the same key itself, give it a second variable with another name.
+- `wait-timeout` takes 1 to 3600 seconds.
+
 ## Testing a preview deploy
 
 Pass the preview's URL as `base-url`, and leave `ci.app` out of the config. The URL is asked until it answers 2xx or 3xx, for at most `ci.app.waitSeconds` (300, or the input `wait-timeout`), so the job can start before the deploy finishes. Chromium is installed before that, so the install overlaps the deploy.
