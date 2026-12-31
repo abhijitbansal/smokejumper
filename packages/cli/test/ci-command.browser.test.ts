@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { cliBin, configYaml, page, runCli, tempProject } from './helpers';
+import { cliBin, configYaml, OFF_THE_RUNNER, page, runCli, tempProject } from './helpers';
 
 const NOISY = page('<p>Hello.</p><a href="/about">About</a><script>console.error("the cart could not be read")</script>', '', 'Shop');
 const ABOUT = page('<p>About us.</p><a href="/">Shop</a>', '', 'About');
@@ -217,7 +217,7 @@ const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 
     const slow = await startServer({ routes: { '/slow.js': () => new Promise(() => undefined) } });
     try {
       const { cwd } = await site({ ci: { test: 'both' } }, { 'smokejumper/specs/home.md': SPEC('/', 'approved'), 'public/index.html': page('<p>x</p>', `<script src="${slow.url}/slow.js"></script>`) });
-      const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
+      const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, ...OFF_THE_RUNNER, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
       const ended = new Promise<void>((done) => child.once('close', () => done()));
       expect(await eventually(() => slow.requests.length > 0)).toBe(true);
       child.kill('SIGTERM');
@@ -240,7 +240,7 @@ createServer((req, res) => { if (req.headers['sec-fetch-dest'] === 'document') {
       'smokejumper.config.yaml': configYaml({ baseURL: `http://127.0.0.1:${port}`, viewports: [1440], ci: { app: { start: 'node app.mjs' } } }),
       'app.mjs': server,
     });
-    const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
+    const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, ...OFF_THE_RUNNER, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
     const ended = new Promise<void>((done) => child.once('close', () => done()));
 
     expect(await eventually(() => existsSync(join(cwd, 'asked')))).toBe(true);
