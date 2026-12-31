@@ -51,7 +51,7 @@ jobs:
 
 - A project with an approved spec runs the specs that the pull request affects. One without is crawled. `ci.test` sets `specs`, `crawl` or `both`.
 - `fetch-depth: 0` gives the diff its base branch. With a shallow clone git cannot compare, so every spec runs.
-- Install your dependencies and build before the Action. It uses the Smokejumper of your project: the nearest `node_modules/.bin/smokejumper` from `working-directory` up to the workspace, else one on the `PATH`. When a `package.json` lists it and it is not installed, the job ends with exit code 2 and says so.
+- Install your dependencies and build before the Action. It uses the Smokejumper of your project: the nearest `node_modules/.bin/smokejumper` from `working-directory` up to the workspace, else one on the `PATH`; the log names it. Yarn Plug'n'Play makes no `node_modules`: set `nodeLinker: node-modules`. When a `package.json` lists it and it is not installed, the job ends with exit code 2 and says so.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.yaml`; the workflow file itself must be in the repository root's `.github/workflows/`.
 - The app runs as the same user as the job. Smokejumper gives it neither the model key nor the token, but code that runs as that user can look further than its own variables. What protects your secrets is that GitHub gives a pull request from a fork none.
 - Pin the Action to a release tag of this repository, or to a commit SHA.
@@ -59,7 +59,7 @@ jobs:
 
 ## A plain HTML site
 
-`npx --yes smokejumper@0.9.0 init --ci` writes both files here too, and adds nothing else to install.
+`npx --yes smokejumper@0.9.0 init --ci` writes both files here too, with the starter files of [`init`](cli.md#init), and adds nothing to install.
 
 A repository with no `package.json` needs no install and no build. The Action installs its own version of Smokejumper outside your files, and Smokejumper serves the folder the way GitHub Pages does:
 
@@ -75,8 +75,6 @@ ci:
 ```yaml
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -186,4 +184,4 @@ A preview behind Vercel's Deployment Protection answers 401 until a request carr
 - To post the comment from a workflow of your own, run `npx smokejumper comment --report <report.json>`, and give `--report` a second time for the crawl of the same job ([cli.md](cli.md#comment)).
 - The page of the job shows the same summary as the comment, on every event. With `both`, each has a part for the specs and one for the crawl.
 - On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->` at the start of a comment the job's own token wrote (a comment that quotes the marker is ignored). On a pull request from a fork the token is read-only: the comment step fails without failing the job, and the summary on the page of the job is the readable result.
-- The job's result is the exit code of `smokejumper ci`: 0 passes; 1, 2 and 3 fail with an annotation that says which. With `ci.gate: false` a job with findings passes, every report says that it does not count, and the output `verdict` holds what the job would have ended with. A broken setup (exit 2) fails the job all the same, so that a job that tests nothing is never green.
+- The job's result is the exit code of `smokejumper ci`: 0 passes; 1, 2 and 3 fail with an annotation that says which. With `ci.gate: false` a job with findings passes, every report says that it does not count, and the output `verdict` holds what the job would have ended with. A broken setup (exit 2) and a run that checked no page fail the job all the same, so that a job that tests nothing is never green.

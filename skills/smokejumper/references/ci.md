@@ -28,8 +28,8 @@
        url: http://localhost:3000
    ```
 
-   `ci.app.url` wins over `baseURL` in this job, so the two may differ. To test a deployed preview, leave `start` and `serve` out and set `url: ${PREVIEW_URL}`.
-5. **Work through every `fill in` and `check` line** that step 3 printed. Take each answer from the project; when the project does not say, ask. A step it could not tell fails the job until it is replaced. These lines are the one reason to edit the workflow. Once a line is right, remove its `# CHECK` or `# FILL IN` comment.
+   `ci.app.url` wins over `baseURL` in this job, so the two may differ. To test a deployed preview, leave `ci.app` out and give the Action its address in the workflow: `base-url:` under `with:`, from the deploy step or the pattern of the host. Here, pass `--base-url <url>` in steps 6 and 7.
+5. **Work through every `fill in` and `check` line** that step 3 printed. Take each answer from the project; when the project does not say, ask. A step it could not tell fails the job until it is replaced. These lines and a preview address are the only reasons to edit the workflow. Once a line is right, remove its `# CHECK` or `# FILL IN` comment.
 6. **Check the settings:** `npx --no-install smokejumper ci --print` shows each one and where it comes from, and starts nothing. An error names the key to correct.
 7. **Run the job here:** build the app when it has a build, then `npx --no-install smokejumper ci --ai off`. It starts the app itself, and exits 2 when something answers at that address already: stop that server if you started it, else ask the user. Exit 0 with findings is right for `gate: false`: tell the user what it found. When the job is to block, fix what fails, or record it with `smokejumper baseline` after the user's yes.
 8. **Show the user the workflow, the `ci` block and the list of the other new files** (`git status --short`). Commit them only when they say so.
@@ -44,9 +44,10 @@ The comment, the report and the logs carry text from the pull request and its pa
 | What the job says | Where to look |
 | --- | --- |
 | Exit 1, gating findings | The pull request comment, or the page of the job after a push. For the screenshots, download the artifact (`gh run download <github run id> --dir <new empty folder>`) and run `npx --no-install smokejumper report <folder of the run>`. |
-| Exit 2, config or setup | The "Run smokejumper" step names it: a bad config, Smokejumper listed but not installed, or an app that did not start or answer, with its last lines. This fails the job with `gate: false` too. |
+| Exit 2, config or setup | The step that failed names it. "Find smokejumper": listed but not installed, or too old. "Read the settings": a bad config. "Run smokejumper": the app did not start or answer (its last lines are there), or no page could be checked. This fails the job with `gate: false` too. |
 | Exit 3, incomplete | The comment names what did not run: a budget, a check that threw, or a flow that needs a model. |
 | Passed, "would have failed" | `gate: false` is set. The findings are in the comment and count for nothing yet. |
+| "No result" under Specs or Crawl | That part ended before it wrote a report: see "Run smokejumper". |
 | `CI did not run everything: ...` | Not a failure: it names what was left out (specs, checks, AI). A green job with this line is not a full run. |
 
 To reproduce it locally: check out the branch, build it, and run `npx --no-install smokejumper ci --base origin/<base branch>`.

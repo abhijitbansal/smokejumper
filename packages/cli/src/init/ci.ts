@@ -17,6 +17,7 @@ import { readProject, rel, textOf, type Project } from './workflow-project';
 /** A workflow under the other ending is the same one: `init` writes no second beside it. */
 const WORKFLOW_FILES = [WORKFLOW_FILE, WORKFLOW_FILE.replace(/yml$/, 'yaml')];
 const SECRET = 'SMOKEJUMPER_API_KEY';
+const GATE_IS_OFF = 'ci.gate is false, so CI only reports: look at the first results, then remove that line';
 
 export interface CiPlace {
   /** the folder that holds `.github`: the root of the repository, else the folder `init` works in */
@@ -102,7 +103,7 @@ export function ciValues({ project, folders }: CiPlan, baseURL: string): Record<
 async function sayMissingApp(request: CiRequest, app: CiApp | null, say: (line: string) => void): Promise<void> {
   if (app === null) return;
   const hasBlock = /^ci\s*:/m.test(await readFile(join(request.cwd, request.configName), 'utf8').catch(() => ''));
-  say(`fill in ci.app: add these lines to ${hasBlock ? 'the ci block of ' : ''}${request.configName}, which init does not change:`);
+  say(`fill in ci.app: ${hasBlock ? 'set these in the ci block of' : 'add these lines to'} ${request.configName}, which init does not change:`);
   for (const line of linesToAdd(app, hasBlock)) say(line);
 }
 
@@ -111,6 +112,7 @@ export async function writeCiWorkflow(place: CiPlace, request: CiRequest, io: Io
   const there = await workflowThere(place);
   if (there !== null) {
     say(`skipped ${shown(there)} (already exists)`);
+    if (!request.configExisted) say(GATE_IS_OFF);
     return;
   }
   const config = await configOf(io, request.cwdOption, request.configName);
@@ -133,7 +135,7 @@ export async function writeCiWorkflow(place: CiPlace, request: CiRequest, io: Io
   for (const line of workflow.check) say(`check ${line}`);
   for (const [key, mark] of request.configExisted ? [] : Object.entries(app?.marks ?? {})) say(`check ci.app.${key}: ${mark}`);
   for (const line of workflow.notes) say(line);
-  if (!request.configExisted) say('ci.gate is false, so CI only reports: look at the first results, then remove that line');
+  if (!request.configExisted) say(GATE_IS_OFF);
   if (isSet) setOutcome(io, 'init', { ciReady: true });
   if (!place.inRepository) say('check the place of the workflow: this folder is not in a git repository, and GitHub reads workflows at the root of one only');
   say(

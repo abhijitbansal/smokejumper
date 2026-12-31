@@ -51,6 +51,12 @@ export function gateCounts(report: Gated): GateCounts {
   };
 }
 
+/** Whether the run looked at a page at all. A run whose every page redirects as its spec expects did what it was asked. */
+export function checkedAnyPage(report: Gated): boolean {
+  const { pagesChecked, onlyRedirects } = gateCounts(report);
+  return pagesChecked > 0 || onlyRedirects === true;
+}
+
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 
 function specWords({ approvedSpecs, anySpec, mode }: GateCounts): string | null {

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -88,12 +88,12 @@ describe('steps (scripts executed with bash, no network)', () => {
 
   async function runStepScript(
     id: string,
-    opts: { inputs?: Partial<typeof INPUTS>; steps?: Record<string, Record<string, string>>; extraEnv?: Record<string, string> } = {},
+    opts: { cwd?: string; inputs?: Partial<typeof INPUTS>; steps?: Record<string, Record<string, string>>; extraEnv?: Record<string, string> } = {},
   ): Promise<Ran> {
     const { action } = loadAction();
     const s = step(action, id);
     const env = evaluateEnv(s.env, { inputs: { ...INPUTS, ...opts.inputs }, steps: opts.steps ?? {} });
-    return runScript(s.run ?? '', { cwd: work, env: baseEnv({ ...env, ...opts.extraEnv }), scriptDir: dir });
+    return runScript(s.run ?? '', { cwd: opts.cwd ?? work, env: baseEnv({ ...env, ...opts.extraEnv }), scriptDir: dir });
   }
 
   /** The steps `plan` and `run`, as the runner does them: each has an output file of its own, and a failed plan ends the job. */
@@ -411,6 +411,20 @@ describe('steps (scripts executed with bash, no network)', () => {
       expect(ran.stdout).not.toContain('::warning::');
     });
 
+    // the inputs are read from working-directory, the paths of the CLI from the workspace
+    it('compares the folders of a site below the workspace from the right place, also when the workspace is reached by a link', async () => {
+      const site = join(work, 'site');
+      mkdirSync(join(site, 'smokejumper/specs'), { recursive: true });
+      const link = join(dir, 'link');
+      symlinkSync(work, link);
+      for (const workspace of [work, link]) {
+        const same = await runCi('run', { cwd: site, inputs: { 'specs-dir': 'smokejumper/specs' }, extraEnv: { FAKE_SPECS_PATH: 'site/smokejumper/specs', GITHUB_WORKSPACE: workspace } });
+        expect(same.stdout, workspace).not.toContain('::warning::');
+      }
+      const other = await runCi('run', { cwd: site, inputs: { 'specs-dir': 'smokejumper/specs' }, extraEnv: { FAKE_SPECS_PATH: 'smokejumper/specs' } });
+      expect(other.stdout).toContain('::warning::smokejumper: specs-dir is smokejumper/specs, and the config says smokejumper/specs');
+    });
+
     it('tells the cache save step whether a cache directory exists', async () => {
       mkdirSync(join(work, '.smokejumper/cache'), { recursive: true });
       await runCi('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
@@ -486,6 +500,7 @@ describe('steps (scripts executed with bash, no network)', () => {
         SJ_BIN: '${{ steps.cli.outputs.bin }}',
         SJ_REPORT: '${{ steps.run.outputs.report }}',
         SJ_CRAWL_REPORT: '${{ steps.run.outputs.crawl-report }}',
+        SJ_MISSING: '${{ steps.run.outputs.missing }}',
       });
       const report = join(work, '.smokejumper/runs/r1/report.json');
       const ran = await runStepScript('comment', { steps: { cli: { bin: cli }, run: { report } } });
@@ -496,7 +511,8 @@ describe('steps (scripts executed with bash, no network)', () => {
 
     it.each([
       ['both runs', { report: '/w/a/report.json', 'crawl-report': '/w/b/report.json' }, ['--report', '/w/a/report.json', '--report', '/w/b/report.json']],
-      ['the crawl alone, when the specs wrote no report', { 'crawl-report': '/w/b/report.json' }, ['--report', '/w/b/report.json']],
+      ['the crawl, when the specs wrote no report', { 'crawl-report': '/w/b/report.json', missing: 'specs' }, ['--report', '/w/b/report.json', '--missing', 'specs']],
+      ['the specs, when the crawl wrote no report', { report: '/w/a/report.json', missing: 'crawl' }, ['--report', '/w/a/report.json', '--missing', 'crawl']],
     ])('comments on %s', async (_what, run: Record<string, string>, expected) => {
       expect((await runStepScript('comment', { steps: { cli: { bin: cli }, run } })).code).toBe(0);
       expect(args()).toEqual(['comment', ...expected]);

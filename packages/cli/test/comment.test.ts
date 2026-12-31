@@ -923,6 +923,30 @@ describe('smokejumper comment: the specs and the crawl of one job', () => {
     expect(gh.calls).toEqual([]);
   });
 
+  it.each([
+    ['crawl', 'report.json', ['# Specs', '## smokejumper: FAIL', '# Crawl']],
+    ['specs', 'crawl.json', ['# Specs', '# Crawl', '## smokejumper: PASS']],
+  ])('says that the %s wrote no report, so that the other part does not stand for both', async (missing, report, headings) => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+
+    expect((await comment(dir, { report: [report], missing, fetch: gh.fetch }, env)).code).toBe(0);
+
+    const body = gh.comments[0]?.body ?? '';
+    expect(body.split('\n').filter((line) => /^##? (Specs|Crawl|smokejumper)/.test(line))).toEqual(headings);
+    expect(body).toContain('\nNo result: this part of the job ended before it wrote a report. The log of the job says why.\n');
+    expect(body.split(MARKER)).toHaveLength(2);
+  });
+
+  it.each([
+    [{ report: ['report.json'], missing: 'both' }, '--missing must be one of specs, crawl (got "both")'],
+    [{ report: ['report.json', 'crawl.json'], missing: 'crawl' }, '--missing goes with one --report: the part that is not missing'],
+    [{ report: ['report.json'], missing: 'specs' }, '--missing says specs, and report.json is a run of the specs'],
+  ])('refuses %j', async (options, message) => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+    expect(await comment(dir, { ...options, fetch: gh.fetch }, env)).toEqual({ code: 2, stdout: '', stderr: `error: ${message}\n` });
+    expect(gh.calls).toEqual([]);
+  });
+
   it('refuses a third report', async () => {
     const { dir, env, gh } = await two(sampleReport(), crawlReport());
     const r = await comment(dir, { report: ['report.json', 'crawl.json', 'report.json'], fetch: gh.fetch }, env);

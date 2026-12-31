@@ -1,5 +1,6 @@
 // What a CI run left out, and whether its result counts, in one sentence each, so that a green job is not read as a full run
 // (D611, D677). The terminal, summary.md and the page all print these.
+import { checkedAnyPage } from './gate';
 import type { Report } from './types';
 
 /** The pages that a crawl found and did not open. */
@@ -41,10 +42,11 @@ export function ciNote(report: Report): string | null {
 
 /**
  * What to say ahead of a verdict that does not count (`ci.gate: false`). Null when it counts, for a run that passed, and for a broken
- * one (exit 2), which fails the job all the same.
+ * one (exit 2) or one that checked no page, which fail the job all the same.
  */
-export function reportOnlyNote({ run, summary }: Report): string | null {
-  if (run.ci?.gate !== false || (summary.exitCode !== 1 && summary.exitCode !== 3)) return null;
+export function reportOnlyNote(report: Report): string | null {
+  const { run, summary } = report;
+  if (run.ci?.gate !== false || (summary.exitCode !== 1 && summary.exitCode !== 3) || !checkedAnyPage(report)) return null;
   const would = summary.exitCode === 3 ? 'did not complete' : 'would have failed';
   return `Report only: this run ${would}, but the config says ci.gate: false.`;
 }

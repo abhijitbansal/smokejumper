@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -53,7 +53,7 @@ describe('the step that finds the CLI', () => {
 
   const npmArgs = (): string[] | null => (existsSync(join(dir, 'npm-args')) ? readFileSync(join(dir, 'npm-args'), 'utf8').trimEnd().split('\n') : null);
 
-  async function find(cwd: string, env: Record<string, string> = {}): Promise<Ran & { bin: string | undefined }> {
+  async function find(cwd: string, env: Record<string, string> = {}): Promise<Ran & { bin: string | undefined; playwright: string | undefined }> {
     const s = step(loadAction().action, 'cli');
     const output = join(dir, 'output');
     writeFileSync(output, '');
@@ -66,7 +66,8 @@ describe('the step that finds the CLI', () => {
         FAKE_NPM_ARGS: join(dir, 'npm-args'), FAKE_INSTALLS: NEW_CLI, ...env,
       },
     });
-    return { ...ran, bin: parseOutputs(output).bin };
+    const { bin: found, playwright } = parseOutputs(output);
+    return { ...ran, bin: found, playwright };
   }
 
   it('names the version of this release', () => {
@@ -85,6 +86,19 @@ describe('the step that finds the CLI', () => {
     const inner = join(workspace, 'apps/web');
     packageJson(inner, { devDependencies: { smokejumper: '*' } });
     expect(await find(inner)).toMatchObject({ code: 0, bin: own });
+  });
+
+  it('does not look above a workspace that is reached by a link', async () => {
+    install(dir, NEW_CLI);
+    const link = join(dir, 'link');
+    symlinkSync(workspace, link);
+    const ran = await find(workspace, { GITHUB_WORKSPACE: link });
+    expect(ran).toMatchObject({ code: 0, bin: join(temp, 'smokejumper/node_modules/.bin/smokejumper') });
+  });
+
+  it('says which one it uses', async () => {
+    const own = install(workspace, NEW_CLI);
+    expect((await find(workspace)).stdout).toBe(`smokejumper: using ${own}\n`);
   });
 
   it('takes the nearest of two', async () => {
@@ -142,6 +156,34 @@ describe('the step that finds the CLI', () => {
     expect(ran).toMatchObject({ code: 0, bin: join(temp, 'smokejumper/node_modules/.bin/smokejumper') });
     expect(npmArgs()).toEqual(['install', '--prefix', join(temp, 'smokejumper'), '--ignore-scripts', '--no-audit', '--no-fund', `smokejumper@${VERSION}`]);
     expect(readdirSync(workspace)).toEqual(before);
+  });
+
+  it('hands on the Playwright beside its own copy, and none for the CLI of a project', async () => {
+    expect((await find(workspace)).playwright).toBe(join(temp, 'smokejumper/node_modules/.bin/playwright'));
+    install(workspace, NEW_CLI);
+    expect((await find(workspace)).playwright).toBeUndefined();
+  });
+
+  it('reads a package.json that starts with a byte order mark', async () => {
+    write(join(workspace, 'package.json'), `\uFEFF${JSON.stringify({ devDependencies: { smokejumper: '^0.9.0' } })}`);
+    const ran = await find(workspace);
+    expect([ran.code, npmArgs()]).toEqual([2, null]);
+    expect(ran.stdout).toContain('smokejumper is not installed');
+  });
+
+  it('installs nothing beside a package.json that it cannot read, since that may name another version', async () => {
+    write(join(workspace, 'package.json'), '{ "devDependencies": { "smokejumper": "0.9.0", } }');
+    const ran = await find(workspace);
+    expect([ran.code, npmArgs()]).toEqual([2, null]);
+    expect(ran.stdout).toContain(`::error::smokejumper: ${join(workspace, 'package.json')} is not valid JSON`);
+  });
+
+  it("names the linker for a project with Yarn Plug'n'Play, which has no node_modules", async () => {
+    packageJson(workspace, { devDependencies: { smokejumper: '^0.9.0' } });
+    write(join(workspace, '.pnp.cjs'), '');
+    const ran = await find(workspace);
+    expect(ran.code).toBe(2);
+    expect(ran.stdout).toContain('nodeLinker: node-modules');
   });
 
   it('ends with exit 2 when npm cannot install it', async () => {

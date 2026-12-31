@@ -95,6 +95,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--live': 'other',
   '--print-config': 'other',
   '--on': 'other',
+  '--missing': 'other',
   '--format': 'other',
   '--limit': 'other',
   '--sort': 'other',

@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
 import { resolveConfig } from '../packages/spec/src/config';
-import { root, loadAction, step, referencedInputs, undeclaredInputs, expressionsInRunScripts, ACCEPTED_INPUTS, CLI_PLAYWRIGHT_VERSION, CACHE_SHA, UPLOAD_ARTIFACT_SHA, unpinnedUses, warningBoxes, type Step, type Action } from './action-shared';
+import { makeTempDir } from './helpers/tmp';
+import { root, loadAction, step, evaluateEnv, runScript, referencedInputs, undeclaredInputs, expressionsInRunScripts, ACCEPTED_INPUTS, CLI_PLAYWRIGHT_VERSION, CACHE_SHA, UPLOAD_ARTIFACT_SHA, unpinnedUses, warningBoxes, type Step, type Action } from './action-shared';
 
 describe('action.yml shape', () => {
   it('is a composite action', () => {
@@ -140,7 +141,22 @@ describe('the Chromium install', () => {
   it('installs the Playwright version the CLI depends on, by exact version, so a pnpm or Yarn project needs no playwright of its own', () => {
     const { action } = loadAction();
     expect(CLI_PLAYWRIGHT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(step(action, 'browser').run?.trim()).toBe(`npx playwright@${CLI_PLAYWRIGHT_VERSION} install chromium`);
+    expect(step(action, 'browser').run).toContain(`npx playwright@${CLI_PLAYWRIGHT_VERSION} install chromium`);
+  });
+
+  // in the folder of the repository, npx reads its .npmrc: a site that installs nothing would get Playwright from wherever that says
+  it.each([
+    ['the Playwright beside its own copy of the CLI', 'own playwright', 'own:install chromium\n'],
+    ['npx for the CLI of a project', '', `npx:playwright@${CLI_PLAYWRIGHT_VERSION} install chromium\n`],
+  ])('runs %s', async (_what, own, ran) => {
+    const dir = await makeTempDir('sj-browser-');
+    const script = (name: string, word: string): void => writeFileSync(join(dir, name), `#!/usr/bin/env bash\necho "${word}:$*"\n`, { mode: 0o755 });
+    script('own playwright', 'own');
+    script('npx', 'npx');
+    const { action } = loadAction();
+    const s = step(action, 'browser');
+    const env = evaluateEnv(s.env, { steps: { cli: own === '' ? {} : { playwright: join(dir, own) } } });
+    expect(await runScript(s.run ?? '', { cwd: dir, scriptDir: dir, env: { ...env, PATH: `${dir}:/usr/bin:/bin` } })).toMatchObject({ code: 0, stdout: ran });
   });
 
   it('caches ~/.cache/ms-playwright under a key that carries the OS, the CPU architecture and the Playwright version, and saves it right after the install', () => {

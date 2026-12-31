@@ -97,6 +97,17 @@ describe('smokejumper ci', () => {
     expect(r.last).toBe('smokejumper ci: report only: findings do not fail this job');
   });
 
+  it('fails with gate off when no page was checked, and says why', async () => {
+    const { cwd } = await site({ ci: { gate: false }, budget: { maxMinutes: 0.000001 } });
+
+    const r = await ci(cwd);
+
+    expect(r.result).toMatchObject({ exitCode: 2, verdict: 3, runs: [{ mode: 'crawl', exitCode: 3 }] });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: the crawl checked no page, so this job fails although ci.gate is false\n');
+    expect(await readFile(join(r.result.runs[0]!.dir, 'summary.md'), 'utf8')).not.toContain('Report only');
+  });
+
   it('still fails when the broken page has a draft only', async () => {
     const { cwd } = await site({}, { 'smokejumper/specs/home.md': SPEC('/', 'draft') });
 

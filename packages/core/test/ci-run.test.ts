@@ -127,6 +127,12 @@ describe('reportOnlyNote', () => {
     expect(reportOnlyNote(built(reportOnly, needsModel))).toBe('Report only: this run did not complete, but the config says ci.gate: false.');
   });
 
+  it('is null when no page was checked: that job fails with the gate off too', () => {
+    const report = built(reportOnly, { pages: [], budgetExhausted: true });
+    expect(report.summary.exitCode).toBe(3);
+    expect(reportOnlyNote(report)).toBeNull();
+  });
+
   it.each([
     ['nothing gates', reportOnly, []],
     // a broken run fails the job all the same

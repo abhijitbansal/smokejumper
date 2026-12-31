@@ -653,12 +653,18 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   return cap(sections.blocks, sections.whole, opts.maxChars ?? MAX_BODY_CHARS);
 }
 
-/** One comment on the two runs of a job: the marker once, then each run under its heading, the specs first, with half the room each. */
-export function renderTwoRuns(runs: ReadonlyArray<{ report: Report; opts: MarkdownOptions }>): string {
-  const ordered = [...runs].sort((a, b) => Number(a.report.run.mode === 'crawl') - Number(b.report.run.mode === 'crawl'));
-  const parts = ordered.map(({ report, opts }) => {
-    const body = renderMarkdown(report, { ...opts, maxChars: MAX_BODY_CHARS / 2 });
-    return `# ${report.run.mode === 'crawl' ? 'Crawl' : 'Specs'}\n\n${body.slice(COMMENT_MARKER.length).trim()}\n`;
-  });
-  return `${COMMENT_MARKER}\n${parts.join('\n')}`;
+/** The two parts of a job that runs both, in the order of the comment. */
+export type JobPart = 'specs' | 'crawl';
+export const PART_HEADING: Readonly<Record<JobPart, string>> = { specs: 'Specs', crawl: 'Crawl' };
+/** What stands under the heading of a part that ended before it wrote a report: without it, the verdict of the other part would read as that of the job. */
+export const NO_RESULT = 'No result: this part of the job ended before it wrote a report. The log of the job says why.';
+
+export const partOfReport = (report: Report): JobPart => (report.run.mode === 'crawl' ? 'crawl' : 'specs');
+
+/** One comment on the two parts of a job: the marker once, then each under its heading, the specs first, with half the room each. `missing` is the part that has no report. */
+export function renderTwoRuns(runs: ReadonlyArray<{ report: Report; opts: MarkdownOptions }>, missing?: JobPart): string {
+  const parts = runs.map(({ report, opts }) => ({ part: partOfReport(report), text: renderMarkdown(report, { ...opts, maxChars: MAX_BODY_CHARS / 2 }).slice(COMMENT_MARKER.length).trim() }));
+  if (missing !== undefined) parts.push({ part: missing, text: NO_RESULT });
+  const ordered = parts.sort((a, b) => Number(a.part === 'crawl') - Number(b.part === 'crawl'));
+  return `${COMMENT_MARKER}\n${ordered.map(({ part, text }) => `# ${PART_HEADING[part]}\n\n${text}\n`).join('\n')}`;
 }

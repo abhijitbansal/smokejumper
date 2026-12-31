@@ -177,22 +177,35 @@ runs:
         fi
         names_it() {
           node -e '
-            const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-            const lists = [manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies];
+            let manifest;
+            try {
+              manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8").replace(/^\uFEFF/, ""));
+            } catch {
+              process.exit(2);
+            }
+            const lists = [manifest?.dependencies, manifest?.devDependencies, manifest?.optionalDependencies];
             process.exit(lists.some((list) => list?.smokejumper !== undefined) ? 0 : 1);
-          ' "$1" 2> /dev/null
+          ' "$1"
         }
         bin=''
         named=''
-        dir="$PWD"
+        unreadable=''
+        # Both without links, or a workspace that is reached by one would never be recognised as the top.
+        dir="$(pwd -P)"
+        top="$(cd -P "${GITHUB_WORKSPACE:-/}" && pwd)"
         while :; do
           if [ -z "$bin" ] && [ -x "$dir/node_modules/.bin/smokejumper" ]; then
             bin="$dir/node_modules/.bin/smokejumper"
           fi
-          if [ -z "$named" ] && [ -f "$dir/package.json" ] && names_it "$dir/package.json"; then
-            named="$dir/package.json"
+          if [ -z "$named" ] && [ -f "$dir/package.json" ]; then
+            answer=0
+            names_it "$dir/package.json" || answer=$?
+            case "$answer" in
+              0) named="$dir/package.json" ;;
+              2) unreadable="$dir/package.json" ;;
+            esac
           fi
-          if [ "$dir" = "${GITHUB_WORKSPACE:-}" ] || [ "$dir" = "$(dirname "$dir")" ]; then
+          if [ "$dir" = "$top" ] || [ "$dir" = "$(dirname "$dir")" ]; then
             break
           fi
           dir="$(dirname "$dir")"
@@ -200,8 +213,14 @@ runs:
         if [ -z "$bin" ]; then
           bin="$(command -v smokejumper || true)"
         fi
+        if [ -z "$bin" ] && [ -n "$named" ] && [ -f "$(dirname "$named")/.pnp.cjs" ]; then
+          fail "$named lists smokejumper, and Yarn Plug'n'Play makes no node_modules to run it from. Set nodeLinker: node-modules in .yarnrc.yml"
+        fi
         if [ -z "$bin" ] && [ -n "$named" ]; then
           fail "smokejumper is not installed, and $named lists it. Install the dependencies of the project before this action (npm ci)"
+        fi
+        if [ -z "$bin" ] && [ -n "$unreadable" ]; then
+          fail "$unreadable is not valid JSON, so it is not known which smokejumper the project wants"
         fi
         if [ -z "$bin" ]; then
           own="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper"
@@ -209,7 +228,9 @@ runs:
           echo "smokejumper: the project does not list smokejumper, so $SJ_VERSION is installed outside it"
           npm install --prefix "$own" --ignore-scripts --no-audit --no-fund "smokejumper@$SJ_VERSION" || fail "npm could not install smokejumper@$SJ_VERSION (see the lines above)"
           bin="$own/node_modules/.bin/smokejumper"
+          echo "playwright=$own/node_modules/.bin/playwright" >> "$GITHUB_OUTPUT"
         fi
+        echo "smokejumper: using $bin"
         # A smokejumper without the command answers `ci --help` with its general help and exit code 0, so the text is read.
         case "$("$bin" ci --help 2> /dev/null || true)" in
           'Usage: smokejumper ci'*) ;;
@@ -277,7 +298,8 @@ runs:
           node -e '
             const { resolve } = require("node:path");
             const [given, workspace, used] = process.argv.slice(1);
-            process.exit(resolve(given) === resolve(workspace, used) ? 0 : 1);
+            const top = require("node:fs").realpathSync(workspace);
+            process.exit(resolve(given) === resolve(top, used) ? 0 : 1);
           ' "$1" "${GITHUB_WORKSPACE:-$PWD}" "$2"
         }
         check_folder() {
@@ -310,12 +332,20 @@ runs:
         key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1
 
     # Installed before the run waits for the app, so a preview that is still deploying builds meanwhile. The exact
-    # version means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs.
+    # version means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs. The Action's own
+    # copy of the CLI brings its Playwright, so a repository that installs nothing has no say in where that comes from (.npmrc).
     - id: browser
       name: Install Chromium
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: npx playwright@1.64.1 install chromium
+      env:
+        SJ_PLAYWRIGHT: ${{ steps.cli.outputs.playwright }}
+      run: |
+        if [ -n "$SJ_PLAYWRIGHT" ]; then
+          "$SJ_PLAYWRIGHT" install chromium
+        else
+          npx playwright@1.64.1 install chromium
+        fi
 
     - id: browser-save
       name: Save the Chromium cache
@@ -399,6 +429,7 @@ runs:
         SJ_BIN: ${{ steps.cli.outputs.bin }}
         SJ_REPORT: ${{ steps.run.outputs.report }}
         SJ_CRAWL_REPORT: ${{ steps.run.outputs.crawl-report }}
+        SJ_MISSING: ${{ steps.run.outputs.missing }}
       run: |
         reports=()
         for report in "$SJ_REPORT" "$SJ_CRAWL_REPORT"; do
@@ -406,6 +437,10 @@ runs:
             reports+=(--report "$report")
           fi
         done
+        # One of the two parts of `both` ended before its report: the comment has to say so, or it shows the other part's verdict only.
+        if [ -n "$SJ_MISSING" ]; then
+          reports+=(--missing "$SJ_MISSING")
+        fi
         "$SJ_BIN" comment "${reports[@]}"
 
     - id: exit

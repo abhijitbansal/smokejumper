@@ -406,14 +406,16 @@ describe('the step after init --ci', () => {
 describe('init --ci with a config that exists', () => {
   it.each([
     ['no ci block', 'baseURL: http://localhost:3000\n', ['ci:', '  gate: false  # report only: look at the first results, then remove this line', '  app:', '    start: npm start', '    url: http://localhost:3000  # CHECK: next serves 3000 by default']],
-    ['a ci block without an app', 'baseURL: http://localhost:3000\nci:\n  scope: all\n', ['  app:', '    start: npm start', '    url: http://localhost:3000  # CHECK: next serves 3000 by default']],
-  ])('leaves %s as it is and prints the lines to add', async (_name, config, lines) => {
+    // named by their path, which is right for every way to write the block, and for an `app` that has other keys
+    ['a ci block without an app', 'baseURL: http://localhost:3000\nci:\n  scope: all\n', ['  ci.app.start: npm start', '  ci.app.url: http://localhost:3000  # CHECK: next serves 3000 by default']],
+    ['a ci block on one line', 'baseURL: http://localhost:3000\nci: { app: { waitSeconds: 20 } }\n', ['  ci.app.start: npm start', '  ci.app.url: http://localhost:3000  # CHECK: next serves 3000 by default']],
+  ])('leaves %s as it is and prints what to add', async (_name, config, lines) => {
     const dir = await repo({ ...NPM, 'smokejumper.config.yaml': config });
     const r = await init(dir);
 
     expect(await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8')).toBe(config);
-    const where = config.includes('ci:') ? 'to the ci block of smokejumper.config.yaml' : 'to smokejumper.config.yaml';
-    expect(r.stdout).toContain(`fill in ci.app: add these lines ${where}, which init does not change:\n${lines.join('\n')}\n`);
+    const what = config.includes('ci:') ? 'set these in the ci block of' : 'add these lines to';
+    expect(r.stdout).toContain(`fill in ci.app: ${what} smokejumper.config.yaml, which init does not change:\n${lines.join('\n')}\n`);
   });
 
   it.each(['start: node server.js', 'serve: web', 'url: https://preview.example.test'])('asks for nothing when the config has ci.app.%s', async (setting) => {
@@ -430,6 +432,31 @@ describe('init --ci with a config that exists', () => {
 
     expect(r.stdout).toContain('create the repository secret SMOKEJUMPER_API_KEY');
     expect((await workflow(dir)).action['api-key']).toBe('${{ secrets.SMOKEJUMPER_API_KEY }}');
+  });
+});
+
+describe('init --ci, the parts that agree with the Action', () => {
+  it('counts smokejumper in optionalDependencies as listed, so the workflow installs it', async () => {
+    const dir = await repo({ 'package.json': JSON.stringify({ optionalDependencies: { smokejumper: cliVersion() } }), 'package-lock.json': '{}', 'site/index.html': PAGE });
+    const r = await init(join(dir, 'site'));
+
+    expect(r.stdout).not.toContain('brings its own copy');
+    expect((await workflow(dir)).runs).toEqual(['npm ci']);
+  });
+
+  it.each([['65535', 'http://localhost:65535'], ['65536', 'http://localhost:3000']])('reads PORT=%s as %s: a number above 65535 is no port', async (port, url) => {
+    const dir = await repo({ 'package.json': manifest({ scripts: { start: `PORT=${port} node server.js` } }), 'package-lock.json': '{}' });
+    await init(dir);
+
+    expect((await ciOf(dir)).app?.url).toBe(url);
+  });
+
+  it('says that a new config only reports when the workflow was there before', async () => {
+    const dir = await repo({ ...NPM, [WORKFLOW]: 'name: mine\n' });
+    const r = await init(dir);
+
+    expect(r.stdout).toContain('skipped .github/workflows/smokejumper.yml (already exists)');
+    expect(r.stdout).toContain('ci.gate is false, so CI only reports');
   });
 });
 

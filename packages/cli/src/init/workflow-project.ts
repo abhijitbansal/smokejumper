@@ -76,7 +76,7 @@ async function manifestOf(dir: string): Promise<Manifest | null> {
     return null;
   }
   const scripts = Object.fromEntries(Object.entries(record(json.scripts)).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== ''));
-  const dependencies = new Set(['dependencies', 'devDependencies'].flatMap((field) => Object.keys(record(json[field]))));
+  const dependencies = new Set(['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((field) => Object.keys(record(json[field]))));
   const named = typeof json.packageManager === 'string' ? /^(npm|pnpm|yarn|bun)@(\d+)/.exec(json.packageManager) : null;
   return { scripts, dependencies, manager: named === null ? null : { name: named[1] as Manager, major: Number(named[2]) } };
 }

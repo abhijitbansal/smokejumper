@@ -39,7 +39,7 @@ function startCommand({ manager, scripts }: Project): { command: string; script:
 /** The port a script states, or else the one its tool takes by default. */
 function portOf(script: string): { port: number; why: string } | null {
   const stated = /(?:^|\s)(?:(?:--port|-p)[= ]|PORT=)(\d{2,5})(?=\s|$)/.exec(script)?.[1];
-  if (stated !== undefined) return { port: Number(stated), why: '' };
+  if (stated !== undefined) return Number(stated) > 65_535 ? null : { port: Number(stated), why: '' };
   const tools: ReadonlyArray<readonly [RegExp, number, string]> = [
     [/^next (?:start|dev)(?=\s|$)/, 3000, 'next'],
     [/^vite preview(?=\s|$)/, 4173, 'vite preview'],
@@ -97,8 +97,9 @@ export function appValues({ start, serve, url, marks }: CiApp): Record<string, s
   };
 }
 
-/** The lines to add to a config that exists: with the block, or for one that is there. */
+/** What to add to a config that exists: a whole block to paste, or for a block that is there each key by its path, since that block may be written in any way and hold an `app`. */
 export function linesToAdd(app: CiApp, hasBlock: boolean): string[] {
-  const lines = ['  app:', ...Object.entries(appValues(app)).map(([key, value]) => `    ${key}: ${value}`)];
-  return hasBlock ? lines : ['ci:', `  gate: false  # ${REPORT_ONLY}`, ...lines];
+  const values = Object.entries(appValues(app));
+  if (hasBlock) return values.map(([key, value]) => `  ci.app.${key}: ${value}`);
+  return ['ci:', `  gate: false  # ${REPORT_ONLY}`, '  app:', ...values.map(([key, value]) => `    ${key}: ${value}`)];
 }

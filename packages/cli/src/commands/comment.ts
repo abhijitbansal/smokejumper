@@ -2,7 +2,7 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
-import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, renderTwoRuns, upsertPrComment, type CompareExtras, type ComparedRun, type MarkdownOptions } from '@smokejumper/report';
+import { chosenRun, GitHubError, PART_HEADING, partOfReport, readPullRequestContext, renderMarkdown, renderTwoRuns, upsertPrComment, type CompareExtras, type ComparedRun, type JobPart, type MarkdownOptions } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import { resolveChoice } from '../compare/choice';
 import { buildCompareExtras, scanFor } from '../compare/extras';
@@ -17,6 +17,8 @@ import type { GlobalOptions } from './shared';
 export interface CommentOptions extends GlobalOptions {
   /** the report.json of a run, or of the two runs of one job */
   report?: string | string[];
+  /** the part of a job with both that wrote no report */
+  missing?: string;
   repo?: string;
   pr?: string;
   /** Test seam: the fetch the GitHub API calls use (default: the global fetch). */
@@ -243,6 +245,9 @@ async function bodyOf(paths: readonly string[], options: CommentOptions, io: Io,
     runs.push(run);
   }
   const [first] = runs;
+  const missing = options.missing as JobPart | undefined;
+  if (missing !== undefined && first !== undefined && partOfReport(first.report) === missing) return fail(`--missing says ${missing}, and ${paths[0]} is a run of the ${missing}`);
+  if (missing !== undefined) return renderTwoRuns(runs, missing);
   return runs.length === 1 && first !== undefined ? renderMarkdown(first.report, first.opts) : renderTwoRuns(runs);
 }
 
@@ -264,6 +269,8 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   const paths = [options.report ?? []].flat();
   if (paths.length === 0 || paths.includes('')) return fail('missing --report <report.json>');
   if (paths.length > 2) return fail('--report can be given twice at most (the specs and the crawl of one job)');
+  if (options.missing !== undefined && !Object.hasOwn(PART_HEADING, options.missing)) return fail(`--missing must be one of ${Object.keys(PART_HEADING).join(', ')} (got "${options.missing}")`);
+  if (options.missing !== undefined && paths.length > 1) return fail('--missing goes with one --report: the part that is not missing');
   if (options.pr !== undefined && !/^[1-9]\d*$/.test(options.pr)) return fail(`--pr must be a positive integer (got "${options.pr}")`);
   if (options.repo !== undefined && !isRepo(options.repo)) return fail(`--repo must be owner/name (got "${options.repo}")`);
 
@@ -298,6 +305,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('comment')
     .description('create or update the smokejumper comment on a pull request from a report.json (token from GITHUB_TOKEN)')
     .requiredOption('--report <file>', 'the report.json of a run (give it twice for the specs and the crawl of one job)', (file: string, before: string[] = []) => [...before, file])
+    .option('--missing <specs|crawl>', 'the part of a job with both that wrote no report: the comment says so')
     .option('--repo <owner/name>', 'repository (default: GITHUB_REPOSITORY)')
     .option('--pr <n>', 'pull request number (default: the GITHUB_EVENT_PATH event)')
     .action(async (_opts: CommentOptions, cmd: Command) => {

@@ -39,6 +39,6 @@ export { FAVICON_HREF, FAVICON_SVG } from './html/favicon';
 export { THEME, TOKEN_NAMES, themeCss, type Theme, type TokenName } from './html/theme';
 export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, type UpsertPrCommentOptions } from './github';
 export { renderJunit } from './junit';
-export { renderMarkdown, renderTwoRuns, renderAnomaliesMarkdown, type MarkdownOptions } from './markdown';
+export { renderMarkdown, renderTwoRuns, renderAnomaliesMarkdown, NO_RESULT, PART_HEADING, partOfReport, type JobPart, type MarkdownOptions } from './markdown';
 export { ANOMALIES_START, ANOMALIES_END, spliceAnomalies } from './anomalies';
 export { REVIEW_START, REVIEW_END, renderReviewBlock, renderReviewLine, spliceReview } from './review-line';
