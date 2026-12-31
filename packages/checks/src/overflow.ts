@@ -10,7 +10,7 @@ const RECHECK_MS = 1000;
 const BUDGET_MS = 10_000;
 /** How much farther than every named element another must reach to be named beside them. */
 const FARTHER_PX = 40;
-/** Steps of half a window each with a box on screen: enough for one that stays there for twenty windows. */
+/** Steps of half a window each that a box may be on screen: enough for one that stays there for twenty windows. */
 const MAX_SCROLL_STEPS = 40;
 /** All steps of a page, those between two boxes too. */
 const MAX_SCROLL_STEPS_PAGE = 120;
@@ -447,8 +447,8 @@ interface Step {
   y: number;
   /** every open box is above the window, or the page goes no further down */
   over: boolean;
-  /** an open box is in the window */
-  near: boolean;
+  /** by box: it is open and in the window */
+  near: boolean[];
 }
 
 /**
@@ -462,12 +462,13 @@ function atStep(arg: { selectors: string[]; open: boolean[]; first: boolean; max
     return all.length === 1 ? (all[0] as Element) : null;
   });
   const boxes = found.map((el) => (el === null ? [] : pastEdge(el, arg.max)));
-  const ahead = found.flatMap((el, i) => (el === null || !arg.open[i] ? [] : [el.getBoundingClientRect()])).filter((r) => r.bottom >= 0);
+  const rects = found.map((el, i) => (el === null || !arg.open[i] ? null : el.getBoundingClientRect()));
+  const ahead = rects.filter((r) => r !== null && r.bottom >= 0) as DOMRect[];
   const y = window.scrollY;
   const over = ahead.length === 0 || y + window.innerHeight >= document.documentElement.scrollHeight - 1;
   const start = y + Math.min(...ahead.map((r) => r.top)) - window.innerHeight;
   if (!over) window.scrollTo({ top: arg.first && start > y ? start : y + window.innerHeight / 2, left: window.scrollX, behavior: 'instant' });
-  return { boxes, y, over, near: ahead.some((r) => r.top < window.innerHeight) };
+  return { boxes, y, over, near: rects.map((r) => r !== null && r.bottom >= 0 && r.top < window.innerHeight) };
 }
 
 function backTo(top: number): void {
@@ -480,7 +481,7 @@ function stepOf(value: unknown): Step {
     boxes: listOf(step['boxes'], MAX_SCROLLED_BOXES).map((texts) => listOf(texts, MAX_SCROLLED_TEXTS).map((past) => (past === null ? null : numberOf(past)))),
     y: numberOf(step['y']),
     over: flagOf(step['over']),
-    near: flagOf(step['near']),
+    near: listOf(step['near'], MAX_SCROLLED_BOXES).map(flagOf),
   };
 }
 
@@ -505,18 +506,20 @@ async function shownByScroll(page: Page, selectors: readonly string[]): Promise<
       if (texts.length !== start.boxes[box]?.length) judged[box] = false;
       texts.forEach((past, i) => past !== null && !isPast(past) && hidden[box]?.delete(i));
     });
-  const open = (): boolean[] => hidden.map((left, box) => judged[box] === true && left.size > 0);
+  // one that stays on screen, such as a bar at the top, does not use up the steps of those below it
+  const steps = asked.map(() => 0);
+  const open = (): boolean[] => hidden.map((left, box) => judged[box] === true && left.size > 0 && (steps[box] ?? 0) < MAX_SCROLL_STEPS);
   const isOpen = (): boolean => open().includes(true);
   try {
     let over = start.over;
-    for (let n = 0, near = 0; n < MAX_SCROLL_STEPS_PAGE && near < MAX_SCROLL_STEPS && !over && isOpen(); n++) {
+    for (let n = 0; n < MAX_SCROLL_STEPS_PAGE && !over && isOpen(); n++) {
       await page.waitForTimeout(SCROLL_STEP_MS);
       const step = await look(open());
       see(step);
       over = step.over;
-      if (step.near) near++;
+      step.near.forEach((isNear, box) => void (isNear && (steps[box] = (steps[box] ?? 0) + 1)));
     }
-    if (isOpen() && !start.over) {
+    if (hidden.some((left, box) => judged[box] === true && left.size > 0) && !start.over) {
       await page.waitForTimeout(GLIDE_MS);
       see(await look(open()));
     }

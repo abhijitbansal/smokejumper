@@ -45,15 +45,34 @@ describe('overflow check', () => {
     expect([summarize(r), r.warnings]).toEqual([[], []]);
   });
 
-  // a page that animates with the scroll stops half way when it is jumped over, and the checks that come after see that
-  it('walks from one box to the next by half a window at a time', async () => {
-    let farthest: number | undefined;
-    const steps: CheckPlugin = {
+  /** How far each step of the walk went on `path`; the page keeps them. */
+  async function stepsOn(path: string) {
+    let steps: number[] = [];
+    const reader: CheckPlugin = {
       id: 'console', listener: false,
-      create: () => ({ setup: async () => {}, collect: async (page: Page) => void (farthest = await page.evaluate(() => Number(document.body.dataset.farthest))), evaluate: async () => [] }),
+      create: () => ({ setup: async () => {}, collect: async (page: Page) => void (steps = await page.evaluate(() => (window as unknown as { steps: number[] }).steps)), evaluate: async () => [] }),
     };
-    await run('clean-scroll-two-timelines.html', 375, { checks: [overflow, steps] });
-    expect(farthest).toBe(406);
+    const r = await run(path, 375, { checks: [overflow, reader] });
+    return { steps, targets: r.findings.map((f) => f.target) };
+  }
+
+  // a page that animates with the scroll stops half way when it is jumped over, and the checks that come after see that
+  it('walks from one box to the next by half a window at a time, and then goes back', async () => {
+    const { steps } = await stepsOn('clean-scroll-two-timelines.html');
+    expect(steps.length).toBeGreaterThan(70);
+    expect([...new Set(steps.slice(0, -1))]).toEqual([406]);
+    expect(steps.at(-1)).toBe(-406 * (steps.length - 1));
+  });
+
+  it('gives up on a box after twenty windows on screen, so a page that never ends does not hold it', async () => {
+    const { steps, targets } = await stepsOn('trigger-endless-page.html');
+    expect(targets).toEqual(['clip:div.bar']);
+    // the first look and the 40 steps of the box
+    expect(steps.filter((step) => step > 0)).toHaveLength(41);
+  });
+
+  it('still looks at a timeline far below a bar that stays on screen and cuts its own text', async () => {
+    expect((await stepsOn('trigger-fixed-bar-far-timeline.html')).targets).toEqual(['clip:div.bar']);
   });
 
   it('still flags the second of two timelines when it is the one that does not move', async () => {
