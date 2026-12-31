@@ -289,11 +289,12 @@ const pathText = z
   .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
 
 /** The longest `ci.app.waitSeconds`: a job that waits an hour for its app has a fault, not a slow start. */
-const MAX_WAIT_SECONDS = 3600;
+export const MAX_WAIT_SECONDS = 3600;
+export const DEFAULT_WAIT_SECONDS = 300;
 const WAIT_PROBLEM = `must be a whole number from 1 to ${MAX_WAIT_SECONDS}`;
 
 /** A folder of the project, written as a relative path that never leaves it. A drive letter or a backslash is the path of one machine. */
-const isInnerFolder = (value: string): boolean => !/^[/~]|\\|^[a-z]:/i.test(value) && !value.split('/').includes('..');
+export const isInnerFolder = (value: string): boolean => !/^[/~]|\\|^[a-z]:/i.test(value) && !value.split('/').includes('..');
 
 function isAppAddress(value: string): boolean {
   try {
@@ -309,7 +310,7 @@ const ciAppSchema = z
     start: z.string().refine((v) => v.trim() !== '', 'must be a command').optional(),
     serve: pathText.refine(isInnerFolder, 'must be a folder inside the project, as a relative path').optional(),
     url: z.string().refine(isAppAddress, 'must be an absolute http(s) URL without a user name or password').optional(),
-    waitSeconds: z.number({ error: WAIT_PROBLEM }).int(WAIT_PROBLEM).min(1, WAIT_PROBLEM).max(MAX_WAIT_SECONDS, WAIT_PROBLEM).default(300),
+    waitSeconds: z.number({ error: WAIT_PROBLEM }).int(WAIT_PROBLEM).min(1, WAIT_PROBLEM).max(MAX_WAIT_SECONDS, WAIT_PROBLEM).default(DEFAULT_WAIT_SECONDS),
   })
   .prefault({});
 

@@ -645,7 +645,7 @@ Without the block the job tests what `baseURL` answers with, with the values abo
 | Key | What it does | Flag that wins over it |
 | --- | --- | --- |
 | `test` | `auto` runs the specs when at least one is approved, and crawls the app when none is. Drafts do not count, since a draft never fails a run. `specs` and `crawl` do only that; `both` runs the specs, then the crawl | `--test <auto\|specs\|crawl\|both>` |
-| `gate` | `false` lets the job pass whatever was found (exit 1 and 3 become 0). A broken setup (exit 2) still fails, so that a job which tests nothing is noticed | `--gate`, `--no-gate` |
+| `gate` | `false` lets the job pass whatever was found (exit 1 and 3 become 0). A broken setup (exit 2) still fails, so that a job which tests nothing is noticed | `--gate <on\|off>` |
 | `checks` | The checks a CI run runs. A list only narrows: a check that `checks.<id>.enabled: false` switches off stays off. The ids are those of [`checks`](#checks) | `--checks <all\|id,id>` |
 | `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so. A crawl always visits the whole app | `--scope <changed\|all>`, `--changed` |
 | `ai` | `off` calls no model: a flow replays from the action cache and the rules, and one that needs a model leaves the run incomplete (exit 3). `on` lets the model resolve flow steps and judge, within `budget` | `--ai <off\|on>`, `--no-model`, `--no-judge` |

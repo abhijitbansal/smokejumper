@@ -16,29 +16,29 @@ export interface CiRun {
 }
 
 /** The flags that only `--ci` reads, as they were typed and checked. */
-interface CiFlags {
+interface CheckedFlags {
   checks?: 'all' | ConfigCheckId[];
   scope?: CiScope;
   ai?: CiAi;
 }
 
-const typed = (value: string): string => `"${plainLine(redactTyped(value))}"`;
+export const typed = (value: string): string => `"${plainLine(redactTyped(value))}"`;
 
-function oneOf<T extends string>(flag: string, value: string | undefined, accepted: readonly T[]): T | undefined | { error: string } {
+export function oneOf<T extends string>(flag: string, value: string | undefined, accepted: readonly T[]): T | undefined | { error: string } {
   if (value === undefined || (accepted as readonly string[]).includes(value)) return value as T | undefined;
   return { error: `${flag} ${typed(value)} is not accepted. Accepted: ${accepted.join(', ')}` };
 }
 
-function checkList(value: string | undefined): CiFlags['checks'] | { error: string } {
+export function checkList(value: string | undefined): CheckedFlags['checks'] | { error: string } {
   if (value === undefined || value === 'all') return value;
   const ids = value.split(',');
   if (ids.every((id) => (CONFIG_CHECK_IDS as readonly string[]).includes(id))) return ids as ConfigCheckId[];
   return { error: `--checks ${typed(value)} is not all or a list of check ids joined by commas. Accepted ids: ${CONFIG_CHECK_IDS.join(', ')}` };
 }
 
-const isError = (value: unknown): value is { error: string } => typeof value === 'object' && value !== null && 'error' in value;
+export const isError = (value: unknown): value is { error: string } => typeof value === 'object' && value !== null && 'error' in value;
 
-function flagsOf(options: RunOptions): CiFlags | { error: string } {
+function flagsOf(options: RunOptions): CheckedFlags | { error: string } {
   const checks = checkList(options.checks);
   if (isError(checks)) return checks;
   const scope = oneOf('--scope', options.scope, CI_SCOPES);
