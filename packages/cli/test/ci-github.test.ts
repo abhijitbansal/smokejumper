@@ -69,9 +69,11 @@ describe('writeGitHubFiles', () => {
   });
 
   it('names a crawl as the run of the job when only a crawl was asked for', async () => {
-    await writeGitHubFiles({ exitCode: 0, verdict: 0, test: 'crawl', runs: [await runOf('crawl', 'a', '')] }, env);
+    // the id of a run that carries the name of its computer
+    const id = '20261219-221500-runner-7-a1b2';
+    await writeGitHubFiles({ exitCode: 0, verdict: 0, test: 'crawl', runs: [await runOf('crawl', id, '')] }, env);
 
-    expect(await outputs()).toMatchObject({ 'run-id': 'a', 'artifact-name': 'smokejumper-a' });
+    expect(await outputs()).toMatchObject({ 'run-id': id, 'artifact-name': `smokejumper-${id}`, 'run-path': `web/.smokejumper/runs/${id}` });
     expect(await outputs()).not.toHaveProperty('crawl-run-id');
   });
 

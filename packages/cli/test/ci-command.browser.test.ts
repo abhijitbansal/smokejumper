@@ -179,9 +179,12 @@ describe('smokejumper ci', () => {
     for (const { headers } of documents) expect(headers).toMatchObject({ 'x-preview': 'yes', cookie: 'who=user' });
   });
 
-  it('names no run after a spec that cannot be run, and stops the app', async () => {
+  it('names no run after a spec that cannot be run, also when an earlier run is there, and stops the app', async () => {
     // with the gate off too: a broken setup is no finding
-    const { cwd, port } = await site({ ci: { gate: false } }, { 'smokejumper/specs/home.md': SPEC('/', 'approved', 'auth: nobody\n') });
+    const { cwd, port } = await site({ ci: { gate: false } }, {
+      'smokejumper/specs/home.md': SPEC('/', 'approved', 'auth: nobody\n'),
+      '.smokejumper/runs/old-run/report.json': '{}\n', '.smokejumper/runs/old-run/summary.md': 'old\n', '.smokejumper/runs/latest.txt': 'old-run\n',
+    });
     const output = join(cwd, 'output.txt');
 
     const r = await ci(cwd, [], { GITHUB_OUTPUT: output, GITHUB_WORKSPACE: cwd });
