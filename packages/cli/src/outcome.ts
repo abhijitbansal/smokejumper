@@ -20,6 +20,8 @@ export interface InitFacts {
   startURL: string | null;
   /** nothing was written because a config above the folder is the one commands use here */
   configAbove: boolean;
+  /** the workflow of `--ci` is there and the config says how the app starts, so `ci` can be tried here */
+  ciReady: boolean;
 }
 
 export interface AuthFacts {
@@ -238,7 +240,7 @@ const emptyRun = (via: RunFacts['via']): RunFacts => ({
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
 export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
-  init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false },
+  init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false, ciReady: false },
   auth: { sub: 'from-chrome', name: null, saved: false, specs: null },
   crawl: emptyRun('crawl'),
   impact: { affected: null, newRoutes: 0, newDynamic: 0, escalated: false },

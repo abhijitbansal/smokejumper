@@ -857,3 +857,107 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect(r.body).toContain('## smokejumper: FAIL');
   });
 });
+
+describe('smokejumper comment: the specs and the crawl of one job', () => {
+  const crawlReport = (gating = false): Report => {
+    const base = sampleReport(gating);
+    return { ...base, run: { ...base.run, id: '20261203-120500-beef', mode: 'crawl' } };
+  };
+  /** Many findings with long texts: one report of these alone fills a comment. */
+  const huge = (report: Report): Report => ({
+    ...report,
+    newRoutes: Array.from({ length: 20 }, (_, i) => `/r${i}`),
+    warnings: Array.from({ length: 20 }, (_, i) => `w${i} ${'long text '.repeat(40)}`),
+    drafts: Array.from({ length: 20 }, (_, i) => ({ route: `/r${i}`, file: `drafts/r${i}.md`, drafted: 'skeleton' as const })),
+  });
+
+  async function two(first: Report, second: Report) {
+    const { dir, env } = await workspace({ report: JSON.stringify(first) });
+    await writeFile(join(dir, 'crawl.json'), JSON.stringify(second));
+    return { dir, env, gh: fakeGitHub() };
+  }
+
+  it('posts one comment with the specs before the crawl, each under its heading, whatever the order of the flags', async () => {
+    const { dir, env, gh } = await two(crawlReport(), sampleReport());
+
+    const r = await comment(dir, { report: ['report.json', 'crawl.json'], fetch: gh.fetch }, env);
+
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(gh.comments).toHaveLength(1);
+    const body = gh.comments[0]?.body ?? '';
+    expect(body.split(MARKER)).toHaveLength(2);
+    expect(body.split('\n').filter((line) => /^##? (Specs|Crawl|smokejumper)/.test(line))).toEqual(['# Specs', '## smokejumper: FAIL', '# Crawl', '## smokejumper: PASS']);
+    expect(body.startsWith(`${MARKER}\n# Specs\n`)).toBe(true);
+    expect(body.indexOf('20261203-120000-abcd')).toBeLessThan(body.indexOf('20261203-120500-beef'));
+  });
+
+  it('keeps both verdicts and both ends when each report would fill the comment', async () => {
+    const { dir, env, gh } = await two(huge(sampleReport()), huge(crawlReport(true)));
+    await mkdir(join(dir, 'drafts'));
+    for (let i = 0; i < 20; i += 1) await writeFile(join(dir, `drafts/r${i}.md`), 'a line of a draft\n'.repeat(430));
+
+    expect((await comment(dir, { report: ['report.json', 'crawl.json'], fetch: gh.fetch }, env)).code).toBe(0);
+
+    const body = gh.comments[0]?.body ?? '';
+    expect(body.length).toBeGreaterThan(40_000);
+    expect(body.length).toBeLessThan(65_000);
+    expect(body.match(/^## smokejumper: FAIL$/gm)).toHaveLength(2);
+    expect(body.match(/<pre>/g)?.length).toBe(body.match(/<\/pre>/g)?.length);
+    expect(body.match(/_\(truncated: the full report lists everything\)_/g)).toHaveLength(2);
+  });
+
+  it('is the same text for one report, given as one or as a list of one', async () => {
+    const { dir, env } = await workspace();
+    const [plain, listed] = [fakeGitHub(), fakeGitHub()];
+    await comment(dir, { report: 'report.json', fetch: plain.fetch }, env);
+    await comment(dir, { report: ['report.json'], fetch: listed.fetch }, env);
+    expect(listed.comments[0]?.body).toBe(plain.comments[0]?.body);
+    expect(listed.comments[0]?.body).not.toContain('# Specs');
+  });
+
+  it('posts nothing when the second report cannot be read', async () => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+    const r = await comment(dir, { report: ['report.json', 'gone.json'], fetch: gh.fetch }, env);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('cannot read');
+    expect(gh.calls).toEqual([]);
+  });
+
+  it.each([
+    ['crawl', 'report.json', ['# Specs', '## smokejumper: FAIL', '# Crawl']],
+    ['specs', 'crawl.json', ['# Specs', '# Crawl', '## smokejumper: PASS']],
+  ])('says that the %s wrote no report, so that the other part does not stand for both', async (missing, report, headings) => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+
+    expect((await comment(dir, { report: [report], missing, fetch: gh.fetch }, env)).code).toBe(0);
+
+    const body = gh.comments[0]?.body ?? '';
+    expect(body.split('\n').filter((line) => /^##? (Specs|Crawl|smokejumper)/.test(line))).toEqual(headings);
+    expect(body).toContain('\nNo result: this part of the job ended before it wrote a report. The log of the job says why.\n');
+    expect(body.split(MARKER)).toHaveLength(2);
+  });
+
+  it.each([
+    [{ report: ['report.json'], missing: 'both' }, '--missing must be one of specs, crawl (got "both")'],
+    [{ report: ['report.json', 'crawl.json'], missing: 'crawl' }, '--missing goes with one --report: the part that is not missing'],
+    [{ report: ['report.json'], missing: 'specs' }, '--missing says specs, and report.json is a run of the specs'],
+  ])('refuses %j', async (options, message) => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+    expect(await comment(dir, { ...options, fetch: gh.fetch }, env)).toEqual({ code: 2, stdout: '', stderr: `error: ${message}\n` });
+    expect(gh.calls).toEqual([]);
+  });
+
+  it('refuses a third report', async () => {
+    const { dir, env, gh } = await two(sampleReport(), crawlReport());
+    const r = await comment(dir, { report: ['report.json', 'crawl.json', 'report.json'], fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: --report can be given twice at most (the specs and the crawl of one job)\n' });
+    expect(gh.calls).toEqual([]);
+  });
+
+  it('takes the flag twice on the command line', async () => {
+    const { dir, env } = await two(sampleReport(), crawlReport());
+    const f = fakeIo(dir, { ...env, GITHUB_TOKEN: '' });
+    expect(await programWith(register, f.io).run(['comment', '--report', 'report.json', '--report', 'gone.json'])).toBe(2);
+    expect(f.stderr()).toContain('gone.json');
+  });
+});

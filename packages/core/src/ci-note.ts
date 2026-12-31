@@ -1,12 +1,12 @@
 // What a CI run left out, and whether its result counts, in one sentence each, so that a green job is not read as a full run
 // (D611, D677). The terminal, summary.md and the page all print these.
+import { checkedAnyPage } from './gate';
 import type { Report } from './types';
 
-/** What a crawl left out: it takes no diff and never calls a model, whatever `ci.scope` and `ci.ai` say. */
+/** The pages that a crawl found and did not open. */
 function crawlParts({ crawl }: Report['run']): string[] {
   const more = crawl?.moreFound ?? 0;
-  const cut = crawl === undefined || more === 0 ? [] : [`${more} more ${more === 1 ? 'page was' : 'pages were'} found and not opened (crawl.maxPages is ${crawl.maxPages})`];
-  return [...cut, 'a crawl calls no model'];
+  return crawl === undefined || more === 0 ? [] : [`${more} more ${more === 1 ? 'page was' : 'pages were'} found and not opened (crawl.maxPages is ${crawl.maxPages})`];
 }
 
 function aiParts(ai: NonNullable<Report['run']['ci']>['ai']): string[] {
@@ -25,7 +25,10 @@ export function ciNote(report: Report): string | null {
   else if (changed !== undefined) parts.push('only the specs the change affects ran');
   const off = looked?.off ?? [];
   if (off.length > 0) parts.push(`checks switched off: ${off.join(', ')}`);
-  parts.push(...(mode === 'crawl' ? crawlParts(report.run) : aiParts(ci.ai)));
+  if (mode === 'crawl') parts.push(...crawlParts(report.run));
+  // a crawl never calls a model, whatever `ci.ai` says: that alone leaves nothing out
+  if (mode === 'crawl' && parts.length > 0) parts.push('a crawl calls no model');
+  if (mode !== 'crawl') parts.push(...aiParts(ci.ai));
   const unrun = report.summary.flows.needModel ?? 0;
   // an incomplete run (exit 3) has a line of its own that names these flows
   if (report.summary.exitCode !== 3) {
@@ -39,10 +42,11 @@ export function ciNote(report: Report): string | null {
 
 /**
  * What to say ahead of a verdict that does not count (`ci.gate: false`). Null when it counts, for a run that passed, and for a broken
- * one (exit 2), which fails the job all the same.
+ * one (exit 2) or one that checked no page, which fail the job all the same.
  */
-export function reportOnlyNote({ run, summary }: Report): string | null {
-  if (run.ci?.gate !== false || (summary.exitCode !== 1 && summary.exitCode !== 3)) return null;
+export function reportOnlyNote(report: Report): string | null {
+  const { run, summary } = report;
+  if (run.ci?.gate !== false || (summary.exitCode !== 1 && summary.exitCode !== 3) || !checkedAnyPage(report)) return null;
   const would = summary.exitCode === 3 ? 'did not complete' : 'would have failed';
   return `Report only: this run ${would}, but the config says ci.gate: false.`;
 }

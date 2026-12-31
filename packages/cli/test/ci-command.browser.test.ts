@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { cliBin, configYaml, page, runCli, tempProject } from './helpers';
+import { cliBin, configYaml, OFF_THE_RUNNER, page, runCli, tempProject } from './helpers';
 
 const NOISY = page('<p>Hello.</p><a href="/about">About</a><script>console.error("the cart could not be read")</script>', '', 'Shop');
 const ABOUT = page('<p>About us.</p><a href="/">Shop</a>', '', 'About');
@@ -95,6 +95,17 @@ describe('smokejumper ci', () => {
     expect(r.reports[0].summary.exitCode).toBe(1);
     expect(await readFile(join(r.result.runs[0]!.dir, 'summary.md'), 'utf8')).toMatch(/^(#.*\n+)?\*\*Report only: this run would have failed/m);
     expect(r.last).toBe('smokejumper ci: report only: findings do not fail this job');
+  });
+
+  it('fails with gate off when no page was checked, and says why', async () => {
+    const { cwd } = await site({ ci: { gate: false }, budget: { maxMinutes: 0.000001 } });
+
+    const r = await ci(cwd);
+
+    expect(r.result).toMatchObject({ exitCode: 2, verdict: 3, runs: [{ mode: 'crawl', exitCode: 3 }] });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: the crawl checked no page, so this job fails although ci.gate is false\n');
+    expect(await readFile(join(r.result.runs[0]!.dir, 'summary.md'), 'utf8')).not.toContain('Report only');
   });
 
   it('still fails when the broken page has a draft only', async () => {
@@ -217,7 +228,7 @@ const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 
     const slow = await startServer({ routes: { '/slow.js': () => new Promise(() => undefined) } });
     try {
       const { cwd } = await site({ ci: { test: 'both' } }, { 'smokejumper/specs/home.md': SPEC('/', 'approved'), 'public/index.html': page('<p>x</p>', `<script src="${slow.url}/slow.js"></script>`) });
-      const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
+      const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, ...OFF_THE_RUNNER, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
       const ended = new Promise<void>((done) => child.once('close', () => done()));
       expect(await eventually(() => slow.requests.length > 0)).toBe(true);
       child.kill('SIGTERM');
@@ -240,7 +251,7 @@ createServer((req, res) => { if (req.headers['sec-fetch-dest'] === 'document') {
       'smokejumper.config.yaml': configYaml({ baseURL: `http://127.0.0.1:${port}`, viewports: [1440], ci: { app: { start: 'node app.mjs' } } }),
       'app.mjs': server,
     });
-    const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
+    const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, ...OFF_THE_RUNNER, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
     const ended = new Promise<void>((done) => child.once('close', () => done()));
 
     expect(await eventually(() => existsSync(join(cwd, 'asked')))).toBe(true);

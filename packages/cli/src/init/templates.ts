@@ -1,5 +1,5 @@
 import { CONFIG_REFERENCE } from '@smokejumper/spec';
-import { renderConfigTemplate } from './config-template';
+import { renderConfigTemplate, type ActiveSettings } from './config-template';
 
 /** The impact-map adapters init can write (the other three framework values run generic, D31). */
 export const INIT_FRAMEWORKS = ['nextjs-app', 'astro', 'vite', 'generic'] as const;
@@ -16,8 +16,8 @@ export function defaultBaseUrl(framework: InitFramework): string {
 }
 
 /** The YAML config file of `init`, made from `CONFIG_REFERENCE` (`renderConfigTemplate`). Reading it needs nothing installed (D428). */
-export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts'): string {
-  return renderConfigTemplate(CONFIG_REFERENCE, { baseURL: defaultBaseUrl(framework), framework, authSetupFile });
+export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts', ci?: ActiveSettings['ci']): string {
+  return renderConfigTemplate(CONFIG_REFERENCE, { baseURL: defaultBaseUrl(framework), framework, authSetupFile, ...(ci === undefined ? {} : { ci }) });
 }
 
 export const AUTH_SETUP_TEMPLATE = `// Signs in once for specs that set \`auth: user\` (auth.user in the smokejumper config).

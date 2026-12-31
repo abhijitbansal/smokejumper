@@ -43,7 +43,15 @@ describe('jobExit', () => {
     [0, true, 0], [1, true, 1], [2, true, 2], [3, true, 3],
     [0, false, 0], [1, false, 0], [2, false, 2], [3, false, 0],
   ] as const)('of the verdict %i with the gate %s is %i', (verdict, gate, code) => {
-    expect(jobExit(verdict, gate)).toBe(code);
+    expect(jobExit(verdict, gate, true)).toBe(code);
+  });
+
+  // report only is about findings: a job that looked at no page is never green
+  it.each([
+    [0, false, 0], [1, false, 2], [2, false, 2], [3, false, 2],
+    [1, true, 1], [3, true, 3],
+  ] as const)('of the verdict %i with the gate %s is %i when a run checked no page', (verdict, gate, code) => {
+    expect(jobExit(verdict, gate, false)).toBe(code);
   });
 });
 
@@ -56,6 +64,7 @@ describe('writeGitHubFiles', () => {
     expect(await outputs()).toEqual({
       'exit-code': '2', verdict: '2', 'artifact-name': 'smokejumper-20261231-def',
       'crawl-run-id': '20261231-def', 'crawl-report': crawl.report, 'crawl-run-path': 'web/.smokejumper/runs/20261231-def',
+      missing: 'specs',
     });
   });
 
@@ -98,12 +107,30 @@ describe('writeGitHubFiles', () => {
     expect(existsSync(env.GITHUB_STEP_SUMMARY as string)).toBe(false);
   });
 
-  it('adds the summary of each run to the page of the job and keeps what is there', async () => {
+  it('adds the summary of each run to the page of the job under a heading of its own, and keeps what is there', async () => {
     await writeFile(env.GITHUB_STEP_SUMMARY as string, 'an earlier step\n');
 
-    await writeGitHubFiles({ exitCode: 1, verdict: 1, test: 'both', runs: [await runOf('run', 'a', '# specs\n'), await runOf('crawl', 'b', '# crawl')] }, env);
+    await writeGitHubFiles({ exitCode: 1, verdict: 1, test: 'both', runs: [await runOf('run', 'a', '## PASS\n'), await runOf('crawl', 'b', '## FAIL')] }, env);
 
-    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('an earlier step\n# specs\n\n# crawl\n\n');
+    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('an earlier step\n# Specs\n\n## PASS\n\n# Crawl\n\n## FAIL\n\n');
+  });
+
+  it.each([
+    ['crawl', 'run', '# Specs\n\n## PASS\n\n# Crawl\n\nNo result: '],
+    ['specs', 'crawl', '# Specs\n\nNo result: '],
+  ] as const)('says on the page of the job, and to the comment, that the %s of two runs wrote no report', async (missing, mode, start) => {
+    await writeGitHubFiles({ exitCode: 2, verdict: 2, test: 'both', runs: [await runOf(mode, 'a', '## PASS\n')] }, env);
+
+    const text = await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8');
+    expect(text.startsWith(start)).toBe(true);
+    expect(text.match(/^# .*$/gm)).toEqual(['# Specs', '# Crawl']);
+    expect((await outputs()).missing).toBe(missing);
+  });
+
+  it('adds no heading to the summary of a single run', async () => {
+    await writeGitHubFiles({ exitCode: 0, verdict: 0, test: 'crawl', runs: [await runOf('crawl', 'b', '## PASS\n')] }, env);
+
+    expect(await readFile(env.GITHUB_STEP_SUMMARY as string, 'utf8')).toBe('## PASS\n\n');
   });
 
   it.each(['\n', '\r'])('refuses a value with a line break (%j) and writes none of the outputs', async (end) => {

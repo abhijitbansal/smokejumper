@@ -3,6 +3,7 @@
 import { appendFile, readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { NO_RESULT, PART_HEADING, type JobPart } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { CiSettings } from './settings';
@@ -68,8 +69,17 @@ export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['fol
   await writeOutputs(env.GITHUB_OUTPUT, { 'specs-path': inWorkspace(specs, env), 'cache-path': inWorkspace(cache, env), 'runs-path': inWorkspace(runs, env) });
 }
 
+/** The part of `both` that wrote no report while the other one did; null when there is none. */
+function missingPart({ test, runs }: CiResult): JobPart | null {
+  const [only] = runs;
+  if (test !== 'both' || runs.length !== 1 || only === undefined) return null;
+  return only.mode === 'run' ? 'crawl' : 'specs';
+}
+
 /** The run of the job is the specs, or the crawl where only that was asked for; a crawl beside the specs has names of its own, also when the specs wrote no report. */
-function outputsOf({ exitCode, verdict, test, runs }: CiResult, env: Env): Record<string, string> {
+function outputsOf(result: CiResult, env: Env): Record<string, string> {
+  const { exitCode, verdict, test, runs } = result;
+  const missing = missingPart(result);
   const main = runs.find((run) => test !== 'both' || run.mode === 'run');
   const beside = runs.find((run) => run !== main);
   const named = main ?? beside;
@@ -80,13 +90,24 @@ function outputsOf({ exitCode, verdict, test, runs }: CiResult, env: Env): Recor
     // an artifact name cannot hold `/`
     ...(named === undefined ? {} : { 'artifact-name': `smokejumper-${named.id.replaceAll('/', '-')}` }),
     ...(beside === undefined ? {} : { 'crawl-run-id': beside.id, 'crawl-report': beside.report, 'crawl-run-path': inWorkspace(beside.dir, env) }),
+    ...(missing === null ? {} : { missing }),
   };
+}
+
+const partOf = (run: CiRunResult): JobPart => (run.mode === 'crawl' ? 'crawl' : 'specs');
+
+/** What the page of the job says: the summary of the one run, or each part of `both` under its heading, also the one that has none. */
+async function pageText(result: CiResult): Promise<string> {
+  const missing = missingPart(result);
+  const parts = await Promise.all(result.runs.map(async (run) => ({ part: partOf(run), text: (await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd() })));
+  if (missing !== null) parts.push({ part: missing, text: NO_RESULT });
+  const [first] = parts;
+  if (parts.length < 2) return first === undefined ? '' : `${first.text}\n\n`;
+  return parts.sort((a, b) => Number(a.part === 'crawl') - Number(b.part === 'crawl')).map(({ part, text }) => `# ${PART_HEADING[part]}\n\n${text}\n\n`).join('');
 }
 
 /** Writes the summary of each run to the page of the job and the results as outputs of the step, where GitHub asks for them. The outputs come last: nothing after them can still change the exit code. */
 export async function writeGitHubFiles(result: CiResult, env: Env): Promise<void> {
-  for (const run of env.GITHUB_STEP_SUMMARY ? result.runs : []) {
-    await appendFile(env.GITHUB_STEP_SUMMARY as string, `${(await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd()}\n\n`);
-  }
+  if (env.GITHUB_STEP_SUMMARY && result.runs.length > 0) await appendFile(env.GITHUB_STEP_SUMMARY, await pageText(result));
   if (env.GITHUB_OUTPUT) await writeOutputs(env.GITHUB_OUTPUT, outputsOf(result, env));
 }

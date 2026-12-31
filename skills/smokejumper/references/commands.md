@@ -103,7 +103,7 @@ Commands:
 
 ## init
 
-Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a GitHub workflow ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.
+Once per project, from the app folder: writes the config and overwrites no file; `--ci` adds a workflow and the `ci` block ([ci.md](ci.md)). Below a project with a config it writes nothing (`--cwd .` does). `--print-config` prints it only.
 
 ```text
 Usage: smokejumper init [options]
@@ -112,12 +112,16 @@ write a starter config, the specs folder, an auth setup stub and .gitignore
 lines (never overwrites)
 
 Options:
-  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
-                      (default: detected from package.json and app/)
-  --print-config      print the starter config to stdout and write nothing
-  --ci                also write a GitHub workflow for pull requests, from the
-                      package manager and the scripts of the project
-  -h, --help          display help for command
+  --framework <name>        impact-map adapter: nextjs-app, astro, vite or
+                            generic (default: detected from package.json and
+                            app/)
+  --print-config            print the starter config to stdout and write nothing
+  --ci                      also write a GitHub workflow and the ci block of a
+                            new config, from the files and scripts of the
+                            project
+  --on <pull_request|push>  when the workflow of --ci runs: on pull requests
+                            (default), or on a push to the default branch
+  -h, --help                display help for command
 ```
 
 ## auth from-chrome
@@ -664,11 +668,14 @@ create or update the smokejumper comment on a pull request from a report.json
 (token from GITHUB_TOKEN)
 
 Options:
-  --report <file>      the report.json of a run
-  --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
-  --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
-                       event)
-  -h, --help           display help for command
+  --report <file>          the report.json of a run (give it twice for the specs
+                           and the crawl of one job)
+  --missing <specs|crawl>  the part of a job with both that wrote no report: the
+                           comment says so
+  --repo <owner/name>      repository (default: GITHUB_REPOSITORY)
+  --pr <n>                 pull request number (default: the GITHUB_EVENT_PATH
+                           event)
+  -h, --help               display help for command
 ```
 
 ## skills install

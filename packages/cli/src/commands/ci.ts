@@ -1,9 +1,10 @@
 // `smokejumper ci` (D676, D680): one CI job from the config. It starts or serves the app, runs the specs, a crawl or both by the code
 // that `run` and `crawl` use, tells GitHub the result and always stops the app. A workflow, and a person who wants to know what the
 // workflow will say, call the same command.
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
+import { checkedAnyPage, type Report } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
 import { openApp } from '../ci/app';
 import { appEnv, runEnv } from '../ci/env';
@@ -41,8 +42,14 @@ export function worstExit(codes: readonly number[]): CiExit {
   return WORST_FIRST.find((code) => codes.includes(code)) ?? 2;
 }
 
-/** The exit code of the job. Without the gate findings and an incomplete run do not count; a broken setup always does, or a job that tests nothing would be green. */
-export const jobExit = (verdict: CiExit, gate: boolean): CiExit => (gate || verdict === 2 ? verdict : 0);
+/**
+ * The exit code of the job. Without the gate findings and an incomplete run do not count. A broken setup always does, and so does a
+ * run that checked no page (`looked` is false), or a job that tests nothing would be green.
+ */
+export function jobExit(verdict: CiExit, gate: boolean, looked: boolean): CiExit {
+  if (gate || verdict === 0) return verdict;
+  return verdict === 2 || !looked ? 2 : 0;
+}
 
 const isFolder = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() ?? false;
 const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() ?? false;
@@ -68,7 +75,7 @@ async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
 }
 
 function appWords({ app }: CiSettings): string {
-  if (app.kind === 'start') return `started with: ${withoutJobCommands(plainLine(app.command))}`;
+  if (app.kind === 'start') return `started with: ${plainLine(app.command)}`;
   return app.kind === 'serve' ? `served from ${plainLine(app.folder)}` : 'has to run already';
 }
 
@@ -91,7 +98,7 @@ function printSettings({ config, settings }: Job, json: boolean, io: Io): void {
     ['runs', plainLine(folders.runs)],
     ['cache', plainLine(folders.cache)],
   ];
-  io.out(rows.map(([name, value, source]) => `${name.padEnd(7)} ${value}${source === undefined ? '' : `  [${source}]`}\n`).join(''));
+  io.out(rows.map(([name, value, source]) => `${name.padEnd(7)} ${withoutJobCommands(value)}${source === undefined ? '' : `  [${source}]`}\n`).join(''));
 }
 
 /** The headers of the wait: those of the config and of the environment, and the basic auth of a protected preview. */
@@ -101,16 +108,27 @@ function waitHeaders({ http }: ResolvedConfig): Record<string, string> {
   return { ...basic, ...http.headers };
 }
 
+interface OneRun {
+  mode: CiRunResult['mode'];
+  exitCode: number;
+  /** it passed, or its report has a page that was checked */
+  looked: boolean;
+  run?: CiRunResult;
+}
+
+const looksAtPages = async (report: string): Promise<boolean> => checkedAnyPage(JSON.parse(await readFile(report, 'utf8')) as Report);
+
 /** Does one run with facts of its own: with those of the command, a second run would overwrite where the first one is. Its secrets stay shared, so that a later line cannot quote one. */
-async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<{ exitCode: number; run?: CiRunResult }> {
+async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<OneRun> {
   const invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
   const exitCode = await start({ ...io, invocation });
   const { runFolder } = invocation;
-  if (runFolder === undefined) return { exitCode };
+  const none = { mode, exitCode, looked: exitCode === 0 };
+  if (runFolder === undefined) return none;
   const report = join(runFolder.runDir, 'report.json');
   // a run that stopped early has a partial report, or none when that could not be written either; its summary is written last
-  if (!(await isFile(report)) || !(await isFile(join(runFolder.runDir, 'summary.md')))) return { exitCode };
-  return { exitCode, run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode } };
+  if (!(await isFile(report)) || !(await isFile(join(runFolder.runDir, 'summary.md')))) return none;
+  return { mode, exitCode, looked: exitCode === 0 || (await looksAtPages(report)), run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode } };
 }
 
 /** The flags of `ci` that `run` has too, for the setup that the report of the run stores. */
@@ -124,7 +142,7 @@ async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: re
   const ciJob: CiJob = { gate: settings.gate, checks };
   const { config, cwd, quiet, verbose } = options;
   const shared = { ...(config === undefined ? {} : { config }), ...(cwd === undefined ? {} : { cwd }), ...(quiet ? { quiet } : {}), ...(verbose ? { verbose } : {}), ciJob };
-  const done: Awaited<ReturnType<typeof oneRun>>[] = [];
+  const done: OneRun[] = [];
   if (settings.test !== 'crawl') {
     const run = {
       ...shared, ci: true, baseUrl: settings.url, scope: settings.scope, checks: settings.checks, ai: settings.ai,
@@ -134,7 +152,11 @@ async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: re
   }
   if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag)))));
   const verdict = worstExit(done.map((d) => d.exitCode));
-  return { exitCode: jobExit(verdict, settings.gate), verdict, test: settings.test, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
+  const blind = done.filter((d) => !d.looked);
+  const exitCode = jobExit(verdict, settings.gate, blind.length === 0);
+  // a broken setup has said what is wrong
+  if (exitCode === 2 && verdict !== 2) for (const { mode } of blind) io.err(`error: the ${mode === 'crawl' ? 'crawl' : 'run of the specs'} checked no page, so this job fails although ci.gate is false\n`);
+  return { exitCode, verdict, test: settings.test, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
 }
 
 const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, test: null, runs: [] };
@@ -147,7 +169,7 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   };
   const env = runEnv(io.env, config);
   const withHeaders = applyEnvHeaders(config, env);
-  say(`${settings.why}; the app ${appWords(settings)}`);
+  say(withoutJobCommands(`${settings.why}; the app ${appWords(settings)}`));
   const app = await openApp({
     plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
     ...(config.http.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
@@ -168,6 +190,7 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
 
 const lastLine = ({ exitCode, verdict }: CiResult): string => {
   if (exitCode !== 0) return `failed (exit ${exitCode})`;
+  if (verdict === 3) return 'report only: a run that did not complete does not fail this job';
   return verdict === 0 ? 'passed' : 'report only: findings do not fail this job';
 };
 
