@@ -39,6 +39,28 @@ describe('overflow check', () => {
     expect([summarize(r), r.warnings]).toEqual([[], []]);
   });
 
+  // 37 windows apart on a phone: a walk of a fixed length from the first box ends before the second
+  it('takes a second timeline far below the first so too', async () => {
+    const r = await run('clean-scroll-two-timelines.html', 375);
+    expect([summarize(r), r.warnings]).toEqual([[], []]);
+  });
+
+  // a page that animates with the scroll stops half way when it is jumped over, and the checks that come after see that
+  it('walks from one box to the next by half a window at a time', async () => {
+    let farthest: number | undefined;
+    const steps: CheckPlugin = {
+      id: 'console', listener: false,
+      create: () => ({ setup: async () => {}, collect: async (page: Page) => void (farthest = await page.evaluate(() => Number(document.body.dataset.farthest))), evaluate: async () => [] }),
+    };
+    await run('clean-scroll-two-timelines.html', 375, { checks: [overflow, steps] });
+    expect(farthest).toBe(406);
+  });
+
+  it('still flags the second of two timelines when it is the one that does not move', async () => {
+    const r = await run('trigger-timeline-far-stuck.html', 375);
+    expect(r.findings.map((f) => [f.target, f.gating])).toEqual([['clip:div.plans', true]]);
+  });
+
   it('takes such a timeline so too when one of its texts loses its colour on the way', async () => {
     const r = await run('clean-scroll-recolor.html', 375);
     expect([summarize(r), r.warnings]).toEqual([[], []]);
