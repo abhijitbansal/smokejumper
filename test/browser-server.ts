@@ -20,7 +20,8 @@ function freeLoopbackPort(): Promise<number> {
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'cli');
-  execFileSync(join(cliDir, 'node_modules', '.bin', 'tsup'), { cwd: cliDir, stdio: 'pipe' });
+  // two parts of the browser tests at once on one computer would build over each other: `SMOKEJUMPER_TEST_BUILT=1` says that the build is there
+  if (process.env.SMOKEJUMPER_TEST_BUILT !== '1') execFileSync(join(cliDir, 'node_modules', '.bin', 'tsup'), { cwd: cliDir, stdio: 'pipe' });
   // A known DevTools port, so the one real Lighthouse test can attach to the browser the run uses (SMOKEJUMPER_BROWSER_CDP_PORT).
   const cdpPort = await freeLoopbackPort();
   // The resolver rule stops what the route of `blockNonLoopback` cannot see: the later hops of a redirect and WebSockets (D385).
