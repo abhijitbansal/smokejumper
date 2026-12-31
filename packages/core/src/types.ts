@@ -685,9 +685,11 @@ export interface RunLooked {
   uncheckedMore?: number;
 }
 
-/** What a `run --ci` did with AI: none asked for, a model to call, or one asked for and no key to call it with. */
+/** What a CI run did with AI: none asked for, a model to call, or one asked for and no key to call it with. */
 export interface RunCi {
   ai: 'off' | 'on' | 'no-key';
+  /** Only ever `false` (`ci.gate`): the job passes whatever the run found, and `summary.exitCode` keeps its own verdict (D677). */
+  gate?: false;
 }
 
 /**

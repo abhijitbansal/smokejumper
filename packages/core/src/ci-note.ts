@@ -1,18 +1,30 @@
-/**
- * What a CI run left out, in one sentence, so that its green is not read as a full run (D611). The terminal, summary.md and
- * the page all print this one. Null for a run that is no `run --ci`, and for one that left nothing out.
- */
+// What a CI run left out, and whether its result counts, in one sentence each, so that a green job is not read as a full run
+// (D611, D677). The terminal, summary.md and the page all print these.
 import type { Report } from './types';
 
+/** What a crawl left out: it takes no diff and never calls a model, whatever `ci.scope` and `ci.ai` say. */
+function crawlParts({ crawl }: Report['run']): string[] {
+  const more = crawl?.moreFound ?? 0;
+  const cut = crawl === undefined || more === 0 ? [] : [`${more} more ${more === 1 ? 'page was' : 'pages were'} found and not opened (crawl.maxPages is ${crawl.maxPages})`];
+  return [...cut, 'a crawl calls no model'];
+}
+
+function aiParts(ai: NonNullable<Report['run']['ci']>['ai']): string[] {
+  if (ai === 'on') return [];
+  return [ai === 'off' ? 'AI off, so no model was called' : 'AI is on and no model key is set, so no model was called'];
+}
+
+/** Null for a run that is no CI run, and for one that left nothing out. */
 export function ciNote(report: Report): string | null {
-  const { ci, changed, looked } = report.run;
+  const { ci, changed, looked, mode } = report.run;
   if (ci === undefined) return null;
   const parts: string[] = [];
-  if (changed !== undefined) parts.push('only the specs the change affects ran');
+  const isUntested = changed !== undefined && report.pages.length === 0;
+  if (isUntested) parts.push('no spec is affected by this change, so nothing was tested');
+  else if (changed !== undefined) parts.push('only the specs the change affects ran');
   const off = looked?.off ?? [];
   if (off.length > 0) parts.push(`checks switched off: ${off.join(', ')}`);
-  if (ci.ai === 'off') parts.push('AI off, so no model was called');
-  if (ci.ai === 'no-key') parts.push('AI is on and no model key is set, so no model was called');
+  parts.push(...(mode === 'crawl' ? crawlParts(report.run) : aiParts(ci.ai)));
   const unrun = report.summary.flows.needModel ?? 0;
   // an incomplete run (exit 3) has a line of its own that names these flows
   if (report.summary.exitCode !== 3) {
@@ -22,4 +34,14 @@ export function ciNote(report: Report): string | null {
     if (ambiguous > 0) parts.push(`${ambiguous} ${ambiguous === 1 ? 'flow' : 'flows'} stopped by a name that several elements have did not run`);
   }
   return parts.length === 0 ? null : `CI did not run everything: ${parts.join('; ')}.`;
+}
+
+/**
+ * What to say ahead of a verdict that does not count (`ci.gate: false`). Null when it counts, for a run that passed, and for a broken
+ * one (exit 2), which fails the job all the same.
+ */
+export function reportOnlyNote({ run, summary }: Report): string | null {
+  if (run.ci?.gate !== false || (summary.exitCode !== 1 && summary.exitCode !== 3)) return null;
+  const would = summary.exitCode === 3 ? 'did not complete' : 'would have failed';
+  return `Report only: this run ${would}, but the config says ci.gate: false.`;
 }
