@@ -2,7 +2,8 @@
  * Every word of the CI page lives here (the other pages: content.ts, try-content.ts, how-content.ts). It is a start, not a
  * manual: detail goes to docs/action.md, and check-build.mjs fails above its word limit. The facts come from docs/action.md,
  * docs/cli.md (`init`, `ci`) and skills/smokejumper/references/ci.md; scripts/check-commands.mjs checks each command, each
- * prompt, each setting and the version against them.
+ * prompt, the name of each setting in a block of YAML and the version against them. No script reads the sentences: a command or
+ * a setting named there is checked by hand.
  */
 
 import type { Head } from './content';
@@ -14,14 +15,14 @@ export const CI_PIN = '0.9.1';
 
 export const ciMeta = {
   title: `Set up smokejumper ${CI_PIN} in CI`,
-  description: 'Check every pull request with smokejumper on GitHub Actions: set it up by asking your coding agent, or by hand with one command. Report only at first, with no API key.',
+  description: 'Check every pull request with smokejumper on GitHub Actions: set it up by asking your coding agent, or by hand with one command. A new config only reports, and needs no API key.',
 } as const;
 
 export const ciHero = {
   kicker: `CI \u00b7 smokejumper ${CI_PIN}`,
   title: { a: 'Check every pull ', em: 'request', b: '.' } satisfies Head,
   sub: 'A GitHub job opens your app in a real browser and writes what it found in one comment.',
-  chips: ['No API key', 'Reports only, until you say otherwise', 'Apps and plain HTML sites'],
+  chips: ['No API key', 'A new config only reports', 'Apps and plain HTML sites'],
   chipsLabel: 'Good to know',
 } as const;
 
@@ -41,7 +42,7 @@ export const agent = {
   id: 'agent',
   kicker: 'With your coding agent',
   title: { a: 'Say it, answer once, ', em: 'commit', b: '.' } satisfies Head,
-  body: 'The skill writes both files and tries the job on your computer first.',
+  body: 'The skill writes both files and tries the job first.',
   steps: [
     {
       title: 'Install the skill',
@@ -56,7 +57,7 @@ export const agent = {
     },
     {
       title: 'Look, then commit',
-      body: 'It shows you the files and what the first run found, and commits only when you say so.',
+      body: 'It shows the files and the first results, and commits only when you say so.',
     },
   ],
   later: {
@@ -77,33 +78,33 @@ export const byHand = {
   id: 'by-hand',
   kicker: 'Without an agent',
   title: { a: 'One command writes ', em: 'both', b: ' files.' } satisfies Head,
-  body: 'A workflow that stays the same, and a config that holds every setting.',
+  body: 'A workflow that stays the same, and a config.',
   steps: [
-    { label: '1. Install', lines: [{ text: `npm i -D smokejumper@${CI_PIN}` }, { text: 'npx playwright@1.64.1 install chromium' }] },
+    { label: '1. Install', lines: [{ text: `npm i -D smokejumper@${CI_PIN}` }, { text: 'npx playwright@1.64.1 install chromium' }], note: 'With pnpm or Yarn: `pnpm add -D` or `yarn add -D`.' },
     {
       label: '2. Write the workflow and the config',
       lines: [{ text: 'npx smokejumper init --ci' }],
-      note: 'It never changes a file you have. Work through each `fill in` and `check` line it prints. No pull requests? Add `--on push`.',
+      note: 'It overwrites nothing. Work through each `fill in` and `check` line it prints. No pull requests? Add `--on push`.',
     },
     {
       label: '3. See what the job will do',
       lines: [{ text: 'npx smokejumper ci --print' }],
-      note: 'It starts nothing.',
+      note: 'It starts nothing. `gate off` means report only.',
     },
     {
       label: '4. Try the job on your computer',
       lines: [{ text: 'npx smokejumper ci' }],
-      note: 'Build your app first, and stop your own server: the job starts the app itself.',
+      note: 'Build your app first, and stop your own server.',
     },
     {
       label: '5. Commit both files and open a pull request',
       lines: [{ text: 'git add .github/workflows/smokejumper.yml smokejumper.config.yaml' }],
-      note: 'Also add the other files that step 2 names.',
+      note: 'Also add `package.json`, its lockfile and the other files of step 2.',
     },
   ],
   html: {
     label: 'Plain HTML, with no `package.json`',
-    body: 'Skip step 1. Nothing is added to your project, and smokejumper serves the folder itself:',
+    body: `Skip the first line of step 1, and write \`npx --yes smokejumper@${CI_PIN}\` in place of \`npx smokejumper\`. Step 2 is then:`,
     lines: [{ text: `npx --yes smokejumper@${CI_PIN} init --ci` }],
   },
 } as const;
@@ -114,7 +115,7 @@ export const settings = {
   id: 'settings',
   kicker: 'The settings',
   title: { a: 'Change the config, not the ', em: 'workflow', b: '.' } satisfies Head,
-  body: 'All of it is the `ci` block of `smokejumper.config.yaml`.',
+  body: 'Most of it is the `ci` block of `smokejumper.config.yaml`.',
   cards: [
     {
       name: 'What to test',
@@ -123,27 +124,27 @@ export const settings = {
     },
     {
       name: 'Report, or block',
-      body: 'It starts with report only. After the first results, remove the line: then a finding that must be fixed fails the job.',
+      body: 'With this line, the job only reports. A new config has it; add it to an older one. Without it, a finding that must be fixed fails the job.',
       yaml: ['ci:', '  gate: false'],
     },
     {
       name: 'Start your app',
-      body: 'The command that serves the built app, and its address.',
+      body: 'The command that serves it, and its address.',
       yaml: ['ci:', '  app:', '    start: npm start', '    url: http://localhost:3000'],
     },
     {
       name: 'Or serve a folder',
-      body: 'For plain HTML or a finished build: the folder with `index.html`.',
+      body: 'The folder with `index.html`.',
       yaml: ['ci:', '  app:', '    serve: docs'],
     },
     {
       name: 'AI, if you want it',
-      body: 'Off by default. Any OpenAI-compatible provider. It works on approved specs, not in a crawl, and sends page text and screenshots there.',
+      body: 'Off by default. It works on approved specs, not in a crawl, and sends page text and screenshots to your provider.',
       yaml: ['model:', '  baseURL: https://openrouter.ai/api/v1', '  name: your-model-id', 'budget:', '  maxUsdPerRun: 0.25', 'ci:', '  ai: "on"'],
     },
     {
       name: 'Its key is a secret',
-      body: 'One secret, for any provider. Type the key when GitHub asks. A pull request from a fork never gets it.',
+      body: 'Type the key when GitHub asks. A pull request from a fork never gets it.',
       lines: ['gh secret set SMOKEJUMPER_API_KEY'],
     },
   ],
@@ -162,7 +163,7 @@ export const result = {
     { code: '0', body: 'Passed. With `gate: false`, still read the comment.' },
     { code: '1', body: 'Something must be fixed.' },
     { code: '2', body: 'The setup is wrong: a bad setting, or the app did not start. This fails the job with `gate: false` too.' },
-    { code: '3', body: 'Not everything was checked. Run the job once more. When it comes back, set `concurrency: 1`: the pages are heavy for the runner.' },
+    { code: '3', body: 'Not everything was checked; the comment says why. A page did not finish: run the job again. If it comes back, add `concurrency: 1`, outside `ci`. Time ran out: raise `budget.maxMinutes`.' },
   ],
   cost: 'In a private repository the job uses your GitHub Actions minutes.',
   more: { label: 'Something is wrong? Open an issue', href: `${REPO}/issues` },

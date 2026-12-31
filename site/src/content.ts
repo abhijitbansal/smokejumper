@@ -39,11 +39,11 @@ export const nav = {
   menu: 'Sections',
 } as const;
 
-/** The link to the How it works page, in the top bar of all three pages (its words: how-content.ts). */
+/** The link to the How it works page, in the top bar of every page (its words: how-content.ts). */
 export const howNav = { label: 'How it works', href: './how.html' } as const;
 /** The link to the CI page, in the top bar of every page (its words: ci-content.ts). */
 export const ciNav = { label: 'CI', href: './ci.html' } as const;
-/** The config section of the How it works page: listed in the section menu of all three pages. */
+/** The config section of the How it works page: listed in the section menu of every page. */
 export const configNav = { label: 'The config', href: `${howNav.href}#config` } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */

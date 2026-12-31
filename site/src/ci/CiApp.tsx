@@ -40,7 +40,9 @@ function ByHand() {
         <h3 className="try-card__title">
           <Rich text={byHand.html.label} />
         </h3>
-        <p className="try-p">{byHand.html.body}</p>
+        <p className="try-p">
+          <Rich text={byHand.html.body} />
+        </p>
         <Lines lines={byHand.html.lines} />
       </div>
     </Section>
