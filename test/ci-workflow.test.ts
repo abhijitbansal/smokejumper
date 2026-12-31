@@ -94,12 +94,27 @@ describe('the job that runs the Action', () => {
   };
   const at = job.steps.findIndex((step) => step.uses === './action');
 
-  it('runs it once on the clean app, which must pass, and once with a planted fault, which must fail with exit code 1', () => {
-    expect(job.strategy.matrix.include).toEqual([
-      { case: 'clean app', start: 'npm start', outcome: 'success', exit: '0', comment: true },
-      { case: 'planted fault', start: 'npm start -- --planted-fault', outcome: 'failure', exit: '1', comment: false },
+  it('runs it on the ways a repository can be set up, one of which must fail with exit code 1', () => {
+    const cases = job.strategy.matrix.include.map((c) => [c.case, c.folder, c.outcome, c.exit, c.verdict]);
+    expect(cases).toEqual([
+      ['clean app', 'action/test-app', 'success', '0', '0'],
+      ['planted fault', 'action/test-app', 'failure', '1', '1'],
+      ['plain HTML site', 'action/test-site', 'success', '0', '0'],
+      ['report only', 'action/test-app/report-only', 'success', '0', '1'],
+      ['specs and crawl', 'action/test-app/both', 'success', '0', '0'],
     ]);
-    expect(job.steps[at]?.with).toMatchObject({ 'working-directory': 'action/test-app', 'start-command': '${{ matrix.start }}' });
+    // the config says how the app starts; the fault comes in through the input, which wins over it
+    expect(job.strategy.matrix.include.filter((c) => c.start !== undefined).map((c) => c.start)).toEqual(['npm start -- --planted-fault']);
+    expect(job.steps[at]?.with).toEqual({ 'working-directory': '${{ matrix.folder }}', 'start-command': '${{ matrix.start }}', 'github-token': "${{ matrix.comment && github.token || '' }}" });
+  });
+
+  it.each([
+    // two comments of one pull request would overwrite each other
+    ['comment', 'specs and crawl'],
+    ['crawl', 'specs and crawl'],
+    ['own', 'plain HTML site'],
+  ])('sets %s for the case %s alone', (key, name) => {
+    expect(job.strategy.matrix.include.filter((c) => c[key] === true).map((c) => c.case)).toEqual([name]);
   });
 
   it('checks how the Action ended and what it gave out, in the step right after it, with nothing from an expression in a script', () => {
@@ -113,6 +128,11 @@ describe('the job that runs the Action', () => {
         RUN_ID: '${{ steps.sj.outputs.run-id }}',
         ARTIFACT_NAME: '${{ steps.sj.outputs.artifact-name }}',
         REPORT: '${{ steps.sj.outputs.report }}',
+        VERDICT: '${{ steps.sj.outputs.verdict }}',
+        WANT_VERDICT: '${{ matrix.verdict }}',
+        CRAWL_RUN_ID: '${{ steps.sj.outputs.crawl-run-id }}',
+        WANT_CRAWL: '${{ matrix.crawl }}',
+        WANT_OWN_CLI: '${{ matrix.own }}',
       },
       run: 'node scripts/ci-action-check.ts',
     });
@@ -123,6 +143,8 @@ describe('the job that runs the Action', () => {
     const runs = job.steps.flatMap((step) => step.run ?? []);
     expect(runs).toEqual(expect.arrayContaining(['pnpm build', 'pnpm pack --pack-destination "$RUNNER_TEMP/pack"']));
     expect(runs).toContain('npm install --no-save --no-package-lock --ignore-scripts "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
+    // the version of this commit is not on npm, so the case in which the Action installs it takes it from here
+    expect(runs).toContain('node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz');
   });
 
   it('is the one job that may write the comment on a pull request', () => {

@@ -2,7 +2,8 @@
  * Fails the job `action` of ci.yml unless the Action ended as the case expects and gave out what a later job reads (D614).
  * The planted-fault case runs the Action with continue-on-error, so this is what fails it when it passes or breaks otherwise.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -19,16 +20,28 @@ function reportProblem(path: string): string | null {
   return ci === undefined ? 'report: it has no run.ci, so the Action did not run `run --ci`' : null;
 }
 
+/** What only some cases do: a crawl beside the specs, and a CLI that the Action installs for a site that lists none. */
+function problemsOfCase({ CRAWL_RUN_ID = '', WANT_CRAWL, RUNNER_TEMP = '', WANT_OWN_CLI }: Env): string[] {
+  const problems: string[] = [];
+  if (WANT_CRAWL === 'true' && CRAWL_RUN_ID === '') problems.push('crawl-run-id is empty: no crawl ran beside the specs');
+  if (WANT_CRAWL !== 'true' && CRAWL_RUN_ID !== '') problems.push(`crawl-run-id is ${JSON.stringify(CRAWL_RUN_ID)}, and this case has one run`);
+  const own = existsSync(join(RUNNER_TEMP, 'smokejumper/node_modules/.bin/smokejumper'));
+  if (own !== (WANT_OWN_CLI === 'true')) problems.push(own ? 'the Action installed its own smokejumper beside that of the project' : 'the Action did not install its own smokejumper');
+  return problems;
+}
+
 export function problemsOfAction(env: Env): string[] {
-  const { OUTCOME = '', WANT_OUTCOME = '', EXIT_CODE = '', WANT_EXIT = '', RUN_ID = '', ARTIFACT_NAME = '', REPORT = '' } = env;
+  const { OUTCOME = '', WANT_OUTCOME = '', EXIT_CODE = '', WANT_EXIT = '', RUN_ID = '', ARTIFACT_NAME = '', REPORT = '', VERDICT = '', WANT_VERDICT = '' } = env;
   const problems: string[] = [];
   if (WANT_OUTCOME === '' || WANT_EXIT === '') return ['WANT_OUTCOME and WANT_EXIT must say how the case ends'];
   if (OUTCOME !== WANT_OUTCOME) problems.push(`the Action ended as ${OUTCOME}, not ${WANT_OUTCOME}`);
   if (EXIT_CODE !== WANT_EXIT) problems.push(`exit-code is ${JSON.stringify(EXIT_CODE)}, not ${JSON.stringify(WANT_EXIT)}`);
+  if (VERDICT !== WANT_VERDICT) problems.push(`verdict is ${JSON.stringify(VERDICT)}, not ${JSON.stringify(WANT_VERDICT)}`);
   if (RUN_ID === '') problems.push('run-id is empty: no run was written');
   else if (ARTIFACT_NAME !== `smokejumper-${RUN_ID.replaceAll('/', '-')}`) problems.push(`artifact-name ${JSON.stringify(ARTIFACT_NAME)} is not that of run ${JSON.stringify(RUN_ID)}`);
   const broken = reportProblem(REPORT);
   if (broken !== null) problems.push(broken);
+  problems.push(...problemsOfCase(env));
   return problems;
 }
 
