@@ -21,11 +21,16 @@ export interface CiRunResult {
   exitCode: number;
 }
 
+/** Takes the two forms that GitHub reads as a command of the job out of a line whose text comes from the app or the config. */
+export const withoutJobCommands = (line: string): string => line.replaceAll('::', ': :').replaceAll('##[', '## [');
+
 export interface CiResult {
   /** what the job ends with */
   exitCode: CiExit;
   /** what the runs say, which differs from `exitCode` with `ci.gate: false` */
   verdict: CiExit;
+  /** what was to run; null when that was not settled */
+  test: CiSettings['test'] | null;
   /** the runs that wrote a report, the specs first */
   runs: CiRunResult[];
 }
@@ -63,23 +68,25 @@ export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['fol
   await writeOutputs(env.GITHUB_OUTPUT, { 'specs-path': inWorkspace(specs, env), 'cache-path': inWorkspace(cache, env), 'runs-path': inWorkspace(runs, env) });
 }
 
-/** The first run is the one of the job; a second one, the crawl beside the specs, has names of its own. */
-function outputsOf({ exitCode, verdict, runs }: CiResult, env: Env): Record<string, string> {
-  const [first, second] = runs;
+/** The run of the job is the specs, or the crawl where only that was asked for; a crawl beside the specs has names of its own, also when the specs wrote no report. */
+function outputsOf({ exitCode, verdict, test, runs }: CiResult, env: Env): Record<string, string> {
+  const main = runs.find((run) => test !== 'both' || run.mode === 'run');
+  const beside = runs.find((run) => run !== main);
+  const named = main ?? beside;
   return {
     'exit-code': String(exitCode),
     verdict: String(verdict),
+    ...(main === undefined ? {} : { 'run-id': main.id, report: main.report, 'run-path': inWorkspace(main.dir, env) }),
     // an artifact name cannot hold `/`
-    ...(first === undefined ? {} : { 'run-id': first.id, report: first.report, 'artifact-name': `smokejumper-${first.id.replaceAll('/', '-')}`, 'run-path': inWorkspace(first.dir, env) }),
-    ...(second === undefined ? {} : { 'crawl-run-id': second.id, 'crawl-report': second.report, 'crawl-run-path': inWorkspace(second.dir, env) }),
+    ...(named === undefined ? {} : { 'artifact-name': `smokejumper-${named.id.replaceAll('/', '-')}` }),
+    ...(beside === undefined ? {} : { 'crawl-run-id': beside.id, 'crawl-report': beside.report, 'crawl-run-path': inWorkspace(beside.dir, env) }),
   };
 }
 
-/** Writes the results as outputs of the step, and the summary of each run to the page of the job, where GitHub asks for them. */
+/** Writes the summary of each run to the page of the job and the results as outputs of the step, where GitHub asks for them. The outputs come last: nothing after them can still change the exit code. */
 export async function writeGitHubFiles(result: CiResult, env: Env): Promise<void> {
-  if (env.GITHUB_OUTPUT) await writeOutputs(env.GITHUB_OUTPUT, outputsOf(result, env));
-  if (!env.GITHUB_STEP_SUMMARY) return;
-  for (const run of result.runs) {
-    await appendFile(env.GITHUB_STEP_SUMMARY, `${(await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd()}\n\n`);
+  for (const run of env.GITHUB_STEP_SUMMARY ? result.runs : []) {
+    await appendFile(env.GITHUB_STEP_SUMMARY as string, `${(await readFile(join(run.dir, 'summary.md'), 'utf8')).trimEnd()}\n\n`);
   }
+  if (env.GITHUB_OUTPUT) await writeOutputs(env.GITHUB_OUTPUT, outputsOf(result, env));
 }

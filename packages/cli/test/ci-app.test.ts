@@ -22,6 +22,7 @@ if (process.env.CHILD === '1') {
   spawn(process.execPath, [process.argv[1]], { stdio: 'inherit', env: { ...process.env, CHILD: '0' } });
   setInterval(() => {}, 1000);
 } else {
+  if (process.env.STUBBORN === '1') process.on('SIGTERM', () => {});
   createServer((req, res) => { res.statusCode = Number(process.env.STATUS ?? 200); res.end('ok'); }).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('listening'));
 }
 `;
@@ -133,9 +134,9 @@ describe('openApp: a command', () => {
     const { cwd, port, url } = await appFolder();
     const command = `for i in $(seq 1 70); do echo "line $i"; done; echo "key is key-1"; ${NODE} app.mjs`;
     const { error, said } = await open({
-      plan: { kind: 'start', command }, url, cwd, waitSeconds: 3, env: { PORT: String(port), STATUS: '500' }, mask: (text) => text.replaceAll('key-1', '[masked]'),
+      plan: { kind: 'start', command }, url, cwd, waitSeconds: 5, env: { PORT: String(port), STATUS: '500' }, mask: (text) => text.replaceAll('key-1', '[masked]'),
     });
-    expect(error).toBe(`${url} did not answer 2xx or 3xx within 3 s (last status: 500)`);
+    expect(error).toBe(`${url} did not answer 2xx or 3xx within 5 s (last status: 500)`);
     const lines = said.filter((line) => /^(line|key|listening)/.test(line));
     expect(lines).toHaveLength(50);
     expect(lines.slice(0, 1)).toEqual(['line 23']);
@@ -146,15 +147,93 @@ describe('openApp: a command', () => {
   it.each([
     ['a line that starts with ::', "printf '::error::owned\\n'; exit 1"],
     ['one that hides it behind a carriage return', "printf 'x\\r::error::owned\\n'; exit 1"],
+    ['the older form, anywhere in a line', "echo 'x ##[set-output name=report;]owned'; exit 1"],
   ])('prints nothing that GitHub reads as a command from %s', async (_name, command) => {
     const { cwd, url } = await appFolder();
     const { said } = await open({ plan: { kind: 'start', command }, url, cwd });
     expect(said.join('\n')).toContain('owned');
-    expect(said.join('\n')).not.toContain('::');
+    expect(said.join('\n')).not.toMatch(/::|##\[/);
+  });
+});
+
+describe('openApp: stopping a command', () => {
+  // the app gets five seconds to end by itself, so this one test takes that long
+  it('kills an app that does not end when it is asked to, and two stops at once are one', async () => {
+    const { cwd, port, url } = await appFolder();
+    const { opened } = await open({ plan: { kind: 'start', command: `${NODE} app.mjs` }, url, cwd, env: { PORT: String(port), STUBBORN: '1' } });
+
+    await Promise.all([(opened as RunningApp).stop(), (opened as RunningApp).stop()]);
+
+    expect(await isFree(port)).toBe(true);
+  });
+
+  it('stops the app when the address cannot be asked at all, and says why', async () => {
+    const { cwd, port, url } = await appFolder();
+    const { error } = await open({ plan: { kind: 'start', command: `${NODE} app.mjs` }, url, cwd, env: { PORT: String(port) }, headers: { 'x-name': 'Zoë ✓' } });
+
+    expect(error).toBe(`${url} could not be asked: Invalid character in header content ["x-name"]`);
+    expect(await isFree(port)).toBe(true);
+  });
+
+  /** The start command of this app leaves the server in a session of its own, as a daemon does, with the pipes of the command open. */
+  const LEAVES = `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const server = spawn(process.execPath, ['app.mjs'], { detached: true, stdio: 'inherit' }); writeFileSync('pid', String(server.pid)); server.unref();`;
+
+  it('says that a server which left the group still answers, and does not wait for it', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'leaves.mjs'), LEAVES);
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} leaves.mjs` }, url, cwd, env: { PORT: String(port) } });
+    try {
+      await (opened as RunningApp).stop();
+
+      expect(said).toEqual([`${url} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`]);
+    } finally {
+      process.kill(Number(await readFile(join(cwd, 'pid'), 'utf8')), 'SIGKILL');
+    }
+  });
+
+  it('tells of an app that failed while it was tested, with what it printed', async () => {
+    const { cwd, port, url } = await appFolder();
+    const dies = `import { createServer } from 'node:http';
+createServer((req, res) => { res.end('ok'); if (req.url === '/die') { console.log('out of memory'); setImmediate(() => process.exit(7)); } }).listen(${port}, '127.0.0.1');`;
+    await writeFile(join(cwd, 'dies.mjs'), dies);
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} dies.mjs` }, url, cwd });
+    await fetch(`${url}die`).catch(() => undefined);
+    expect(await eventually(() => isFree(port))).toBe(true);
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual(['the app ended while it was tested, with exit code 7', 'the last lines that the app printed:', 'out of memory']);
+  });
+
+  it('says that the command had ended when nothing came up after it', async () => {
+    const { cwd, url } = await appFolder();
+    const { error } = await open({ plan: { kind: 'start', command: 'true' }, url, cwd, waitSeconds: 2 });
+    expect(error).toBe(`${url} did not answer 2xx or 3xx within 2 s (nothing answered; the command in ci.app.start had ended with exit code 0)`);
   });
 });
 
 describe('openApp: something is there already', () => {
+  // a server that is slow with its first page, or whose certificate is refused, is there all the same
+  it('refuses to start when a program takes the connection and does not answer', async () => {
+    const url = await listening(() => undefined);
+    const cwd = await makeTempDir('sj-ci-app-');
+    const { error } = await open({ plan: { kind: 'start', command: 'touch started' }, url, cwd });
+    servers.at(-1)?.closeAllConnections();
+    expect(error).toContain('something else already answers at');
+    expect(existsSync(join(cwd, 'started'))).toBe(false);
+  });
+
+  it('takes a command that failed for a failure, although the address answers by then', async () => {
+    const { cwd, port, url } = await appFolder();
+    // the server is another program than the command: it stays when the command fails
+    const other = `import { createServer } from 'node:http'; import { spawn } from 'node:child_process';
+createServer((req, res) => setTimeout(() => res.end('other'), 1500)).listen(${port}, '127.0.0.1', () => console.log('up'));`;
+    await writeFile(join(cwd, 'other.mjs'), other);
+    const { error } = await open({ plan: { kind: 'start', command: `${NODE} other.mjs & sleep 1; exit 1` }, url, cwd });
+    expect(error).toBe(`the command in ci.app.start ended with exit code 1 before ${url} answered`);
+  });
+
   it.each([
     ['start', 200],
     ['start', 404],
@@ -181,6 +260,16 @@ describe('openApp: a folder', () => {
     expect(await isFree(port)).toBe(true);
   });
 
+  it('refuses a folder with no page at the address, and frees the port', async () => {
+    const cwd = await makeTempDir('sj-ci-app-');
+    await mkdir(join(cwd, 'en'));
+    await writeFile(join(cwd, 'en', 'index.html'), 'home');
+    const port = await freePort();
+    const url = `http://localhost:${port}/`;
+    expect((await open({ plan: { kind: 'serve', folder: cwd }, url })).error).toBe(`ci.app.serve: ${cwd} has no page for ${url} (status 404). Correct ci.app.url or the folder`);
+    expect(await isFree(port)).toBe(true);
+  });
+
   it('gives the reason when it cannot', async () => {
     const folder = join(await makeTempDir('sj-ci-app-'), 'dist');
     const { error } = await open({ plan: { kind: 'serve', folder }, url: `http://localhost:${await freePort()}/` });
@@ -192,7 +281,7 @@ describe('openApp: an app that runs already', () => {
   it('sends the headers with each request, so a protected preview counts as up', async () => {
     const url = await listening((req, res) => res.writeHead(req.headers['x-bypass'] === 'yes' ? 200 : 401).end());
     expect((await open({ plan: { kind: 'running' }, url, headers: { 'x-bypass': 'yes' } })).error).toBeUndefined();
-    expect((await open({ plan: { kind: 'running' }, url, waitSeconds: 1 })).error).toBe(`${url} did not answer 2xx or 3xx within 1 s (last status: 401)`);
+    expect((await open({ plan: { kind: 'running' }, url, waitSeconds: 3 })).error).toBe(`${url} did not answer 2xx or 3xx within 3 s (last status: 401)`);
   });
 
   it('takes a redirect as an answer and does not follow it', async () => {
@@ -220,7 +309,7 @@ describe('openApp: an app that runs already', () => {
 
 describe('openApp: when the process that called it ends', () => {
   /** Starts a process that calls `openApp`, says `ready` and then does `after`. */
-  async function caller(after: string) {
+  async function caller(after: string, { status = '200', ready = 'ready' } = {}) {
     const { cwd, port, url } = await appFolder();
     const main = join(cwd, 'main.mjs');
     await writeFile(main, `
@@ -229,9 +318,10 @@ import { writeFileSync } from 'node:fs';
 registerHooks({ resolve(specifier, context, next) {
   try { return next(specifier, context); } catch (error) { if (specifier.startsWith('.')) return next(specifier + '.ts', context); throw error; }
 } });
+${ready === 'ready' ? '' : "writeFileSync('waiting', '');"}
 const { openApp } = await import(${JSON.stringify(join(HERE, '..', 'src', 'ci', 'app.ts'))});
 const opened = await openApp({ plan: { kind: 'start', command: ${JSON.stringify(`${NODE} app.mjs`)} }, url: ${JSON.stringify(url)}, waitSeconds: 60, headers: {}, cwd: ${JSON.stringify(cwd)},
-  env: { PATH: process.env.PATH, PORT: ${JSON.stringify(String(port))}, CHILD: '1' }, mask: (t) => t, say: () => {}, pollMs: 50 });
+  env: { PATH: process.env.PATH, PORT: ${JSON.stringify(String(port))}, CHILD: '1', STATUS: ${JSON.stringify(status)} }, mask: (t) => t, say: () => {}, pollMs: 50 });
 writeFileSync('ready', 'error' in opened ? opened.error : 'ready');
 setInterval(() => {}, 1000);
 ${after}
@@ -241,9 +331,14 @@ ${after}
     const ended = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
     let early = false;
     void ended.then(() => (early = true));
-    await eventually(() => early || existsSync(join(cwd, 'ready')));
-    expect(existsSync(join(cwd, 'ready'))).toBe(true);
-    expect(await readFile(join(cwd, 'ready'), 'utf8')).toBe('ready');
+    if (ready === 'ready') {
+      await eventually(() => early || existsSync(join(cwd, 'ready')));
+      expect(existsSync(join(cwd, 'ready'))).toBe(true);
+      expect(await readFile(join(cwd, 'ready'), 'utf8')).toBe('ready');
+    } else {
+      // the server is up and answers 500, so the caller still waits
+      expect(await eventually(async () => !(await isFree(port)))).toBe(true);
+    }
     return { child, port, ended };
   }
 
@@ -254,6 +349,13 @@ ${after}
     const { child, port, ended } = await caller('');
     child.kill(signal);
     expect(await ended).toBe(code);
+    expect(await eventually(() => isFree(port))).toBe(true);
+  });
+
+  it('ends the app when the signal comes while it is waited for', async () => {
+    const { child, port, ended } = await caller('', { status: '500', ready: 'waiting' });
+    child.kill('SIGTERM');
+    expect(await ended).toBe(143);
     expect(await eventually(() => isFree(port))).toBe(true);
   });
 

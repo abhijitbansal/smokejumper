@@ -19,7 +19,8 @@ export function ciNote(report: Report): string | null {
   const { ci, changed, looked, mode } = report.run;
   if (ci === undefined) return null;
   const parts: string[] = [];
-  const isUntested = changed !== undefined && report.pages.length === 0;
+  // a run that stopped before its first page has affected specs and no page
+  const isUntested = changed !== undefined && report.pages.length === 0 && (report.impact?.affected ?? []).length === 0;
   if (isUntested) parts.push('no spec is affected by this change, so nothing was tested');
   else if (changed !== undefined) parts.push('only the specs the change affects ran');
   const off = looked?.off ?? [];

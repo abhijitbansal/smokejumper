@@ -117,12 +117,14 @@ describe('serveFolder: what it never hands out', () => {
     await writeFile(join(outside, 'secret.html'), 'SECRET');
     await symlink(join(outside, 'secret'), join(folder, 'link.txt'));
     await symlink(outside, join(folder, 'up'));
+    await symlink(join(folder, '.env'), join(folder, 'env.txt'));
+    await symlink(join(folder, '.git'), join(folder, 'git'));
     await symlink(join(folder, 'about.html'), join(folder, 'inner.html'));
     return serve(folder);
   }
 
   it.each([
-    '/../secret', '/%2e%2e/secret', '/%2e%2e%2fsecret', '/docs/../../secret', '/..%5csecret', '/a%00b', '/.git/config', '/%2egit/config', '/.env', '/link.txt', '/up/secret', '/up/secret.html', '/up/',
+    '/../secret', '/%2e%2e/secret', '/%2e%2e%2fsecret', '/docs/../../secret', '/..%5csecret', '/a%00b', '/.git/config', '/%2egit/config', '/.env', '/link.txt', '/env.txt', '/git/config', '/up/secret', '/up/secret.html', '/up/',
   ])('answers %s with 404', async (path) => {
     const answer = await ask(await guarded(), path);
     expect([answer.status, answer.body]).toEqual([404, 'lost']);

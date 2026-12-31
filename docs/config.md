@@ -217,9 +217,15 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
 | `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
-| `ci.checks` | `'all'` or a list of check ids | `'all'` | `run --ci` (see [`ci`](#ci)) |
-| `ci.scope` | `'changed' \| 'all'` | `'changed'` | `run --ci` |
-| `ci.ai` | `'off' \| 'on'` | `'off'` | `run --ci` |
+| `ci.test` | `'auto' \| 'specs' \| 'crawl' \| 'both'` | `'auto'` | `ci` (see [`ci`](#ci)) |
+| `ci.gate` | boolean | `true` | `ci` |
+| `ci.checks` | `'all'` or a list of check ids | `'all'` | `ci`, `run --ci` |
+| `ci.scope` | `'changed' \| 'all'` | `'changed'` | `ci`, `run --ci` |
+| `ci.ai` | `'off' \| 'on'` | `'off'` | `ci`, `run --ci` |
+| `ci.app.start` | a shell command | none | `ci` |
+| `ci.app.serve` | a folder inside the project | none | `ci` |
+| `ci.app.url` | an http(s) URL with no user name or password | `baseURL` | `ci` |
+| `ci.app.waitSeconds` | integer from 1 to 3600 | `300` | `ci` |
 
 ### `baseURL`
 
@@ -649,14 +655,16 @@ Without the block the job tests what `baseURL` answers with, with the values abo
 | `checks` | The checks a CI run runs. A list only narrows: a check that `checks.<id>.enabled: false` switches off stays off. The ids are those of [`checks`](#checks) | `--checks <all\|id,id>` |
 | `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so. A crawl always visits the whole app | `--scope <changed\|all>`, `--changed` |
 | `ai` | `off` calls no model: a flow replays from the action cache and the rules, and one that needs a model leaves the run incomplete (exit 3). `on` lets the model resolve flow steps and judge, within `budget` | `--ai <off\|on>`, `--no-model`, `--no-judge` |
-| `app.start` | The command that starts the app, run by a shell in the folder of the config. It is ended with everything it started once the tests are over | `--start <command>` |
+| `app.start` | The command that starts the app, run by a shell in the folder of the config. It is ended with the processes it started once the tests are over | `--start <command>` |
 | `app.serve` | A folder inside the project that is served for you, for a site of plain files. Not together with `start` | `--serve <folder>` |
 | `app.url` | The address to test, when it is not `baseURL`, such as `${PREVIEW_URL}` | `--base-url <url>` |
 | `app.waitSeconds` | How long the app may take to answer, from 1 to 3600 | `--wait <seconds>` |
 
 `start` and `serve` are taken as written: `${NAME}` in them is not replaced by smokejumper. The shell that runs `start` reads its own variables, so `PORT=${PORT} npm start` works, and the text of a variable, such as the name of a branch, is never made part of the command.
 
-With `ai: on` the key is read from the variable that `model.apiKeyEnv` names (`SMOKEJUMPER_API_KEY`). Keep it in a CI secret, never in the config. **With no key set, the run does not fail for it:** a warning says that no model was called, and flows that need one are listed as not run instead of making the run incomplete. So a pull request from a fork, which gets no secret, still gets the result of the code checks. Everything else that can fail a run still does.
+`url` does take `${NAME}`. Use the address that the deploy step gives. Do not build a host from the name of a branch: whoever names the branch would choose where your `http` headers and credentials go.
+
+With `ai: on` the key is read from the variable that `model.apiKeyEnv` names (`SMOKEJUMPER_API_KEY`). The `ci` command also takes it from `SMOKEJUMPER_API_KEY` when that variable is empty, so one secret serves any provider. Keep it in a CI secret, never in the config. **With no key set, the run does not fail for it:** a warning says that no model was called, and flows that need one are listed as not run instead of making the run incomplete. So a pull request from a fork, which gets no secret, still gets the result of the code checks. Everything else that can fail a run still does.
 
 So that a green CI run is not read as a full one, the terminal, `summary.md` (the pull request comment) and the report page say in one line what was left out: the specs the change does not affect, the checks switched off, and AI.
 

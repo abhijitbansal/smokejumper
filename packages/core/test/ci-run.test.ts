@@ -85,6 +85,12 @@ describe('ciNote', () => {
     expect(ciNote(report)).toBe('CI did not run everything: no spec is affected by this change, so nothing was tested.');
   });
 
+  it('does not say that the change affects no spec when the run stopped before the first page of one', () => {
+    const impact = { affected: ['home'], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
+    const report = built({ ci: { ai: 'on' }, changed: { base: 'origin/main' }, crash: 'the browser closed', impact }, { pages: [], ...everyCheck });
+    expect(ciNote(report)).toBe('CI did not run everything: only the specs the change affects ran.');
+  });
+
   // a crawl never calls a model, so "AI off" would read as a switch that somebody can turn
   it.each(['off', 'on', 'no-key'] as const)('says of a crawl that it calls no model when ci.ai is %s', (ai) => {
     const report = built({ mode: 'crawl', ci: { ai } }, { crawl: { maxPages: 50, moreFound: 0 }, ...everyCheck });

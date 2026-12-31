@@ -4,12 +4,14 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { connect } from 'node:net';
 import { constants } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { INTERRUPTS } from '../auth/interrupt';
 import type { Io } from '../io';
 import { plainLine } from '../text';
+import { withoutJobCommands } from './github';
 import { serveFolder } from './serve';
 import type { AppPlan } from './settings';
 
@@ -39,6 +41,8 @@ const POLL_MS = 500;
 /** One request of the wait may take this long: an app that builds a page on its first visit is slow once. */
 const REQUEST_MS = 30_000;
 const PROBE_MS = 2_000;
+/** What is left of the output once the app has ended is read within this time. */
+const READ_MS = 1_000;
 /** How long the app may take to end by itself before it is killed. */
 const GRACE_MS = 5_000;
 /** The last lines of the app's output that an error shows, and how much of the output is kept. */
@@ -61,32 +65,56 @@ function statusOf(url: string, ms: number, { headers = {}, ignoreHTTPSErrors = f
   });
 }
 
+/** Whether a program takes connections at `url`, whatever it would answer: a slow page or a refused certificate is somebody all the same. */
+function isTaken(url: string): Promise<boolean> {
+  const { hostname, port, protocol } = new URL(url);
+  return new Promise((done) => {
+    const socket = connect({ host: hostname.replace(/^\[|\]$/g, ''), port: Number(port || (protocol === 'https:' ? 443 : 80)), timeout: PROBE_MS });
+    const say = (taken: boolean): void => {
+      socket.destroy();
+      done(taken);
+    };
+    socket.once('connect', () => say(true)).once('timeout', () => say(false)).once('error', () => say(false));
+  });
+}
+
 const isUp = (status: number | null): boolean => status !== null && status >= 200 && status < 400;
 
-/** Waits until `url` answers 2xx or 3xx. `failed` says why it never will, so that a crash does not cost the whole wait. */
-async function waitFor(input: OpenAppInput, failed: () => string | null = () => null): Promise<string | null> {
+/** What is known of a command that was started: `failed` ends the wait, `ended` is only told when the time is over. */
+interface Watched {
+  failed: string | null;
+  ended: string | null;
+}
+
+/** Waits until `url` answers 2xx or 3xx; resolves to why it did not. A command that failed is a failure whoever answers. */
+async function waitFor(input: OpenAppInput, watched: Watched = { failed: null, ended: null }): Promise<string | null> {
   const { url, waitSeconds, pollMs = POLL_MS } = input;
   const end = Date.now() + waitSeconds * 1000;
   let last: number | null = null;
   for (;;) {
     const left = end - Date.now();
     if (left <= 0) break;
-    const status = await statusOf(url, Math.min(left, REQUEST_MS), input);
+    let status: number | null;
+    try {
+      status = await statusOf(url, Math.min(left, REQUEST_MS), input);
+    } catch (error) {
+      // a header that HTTP cannot carry: asking again changes nothing
+      return `${url} could not be asked: ${(error as Error).message}`;
+    }
+    if (watched.failed !== null) return watched.failed;
     if (isUp(status)) return null;
     last = status ?? last;
-    const why = failed();
-    if (why !== null) return why;
     await sleep(Math.max(0, Math.min(pollMs, end - Date.now())));
   }
-  return `${url} did not answer 2xx or 3xx within ${waitSeconds} s (${last === null ? 'nothing answered' : `last status: ${last}`})`;
+  const answer = last === null ? 'nothing answered' : `last status: ${last}`;
+  return `${url} did not answer 2xx or 3xx within ${waitSeconds} s (${answer}${watched.ended === null ? '' : `; the command in ci.app.start had ended ${watched.ended}`})`;
 }
 
 /** The last lines of what the app printed: masked as one text, then split where a terminal starts a line, a carriage return included. */
 function shownOutput(output: string, mask: (text: string) => string): string[] {
   const lines = mask(stripVTControlCharacters(output)).split(/\r\n|\r|\n/).map(plainLine);
   while (lines.at(-1)?.trim() === '') lines.pop();
-  // GitHub reads a line that starts with `::` as a command of the job
-  return lines.slice(-SHOWN_LINES).map((line) => line.replaceAll('::', ': :'));
+  return lines.slice(-SHOWN_LINES).map(withoutJobCommands);
 }
 
 /** Sends `signal` to the group of `pid`; false when no process of it is left. Group 0 is our own and 1 is every process: never those. */
@@ -112,23 +140,28 @@ function startCommand(command: string, cwd: string, env: Io['env']): ChildProces
   return spawn(hasBash ? 'bash' : '/bin/sh', ['-c', command], { ...options, detached: true });
 }
 
-/** Ends the process group of `child`: asked first, killed after the grace. Resolves when none of it is left. */
+/** Waits until no process of the group is left; false when some is after `ms`. */
+async function isGone(pid: number | undefined, ms: number): Promise<boolean> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (!signalGroup(pid, 0)) return true;
+  return false;
+}
+
+/** Ends the process group of `child`: asked first, killed after the grace. */
 async function endGroup(child: ChildProcess): Promise<void> {
   if (isWindows) return void child.kill();
   if (!signalGroup(child.pid, 'SIGTERM')) return;
-  for (const end = Date.now() + GRACE_MS; Date.now() < end; ) {
-    if (!signalGroup(child.pid, 0)) return;
-    await sleep(25);
-  }
+  if (await isGone(child.pid, GRACE_MS)) return;
   signalGroup(child.pid, 'SIGKILL');
+  await isGone(child.pid, GRACE_MS);
 }
 
 /**
  * Stops the app when this process ends in another way than by `stop`. A signal is waited for here, and `exit` kills at once:
- * Playwright's own handler ends the process on SIGINT while a browser is open, and then no `finally` runs.
+ * Playwright's own handler ends the process on SIGINT while a browser is open, and then no `finally` runs. Its handler of SIGTERM only
+ * closes the browser, so without this one a cancelled job would go on to its next run, whatever kind of app it has.
  */
-function guard(child: ChildProcess, stop: () => Promise<void>): () => void {
-  const onExit = (): void => void (isWindows ? child.kill() : signalGroup(child.pid, 'SIGKILL'));
+function guard(stop: () => Promise<void>, killNow: () => void = () => undefined): () => void {
+  const onExit = (): void => killNow();
   const onSignal = (signal: NodeJS.Signals): void => {
     void stop().finally(() => process.exit(128 + constants.signals[signal]));
   };
@@ -140,39 +173,74 @@ function guard(child: ChildProcess, stop: () => Promise<void>): () => void {
   };
 }
 
-async function openCommand(command: string, input: OpenAppInput): Promise<RunningApp | Failed> {
-  const child = startCommand(command, input.cwd, input.env);
+/** An app that `stop` ends once, however often it is called, and that a signal ends too. */
+function runningApp(end: () => Promise<void>, killNow?: () => void): RunningApp {
+  let stopping: Promise<void> | undefined;
+  const stop = (): Promise<void> => (stopping ??= end().finally(() => release()));
+  const release = guard(stop, killNow);
+  return { stop };
+}
+
+/** Starts the command and keeps what it prints and how it ends. */
+function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child: ChildProcess; watched: Watched; output: () => string; read: Promise<void> } {
+  const child = startCommand(command, cwd, env);
+  const watched: Watched = { failed: null, ended: null };
   let output = '';
-  let ended: string | null = null;
   const keep = (chunk: string): void => void (output = (output + chunk).slice(-KEPT_CHARS));
   child.stdout?.setEncoding('utf8').on('data', keep);
   child.stderr?.setEncoding('utf8').on('data', keep);
-  child.on('error', (error) => (ended = `the command in ci.app.start could not be run: ${error.message}`));
-  // its output has been read to the end by then; never when a process it left behind still holds the pipe
-  const read = new Promise<void>((done) => child.once('close', () => done()));
-  // a command that ends well may have left the app behind it, as `docker compose up -d` does
+  child.on('error', (error) => (watched.failed = `the command in ci.app.start could not be run: ${error.message}`));
   child.on('exit', (code, signal) => {
-    if (code !== 0) ended = `the command in ci.app.start ended with ${code === null ? `signal ${signal}` : `exit code ${code}`} before ${input.url} answered`;
+    watched.ended = code === null ? `with signal ${signal}` : `with exit code ${code}`;
+    // a command that ends well may have left the app behind it, as `docker compose up -d` does
+    if (code !== 0) watched.failed ??= `the command in ci.app.start ended ${watched.ended} before ${url} answered`;
   });
+  // the output has been read to the end by then; never when a process it left behind still holds the pipe
+  return { child, watched, output: () => output, read: new Promise((done) => child.once('close', () => done())) };
+}
 
-  let stopping: Promise<void> | undefined;
-  const stop = (): Promise<void> => (stopping ??= endGroup(child).finally(() => release()));
-  const release = guard(child, stop);
+async function openCommand(command: string, input: OpenAppInput): Promise<RunningApp | Failed> {
+  const { child, watched, output, read } = startWatched(command, input);
+  const tell = (): void => {
+    const lines = shownOutput(output(), input.mask);
+    if (lines.length > 0) input.say('the last lines that the app printed:');
+    for (const line of lines) input.say(line);
+  };
+  let isReady = false;
+  const end = async (): Promise<void> => {
+    const crash = isReady && watched.failed !== null ? watched.ended : null;
+    await endGroup(child);
+    await Promise.race([read, sleep(READ_MS)]);
+    // a process that left the group may hold the pipes for ever, and with them this process
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.unref();
+    if (crash !== null) {
+      input.say(`the app ended while it was tested, ${crash}`);
+      tell();
+    }
+    if (await isTaken(input.url)) {
+      input.say(`${input.url} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`);
+    }
+  };
+  const app = runningApp(end, () => void (isWindows ? child.kill() : signalGroup(child.pid, 'SIGKILL')));
 
-  const error = await waitFor(input, () => ended);
-  if (error === null) return { stop };
-  await stop();
-  await Promise.race([read, sleep(1000)]);
-  const lines = shownOutput(output, input.mask);
-  if (lines.length > 0) input.say('the last lines that the app printed:');
-  for (const line of lines) input.say(line);
+  const error = await waitFor(input, watched);
+  isReady = error === null;
+  if (error === null) return app;
+  await app.stop();
+  tell();
   return { error };
 }
 
 async function openFolder(folder: string, input: OpenAppInput): Promise<RunningApp | Failed> {
   try {
     const server = await serveFolder({ folder, url: input.url });
-    return { stop: () => server.close() };
+    // its own server is up at once, so one look says whether the site has a page there
+    const status = await statusOf(input.url, REQUEST_MS);
+    if (isUp(status)) return runningApp(() => server.close());
+    await server.close();
+    return { error: `ci.app.serve: ${folder} has no page for ${input.url} (status ${status ?? 'none'}). Correct ci.app.url or the folder` };
   } catch (error) {
     return { error: (error as Error).message };
   }
@@ -183,9 +251,8 @@ export async function openApp(input: OpenAppInput): Promise<RunningApp | Failed>
   const { plan, url } = input;
   if (plan.kind === 'running') {
     const error = await waitFor(input);
-    return error === null ? { stop: async () => undefined } : { error };
+    return error === null ? runningApp(async () => undefined) : { error };
   }
-  // without the headers: nobody knows yet who answers there
-  if ((await statusOf(url, PROBE_MS)) !== null) return { error: `something else already answers at ${url}; stop it, or leave ci.app out to test it` };
+  if (await isTaken(url)) return { error: `something else already answers at ${url}; stop it, or leave ci.app out to test it` };
   return plan.kind === 'serve' ? openFolder(plan.folder, input) : openCommand(plan.command, input);
 }

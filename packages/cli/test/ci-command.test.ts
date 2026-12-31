@@ -106,7 +106,7 @@ describe('the start command of a config', () => {
     expect(existsSync(join(r.cwd, 'started'))).toBe(true);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('the command in ci.app.start ended with exit code 1 before');
-    expect(JSON.parse(r.stdout)).toEqual({ exitCode: 2, verdict: 2, runs: [] });
+    expect(JSON.parse(r.stdout)).toEqual({ exitCode: 2, verdict: 2, test: 'specs', runs: [] });
     expect(r.outcome).toEqual({ command: 'ci', code: 2, hasConfig: true, runs: 0 });
   });
 

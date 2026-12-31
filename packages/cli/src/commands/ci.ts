@@ -2,12 +2,12 @@
 // that `run` and `crawl` use, tells GitHub the result and always stops the app. A workflow, and a person who wants to know what the
 // workflow will say, call the same command.
 import { stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
 import { openApp } from '../ci/app';
 import { appEnv, runEnv } from '../ci/env';
-import { writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
+import { withoutJobCommands, writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
 import { ciSettings, type CiFlags, type CiSettings } from '../ci/settings';
 import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
@@ -41,7 +41,11 @@ export function worstExit(codes: readonly number[]): CiExit {
   return WORST_FIRST.find((code) => codes.includes(code)) ?? 2;
 }
 
+/** The exit code of the job. Without the gate findings and an incomplete run do not count; a broken setup always does, or a job that tests nothing would be green. */
+export const jobExit = (verdict: CiExit, gate: boolean): CiExit => (gate || verdict === 2 ? verdict : 0);
+
 const isFolder = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() ?? false;
+const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() ?? false;
 
 /** Reads the config and the specs once and settles what the job does; an exit code when it cannot be done. */
 async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
@@ -64,7 +68,7 @@ async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
 }
 
 function appWords({ app }: CiSettings): string {
-  if (app.kind === 'start') return `started with: ${plainLine(app.command)}`;
+  if (app.kind === 'start') return `started with: ${withoutJobCommands(plainLine(app.command))}`;
   return app.kind === 'serve' ? `served from ${plainLine(app.folder)}` : 'has to run already';
 }
 
@@ -101,15 +105,18 @@ function waitHeaders({ http }: ResolvedConfig): Record<string, string> {
 async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<{ exitCode: number; run?: CiRunResult }> {
   const invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
   const exitCode = await start({ ...io, invocation });
-  const { runRef, reportPath } = invocation.facts as { runRef?: string | null; reportPath?: string | null };
-  // no folder: the run stopped before it had one, and said why
-  if (!runRef || !reportPath) return { exitCode };
-  const dir = dirname(reportPath);
-  return { exitCode, run: { mode, id: runRef, dir, report: join(dir, 'report.json'), exitCode } };
+  const { runFolder } = invocation;
+  if (runFolder === undefined) return { exitCode };
+  const report = join(runFolder.runDir, 'report.json');
+  // a run that stopped early has a partial report, or none when that could not be written either; its summary is written last
+  if (!(await isFile(report)) || !(await isFile(join(runFolder.runDir, 'summary.md')))) return { exitCode };
+  return { exitCode, run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode } };
 }
 
 /** The flags of `ci` that `run` has too, for the setup that the report of the run stores. */
 const RUN_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--base', '--scope', '--checks', '--ai', '--no-judge']);
+/** Those that a crawl obeys. */
+const CRAWL_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--checks']);
 
 async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
   const checks = checkList(settings.checks);
@@ -125,12 +132,12 @@ async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: re
     };
     done.push(await oneRun('run', io, (own) => runRun(run, own, flags.filter((f) => RUN_FLAGS.has(f.flag)))));
   }
-  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, [])));
+  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag)))));
   const verdict = worstExit(done.map((d) => d.exitCode));
-  return { exitCode: settings.gate || verdict === 2 ? verdict : 0, verdict, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
+  return { exitCode: jobExit(verdict, settings.gate), verdict, test: settings.test, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
 }
 
-const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, runs: [] };
+const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, test: null, runs: [] };
 
 /** Brings the app up, runs the tests and stops the app, whatever happens in between. */
 async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
@@ -150,7 +157,7 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   });
   if ('error' in app) {
     io.err(`error: ${errorText(app.error)}\n`);
-    return NOTHING_TESTED;
+    return { ...NOTHING_TESTED, test: settings.test };
   }
   try {
     return await runTests(job, options, { ...io, env }, flags);

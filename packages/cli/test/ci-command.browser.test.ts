@@ -169,16 +169,66 @@ describe('smokejumper ci', () => {
   });
 
   it('names no run after a spec that cannot be run, and stops the app', async () => {
-    const { cwd, port } = await site({}, { 'smokejumper/specs/home.md': SPEC('/', 'approved', 'auth: nobody\n') });
+    // with the gate off too: a broken setup is no finding
+    const { cwd, port } = await site({ ci: { gate: false } }, { 'smokejumper/specs/home.md': SPEC('/', 'approved', 'auth: nobody\n') });
     const output = join(cwd, 'output.txt');
 
     const r = await ci(cwd, [], { GITHUB_OUTPUT: output, GITHUB_WORKSPACE: cwd });
 
     expect(r.code).toBe(2);
-    expect(r.result).toEqual({ exitCode: 2, verdict: 2, runs: [] });
+    expect(r.result).toEqual({ exitCode: 2, verdict: 2, test: 'specs', runs: [] });
     expect(await readFile(output, 'utf8')).toContain('exit-code=2\nverdict=2\n');
     expect(await readFile(output, 'utf8')).not.toContain('run-id=');
     expect(await isFree(port)).toBe(true);
+  });
+
+  it('names the partial report of a run that stopped early', async () => {
+    const specs = { 'smokejumper/specs/about.md': SPEC('/about', 'approved'), 'smokejumper/specs/home.md': SPEC('/', 'approved', 'auth: user\n') };
+    const { cwd } = await site({ auth: { user: { storageState: 'none.json' } }, ci: { gate: false } }, specs);
+
+    const r = await ci(cwd);
+
+    expect(r.stderr).toContain('partial report (');
+    expect(r.code).toBe(2);
+    expect(r.result).toMatchObject({ exitCode: 2, verdict: 2, runs: [{ mode: 'run', exitCode: 2 }] });
+    expect(r.reports[0].summary.exitCode).toBe(2);
+  });
+
+  it('ends although a server that left the app holds its output open', async () => {
+    const port = await freePort();
+    const cwd = await tempProject({
+      'smokejumper.config.yaml': configYaml({ baseURL: `http://127.0.0.1:${port}`, ci: { app: { start: 'node leaves.mjs', waitSeconds: 3 } } }),
+      'leaves.mjs': `import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const server = spawn(process.execPath, ['server.mjs'], { detached: true, stdio: 'inherit' }); writeFileSync('pid', String(server.pid)); server.unref();`,
+      'server.mjs': `import { createServer } from 'node:http'; createServer((req, res) => { res.statusCode = 500; res.end(); }).listen(${port}, '127.0.0.1');`,
+    });
+    try {
+      const r = await ci(cwd);
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('still answers after the app was stopped');
+      expect(await isFree(port)).toBe(false);
+    } finally {
+      process.kill(Number(await readFile(join(cwd, 'pid'), 'utf8')), 'SIGKILL');
+    }
+  });
+
+  it('ends on SIGTERM while a served folder is tested, and starts no second run', async () => {
+    const slow = await startServer({ routes: { '/slow.js': () => new Promise(() => undefined) } });
+    try {
+      const { cwd } = await site({ ci: { test: 'both' } }, { 'smokejumper/specs/home.md': SPEC('/', 'approved'), 'public/index.html': page('<p>x</p>', `<script src="${slow.url}/slow.js"></script>`) });
+      const child = spawn(process.execPath, [cliBin, 'ci'], { cwd, stdio: 'ignore', env: { ...process.env, CI: 'true', HOME: cwd, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') } });
+      const ended = new Promise<void>((done) => child.once('close', () => done()));
+      expect(await eventually(() => slow.requests.length > 0)).toBe(true);
+      child.kill('SIGTERM');
+      await ended;
+
+      expect(child.exitCode).toBe(143);
+      const runs = (await readdir(join(cwd, '.smokejumper/runs'), { withFileTypes: true })).filter((e) => e.isDirectory());
+      expect(runs).toHaveLength(1);
+    } finally {
+      await slow.close();
+    }
   });
 
   it('stops the app it started when the job is cancelled while a page is open', async () => {
@@ -198,7 +248,7 @@ createServer((req, res) => { if (req.headers['sec-fetch-dest'] === 'document') {
     child.kill('SIGINT');
     await ended;
 
-    expect(child.exitCode === 0).toBe(false);
+    expect(child.exitCode).toBe(130);
     expect(await eventually(() => isFree(port))).toBe(true);
   });
 });

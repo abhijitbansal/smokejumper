@@ -285,6 +285,8 @@ export interface Invocation {
   outcome: Outcome | undefined;
   /** what the person typed, set by `runCli` before the action runs */
   given?: Given;
+  /** the folder of the run this command line made, set as soon as it exists: a run that stopped early leaves its partial report there */
+  runFolder?: { runRef: string; runDir: string };
   /** the command printed its next steps itself (a run, before `report:`), so `runCli` does not print them again */
   hintsShown: boolean;
 }

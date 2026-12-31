@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, sep } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 
@@ -43,6 +43,8 @@ async function look({ root }: Site, parts: readonly string[]): Promise<Found> {
   try {
     const file = await realpath(join(root, ...parts));
     if (file !== root && !file.startsWith(root.endsWith(sep) ? root : root + sep)) return { kind: 'none' };
+    // a link with a plain name to a dot file
+    if (relative(root, file).split(sep).some((part) => part.startsWith('.'))) return { kind: 'none' };
     const info = await stat(file);
     if (info.isDirectory()) return { kind: 'folder' };
     return info.isFile() ? { kind: 'file', file, size: info.size } : { kind: 'none' };

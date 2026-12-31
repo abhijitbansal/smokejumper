@@ -35,6 +35,14 @@ describe('runEnv', () => {
 });
 
 describe('appEnv', () => {
+  it('leaves out what a step uses to reach the steps after it, and the tokens of the runner', () => {
+    const env = {
+      GITHUB_ENV: '/e', GITHUB_PATH: '/p', GITHUB_OUTPUT: '/o', GITHUB_STATE: '/s', GITHUB_STEP_SUMMARY: '/m', GH_TOKEN: 't',
+      ACTIONS_RUNTIME_TOKEN: 't', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 't', ACTIONS_ID_TOKEN_REQUEST_URL: 'u', GITHUB_SHA: 'abc', CI: 'true',
+    };
+    expect(appEnv(env, config())).toEqual({ GITHUB_SHA: 'abc', CI: 'true' });
+  });
+
   it('leaves out the keys and the token, and keeps the rest', () => {
     const env = { SMOKEJUMPER_API_KEY: 'a', OPENAI_KEY: 'b', GITHUB_TOKEN: 'c', SMOKEJUMPER_HEADERS: 'x: d', PATH: '/bin', PORT: '4321' };
     expect(appEnv(env, config('OPENAI_KEY'))).toEqual({ PATH: '/bin', PORT: '4321' });
