@@ -174,7 +174,8 @@ describe('site workflow', () => {
   });
 
   it('pins every action to a full commit id with the tag in a comment, as ci.yml and pages.yml do (D153)', () => {
-    const lines = siteText.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
+    // `./action` comes from the commit that is checked out
+    const lines = siteText.split('\n').filter((l) => /^\s*-?\s*uses:(?! \.\/)/.test(l));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).toMatch(/@[0-9a-f]{40} # v\d+/);
   });
@@ -210,7 +211,16 @@ describe('site workflow', () => {
     // check:build reads dist/, so it comes after the build (try-page review T26: removing it used to pass)
     const order = runs.map((s) => s.run);
     expect(order.indexOf('pnpm run check:build')).toBeGreaterThan(order.indexOf('pnpm run build'));
-    for (const step of runs) expect(step['working-directory']).toBe('site');
+    for (const step of runs.filter((s) => /^pnpm run |--ignore-workspace/.test(s.run ?? ''))) expect(step['working-directory']).toBe('site');
+  });
+
+  // smokejumper on its own site: the Action as a user has it, with the CLI of this commit in the place of the one on npm
+  it('runs the Action on the built site, with a CLI packed from this commit and no comment', () => {
+    const at = siteSteps.findIndex((s) => s.uses === './action');
+    expect(siteSteps[at]).toEqual({ name: 'Check the built site with smokejumper', uses: './action', with: { 'working-directory': 'site', 'github-token': '' } });
+    const before = siteSteps.slice(0, at).flatMap((s) => s.run ?? []);
+    expect(before).toEqual(expect.arrayContaining(['pnpm run build', 'pnpm build', 'pnpm pack --pack-destination "$RUNNER_TEMP/pack"', 'node scripts/local-registry.ts --package "$RUNNER_TEMP"/pack/smokejumper-*.tgz']));
+    expect(siteText).not.toContain('continue-on-error');
   });
 
   it('does not deploy: it has no pages permission and no deploy action', () => {
