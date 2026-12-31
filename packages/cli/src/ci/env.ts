@@ -5,7 +5,7 @@ import type { Io } from '../io';
 type Env = Io['env'];
 
 /** The one variable a workflow gives a model key in, whatever the config calls it. */
-const KEY_ENV = 'SMOKEJUMPER_API_KEY';
+export const KEY_ENV = 'SMOKEJUMPER_API_KEY';
 
 /**
  * What the runs of the job read. The key of the workflow also gets the name in `model.apiKeyEnv`, unless that one is set, so the

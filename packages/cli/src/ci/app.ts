@@ -10,7 +10,7 @@ import { delimiter, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { INTERRUPTS } from '../auth/interrupt';
 import type { Io } from '../io';
-import { plainLine } from '../text';
+import { plainLine, redactTyped } from '../text';
 import { withoutJobCommands } from './github';
 import { serveFolder } from './serve';
 import type { AppPlan } from './settings';
@@ -220,7 +220,7 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
       tell();
     }
     if (await isTaken(input.url)) {
-      input.say(`${input.url} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`);
+      input.say(`${redactTyped(input.url)} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`);
     }
   };
   const app = runningApp(end, () => void (isWindows ? child.kill() : signalGroup(child.pid, 'SIGKILL')));
