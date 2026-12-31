@@ -10,7 +10,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runInit } from '../src/commands/init';
 import { renderConfigTemplate } from '../src/init/config-template';
 import { configTemplate } from '../src/init/templates';
-import { ACTIVE, commentedKeys, holdsExamplesOnly, openingLine, toggle, uncomment, uncommentAll, withExample } from './config-template-text';
+import { ACTIVE, commentedKeys, holdsExamplesOnly, INSTEAD_OF_ANOTHER, openingLine, toggle, uncomment, uncommentAll, withExample } from './config-template-text';
 import { fakeIo } from './fake-io';
 
 const AUTH_FILE = 'smokejumper/auth.setup.mts';
@@ -123,14 +123,14 @@ describe('the config init writes', () => {
     if (row.path === 'app.version') expect(config.app.version).toBe('1.4.2');
   });
 
-  it('with every setting and example switched on, loads and holds every row of the table', async () => {
+  it('with every setting and example switched on that can stand together, loads and holds every other row of the table', async () => {
     const everything = uncommentAll(TEMPLATE);
 
     // the loader refuses a key written twice, so this also proves that no setting or block is repeated
     await loaded(everything, variablesOf(everything));
 
     const data = parse(everything) as Record<string, unknown>;
-    expect(CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && get(data, r.path) === undefined).map((r) => r.path)).toEqual([]);
+    expect(CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && get(data, r.path) === undefined).map((r) => r.path)).toEqual([INSTEAD_OF_ANOTHER]);
   });
 
   it('control: an example whose variable is unset stops the load, naming the variable', async () => {

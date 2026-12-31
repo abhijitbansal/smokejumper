@@ -625,22 +625,36 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ### `ci`
 
-What a pull request is checked for. Only `run --ci` reads this block: a `run` without the flag ignores it. The [GitHub Action](action.md) and the workflow that `init --ci` writes run `run --ci`.
+What a CI job does. The `ci` command reads the whole block, and the [GitHub Action](action.md) runs that command. `run --ci` reads `checks`, `scope` and `ai` only: it tests specs, against an app that already runs. No other command reads the block.
 
 ```yaml
 ci:
+  test: auto      # auto: the specs when one is approved, else a crawl; or specs, crawl, both
+  gate: true      # false: report only, findings never fail the job
   checks: all     # all, or a list such as [console, failed-requests, overflow]
   scope: changed  # changed: only the specs the pull request affects; all: every spec
   ai: off         # off: no model call; on: the model runs journeys and judges, with your own key
+  app:
+    start: npm run preview       # or serve: dist, a folder of ready pages
+    url: http://localhost:4321   # left out: baseURL
+    waitSeconds: 300
 ```
 
-Without the block the values above apply.
+Without the block the job tests what `baseURL` answers with, with the values above. With neither `start` nor `serve`, the app has to run already, or be a deployed preview.
 
 | Key | What it does | Flag that wins over it |
 | --- | --- | --- |
+| `test` | `auto` runs the specs when at least one is approved, and crawls the app when none is. Drafts do not count, since a draft never fails a run. `specs` and `crawl` do only that; `both` runs the specs, then the crawl | `--test <auto\|specs\|crawl\|both>` |
+| `gate` | `false` lets the job pass whatever was found (exit 1 and 3 become 0). A broken setup (exit 2) still fails, so that a job which tests nothing is noticed | `--gate`, `--no-gate` |
 | `checks` | The checks a CI run runs. A list only narrows: a check that `checks.<id>.enabled: false` switches off stays off. The ids are those of [`checks`](#checks) | `--checks <all\|id,id>` |
-| `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so | `--scope <changed\|all>`, `--changed` |
+| `scope` | `changed` runs what the diff from the base branch affects, as `run --changed` does. The base is `--base <ref>`, else `origin/$GITHUB_BASE_REF`; with neither, every spec runs and a warning says so. A crawl always visits the whole app | `--scope <changed\|all>`, `--changed` |
 | `ai` | `off` calls no model: a flow replays from the action cache and the rules, and one that needs a model leaves the run incomplete (exit 3). `on` lets the model resolve flow steps and judge, within `budget` | `--ai <off\|on>`, `--no-model`, `--no-judge` |
+| `app.start` | The command that starts the app, run by a shell in the folder of the config. It is ended with everything it started once the tests are over | `--start <command>` |
+| `app.serve` | A folder inside the project that is served for you, for a site of plain files. Not together with `start` | `--serve <folder>` |
+| `app.url` | The address to test, when it is not `baseURL`, such as `${PREVIEW_URL}` | `--base-url <url>` |
+| `app.waitSeconds` | How long the app may take to answer, from 1 to 3600 | `--wait <seconds>` |
+
+`start` and `serve` are taken as written: `${NAME}` in them is not replaced by smokejumper. The shell that runs `start` reads its own variables, so `PORT=${PORT} npm start` works, and the text of a variable, such as the name of a branch, is never made part of the command.
 
 With `ai: on` the key is read from the variable that `model.apiKeyEnv` names (`SMOKEJUMPER_API_KEY`). Keep it in a CI secret, never in the config. **With no key set, the run does not fail for it:** a warning says that no model was called, and flows that need one are listed as not run instead of making the run incomplete. So a pull request from a fork, which gets no secret, still gets the result of the code checks. Everything else that can fail a run still does.
 
@@ -746,7 +760,13 @@ runsDir: .smokejumper/runs
 runIdHost: true
 concurrency: 4
 ci:
+  test: auto
+  gate: true
   checks: all
   scope: changed
   ai: off
+  app:
+    start: npm run preview
+    url: http://localhost:4321
+    waitSeconds: 300
 ```

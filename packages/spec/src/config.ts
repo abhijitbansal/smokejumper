@@ -131,8 +131,15 @@ export interface ResolvedConfig {
   runsDir: string;
   runIdHost: boolean;
   concurrency: number;
-  /** What `run --ci` does (D610); no other command reads it. */
-  ci: { checks: 'all' | ConfigCheckId[]; scope: CiScope; ai: CiAi };
+  /** What a CI job does. `run --ci` reads `checks`, `scope` and `ai` (D610); `smokejumper ci` reads all of it (D676). */
+  ci: {
+    test: CiTest;
+    gate: boolean;
+    checks: 'all' | ConfigCheckId[];
+    scope: CiScope;
+    ai: CiAi;
+    app: { start?: string; serve?: string; url?: string; waitSeconds: number };
+  };
   root: string;
   file: string | null;
   warnings: string[];
@@ -173,6 +180,9 @@ export const TOP_KEYS = [
   'concurrency',
   'ci',
 ] as const;
+/** The values of `ci.test`: the specs when one is approved, else a crawl; or what the word says. */
+export const CI_TESTS = ['auto', 'specs', 'crawl', 'both'] as const;
+export type CiTest = (typeof CI_TESTS)[number];
 /** The values of `ci.scope`: the pages the diff touches, or every page. */
 export const CI_SCOPES = ['changed', 'all'] as const;
 export type CiScope = (typeof CI_SCOPES)[number];
@@ -205,8 +215,11 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   lighthouse: ['enabled', 'formFactor'],
   review: ['instructions'],
   logs: ['keep'],
-  ci: ['checks', 'scope', 'ai'],
+  ci: ['test', 'gate', 'checks', 'scope', 'ai', 'app'],
 };
+
+/** The keys of `ci.app`. */
+export const CI_APP_KEYS = ['start', 'serve', 'url', 'waitSeconds'] as const;
 
 /** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
 export const SECURITY_KEYS = ['enabled', 'rules'] as const;
@@ -269,11 +282,45 @@ const checksSchema = z
   .prefault({});
 
 const CI_CHECKS_PROBLEM = `must be all, or a list of one or more check ids: ${CONFIG_CHECK_IDS.join(', ')}`;
+/** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
+const pathText = z
+  .string()
+  .min(1)
+  .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
+
+/** The longest `ci.app.waitSeconds`: a job that waits an hour for its app has a fault, not a slow start. */
+const MAX_WAIT_SECONDS = 3600;
+const WAIT_PROBLEM = `must be a whole number from 1 to ${MAX_WAIT_SECONDS}`;
+
+/** A folder of the project, written as a relative path that never leaves it. A drive letter or a backslash is the path of one machine. */
+const isInnerFolder = (value: string): boolean => !/^[/~]|\\|^[a-z]:/i.test(value) && !value.split('/').includes('..');
+
+function isAppAddress(value: string): boolean {
+  try {
+    const { protocol, username, password } = new URL(value);
+    return (protocol === 'http:' || protocol === 'https:') && username === '' && password === '';
+  } catch {
+    return false;
+  }
+}
+
+const ciAppSchema = z
+  .object({
+    start: z.string().refine((v) => v.trim() !== '', 'must be a command').optional(),
+    serve: pathText.refine(isInnerFolder, 'must be a folder inside the project, as a relative path').optional(),
+    url: z.string().refine(isAppAddress, 'must be an absolute http(s) URL without a user name or password').optional(),
+    waitSeconds: z.number({ error: WAIT_PROBLEM }).int(WAIT_PROBLEM).min(1, WAIT_PROBLEM).max(MAX_WAIT_SECONDS, WAIT_PROBLEM).default(300),
+  })
+  .prefault({});
+
 const ciSchema = z
   .object({
+    test: z.enum(CI_TESTS, { error: `must be one of ${CI_TESTS.join(', ')}` }).default('auto'),
+    gate: z.boolean().default(true),
     checks: z.union([z.literal('all'), z.array(z.enum(CONFIG_CHECK_IDS)).min(1, CI_CHECKS_PROBLEM)], { error: CI_CHECKS_PROBLEM }).default('all'),
     scope: z.enum(CI_SCOPES, { error: `must be one of ${CI_SCOPES.join(', ')}` }).default('changed'),
     ai: z.enum(CI_AI, { error: `must be one of ${CI_AI.join(', ')}` }).default('off'),
+    app: ciAppSchema,
   })
   .prefault({});
 
@@ -404,7 +451,6 @@ const httpSchema = z.object({
     .optional(),
   ignoreHTTPSErrors: z.boolean().optional(),
 });
-/** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
 /** Whether each bracket and quote of a selector is closed. */
 function isClosed(text: string): boolean {
   const bare = text.replace(/"[^"]*"|'[^']*'/g, '');
@@ -427,11 +473,6 @@ const hiddenSelector = z
 
 /** A glob of the impact map. An entry with no path would match nothing, and an empty one cannot be read as a glob. */
 const impactGlob = z.string().refine((glob) => /[^!\s]/.test(glob), 'must name a path (put an entry that starts with ! in quotes)');
-
-const pathText = z
-  .string()
-  .min(1)
-  .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
 
 /** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
 export const ConfigSchema = z.object({
@@ -549,6 +590,14 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
     }
   }
   rejectUnknownCheckKeys(data.checks, where);
+  const ciApp = (data.ci as { app?: unknown } | undefined)?.app;
+  if (typeof ciApp === 'object' && ciApp !== null && !Array.isArray(ciApp)) {
+    for (const key of Object.keys(ciApp)) {
+      if (!(CI_APP_KEYS as readonly string[]).includes(key)) {
+        throw new ConfigError(`${where}: unknown config key "ci.app.${shownName(key)}"; accepted keys: ${CI_APP_KEYS.join(', ')}`);
+      }
+    }
+  }
   const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
   if (typeof pricingEntries === 'object' && pricingEntries !== null) {
     for (const [model, entry] of Object.entries(pricingEntries)) {
@@ -604,6 +653,9 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
     const accepted = names.length > 0 ? `accepted: ${names.map(shownName).join(', ')}` : 'no auth is configured';
     const unknown = fromEnv.has(settingId(['crawl', 'auth'])) ? 'the value from ${...} names no auth' : `unknown auth "${crawlAuth}"`;
     throw new ConfigError(`${where}: invalid config key "crawl.auth": ${unknown}; ${accepted}`);
+  }
+  if (v.ci.app.start !== undefined && v.ci.app.serve !== undefined) {
+    throw new ConfigError(`${where}: invalid config key "ci.app": start and serve do not go together: start runs your own server, serve is one of smokejumper's`);
   }
   if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
     warnings.push(
