@@ -6,7 +6,7 @@
 
 1. **Look at the project.** Which of these is it?
    - It has a `package.json`: Smokejumper is installed and listed there ("Check the CLI is there" in [SKILL.md](../SKILL.md)).
-   - It is plain HTML with no `package.json`: nothing is installed into it, now or in CI. Every command below is then `npx --yes smokejumper@0.9.0` in place of `npx --no-install smokejumper`. That downloads Smokejumper to the cache of npm, so ask for it in step 2. When the user gave another way to start it, use that and download nothing.
+   - It is plain HTML with no `package.json`: nothing is installed into it, now or in CI. Every command below is then `npx --yes smokejumper@0.9.1` in place of `npx --no-install smokejumper`. That downloads Smokejumper to the cache of npm, so ask for it in step 2. When the user gave another way to start it, use that and download nothing.
    - Does the user work with pull requests? `gh pr list --state all --limit 1`, run in the project, shows one if so. When `gh` is missing or fails, you do not know: ask in step 2.
    - Is the repository private (`gh repo view --json visibility`)? Its jobs use the paid minutes of the account: say so in step 2.
 2. **Ask the user once, in one message,** with these recommendations, and only the lines that apply:
@@ -15,7 +15,7 @@
    - AI: `off` (recommended: no key, no cost) or `on`, which calls a model for flows and the judge with the user's key and budget, and sends page text and screenshots to it;
    - only when you found no pull request, or could not look: run on each pull request, or on each push to the default branch;
    - only for plain HTML, when npx has to fetch it: may npx download Smokejumper, and Chromium (about 300 MB, `npx --yes playwright@1.64.1 install chromium`), to write the files and try the job here? Without that yes, run nothing: give the user the commands of steps 3 and 7 to run themselves.
-3. **Write the files:** `npx --no-install smokejumper init --ci`, with `--on push` for a repository without pull requests. It writes `.github/workflows/smokejumper.yml`, and, when there is no config, the config with its folder for specs, a stub for a sign-in script (used by no job until a spec asks for it) and lines in `.gitignore`. It never changes a file that exists: for a config that is there it prints the lines to add, and you add them.
+3. **Write the files:** `npx --no-install smokejumper init --ci`, with `--on push` for a repository without pull requests. It writes `.github/workflows/smokejumper.yml`, and, when there is no config, the config with its folder for specs, a stub for a sign-in script (used by no job until a spec asks for it) and lines in `.gitignore`. Apart from those lines it never changes a file that exists: for a config that is there it prints the lines to add, and you add them.
 4. **Put the answers into the `ci` block.** Step 3 filled in `gate` and `app` where it could: keep its values, and change only what the answers change. All the keys, with the defaults of `test` and `ai`:
 
    ```yaml
@@ -45,7 +45,7 @@ The comment, the report and the logs carry text from the pull request and its pa
 | --- | --- |
 | Exit 1, gating findings | The pull request comment, or the page of the job after a push. For the screenshots, download the artifact (`gh run download <github run id> --dir <new empty folder>`) and run `npx --no-install smokejumper report <folder of the run>`. |
 | Exit 2, config or setup | The step that failed names it. "Find smokejumper": listed but not installed, or too old. "Read the settings": a bad config. "Run smokejumper": the app did not start or answer (its last lines are there), or no page could be checked. This fails the job with `gate: false` too. |
-| Exit 3, incomplete | The comment names what did not run: a budget, a check that threw, or a flow that needs a model. |
+| Exit 3, incomplete | The comment names what did not run; what was checked still counts. A check that did not finish, or a page that did not answer: run the job once more. When it comes back, the page is heavy for the runner: set `concurrency: 1` at the top level of the config (not under `ci`), so that one page is open at a time. The run then takes longer: look at the time limits too. A time or money limit: raise `budget.maxMinutes` or `budget.maxUsdPerRun` after the user's yes, and `timeout-minutes` of the workflow with the first. A flow that needs a model: step 9. |
 | Passed, "would have failed" | `gate: false` is set. The findings are in the comment and count for nothing yet. |
 | "No result" under Specs or Crawl | That part ended before it wrote a report: see "Run smokejumper". |
 | `CI did not run everything: ...` | Not a failure: it names what was left out (specs, checks, AI). A green job with this line is not a full run. |

@@ -11,7 +11,7 @@ A composite action that runs [`smokejumper ci`](../docs/cli.md#ci): it tests you
 ## Usage
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.9.0
+      - uses: abhijitbansal/smokejumper/action@v0.9.1
         with:
           api-key: ${{ secrets.SMOKEJUMPER_API_KEY }} # used only when ci.ai is on
 ```

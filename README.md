@@ -111,6 +111,13 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.9.1
+
+- **New: a CI page on the site.** It shows [how to set up GitHub Actions](https://abhijitbansal.github.io/smokejumper/ci.html) by asking your coding agent, or by hand.
+- **Fixed: the accessibility check no longer gives up after 15 seconds.** A very large page could need longer in CI, and the job ended as incomplete. It now has up to 10 minutes.
+- **Fixed: "set up CI" loads the skill.** Before, an agent could miss it. The skill also says what to do when a job did not check everything.
+- **The AI review is that of 0.8.2,** so there is no new score.
+
 ### 0.9.0
 
 - **This can turn a green job red:** the GitHub Action now crawls a project that has no approved spec. Before, such a job tested nothing and passed. To only report, set `ci.gate: false`.

@@ -434,11 +434,17 @@ code {
   background: var(--accent-soft);
   border-color: rgb(255 127 97 / 0.5);
 }
-/* the second page link needs room: under 50 rem it lives in the Sections menu */
+/* the other page links need room: under these widths they live in the Sections menu */
+.nav__ci,
 .nav__how {
   display: none;
 }
-@media (min-width: 50rem) {
+@media (min-width: 42rem) {
+  .nav__ci {
+    display: inline-flex;
+  }
+}
+@media (min-width: 54rem) {
   .nav__how {
     display: inline-flex;
   }
@@ -474,6 +480,18 @@ code {
     display: flex;
     /* narrower steps until there is room for the full ones, so that no label breaks into two lines */
     gap: clamp(0.7rem, 5vw - 3.1rem, 1.6rem);
+  }
+}
+/* the section links are back and there is little room: the page links give up their dot and some air, so no label breaks */
+@media (min-width: 76rem) and (max-width: 83.99rem) {
+  .nav__end {
+    gap: 0.6rem;
+  }
+  .nav__try {
+    padding-inline: 0.7rem;
+  }
+  .nav__try::before {
+    display: none;
   }
 }
 @media (min-width: 40rem) {

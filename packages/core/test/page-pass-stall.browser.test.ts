@@ -212,7 +212,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       expect(r.page.incomplete).toEqual(['a11y', 'broken-links', 'security']);
     });
 
-    // axe has its own timer (15 s) under the stall bound (20 s): which one fires first must not change the result
+    // a check may have a timer of its own under the stall bound (20 s): which one fires first must not change the result
     it('marks the check incomplete whether it gives up before the stall is found or the stall is found in it', async () => {
       const givesUp: CheckPlugin = {
         id: 'a11y',
@@ -220,7 +220,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         create: () => ({
           async setup() {},
           async collect(p) {
-            const own = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('axe did not finish within 15000 ms')), 300));
+            const own = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('the check gave up by itself')), 300));
             await Promise.race([p.evaluate(() => document.title), own]);
           },
           async evaluate() {
@@ -232,7 +232,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       // the shared pass is the other order: the stall was found in `a11y`, and two later checks that read are incomplete too
       expect([early.page.incomplete, r.page.incomplete]).toEqual([['a11y'], ['a11y', 'broken-links', 'security']]);
       // each case took the path its name says: the 300 ms timer is 1.7 s ahead of the read bound, so it always fires first
-      expect(early.warnings).toContain('check a11y failed during collect: axe did not finish within 15000 ms');
+      expect(early.warnings).toContain('check a11y failed during collect: the check gave up by itself');
       expect(r.warnings.filter((w) => w.includes('failed during collect'))).toEqual([]);
       // the page is stalled either way, and says so
       expect(early.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);

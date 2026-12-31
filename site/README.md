@@ -1,6 +1,6 @@
 # smokejumper showcase site
 
-The scroll-driven page that shows what smokejumper 0.9.0 does. A self-contained Vite, React and TypeScript project. It is not a workspace package and not part of the npm package (see D375 in `docs/DECISIONS.md`). It deploys to GitHub Pages from `main` through `.github/workflows/pages.yml` (a push to `main` that changes `site/`) once the owner switches Pages on in the repository settings (source: GitHub Actions); until then nothing is published.
+The scroll-driven page that shows what smokejumper 0.9.1 does. A self-contained Vite, React and TypeScript project. It is not a workspace package and not part of the npm package (see D375 in `docs/DECISIONS.md`). It deploys to GitHub Pages from `main` through `.github/workflows/pages.yml` (a push to `main` that changes `site/`) once the owner switches Pages on in the repository settings (source: GitHub Actions); until then nothing is published.
 
 ## Commands
 
@@ -27,14 +27,15 @@ The first line installs from the committed `pnpm-lock.yaml` and also refreshes i
 
 - `src/content.ts`: every word on the page, and the capture list. Change copy here only.
 - `try.html`, `src/try-main.tsx`, `src/try/TryApp.tsx`, `src/try-content.ts`, `src/styles/try.css`: the Try it page, a second page of the site (a short start: `check:build` fails when it has more than 650 words, and detail goes to `docs/`). `scripts/prerender-try.mjs` writes its text into `dist/try.html` after the build, so it reads with scripts off. Its words live in `src/try-content.ts`; `npm run check:commands` checks them.
+- `ci.html`, `src/ci-main.tsx`, `src/ci/CiApp.tsx`, `src/ci-content.ts`: the CI page: setting up GitHub Actions with the skill and without it. It uses `try.css` and `how.css`, is prerendered by the same script and has the word limit of the Try it page. `check:commands` checks its commands, prompts, settings and version; `check:build` checks that they are in the markup.
 - `how.html`, `src/how-main.tsx`, `src/how/HowApp.tsx`, `src/how-content.ts`, `src/styles/how.css`: the How it works page. It reads like the Try it page (it uses `try.css` too) and is prerendered by the same script. Its facts come from the source in `packages/` and from real runs: when the CLI changes what it writes or how it works, change `how-content.ts` in the same pull request. Of those facts, the checks read only the commands, the versions and the setting names of the YAML blocks.
 - `changelog.html`, `src/changelog-main.tsx`, `src/changelog/ChangelogApp.tsx`, `src/changelog-content.ts`, `src/styles/changelog.css`: the Changelog page. What each release changed is read from the section "What changed" of the repository `README.md` when the site is built (`src/lib/changelog.ts`), so it is written once. `check:build` fails when a change is missing or the newest release is not `site.version`. The day of a release is added to `released` once it is on npm.
-- `src/components/Diagram.tsx`: the three diagram shapes (sequence, flow, folder tree), drawn as HTML from plain data, with no library. `src/components/Prose.tsx` and `PageNav.tsx`: what the two reading pages share.
-- `public/og.png`: the picture of a shared link, 1200 x 630, drawn by `node scripts/og/draw.mjs` from `scripts/og/og.html`. The tags stand in the head of each of the four pages; `scripts/link-preview.mjs` checks them in the built files.
+- `src/components/Diagram.tsx`: the three diagram shapes (sequence, flow, folder tree), drawn as HTML from plain data, with no library. `src/components/Prose.tsx` and `PageNav.tsx`: what the reading pages share.
+- `public/og.png`: the picture of a shared link, 1200 x 630, drawn by `node scripts/og/draw.mjs` from `scripts/og/og.html`. The tags stand in the head of each of the five pages; `scripts/link-preview.mjs` checks them in the built files.
 - `src/scene/`: the hero 3D scene (three.js, its own shaders), its still poster (`Still.tsx`) and the pinned drop stage.
 - `src/sections/`: one file per scroll section.
 - `src/sections/Compare.tsx`: the pinned stage of compare and history (a chart whose lines are set against their own median), then the three parts: compare, history, run setup.
-- `src/components/SectionsMenu.tsx` and `src/lib/menu.ts`: the section menu under 76 rem on all three pages. `src/components/Capture.tsx` and `src/lib/motion.ts`: the screenshot, video and text-card frames.
+- `src/components/SectionsMenu.tsx` and `src/lib/menu.ts`: the section menu under 76 rem on every page. `src/components/Capture.tsx` and `src/lib/motion.ts`: the screenshot, video and text-card frames.
 - `src/lib/`: the single frame loop (Lenis), reveals and math helpers. `menu.ts` and `motion.ts` have no import, so `check-build.mjs` runs them under Node.
 - `src/styles/`: tokens, base, stages and sections.
 - `CAPTURES.md`: the screenshots on the page, what each must show and how to replace one.
@@ -43,7 +44,7 @@ The first line installs from the committed `pnpm-lock.yaml` and also refreshes i
 
 - Reduced motion: no smooth scrolling and a still render of the scene; every section stays readable. The recording does not start by itself (it shows its poster); otherwise it starts and has a Pause button.
 - Under 76 rem every page shows a "Sections" menu (a native `<details>`): it opens with scripts off, Escape closes it and puts focus back on its button, and a click or focus outside closes it. From 76 rem the bar shows the links.
-- The How it works link is a pill in the bar from 48 rem, and an entry of the Sections menu under 76 rem. The GitHub and npm links are in the bar from 40 rem. The bar must not overflow at any width from 320 to 1600 px.
+- The CI link is a pill in the bar from 42 rem and How it works from 54 rem; both are entries of the Sections menu under 76 rem. The GitHub and npm links are in the bar from 40 rem. The bar must not overflow at any width from 320 to 1600 px.
 - A diagram never makes a page scroll sideways: under 38 rem of its own width a sequence stacks and names who talks to whom. Diagram text is 12 px or more.
 - A capture with no `src` is a card, never an empty frame.
 - No WebGL, or `?still` in the address: the hero shows the SVG poster instead of the 3D scene.

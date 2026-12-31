@@ -6,7 +6,6 @@ import { evalInPage } from './in-page';
 
 /** The axe tags the check runs; exported so that a test can hold the comparison's table of document rules to the rules that these enable. */
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
-const AXE_TIMEOUT_MS = 15_000;
 /** The most characters of an element's HTML that a finding shows. */
 const MAX_HTML_CHARS = 200;
 
@@ -228,18 +227,8 @@ class A11ySession implements CheckSession {
 
   async collect(page: Page): Promise<void> {
     await page.evaluate(axe.source);
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`axe did not finish within ${AXE_TIMEOUT_MS} ms`)), AXE_TIMEOUT_MS);
-    });
-    try {
-      this.results = await Promise.race([
-        evalInPage(page, runAxe, { tags: AXE_TAGS, ignore: this.rules }, AXE_HELPERS),
-        timeout,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+    // no limit of its own: on a slow machine a heavy page takes a minute, and the page pass ends a scan whose page is stuck (D691)
+    this.results = await evalInPage(page, runAxe, { tags: AXE_TAGS, ignore: this.rules }, AXE_HELPERS);
   }
 
   async evaluate(): Promise<RawFinding[]> {

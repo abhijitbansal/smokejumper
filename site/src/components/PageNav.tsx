@@ -1,15 +1,17 @@
 import { logNav } from '../changelog-content';
-import { configNav, howNav, nav, site } from '../content';
+import { ciNav, configNav, howNav, nav, site } from '../content';
 import { tryNav } from '../try-content';
 import { SectionsMenu } from './SectionsMenu';
 
+type Page = 'try' | 'ci' | 'how' | 'log';
+
 /**
- * The top bar of the Try it, How it works and Changelog pages: the same bar as the main page, built from plain links so the
+ * The top bar of the Try it, CI, How it works and Changelog pages: the same bar as the main page, built from plain links so the
  * page needs no scroll engine and works with scripts off. Every link is relative, so it holds under /smokejumper/
  * on GitHub Pages and in a plain static folder.
  */
-export function PageNav({ current }: { current: 'try' | 'how' | 'log' }) {
-  const here = (page: 'try' | 'how' | 'log') => (current === page ? 'page' : undefined);
+export function PageNav({ current }: { current: Page }) {
+  const here = (page: Page) => (current === page ? 'page' : undefined);
   return (
     <header className="nav">
       <a className="skip" href="#top">
@@ -31,7 +33,7 @@ export function PageNav({ current }: { current: 'try' | 'how' | 'log' }) {
         landmark={tryNav.sections}
         links={nav.links}
         base={tryNav.home.href}
-        pages={[{ ...howNav, current: current === 'how' }, configNav, { ...logNav, current: current === 'log' }]}
+        pages={[{ ...ciNav, current: current === 'ci' }, { ...howNav, current: current === 'how' }, configNav, { ...logNav, current: current === 'log' }]}
       />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__ext nav__log" href={logNav.href} aria-current={here('log')}>
@@ -45,6 +47,9 @@ export function PageNav({ current }: { current: 'try' | 'how' | 'log' }) {
         </a>
         <a className="nav__try" href={tryNav.href} aria-current={here('try')}>
           {tryNav.label}
+        </a>
+        <a className="nav__try nav__ci" href={ciNav.href} aria-current={here('ci')}>
+          {ciNav.label}
         </a>
         <a className="nav__try nav__how" href={howNav.href} aria-current={here('how')}>
           {howNav.label}

@@ -7,7 +7,7 @@
 import type { Head } from './content';
 
 /** The release this page describes. check-commands fails when it is not the pin of try-content.ts. */
-export const HOW_PIN = '0.9.0';
+export const HOW_PIN = '0.9.1';
 
 export const howMeta = {
   title: `How smokejumper ${HOW_PIN} works`,

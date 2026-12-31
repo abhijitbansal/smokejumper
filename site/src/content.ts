@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.9.0',
+  version: '0.9.1',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -39,15 +39,17 @@ export const nav = {
   menu: 'Sections',
 } as const;
 
-/** The link to the How it works page, in the top bar of all three pages (its words: how-content.ts). */
+/** The link to the How it works page, in the top bar of every page (its words: how-content.ts). */
 export const howNav = { label: 'How it works', href: './how.html' } as const;
-/** The config section of that page: listed in the section menu of all three pages. */
+/** The link to the CI page, in the top bar of every page (its words: ci-content.ts). */
+export const ciNav = { label: 'CI', href: './ci.html' } as const;
+/** The config section of the How it works page: listed in the section menu of every page. */
 export const configNav = { label: 'The config', href: `${howNav.href}#config` } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.9.0',
+  kicker: 'smokejumper 0.9.1',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },

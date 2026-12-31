@@ -59,18 +59,17 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 The skill pins the CLI version (D235), and the pins move only at release (step 3). The skill of a new version can route to commands that the published CLI does not have: the 0.2.0 skill routes to `skills status`, `skills install`, `auth`, `routes`, `analyze`, `runs`, `--run-id` and YAML specs, none of which 0.1.0 has. Between the merge to `main` and the publish, a user who installs the skill from git (the Claude Code plugin, a copy from GitHub, and `npx skills add` once the repository is public) gets that skill, and when the CLI is missing it installs the older pinned version, where those commands fail with exit 2. So merge the release pull request to `main` and publish within the same sitting: do not leave the merged `main` unreleased, and do not merge a skill change that needs a newer CLI before that CLI is on npm.
 
-## The 0.9.0 release: what is already done
+## The 0.9.1 release: what is already done
 
-The version, the changelog and the pins of 0.9.0 are set in pull request #33 from the branch `feat/v0.9.0`, the way 0.3.0 to 0.8.2 did it (D383, D400). The release commit `chore(release): smokejumper 0.9.0` ran `changeset version` and moved the other pins. So steps 2 to 5 below are done there, and the worked example (0.2.0) is the pattern, not a to-do list. What is left is, in this order:
+The version, the changelog and the pins of 0.9.1 are set in the pull request from the branch `feat/v0.9.1`, the way 0.3.0 to 0.9.0 did it (D383, D400). So steps 2 to 5 below are done there, and the worked example (0.2.0) is the pattern, not a to-do list. What is left is, in this order:
 
-1. The owner squash merges pull request #33 (step 6 below: the `verify` check must be green, then `gh pr merge 33 --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/feat/v0.9.0 main` exits 0). On any other exit code do not tag. Look at `git diff origin/feat/v0.9.0 main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. The merge deploys the site.
-2. Tag the merge, when the owner says so: `git tag v0.9.0`, then `git push origin v0.9.0`. **This publishes** ("Publishing by a tag" above).
+1. The squash merge, when the owner says so (step 6 below: the `verify` check must be green, then `gh pr merge <N> --squash --admin`). Check that the merged tree is the branch's: after a fetch, `git diff --quiet origin/feat/v0.9.1 origin/main` exits 0. On any other exit code do not tag. The merge deploys the site.
+2. Tag the merge, when the owner says so: `git tag v0.9.1 origin/main`, then `git push origin v0.9.1`. **This publishes** ("Publishing by a tag" above).
 3. Watch it: `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. It waits for the `ci` run of `main`.
-4. Verify (step 9, with 0.9.0 for 0.2.0): `npm view smokejumper@0.9.0 version` prints `0.9.0`, `npm view smokejumper@0.9.0 maintainers` names only the owner, `npm view smokejumper@0.9.0 gitHead`, when it prints a commit, prints the one `v0.9.0` names, and in an empty directory `npx -y smokejumper@0.9.0 --version` prints `0.9.0`. Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page: the pin on them is `0.9.0`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site.
-5. Create the GitHub release for the tag `v0.9.0` ("After the release" below).
-6. Foundry's draft pull request (abhijitbansal/foundry#66) changes the temporary end of its workflow to the one line that uses the Action at the tag `v0.9.0`, and runs once more. Foundry lists no smokejumper, so this run is also the proof that the Action brings the CLI from the real npm. The owner merges it.
+4. Verify (step 9, with 0.9.1 for 0.2.0), then open `https://abhijitbansal.github.io/smokejumper/`, its Try it page and its CI page: the pin on them is `0.9.1`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site.
+5. Create the GitHub release for the tag `v0.9.1` ("After the release" below).
 
-Merge and publish in one sitting (the section above): until the publish, the skill, the Try it page and the Action on `main` name a version that npm does not have.
+Merge and publish in one sitting (the section above): until the publish, the skill, the Try it and CI pages and the Action on `main` name a version that npm does not have.
 
 ## Steps
 
@@ -110,12 +109,12 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    - `README.md`: a block for the new version at the top of its list of releases: what is new, the user-facing problems that are fixed, what behaves differently (`AGENTS.md`). A test fails while the version of the package has none.
    - `packages/cli/src/skills/releases.ts`: the skill of the release **before** this one (D401), so that a copy `npx skills add` made of it is updated and not called edited. For 0.7.0 that is 0.6.0: `mkdir packages/cli/test/fixtures/skill-0.6.0`, then `git archive "v0.6.0:skills/smokejumper" | tar -x -C packages/cli/test/fixtures/skill-0.6.0` (keep the quotes: zsh changes an unquoted `$tag:s`), and add its hash and paths. `skills-release-copies.test.ts` fails until both are there, for each version of the changelog.
    - The site's Changelog page is built from the README block, so it needs no text of its own. In `site/src/changelog-content.ts` add the day the release **before** this one came to npm, when it is not there.
-   - The site: `PIN` in `site/src/try-content.ts`, the titles of `site/index.html` and `site/try.html`, `HOW_PIN` in `site/src/how-content.ts` and the title of `site/how.html`, `site/src/content.ts` (`site.version`, `kicker`; `badge` and `badgeBefore` name the release a part came with, so they stay) and `site/package.json` (`version`, `description`). `npm run check:commands` in `site/` fails on a pin that differs from `SKILL.md`; it does not read the titles.
+   - The site: `PIN` in `site/src/try-content.ts`, `CI_PIN` in `site/src/ci-content.ts`, the titles of `site/index.html`, `site/try.html` and `site/ci.html`, `HOW_PIN` in `site/src/how-content.ts` and the title of `site/how.html`, `site/src/content.ts` (`site.version`, `kicker`; `badge` and `badgeBefore` name the release a part came with, so they stay) and `site/package.json` (`version`, `description`). `npm run check:commands` in `site/` fails on a pin that differs from `SKILL.md`; it does not read the titles.
 
    The `playwright@` pins move only when the `playwright` dependency of the package does. Run `npx -y pnpm@12.23.0 test` again, because step 1 ran on the old version: the tests fail until `plugin.json` and the `smokejumper@` pins name the new one. Review the changelog, then commit:
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json action/action.yml README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json action/action.yml README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/src/ci-content.ts site/ci.html site/how.html site/index.html site/try.html site/src/content.ts site/package.json
    git add -u .changeset
    git commit
    ```
