@@ -59,15 +59,15 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 The skill pins the CLI version (D235), and the pins move only at release (step 3). The skill of a new version can route to commands that the published CLI does not have: the 0.2.0 skill routes to `skills status`, `skills install`, `auth`, `routes`, `analyze`, `runs`, `--run-id` and YAML specs, none of which 0.1.0 has. Between the merge to `main` and the publish, a user who installs the skill from git (the Claude Code plugin, a copy from GitHub, and `npx skills add` once the repository is public) gets that skill, and when the CLI is missing it installs the older pinned version, where those commands fail with exit 2. So merge the release pull request to `main` and publish within the same sitting: do not leave the merged `main` unreleased, and do not merge a skill change that needs a newer CLI before that CLI is on npm.
 
-## The 0.9.2 release: what is already done
+## The 0.10.0 release: what is already done
 
-The version, the changelog and the pins of 0.9.2 are set in the pull request from the branch `feat/v0.9.2`, the way 0.3.0 to 0.9.1 did it (D383, D400). So steps 2 to 5 below are done there, and the worked example (0.2.0) is the pattern, not a to-do list. What is left is, in this order:
+The version, the changelog and the pins of 0.10.0 are set in the pull request from the branch `feat/v0.10.0`, the way 0.3.0 to 0.9.2 did it (D383, D400). So steps 2 to 5 below are done there, and the worked example (0.2.0) is the pattern, not a to-do list. What is left is, in this order:
 
-1. The squash merge, when the owner says so (step 6 below: the `verify` check must be green, then `gh pr merge <N> --squash --admin`). Check that the merged tree is the branch's: after a fetch, `git diff --quiet origin/feat/v0.9.2 origin/main` exits 0. On any other exit code do not tag. The merge deploys the site.
-2. Tag the merge, when the owner says so: `git tag v0.9.2 origin/main`, then `git push origin v0.9.2`. **This publishes** ("Publishing by a tag" above).
+1. The squash merge, when the owner says so (step 6 below: the `verify` check must be green, then `gh pr merge <N> --squash --admin`). Check that the merged tree is the branch's: after a fetch, `git diff --quiet origin/feat/v0.10.0 origin/main` exits 0. On any other exit code do not tag. The merge deploys the site.
+2. Tag the merge, when the owner says so: `git tag v0.10.0 origin/main`, then `git push origin v0.10.0`. **This publishes** ("Publishing by a tag" above).
 3. Watch it: `gh run list --workflow release.yml --limit 1`, then `gh run watch <id> --exit-status`. It waits for the `ci` run of `main`.
-4. Verify (step 9, with 0.9.2 for 0.2.0), then open `https://abhijitbansal.github.io/smokejumper/`, its Try it page and its CI page: the pin on them is `0.9.2`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site.
-5. Create the GitHub release for the tag `v0.9.2` ("After the release" below).
+4. Verify (step 9, with 0.10.0 for 0.2.0), then open `https://abhijitbansal.github.io/smokejumper/`, its Try it page and its CI page: the pin on them is `0.10.0`. Add the day to `released` in `site/src/changelog-content.ts` with the next change of the site.
+5. Create the GitHub release for the tag `v0.10.0` ("After the release" below).
 
 Merge and publish in one sitting (the section above): until the publish, the skill, the Try it and CI pages and the Action on `main` name a version that npm does not have.
 

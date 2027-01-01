@@ -6,7 +6,8 @@ import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type Link
 import { destructiveRoute, isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
 import { hasHttpAccess } from './http-access';
-import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
+import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl } from './hash-page';
+import { isWithheldPage, lacksSignIn, noPageWithoutSignIn, specForRoute } from './withheld';
 import { classifyLanding, isLoginPath, isSameSiteMove, isSignInAddress } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
@@ -55,11 +56,6 @@ interface MoveState {
   movedOrigin: boolean;
   /** the origin that was trusted in the loop and probed again with access: if that probe moves on, it was a hop */
   reprobed: string | null;
-}
-
-/** The spec of a route: one that names it, else the first whose pattern covers it (`specClaimsRoute`). */
-function specForRoute(specs: Spec[], route: string): Spec | undefined {
-  return specs.find((s) => s.frontmatter.route === route) ?? specs.find((s) => specClaimsRoute(s.frontmatter.route, route));
 }
 
 /**
@@ -143,6 +139,7 @@ async function moveOrigin(c: Crawler, a: Admission, m: MoveState, to: string): P
     m.reprobed = null;
   }
   if (!isSameSiteMove(m.probedFrom, to)) {
+    if (lacksSignIn(s.plan, a.url)) throw new InfraError(noPageWithoutSignIn(a.url, `${new URL(to).origin}${maskPath(new URL(to).pathname)}`));
     throw new InfraError(`cannot crawl ${a.url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
   }
   if (m.moves === MAX_ORIGIN_MOVES) {
@@ -228,6 +225,12 @@ function cannotTell(c: Crawler): void {
   c.s.pageFacts.push({ facts: [] });
 }
 
+/** A page of the app that the crawl knows of and does not read. */
+function unreadPage(c: Crawler): null {
+  cannotTell(c);
+  return null;
+}
+
 /**
  * A link that the crawl does not read. When one of its `addresses`, its own or the one it was redirected to, is a
  * sign-in, the run knows of one and has not seen what stands there.
@@ -308,10 +311,12 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
   // So is a page whose spec expects a redirect (D571): its page pass is what holds the landing against the spec.
   const expects = redirectTargetFor(a.spec?.frontmatter.redirectsTo, a.spec?.frontmatter.auth ?? c.crawl.auth) !== undefined;
+  // what only lacks the sign-in that GitHub withheld is no problem of the app
+  const isWithheld = problem === 'redirected-to-login' && lacksSignIn(c.s.plan, requested);
   const keepRequested =
     expects ||
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
-    (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
+    (problem === 'redirected-to-login' && !isWithheld && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
   if (problem === 'redirected-offsite' && !keepRequested) {
     // the landing URL as origin and masked path only: an identity provider's carries state, nonce and client_id (D178)
@@ -456,6 +461,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   if (refusedByPath(c, a, guarded)) return leaveUnread(c, url);
   const parsed = new URL(url);
   if (!isStart && (leftOutByQuery(s, parsed) || leftOutByRobots(s, parsed))) return leaveUnread(c, url);
+  if (!isStart && isWithheldPage(s.plan, url)) return unreadPage(c);
   // another language of a page that is crawled is not asked for
   if (!isStart && !isSpecAddress(c, url) && isLanguageVariant(c.budget, url)) return null;
   // a link back to the start page is no linked page
@@ -468,6 +474,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   const unread = (): null => leaveUnread(c, url, landed);
   if (landing === null) return NOTHING_THERE.has(probed.res.status) || isFile(probed.res) ? null : unread();
   if (refusedLanding(c, a, landing.admitted)) return unread();
+  if (!isStart && isWithheldPage(s.plan, landing.admitted)) return unreadPage(c);
   if (await refusedOnReprobe(c, a, landing.admitted)) return unread();
   if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return unread();
   if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);

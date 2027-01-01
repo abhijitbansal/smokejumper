@@ -289,6 +289,10 @@ export interface Invocation {
   given?: Given;
   /** the folder of the run this command line made, set as soon as it exists: a run that stopped early leaves its partial report there */
   runFolder?: { runRef: string; runDir: string };
+  /** the run opened pages with a saved sign-in of `auth`, also when it stopped early: its screens may show an account */
+  usedSignIn?: boolean;
+  /** the id of the run that the same `ci` job did before this one: no earlier run to compare with, and it may have been signed in */
+  beside?: string;
   /** the command printed its next steps itself (a run, before `report:`), so `runCli` does not print them again */
   hintsShown: boolean;
 }

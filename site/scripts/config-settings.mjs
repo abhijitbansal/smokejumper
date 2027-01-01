@@ -12,7 +12,7 @@ const REFERENCE = 'packages/spec/src/config-reference.ts';
  * first (a sign-in, a header, a model). `keys`: what an entry takes (packages/spec/src/{config,ignore,screens}.ts).
  */
 const RECORDS = {
-  auth: { named: true, keys: ['storageState', 'setup'] },
+  auth: { named: true, keys: ['storageState', 'setup', 'env'] },
   'http.headers': { named: true, keys: [] },
   'http.credentials': { named: false, keys: ['username', 'password'] },
   'model.pricing': { named: true, keys: ['inputPerMTok', 'outputPerMTok'] },
@@ -34,6 +34,8 @@ export function readConfigSources(repoRoot) {
   // the reference names the list, so its value is put in place before a default is read from it
   const referenceSrc = read(REFERENCE).replaceAll('[...DEFAULT_VIEWPORTS]', () => screens);
   const templateSrc = read('packages/cli/src/init/config-template.ts');
+  const signIn = /SIGN_IN_VARIABLES[^=]*= (\[[^\]]*\]);/.exec(read('packages/cli/src/init/ci-login.ts'))?.[1];
+  if (!signIn) throw new Error('SIGN_IN_VARIABLES is no longer a list in packages/cli/src/init/ci-login.ts');
   const rows = new Map();
   for (const line of referenceSrc.split('\n')) {
     const path = /\brow\('([\w.-]+)'/.exec(line)?.[1];
@@ -45,7 +47,9 @@ export function readConfigSources(repoRoot) {
   }
   if (!rows.has('baseURL')) throw new Error(`no row was read from ${REFERENCE}`);
   // A `${...}` of the YAML stands in a template literal of config-template.ts, where it is written with a backslash.
-  return { rows, referenceSrc, templateSrc, templateText: templateSrc.replaceAll('\\${', '${') };
+  // The list of variables is a name in the template too: its value is put in place, as the YAML of the file writes it.
+  const templateText = templateSrc.replaceAll('\\${', '${').replaceAll('SIGN_IN_VARIABLES', () => signIn.replaceAll("'", ''));
+  return { rows, referenceSrc, templateSrc, templateText };
 }
 
 function isSetting(rows, parts) {

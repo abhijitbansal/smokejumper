@@ -339,7 +339,7 @@ describe('smokejumper init', () => {
       baseURL: `http://localhost:${port}`,
       framework,
       specsDir: 'smokejumper/specs',
-      auth: { user: { storageState: '.auth/user.json', setup } },
+      auth: { user: { storageState: '.auth/user.json', setup, env: ['SMOKEJUMPER_USER_EMAIL', 'SMOKEJUMPER_USER_PASSWORD'] } },
       root: dir,
       file: join(dir, 'smokejumper.config.yaml'),
       warnings: [],
@@ -375,7 +375,7 @@ describe('smokejumper init', () => {
     const dir = await project();
     await init(dir);
     const config = await read(dir, 'smokejumper.config.yaml');
-    expect(config).toContain('\n# or delete `setup` and run `npx smokejumper auth from-chrome user`');
+    expect(config).toContain('\n# or delete `setup` and `env`, and run `npx smokejumper auth from-chrome user`');
     // the entry itself is unchanged
     expect(config).toContain('\nauth:\n  user:\n    storageState: .auth/user.json\n    setup: smokejumper/auth.setup.mts\n');
   });

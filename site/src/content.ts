@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.9.2',
+  version: '0.10.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -49,7 +49,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.9.2',
+  kicker: 'smokejumper 0.10.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -578,11 +578,13 @@ export const install = {
       '# Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
       'framework: generic',
       '# Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
-      '# or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
+      '# or delete `setup` and `env`, and run `npx smokejumper auth from-chrome user` to copy the sign-in of your Chrome.',
+      '# `env` names the variables that the script reads, never their values.',
       'auth:',
       '  user:',
       '    storageState: .auth/user.json',
       '    setup: smokejumper/auth.setup.ts',
+      '    env: [SMOKEJUMPER_USER_EMAIL, SMOKEJUMPER_USER_PASSWORD]',
       '',
       '# The folder that holds the spec files.',
       '# specsDir: smokejumper/specs',

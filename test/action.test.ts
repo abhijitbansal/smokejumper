@@ -38,6 +38,7 @@ describe('action.yml shape', () => {
       'runs-dir': '',
       'wait-timeout': '',
       'upload-traces': 'false',
+      'upload-signed-in': 'false',
       'retention-days': '7',
     });
     for (const name of ACCEPTED_INPUTS) {
@@ -67,7 +68,7 @@ describe('action.yml shape', () => {
     expect(undeclaredInputs(bad)).toEqual(['artifact-name', 'verbose']);
   });
 
-  it('runs steps in order: validate, find the CLI, read the settings, restore the caches, install Chromium, run, save, upload, comment, exit', () => {
+  it('runs steps in order: validate, find the CLI, read the settings, restore the caches, install Chromium, run, save, hold back, upload, comment, exit', () => {
     const { action } = loadAction();
     expect(action.runs.steps.map((s) => s.id)).toEqual([
       'validate',
@@ -79,6 +80,7 @@ describe('action.yml shape', () => {
       'browser-save',
       'run',
       'cache-save',
+      'hold',
       'upload',
       'comment',
       'exit',
@@ -121,13 +123,13 @@ describe('action.yml shape', () => {
   });
 
   // GitHub expressions have no replace function, so a later job cannot derive the artifact name from run-id.
-  it('exposes the exit code, the verdict, the runs, the artifact name and the report paths as outputs of the run step', () => {
+  it('exposes the exit code, the verdict, the runs, and the report paths as outputs, and as artifact name what was uploaded', () => {
     const { action } = loadAction() as { action: Action & { outputs?: Record<string, { description?: string; value?: string }> } };
     expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['artifact-name', 'comment', 'crawl-report', 'crawl-run-id', 'exit-code', 'report', 'run-id', 'verdict']);
     expect(Object.fromEntries(Object.entries(action.outputs ?? {}).map(([k, v]) => [k, v.value]))).toEqual({
       'exit-code': '${{ steps.run.outputs.exit-code }}',
       'run-id': '${{ steps.run.outputs.run-id }}',
-      'artifact-name': '${{ steps.run.outputs.artifact-name }}',
+      'artifact-name': '${{ steps.hold.outputs.artifact-name }}',
       report: '${{ steps.run.outputs.report }}',
       verdict: '${{ steps.run.outputs.verdict }}',
       'crawl-run-id': '${{ steps.run.outputs.crawl-run-id }}',
@@ -216,8 +218,19 @@ describe('config examples of the Action', () => {
   const text = readFileSync(join(root, 'docs', 'action.md'), 'utf8');
   const blocks = [...text.matchAll(/```yaml\n(# smokejumper\.config\.yaml\n[\s\S]*?)```/g)].map((m) => m[1] as string);
 
-  it('are there: a Node.js app, a plain HTML site and a provider', () => {
-    expect(blocks).toHaveLength(3);
+  it('are there: a Node.js app, a plain HTML site, an app with a login and a provider', () => {
+    expect(blocks).toHaveLength(4);
+  });
+
+  it('pass every variable of the login as a secret, read it in the script and say how to create it', () => {
+    const names = blocks.flatMap((block) => Object.values(resolveConfig(parse(block), root, null).auth).flatMap((entry) => entry.env ?? []));
+
+    expect(names).toEqual(['SMOKEJUMPER_USER_EMAIL', 'SMOKEJUMPER_USER_PASSWORD']);
+    for (const name of names) {
+      expect(text).toContain(`          ${name}: \${{ secrets.${name} }}\n`);
+      expect(text).toContain(`.fill(process.env.${name});`);
+      expect(text).toContain(`\ngh secret set ${name}\n`);
+    }
   });
 
   it.each(blocks)('is a config that smokejumper accepts:\n%s', (block) => {

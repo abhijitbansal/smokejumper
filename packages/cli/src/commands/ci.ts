@@ -2,24 +2,27 @@
 // that `run` and `crawl` use, tells GitHub the result and always stops the app. A workflow, and a person who wants to know what the
 // workflow will say, call the same command.
 import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkedAnyPage, type Report } from '@smokejumper/core';
+import { assertSignInEnv, checkedAnyPage, type Report } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
 import { openApp } from '../ci/app';
 import { KEY_ENV, appEnv, runEnv } from '../ci/env';
 import { withoutJobCommands, writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
 import { ciSettings, type CiFlags, type CiSettings } from '../ci/settings';
+import { exclusionOf, leaveOutSpecs } from '../exclude';
+import { needsWithheld, withheldOf, withheldWords, type Withheld } from '../ci/withheld';
 import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { knownSecrets } from '../log/secrets';
-import { newInvocation, setOutcome } from '../outcome';
+import { newInvocation, setOutcome, type Invocation } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { scrubberFor } from '../provenance/known-secrets';
 import { jsonText, plainLine, redactTyped } from '../text';
 import { checkList, isError, type CiJob } from './ci-run';
 import { runCrawl } from './crawl';
+import { stateCoversOrigin } from './crawl-auth';
 import { reportSpecProblems, runRun } from './run';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -31,6 +34,10 @@ export interface CiOptions extends GlobalOptions, CiFlags {
 interface Job {
   config: ResolvedConfig;
   settings: CiSettings;
+  /** the sign-ins that are left out, because GitHub gives this job no secrets */
+  withheld?: Withheld;
+  /** the sign-ins that the job is sure to use */
+  signIns: string[];
 }
 
 /** The order in which one result of two hides the other: a broken setup, then a failure, then a run that did not complete. */
@@ -71,7 +78,19 @@ async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
     io.err(`error: ${errorText(settings.error)}\n`);
     return 2;
   }
-  return { config, settings };
+  const used = [...loaded.specs.flatMap((spec) => spec.frontmatter.auth ?? []), ...(settings.test === 'specs' || config.crawl.auth === undefined ? [] : [config.crawl.auth])];
+  const withheld = (await withheldOf(config, used, io.env)) ?? undefined;
+  const exclusion = exclusionOf(config, undefined);
+  const specs = exclusion === undefined ? loaded.specs : leaveOutSpecs(loaded.specs, exclusion, settings.url).specs;
+  const narrows = settings.scope === 'changed' && Boolean(options.base ?? io.env.GITHUB_BASE_REF);
+  const ofSpecs = settings.test === 'crawl' || narrows ? [] : specs.flatMap((spec) => spec.frontmatter.auth ?? []);
+  const ofCrawl = settings.test === 'specs' ? [] : [config.crawl.auth].filter((name) => name !== undefined);
+  // a name that the config does not have is an error of the run, which says where it stands
+  const signIns = [...ofCrawl, ...ofSpecs].filter((name) => Object.hasOwn(config.auth, name) && !withheld?.signIns.includes(name));
+  if (withheld === undefined) return { config, settings, signIns };
+  // beside a crawl, specs of which none can run are no broken part of the job. With a diff the run says itself that it tested nothing
+  const onlyCrawl = settings.test === 'both' && !narrows && specs.length > 0 && specs.every((spec) => needsWithheld(withheld, spec));
+  return { config, settings: onlyCrawl ? { ...settings, test: 'crawl', why: 'every spec needs a sign-in, so only the crawl runs' } : settings, withheld, signIns };
 }
 
 function appWords({ app }: CiSettings): string {
@@ -81,7 +100,8 @@ function appWords({ app }: CiSettings): string {
 
 /** What `--print` shows: each setting with its source. The start command is printed as it is written, never with the value of a variable. */
 function printSettings({ config, settings }: Job, json: boolean, io: Io): void {
-  const url = plainLine(redactTyped(settings.url));
+  // the config may put the value of a variable into the address
+  const url = plainLine(redactTyped(scrubberFor(knownSecrets(config, io.env))(settings.url)));
   if (json) return io.out(`${jsonText({ config: config.file, ...settings, url })}\n`);
   const { from, folders } = settings;
   const rows: Array<[string, string, string?]> = [
@@ -126,8 +146,8 @@ interface OneRun {
 const looksAtPages = async (report: string): Promise<boolean> => checkedAnyPage(JSON.parse(await readFile(report, 'utf8')) as Report);
 
 /** Does one run with facts of its own: with those of the command, a second run would overwrite where the first one is. Its secrets stay shared, so that a later line cannot quote one. */
-async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<OneRun> {
-  const invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
+async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>, beside?: CiRunResult): Promise<OneRun> {
+  const invocation: Invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [], ...(beside === undefined ? {} : { beside: basename(beside.dir) }) };
   const exitCode = await start({ ...io, invocation });
   const { runFolder } = invocation;
   const none = { mode, exitCode, looked: exitCode === 0 };
@@ -135,7 +155,7 @@ async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Prom
   const report = join(runFolder.runDir, 'report.json');
   // a run that stopped early has a partial report, or none when that could not be written either; its summary is written last
   if (!(await isFile(report)) || !(await isFile(join(runFolder.runDir, 'summary.md')))) return none;
-  return { mode, exitCode, looked: exitCode === 0 || (await looksAtPages(report)), run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode } };
+  return { mode, exitCode, looked: exitCode === 0 || (await looksAtPages(report)), run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode, signedIn: invocation.usedSignIn === true } };
 }
 
 /** The flags of `ci` that `run` has too, for the setup that the report of the run stores. */
@@ -143,10 +163,10 @@ const RUN_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--base', '--scope
 /** Those that a crawl obeys. */
 const CRAWL_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--checks']);
 
-async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
+async function runTests({ settings, withheld }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
   const checks = checkList(settings.checks);
   if (isError(checks) || checks === undefined) throw new Error(`checks that were settled are refused: ${settings.checks}`);
-  const ciJob: CiJob = { gate: settings.gate, checks };
+  const ciJob: CiJob = { gate: settings.gate, checks, ...(withheld === undefined ? {} : { withheld }) };
   const { config, cwd, quiet, verbose } = options;
   const shared = { ...(config === undefined ? {} : { config }), ...(cwd === undefined ? {} : { cwd }), ...(quiet ? { quiet } : {}), ...(verbose ? { verbose } : {}), ciJob };
   const done: OneRun[] = [];
@@ -157,13 +177,27 @@ async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: re
     };
     done.push(await oneRun('run', io, (own) => runRun(run, own, flags.filter((f) => RUN_FLAGS.has(f.flag)))));
   }
-  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag)))));
+  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag))), done[0]?.run));
   const verdict = worstExit(done.map((d) => d.exitCode));
   const blind = done.filter((d) => !d.looked);
   const exitCode = jobExit(verdict, settings.gate, blind.length === 0);
   // a broken setup has said what is wrong
   if (exitCode === 2 && verdict !== 2) for (const { mode } of blind) io.err(`error: the ${mode === 'crawl' ? 'crawl' : 'run of the specs'} checked no page, so this job fails although ci.gate is false\n`);
   return { exitCode, verdict, test: settings.test, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
+}
+
+/**
+ * Why the crawl of this job would go on signed out, or null. `crawl` says it in one line and goes on, which is right for a person who
+ * looks at another site; a job would be green for checking less. A new runner has no such file: the script signs in there.
+ */
+async function lostSignIn({ config, settings, withheld }: Job): Promise<string | null> {
+  const name = settings.test === 'specs' ? undefined : config.crawl.auth;
+  if (name === undefined || !Object.hasOwn(config.auth, name) || withheld?.signIns.includes(name)) return null;
+  const { storageState, setup } = config.auth[name] as ResolvedConfig['auth'][string];
+  const { origin } = new URL(settings.url);
+  if (new URL(config.baseURL).origin === origin || (await stateCoversOrigin(resolve(config.root, storageState), new URL(settings.url))) !== false) return null;
+  const next = setup === undefined ? 'Save the sign-in for this address' : 'Delete the file, and its script signs in again';
+  return `the saved sign-in "${name}" (${storageState}) holds nothing for ${origin}, so the crawl would not be signed in. ${next}`;
 }
 
 const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, test: null, runs: [] };
@@ -177,7 +211,16 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   const env = runEnv(io.env, config);
   const withHeaders = applyEnvHeaders(config, env);
   say(withoutJobCommands(`${settings.why}; the app ${appWords(settings)}`));
+  // also with `--quiet`: it is the reason when nothing could be tested
+  if (job.withheld !== undefined) io.err(`ci: ${withoutJobCommands(plainLine(withheldWords(job.withheld)))}\n`);
   if (callsNoModel(settings)) say('ci.ai is on, but a crawl calls no model: AI works on approved specs');
+  // before the app starts: it gets these variables too and may be the first to fail without one
+  assertSignInEnv(config, job.signIns, io.env);
+  const lost = await lostSignIn(job);
+  if (lost !== null) {
+    io.err(`error: ${errorText(lost)}\n`);
+    return { ...NOTHING_TESTED, test: settings.test };
+  }
   const app = await openApp({
     plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
     ...(config.http.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
@@ -208,11 +251,12 @@ export async function runCi(options: CiOptions, io: Io, flags: readonly GivenFla
     const job = await jobOf(options, io);
     if (typeof job === 'number') return job;
     // also before a run: a folder that GitHub cannot take is said before anything is tested
-    await writeGitHubFolders(job.settings.folders, io.env);
+    await writeGitHubFolders(job.settings.folders, io.env, Object.entries(job.config.auth).map(([name, { storageState }]) => ({ name, path: resolve(job.config.root, storageState) })));
     if (options.print) {
       printSettings(job, options.json === true, io);
       return 0;
     }
+    result = { ...NOTHING_TESTED, test: job.settings.test };
     result = await testApp(job, options, io, flags);
     setOutcome(io, 'ci', { runs: result.runs.length });
     return result.exitCode;

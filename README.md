@@ -111,6 +111,18 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.10.0
+
+- **This can leave you without an artifact:** a public repository no longer uploads a run that signed in, because its screenshots show the account. `upload-signed-in: 'true'` in the workflow does.
+- **New: CI can check an app with a login.** Your script signs in with a test account, and the email and password are GitHub secrets ([how](docs/action.md#an-app-with-a-login)).
+- **New: `auth.<name>.env` in the config names the variables of your sign-in script.** Smokejumper hides their values in the report and the logs, and says at once which one is missing.
+- **New: pull requests from forks and Dependabot get your public pages checked.** GitHub gives them no secrets, so the signed-in pages are left out. Not yet tried on a real fork.
+- **New: `init --ci` writes every CI setting with its default,** so you see what you can change.
+- **New: your agent can set up the login in CI** when you say "set up CI". It never asks for the password.
+- **Fixed: a sign-in that fails says why.** Before, the run waited and ended with "unexpected failure".
+- **Fixed: a machine that lacks the system libraries of Chromium gets the right command.** Before, it was told to install the browser again.
+- **The AI review is that of 0.8.2,** so there is no new score.
+
 ### 0.9.2
 
 - **Fixed: CI tells you when your app crashed during the tests,** with its last lines. The message could be missing when it died just before the job ended, or ran under `npm start`.

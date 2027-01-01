@@ -103,7 +103,7 @@ export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, judgeNarrowPath 
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';
-export { createAuthStates } from './auth';
+export { assertSignInEnv, createAuthStates, missingSignInEnv } from './auth';
 export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-state';
 export { classifyLanding, isSameSiteMove, isSignInAddress, movedPlace, type LandingProblem, type PageFindingKind } from './landing';
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';

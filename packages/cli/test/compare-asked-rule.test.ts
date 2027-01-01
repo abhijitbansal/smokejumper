@@ -183,3 +183,22 @@ describe('a flow that ran to its end with fewer steps than the earlier run got t
     expect(c.after.map((o) => `${o.finding.source} ${o.result}`).sort()).toEqual(['console unseen', 'overflow fresh']);
   });
 });
+
+// 0.10.0: a pull request from a fork has no login, so its crawl does not look at the page of a spec that signs in
+describe('a later crawl that GitHub gave no secrets', () => {
+  const signedIn = (run: AskedSpec['run']) => asked({ run, auth: 'user' });
+  const crawl = (report: Report, run: AskedSpec['run']): Report => recorded({ ...report, run: { ...report.run, mode: 'crawl' } }, [signedIn(run)]);
+  const earlier = () => crawl(budgetRun(THEN, LCP, SLOW), 'yes');
+
+  it('does not call a finding fixed when the page of the spec was not loaded', () => {
+    const c = compareBuilt(earlier(), crawl(built(NOW, [passAt({ route: '/login', specId: undefined })]), 'not-chosen'));
+    expect(c.fixed).toEqual([]);
+    expect(told(c.before)).toEqual([expect.stringMatching(/^not-checked/)]);
+  });
+
+  it('does not when the start page was loaded signed out either', () => {
+    const c = compareBuilt(earlier(), crawl(built(NOW, [passAt({ specId: undefined })]), 'not-chosen'));
+    expect(c.fixed).toEqual([]);
+    expect(told(c.before)).toEqual([expect.stringMatching(/^not-checked/)]);
+  });
+});

@@ -767,3 +767,55 @@ describe('a crawl of addresses that are one page', () => {
     expect(loaded.sort()).toEqual(['/', '/p?hl=de']);
   });
 });
+
+describe('a crawl whose sign-in GitHub withheld (0.10.0)', () => {
+  const account = (rest = '') => mkSpecIn(root, 'account', `route: /account\npurpose: p\nstatus: approved${rest}`);
+  const withheld = (start: string, crawl: boolean, specs: ReturnType<typeof account>[] = [], all = specs): RunPlan['crawl'] => ({ startURL: absolute(start), maxPages: 30, excludes: [], viewports: [1440], withheld: { crawl, specs, all } });
+  const toSignIn = (res: ServerResponse) => void res.writeHead(302, { location: '/signin' }).end();
+
+  it('loads the login page that its start is sent to, not the start, which would gate', async () => {
+    accountAnswer = toSignIn;
+    await crawl({ crawl: withheld('/account', true) });
+    expect(loaded).toEqual(['/signin']);
+  });
+
+  it('does the same for a start that only its spec signs in for', async () => {
+    accountAnswer = toSignIn;
+    await crawl({ crawl: withheld('/account', false, [account('\nauth: user')]) });
+    expect(loaded).toEqual(['/signin']);
+  });
+
+  it('does not keep the page of a spec that relied on the sign-in of the crawl', async () => {
+    accountAnswer = toSignIn;
+    answers['/'] = { links: ['/account'] };
+    await crawl({ crawl: withheld('/', true), specs: [account()] });
+    expect(loaded.sort()).toEqual(['/', '/signin']);
+  });
+
+  it('keeps a page that needs no withheld sign-in, so that it gates when it is sent to the login page (control)', async () => {
+    accountAnswer = toSignIn;
+    answers['/'] = { links: ['/account', '/about'] };
+    const about = mkSpecIn(root, 'about', 'route: /about\npurpose: p\nauth: user\nstatus: approved');
+    await crawl({ crawl: withheld('/', false, [about]), specs: [account()] });
+    expect(loaded.sort()).toEqual(['/', '/account']);
+  });
+
+  it.each([
+    ['visits a page that an earlier pattern of a public spec covers', true],
+    ['leaves it when the pattern of the withheld spec comes first', false],
+  ])('%s', async (_what, isPublicFirst) => {
+    answers['/'] = { links: ['/about'] };
+    const open = mkSpecIn(root, 'open', 'route: /[page]\nurl: /about\npurpose: p\nstatus: approved');
+    const rest = mkSpecIn(root, 'rest', 'route: /[...rest]\nurl: /x/y\npurpose: p\nauth: user\nstatus: approved');
+    await crawl({ crawl: withheld('/', false, [rest], isPublicFirst ? [open, rest] : [rest, open]), specs: [open] });
+    expect(loaded.sort()).toEqual(isPublicFirst ? ['/', '/about'] : ['/']);
+  });
+
+  it('asks the server for no page of a withheld spec, also when another link leads to it', async () => {
+    answers['/'] = { links: ['/a', '/about', '/account'] };
+    accountAnswer = (res) => void res.writeHead(302, { location: '/about' }).end();
+    const about = mkSpecIn(root, 'about', 'route: /about\npurpose: p\nauth: user\nstatus: approved');
+    await crawl({ crawl: withheld('/', false, [about]) });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+  });
+});

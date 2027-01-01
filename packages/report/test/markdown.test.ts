@@ -54,7 +54,7 @@ const FAILING_CHANGED_COMMENT = [
   '',
   'Gate: 2 user journeys, judge off.',
   '',
-  'Full report and screenshots: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
+  'Full report and screenshots, when the run was uploaded: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
   '',
   '<!-- smokejumper:fixes:start -->',
   '### Fix these first',
@@ -547,7 +547,7 @@ describe('renderMarkdown', () => {
 
   it('links the CI run when runUrl is given, and not otherwise', () => {
     expect(renderMarkdown(report(), { runUrl: 'https://ghe.example.com/o/r/actions/runs/7' })).toContain(
-      '\nFull report and screenshots: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',
+      '\nFull report and screenshots, when the run was uploaded: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',
     );
     expect(renderMarkdown(report())).not.toContain('workflow run');
   });

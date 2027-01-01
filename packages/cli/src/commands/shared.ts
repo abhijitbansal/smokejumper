@@ -55,7 +55,7 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
 import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
-import { draftInOwnBrowser, NO_BROWSER } from './drafts';
+import { draftInOwnBrowser, NOT_STARTED } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
 import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
@@ -92,7 +92,9 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
+import { maskedCi } from '../ci/withheld';
 import { errorText, warnLine } from '../error-text';
+import { launchFault } from '../browser-error';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { anomalyLine, summary } from './summary';
@@ -188,7 +190,7 @@ export async function launchRunBrowser(io: Io, wantCdpPort: boolean): Promise<{ 
     throw new InfraError(
       ws
         ? `could not start the browser: could not connect to SMOKEJUMPER_BROWSER_WS (${connectReason(message)})`
-        : `could not start the browser: ${firstLine(message)}. Install it with: npx playwright install chromium`,
+        : `could not start the browser: ${launchFault(message)}`,
     );
   }
 }
@@ -254,7 +256,7 @@ export interface ExecuteArgs {
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  crawl?: RunPlan['crawl'];
   /** the screens `--viewports` named; absent, the run's are the config's */
   screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
@@ -533,7 +535,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     targets: args.targets,
     ...(args.crawl ? { crawl: args.crawl } : {}),
     screens: args.screens ?? config.screens,
-    specs: args.specs,
+    specs: args.specs.filter((spec) => !args.crawl?.withheld?.specs.includes(spec)),
     excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
     ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
     excludeQuery: config.crawl.excludeQuery,
@@ -560,7 +562,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   const { io, config, session } = args;
   const launched = setup.nothingToRun ? null : await launchRunBrowser(io, setup.lighthouse !== null && !setup.blockedByHttp);
   const browser = launched?.browser ?? null;
-  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL })) : undefined;
+  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL, env: io.env })) : undefined;
   const auth = signIn?.states;
   const ai = args.mode === 'run' && !setup.nothingToRun ? buildAi(args, folder.runDir, setup.log) : null;
   let outcome: RunOutcome;
@@ -595,6 +597,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   } finally {
     // the area is gone before the lines that follow the run (the summary, a partial report path)
     session?.stopLive();
+    if (io.invocation !== undefined) io.invocation.usedSignIn = signIn?.opened() === true;
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
   return { outcome, crash, ai, openedSignIn: signIn?.opened ?? (() => false) };
@@ -664,7 +667,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
   // what the specs asked for (D419); a crawl's own exclude is in its pass, a run's in `args.exclusion`
   const asked = runAskedOf(
-    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
+    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig, withheld: args.crawl?.withheld?.specs },
     (text) => setup.log.warn(text),
   );
   const secrets = savedTextScrubberOf(config, io.env);
@@ -693,7 +696,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
-      ...(args.ci ? { ci: args.ci } : {}),
+      ...(args.ci ? { ci: maskedCi(args.ci, own.scrub) } : {}),
       ...(crash ? { crash: crash.message } : {}),
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
@@ -757,7 +760,7 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
   if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
-  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
+  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null, ...(io.invocation?.beside === undefined ? {} : { beside: io.invocation.beside }) };
   const reads = await readRunReads(runDir, report, place);
   // the report with what the scan flagged (D406): every file and `--json` are written from it. Neither step throws.
   const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
@@ -874,12 +877,14 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
  */
 function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
   const blind = report.summary.exitCode === 3;
-  const cause = report.warnings.some((w) => w.includes(NO_BROWSER)) ? 'the browser could not be started' : 'no new route could be opened';
+  const cause = report.warnings.some((w) => w.includes(NOT_STARTED)) ? NOT_STARTED : 'no new route could be opened';
   const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
   const ci = ciNote(report);
-  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
+  const range = `${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}`;
+  const what = report.run.ci?.withheld === undefined ? `no specs affected by ${range}` : `nothing was tested: every spec affected by ${range} needs a sign-in`;
+  return `smokejumper ${word} ${what}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);

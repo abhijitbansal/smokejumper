@@ -18,7 +18,7 @@ async function runOf(mode: CiRunResult['mode'], id: string, summary: string): Pr
   const dir = join(workspace, 'web/.smokejumper/runs', id);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'summary.md'), summary);
-  return { mode, id, dir, report: join(dir, 'report.json'), exitCode: 1 };
+  return { mode, id, dir, report: join(dir, 'report.json'), exitCode: 1, signedIn: false };
 }
 
 const outputs = async (): Promise<Record<string, string>> =>
@@ -56,6 +56,23 @@ describe('jobExit', () => {
 });
 
 describe('writeGitHubFiles', () => {
+  // the Action uploads no run that used a login, so each run has to be told apart
+  it.each([
+    [false, false, 'none'],
+    [true, false, 'specs'],
+    [false, true, 'crawl'],
+    [true, true, 'both'],
+  ])('says which run used a sign-in: specs %s, crawl %s', async (specs, crawl, expected) => {
+    const runs = [{ ...(await runOf('run', 'a', 's')), signedIn: specs }, { ...(await runOf('crawl', 'b', 's')), signedIn: crawl }];
+    await writeGitHubFiles({ exitCode: 0, verdict: 0, test: 'both', runs }, env);
+    expect((await outputs())['signed-in']).toBe(expected);
+  });
+
+  it('says nothing of a sign-in when no run wrote a report', async () => {
+    await writeGitHubFiles({ exitCode: 2, verdict: 2, test: 'crawl', runs: [] }, env);
+    expect(await outputs()).not.toHaveProperty('signed-in');
+  });
+
   it('does not name the crawl as the run of the job when the specs were to run too and wrote no report', async () => {
     const crawl = await runOf('crawl', '20261231-def', 'crawl');
 
@@ -64,7 +81,7 @@ describe('writeGitHubFiles', () => {
     expect(await outputs()).toEqual({
       'exit-code': '2', verdict: '2', 'artifact-name': 'smokejumper-20261231-def',
       'crawl-run-id': '20261231-def', 'crawl-report': crawl.report, 'crawl-run-path': 'web/.smokejumper/runs/20261231-def',
-      missing: 'specs',
+      missing: 'specs', 'signed-in': 'none',
     });
   });
 
@@ -99,6 +116,7 @@ describe('writeGitHubFiles', () => {
       'crawl-run-id': '20261231-def',
       'crawl-report': crawl.report,
       'crawl-run-path': 'web/.smokejumper/runs/20261231-def',
+      'signed-in': 'none',
     });
   });
 
@@ -162,5 +180,22 @@ describe('writeGitHubFolders', () => {
     const outside = `${workspace}-other/runs`;
 
     await expect(writeGitHubFolders({ specs: workspace, cache: workspace, runs: outside }, env)).rejects.toThrow(`${outside} is outside the workspace of the job`);
+  });
+
+  // the Action saves cache.dir, and a pull request from a fork can restore what the default branch saved
+  it.each([
+    ['the runs', '.smokejumper', '.smokejumper/runs', '.auth/user.json', /^cache\.dir \(.*\.smokejumper\) holds the runs \(.*\.smokejumper\/runs\), and the job keeps it in the cache of the repository/],
+    ['the runs, in the same folder', 'out', 'out', '.auth/user.json', /^cache\.dir \(.*out\) holds the runs/],
+    ['a saved sign-in', '.smokejumper/cache', '.smokejumper/runs', '.smokejumper/cache/user.json', /^cache\.dir \(.*cache\) holds the saved sign-in user \(.*user\.json\)/],
+  ])('refuses a cache folder that holds %s', async (_what, cache, runs, state, message) => {
+    const folders = { specs: join(workspace, 'specs'), cache: join(workspace, cache), runs: join(workspace, runs) };
+
+    await expect(writeGitHubFolders(folders, env, [{ name: 'user', path: join(workspace, state) }])).rejects.toThrow(message);
+  });
+
+  it('takes a cache folder beside them, also when its name begins the same', async () => {
+    await writeGitHubFolders({ specs: workspace, cache: join(workspace, '.sj/run'), runs: join(workspace, '.sj/runs') }, env, [{ name: 'user', path: join(workspace, '.sj/user.json') }]);
+
+    expect((await outputs())['cache-path']).toBe('.sj/run');
   });
 });

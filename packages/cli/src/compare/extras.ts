@@ -18,6 +18,7 @@ export interface Place {
   runsDir: string;
   id: string | null;
   name: string | null;
+  beside?: string;
 }
 
 const EMPTY_SCAN: ScanResult = { runs: [], how: null, warnings: [], cut: false };
@@ -25,7 +26,7 @@ const EMPTY_SCAN: ScanResult = { runs: [], how: null, warnings: [], cut: false }
 /** The one scan of the earlier runs of this run (group, else command and base URL); empty for a run outside the runs directory. */
 export async function scanFor(place: Place, report: Report, limits?: ScanLimits): Promise<ScanResult> {
   if (place.id === null) return EMPTY_SCAN;
-  const current = { id: place.id, name: place.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL };
+  const current = { id: place.id, name: place.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL, ...(place.beside === undefined ? {} : { beside: place.beside }) };
   return limits === undefined ? scanEarlier(place.runsDir, current) : scanEarlier(place.runsDir, current, limits);
 }
 

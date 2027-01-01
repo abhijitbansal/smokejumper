@@ -1,4 +1,4 @@
-import { matchesPathGlobs, withoutTrailingSlashes } from '@smokejumper/spec';
+import { matchesPathGlobs, shownName, withoutTrailingSlashes } from '@smokejumper/spec';
 import { maskPath } from './destructive-paths';
 import { addressPaths, hashPathOf, isHashPage, routeOfUrl, specClaimsRoute } from './hash-page';
 import type { RawFinding } from './types';
@@ -132,6 +132,8 @@ export interface LandingFindingOptions {
   crawl?: boolean;
   /** The name of the spec's auth state when that state has no `setup` script: a login redirect then names the command (D279). */
   signInAgain?: string;
+  /** A crawl that uses no sign-in: those the config has, so that the message can name the setting. */
+  crawlSignIns?: readonly string[];
   /** What `redirectsTo` of the spec expected of this visit (D571). */
   expected?: string;
 }
@@ -148,6 +150,13 @@ function signInHint(options: LandingFindingOptions): string {
   if (options.signInAgain === undefined) return '';
   const name = options.signInAgain.replace(/[\u0000-\u001f\u007f]+/g, ' ');
   return `. Run smokejumper auth from-chrome ${name} to sign in again.`;
+}
+
+/** What gives the page its sign-in: the setting of a crawl that uses none of those the config has, else the spec's own state. */
+function signInCure({ crawlSignIns = [] }: LandingFindingOptions): string {
+  if (crawlSignIns.length === 0) return 'give the spec an auth state, or refresh the saved one if it expired';
+  const names = crawlSignIns.map(shownName).join(', ');
+  return crawlSignIns.length === 1 ? `set crawl.auth: ${names} in the config` : `set crawl.auth in the config to one of: ${names}`;
 }
 
 /**
@@ -181,7 +190,7 @@ export function landingFinding(problem: LandingProblem, requested: string, lande
         ? `Page was redirected to another origin (${where.origin}) and not checked there: ${asked.origin}${shownRoute(asked)} landed on ${offsite}${sameSiteHint(requested, landed, options)}${also}`
         : problem === 'redirected-elsewhere'
           ? `Page was redirected to another path (${shownRoute(where)}) instead of ${shownRoute(asked)} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
-          : `Page was redirected to the login page (${shownRoute(where)}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)${also}${signInHint(options)}`;
+          : `Page was redirected to the login page (${shownRoute(where)}) and not checked there: the page needs a sign-in the run does not have (${signInCure(options)})${also}${signInHint(options)}`;
   // the origin only, like the message: a landing URL at an identity provider carries state and a nonce (D178)
   return { checkId: 'page', target: problem, severity: 'high', gating: true, message, details: { kind: problem, landed: where.origin } };
 }

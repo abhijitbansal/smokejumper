@@ -56,7 +56,7 @@ describe('the config init writes', () => {
     expect(await loadConfig(dir, undefined, { env: {} })).toMatchObject({
       baseURL: 'http://localhost:3000',
       framework: 'generic',
-      auth: { user: { storageState: '.auth/user.json', setup } },
+      auth: { user: { storageState: '.auth/user.json', setup, env: ['SMOKEJUMPER_USER_EMAIL', 'SMOKEJUMPER_USER_PASSWORD'] } },
       file: join(dir, 'smokejumper.config.yaml'),
       warnings: [],
     });
@@ -74,7 +74,7 @@ describe('the config init writes', () => {
     expect(parse(TEMPLATE)).toEqual({
       baseURL: '${PREVIEW_URL:-http://localhost:3000}',
       framework: 'generic',
-      auth: { user: { storageState: '.auth/user.json', setup: AUTH_FILE } },
+      auth: { user: { storageState: '.auth/user.json', setup: AUTH_FILE, env: ['SMOKEJUMPER_USER_EMAIL', 'SMOKEJUMPER_USER_PASSWORD'] } },
     });
   });
 

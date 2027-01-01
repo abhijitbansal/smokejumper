@@ -449,7 +449,8 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   // the check ids of the note come from the report, a file anybody can edit
   const ci = ciNote(report);
   if (ci !== null) blocks.push([escapeMarkdown(oneLine(ci))]);
-  if (runHref !== null) blocks.push([`Full report and screenshots: [workflow run](<${runHref}>)`]);
+  // the Action holds the run of a sign-in back, and this package cannot know whether it did
+  if (runHref !== null) blocks.push([`Full report and screenshots, when the run was uploaded: [workflow run](<${runHref}>)`]);
 }
 
 /** The routes a line of the Site-wide section names; `report.json` and the page name more. */
@@ -574,7 +575,7 @@ function addDraftBlocks(sections: Sections, route: string, draft: NonNullable<Re
     return;
   }
   const { pre, cut } = draftPre(text);
-  const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(oneLine(draft.file))} in the run artifact.`, ''] : [];
+  const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(oneLine(draft.file))} in the run folder.`, ''] : [];
   const block = ['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', pre, '</pre>', '', ...note, '</details>'];
   blocks.push(block);
   whole.add(block);

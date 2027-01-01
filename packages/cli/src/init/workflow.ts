@@ -23,6 +23,8 @@ export interface WorkflowInput {
   /** why `ci.app` of the config still has to be filled in, and in which file; null when it is there or its lines were printed */
   noApp: { config: string; why: string } | null;
   trigger: Trigger;
+  /** the variables of the sign-in, and whether their lines are on */
+  login: { names: string[]; live: boolean };
 }
 
 export interface Workflow {
@@ -81,10 +83,32 @@ function installSteps(parts: Parts, project: Project): void {
   run(parts, install[project.manager], project.installDir);
 }
 
-function actionStep(parts: Parts, { version, project }: WorkflowInput): void {
-  parts.lines.push(`      - uses: abhijitbansal/smokejumper/action@v${version}`, '        with:');
-  if (project.appDir !== '') parts.lines.push(`          working-directory: ${quoted(project.appDir)}`);
+/** The `env:` of the step, and not of the job, so that the install and the build of the project do not see it. */
+const envLines = (names: readonly string[]): string[] => ['env:', ...names.map((name) => `  ${name}: \${{ secrets.${name} }}`)];
+
+/** The lines of the login as they stand on the step of the Action, for a workflow that `init` does not change. */
+export const loginToAdd = (names: readonly string[]): string[] => envLines(names).map((line) => `        ${line}`);
+
+function loginLines({ names, live }: WorkflowInput['login']): string[] {
+  const lines = envLines(names);
+  if (live) return ['        # the login of the app, for the script in auth of the config: always a secret, never the value itself', ...lines.map((line) => `        ${line}`)];
+  return ['        # the login of the app: switch these lines on when crawl.auth or an approved spec uses a sign-in, and create the secrets', ...lines.map((line) => `        # ${line}`)];
+}
+
+/** Only the inputs that the config does not know, at their defaults: one that the config knows would win over it (D682, D706). */
+function actionStep(parts: Parts, { version, project, login }: WorkflowInput): void {
   parts.lines.push(
+    `      - uses: abhijitbansal/smokejumper/action@v${version}`,
+    ...loginLines(login),
+    '        with:',
+    '          # the folder of the config',
+    `          working-directory: ${quoted(project.appDir === '' ? '.' : project.appDir)}`,
+    '          # a trace holds cookies and authorization headers',
+    "          upload-traces: 'false'",
+    '          # in a public repository others can download the screenshots of a signed-in run',
+    "          upload-signed-in: 'false'",
+    '          # days that the uploaded run is kept',
+    "          retention-days: '7'",
     '          # used only when ci.ai is on: create the repository secret SMOKEJUMPER_API_KEY. A fork gets no secret.',
     '          api-key: ${{ secrets.SMOKEJUMPER_API_KEY }}',
   );
@@ -112,6 +136,7 @@ const head = (version: string, trigger: Trigger): string[] => [
   '',
   'jobs:',
   '  smokejumper:',
+  '    # the Action is tested on ubuntu-latest, which has what Chromium needs',
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 15',
   '    steps:',

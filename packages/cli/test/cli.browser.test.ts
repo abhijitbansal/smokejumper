@@ -250,7 +250,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         const report = JSON.parse(r.stdout);
         expect('crawlAuth' in report.run).toBe(false);
         expect(report.findings.filter((f: { source: string }) => f.source === 'page').map((f: { message: string }) => f.message)).toEqual([
-          'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)',
+          'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (set crawl.auth: user in the config)',
         ]);
       });
 

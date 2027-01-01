@@ -4,7 +4,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { NO_RESULT, PART_HEADING, type JobPart } from '@smokejumper/report';
-import { ConfigError } from '@smokejumper/spec';
+import { ConfigError, shownName } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { CiSettings } from './settings';
 
@@ -20,6 +20,8 @@ export interface CiRunResult {
   /** the report.json of the run, absolute */
   report: string;
   exitCode: number;
+  /** it opened pages with a sign-in of `auth`, so its screens may show an account */
+  signedIn: boolean;
 }
 
 /** Takes the two forms that GitHub reads as a command of the job out of a line whose text comes from the app or the config. */
@@ -63,9 +65,27 @@ async function writeOutputs(file: string, values: Readonly<Record<string, string
   await appendFile(file, Object.entries(values).map(([name, value]) => `${name}=${value}\n`).join(''));
 }
 
+interface SavedSignIn {
+  name: string;
+  /** absolute */
+  path: string;
+}
+
+/**
+ * The job saves the cache folder for later jobs, and GitHub lets a pull request from a fork restore what the default branch saved. So
+ * neither a run, whose screens may show an account, nor a saved sign-in may be in it.
+ */
+function assertNothingPrivateIn(cache: string, runs: string, signIns: readonly SavedSignIn[]): void {
+  const holds = (path: string): boolean => path === cache || path.startsWith(cache.endsWith(sep) ? cache : `${cache}${sep}`);
+  const saved = signIns.find(({ path }) => holds(path));
+  const what = holds(runs) ? `the runs (${runs})` : saved && `the saved sign-in ${shownName(saved.name)} (${saved.path})`;
+  if (what) throw new ConfigError(`cache.dir (${cache}) holds ${what}, and the job keeps it in the cache of the repository, which a pull request from a fork can read. Give cache.dir a folder of its own`);
+}
+
 /** Writes the folders of the settings as outputs: what the job caches and uploads. */
-export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['folders'], env: Env): Promise<void> {
+export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['folders'], env: Env, signIns: readonly SavedSignIn[] = []): Promise<void> {
   if (!env.GITHUB_OUTPUT) return;
+  assertNothingPrivateIn(cache, runs, signIns);
   await writeOutputs(env.GITHUB_OUTPUT, { 'specs-path': inWorkspace(specs, env), 'cache-path': inWorkspace(cache, env), 'runs-path': inWorkspace(runs, env) });
 }
 
@@ -74,6 +94,13 @@ function missingPart({ test, runs }: CiResult): JobPart | null {
   const [only] = runs;
   if (test !== 'both' || runs.length !== 1 || only === undefined) return null;
   return only.mode === 'run' ? 'crawl' : 'specs';
+}
+
+/** Which runs used a sign-in: the Action uploads none of them from a public repository. */
+function signedInPart(runs: readonly CiRunResult[]): 'none' | 'both' | JobPart {
+  const [first, second] = runs.filter((run) => run.signedIn);
+  if (first === undefined) return 'none';
+  return second === undefined ? partOf(first) : 'both';
 }
 
 /** The run of the job is the specs, or the crawl where only that was asked for; a crawl beside the specs has names of its own, also when the specs wrote no report. */
@@ -91,6 +118,7 @@ function outputsOf(result: CiResult, env: Env): Record<string, string> {
     ...(named === undefined ? {} : { 'artifact-name': `smokejumper-${named.id.replaceAll('/', '-')}` }),
     ...(beside === undefined ? {} : { 'crawl-run-id': beside.id, 'crawl-report': beside.report, 'crawl-run-path': inWorkspace(beside.dir, env) }),
     ...(missing === null ? {} : { missing }),
+    ...(runs.length === 0 ? {} : { 'signed-in': signedInPart(runs) }),
   };
 }
 

@@ -5,12 +5,14 @@ import type { Browser, BrowserContext } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
+import { guardDestructiveRequests, maskPath, stoppedRequestWarning } from './destructive-paths';
 import { REFUSED } from './pass-warnings';
 import { isAnonymousCrawl, isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { pageUrl } from './hash-page';
-import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
+import { InfraError } from './errors';
+import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, isSameSiteMove, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
+import { noPageWithoutSignIn } from './withheld';
 import { movedToExcluded } from './left-out';
 import { probeSessions } from './page-pass-probe';
 import { readPlaces, savePlaces, steadyRead } from './page-places';
@@ -89,6 +91,13 @@ export interface PagePassInput {
   turnedAway?: (url: string) => Promise<boolean>;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
+  /**
+   * The page would have been asked for with a sign-in that GitHub withheld (0.10.0), so a landing on the login page is no finding: the start
+   * of the crawl is checked where it landed (`check`), and another page is left out (`leave`, `PagePassResult.needsSignIn`).
+   */
+  signedOut?: 'check' | 'leave';
+  /** See `LandingFindingOptions.crawlSignIns`. */
+  crawlSignIns?: readonly string[];
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
   /** CSS selectors of boxes that the full-page picture and its slices leave out (`capture.hide`). */
@@ -153,6 +162,8 @@ export interface PagePassResult {
    * nothing: its page entry, findings and links are not to be recorded.
    */
   movedTo?: string;
+  /** The login page (its path, masked) that a page with `signedOut: 'leave'` ended on: nothing of it is to be recorded either. */
+  needsSignIn?: string;
   /** Set when `links` are not the page's links: it did not load, landed elsewhere, stalled, or the read failed. */
   linksUnread?: true;
   /** Set when a link of the page was too long to be kept in `links`. */
@@ -207,11 +218,22 @@ async function navigate(st: PagePassState): Promise<void> {
 
 // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
 // the spec asked for: record that and run no check on it (D141).
-const classify = (st: PagePassState): LandingProblem | null =>
-  classifyLanding(st.input.url, st.page.url(), {
+const classify = (st: PagePassState): LandingProblem | null => {
+  const problem = classifyLanding(st.input.url, st.page.url(), {
     loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS,
     signedIn: signedInOf(st.input),
   });
+  return problem === 'redirected-to-login' && st.input.signedOut === 'check' ? null : problem;
+};
+
+/** Where a page without its withheld sign-in was sent to log in, as a message names it, or undefined: a login page, or another site. */
+function signInWall(st: PagePassState): string | undefined {
+  if (st.input.signedOut === undefined) return undefined;
+  const landed = st.page.url();
+  if (st.landing === 'redirected-to-login') return redirectPlace(landed);
+  if (st.landing !== 'redirected-offsite' || isSameSiteMove(st.input.url, landed)) return undefined;
+  return `${new URL(landed).origin}${maskPath(new URL(landed).pathname)}`;
+}
 
 /** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
 const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
@@ -325,7 +347,7 @@ async function collectChecks(st: PagePassState): Promise<void> {
 function pageFindings(st: PagePassState): Array<{ finding: RawFinding }> {
   const { input, refused, landing } = st;
   const raw: Array<{ finding: RawFinding }> = [];
-  const hints = { crawl: input.crawl === true, signInAgain: input.signInAgain, expected: input.redirectsTo };
+  const hints = { crawl: input.crawl === true, signInAgain: input.signInAgain, crawlSignIns: input.crawlSignIns, expected: input.redirectsTo };
   if (refused?.kind === 'redirected-offsite') {
     raw.push({ finding: landingFinding('redirected-offsite', input.url, refused.landed, hints) });
   } else if (!st.navigated) {
@@ -492,9 +514,12 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const redirected = await redirectedAsExpected(st);
   if (redirected !== undefined) return redirected;
   const movedTo = movedToLeftOut(st);
-  if (movedTo !== undefined) {
+  const needsSignIn = signInWall(st);
+  // the start of a crawl is checked on the login page of the app; the page of another site is none of it
+  if (needsSignIn !== undefined && input.signedOut === 'check') throw new InfraError(noPageWithoutSignIn(input.url, needsSignIn));
+  if (movedTo !== undefined || needsSignIn !== undefined) {
     const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
-    return { page, findings: [], links: [], movedTo, warnings: st.warnings };
+    return { page, findings: [], links: [], ...(movedTo === undefined ? { needsSignIn } : { movedTo }), warnings: st.warnings };
   }
   await collectChecks(st);
 

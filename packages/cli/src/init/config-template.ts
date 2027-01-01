@@ -4,6 +4,7 @@
 // Everything that is off has one comment mark (`# `) in front of it. A block is commented as a whole, its explanations as comments
 // inside it, so that toggling the comment of its lines gives YAML with its defaults on. An example has a second mark.
 import type { ConfigRow } from '@smokejumper/spec';
+import { SIGN_IN_VARIABLES } from './ci-login';
 
 /** What is on in the file, and what it needs from the project: the three settings that are detected or needed for a first run. */
 export interface ActiveSettings {
@@ -37,7 +38,7 @@ const MISREAD = /^(?:y|n|yes|no|on|off|true|false|null|\.nan|\.inf)$/i;
 const isPlain = (text: string): boolean => PLAIN.test(text) && !text.endsWith(':') && !MISREAD.test(text) && Number.isNaN(Number(text));
 
 /** One value as YAML. Throws for a value that has no literal (a table that holds one is wrong, and says so here). */
-function scalar(value: unknown): string {
+export function scalar(value: unknown): string {
   if (typeof value === 'string') return isPlain(value) ? value : `'${value.replaceAll("'", "''")}'`;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   throw new Error(`CONFIG_REFERENCE holds a value with no literal: ${String(value)}`);
@@ -143,8 +144,9 @@ function activeLines(active: ActiveSettings): string[] {
     '# Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
     ...yaml('framework', active.framework),
     '# Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
-    '# or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
-    ...yaml('auth', { user: { storageState: '.auth/user.json', setup: active.authSetupFile } }),
+    '# or delete `setup` and `env`, and run `npx smokejumper auth from-chrome user` to copy the sign-in of your Chrome.',
+    '# `env` names the variables that the script reads, never their values.',
+    ...yaml('auth', { user: { storageState: '.auth/user.json', setup: active.authSetupFile, env: SIGN_IN_VARIABLES } }),
   ];
 }
 
