@@ -94,6 +94,7 @@ import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
 import { maskedCi } from '../ci/withheld';
 import { errorText, warnLine } from '../error-text';
+import { launchFault } from '../browser-error';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { anomalyLine, summary } from './summary';
@@ -189,7 +190,7 @@ export async function launchRunBrowser(io: Io, wantCdpPort: boolean): Promise<{ 
     throw new InfraError(
       ws
         ? `could not start the browser: could not connect to SMOKEJUMPER_BROWSER_WS (${connectReason(message)})`
-        : `could not start the browser: ${firstLine(message)}. Install it with: npx playwright install chromium`,
+        : `could not start the browser: ${launchFault(message)}`,
     );
   }
 }

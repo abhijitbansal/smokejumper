@@ -4,6 +4,7 @@ import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/
 import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { MISSING_LIBRARIES } from '../browser-error';
 import { firstLine, plainLine } from '../text';
 import { fitProposals, leftOutLine } from './plan-ingest-flows';
 import { maskedFlows } from './plan-scrub';
@@ -249,6 +250,8 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
 
 export const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
 const MAX_FAULT_CHARS = 500;
+/** Why the browser of the drafts did not start, for a fault in the words of `launchRunBrowser`. Missing libraries have a cure of their own. */
+const notStarted = (fault: string): string => (fault === MISSING_LIBRARIES ? `the browser could not be started: ${fault}` : `${NO_BROWSER} (${fault})`);
 // what `launchRunBrowser` puts around the browser's own words: `NO_BROWSER` says both already
 const LAUNCH_WRAPPING = /^could not start the browser: |\. Install it with: npx playwright install chromium$/g;
 
@@ -278,7 +281,7 @@ export async function draftInOwnBrowser(
     // one that starts after the limit is closed, not left running
     starting.then((late) => late.close()).catch(() => undefined);
     // a start that gave no answer in time has no error of its own to quote
-    const why = e instanceof ReadTimeout ? NO_BROWSER : `${NO_BROWSER} (${faultLine(e, scrub)})`;
+    const why = e instanceof ReadTimeout ? NO_BROWSER : notStarted(faultLine(e, scrub));
     return { drafts: [], texts: {}, warnings: concrete.map((route) => `no draft for ${route}: ${why}`), browserFault: why };
   }
   const result: Drafting = { drafts: [], texts: {}, warnings: [] };
