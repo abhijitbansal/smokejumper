@@ -216,6 +216,48 @@ describe('the one press of a step', () => {
     expect(outcome).toBe(stop);
   });
 
+  // the pointer disables the element, and the first round of looks ends at 500 ms: the question asked at 300 ms is answered at `answerMs`
+  const lateAnswer = (answerMs: number, freeMs: number) => {
+    const start = Date.now();
+    let asked = 0;
+    return async (): Promise<boolean> => {
+      const at = Date.now() - start;
+      asked += 1;
+      if (asked === 1) return true;
+      if (at >= 300 && at < answerMs) await new Promise((resolve) => void setTimeout(resolve, answerMs - at));
+      return Date.now() - start >= freeMs;
+    };
+  };
+
+  it('goes on waiting when one answer comes after the end of a round of looks, and presses once', async () => {
+    const { press, seen } = fakePress({ enabled: lateAnswer(800, 1000) });
+    const done = pressOnce(press);
+    done.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(1500);
+    await done;
+    expect(seen.presses).toEqual([1]);
+  });
+
+  it('presses nothing when one answer comes after the limit and the element is still disabled', async () => {
+    const { press, seen } = fakePress({ enabled: lateAnswer(2200, Number.POSITIVE_INFINITY) });
+    const failed = expect(pressOnce(press)).rejects.toThrow('Timeout 2000ms exceeded: the element stayed disabled, so it was not pressed');
+    await vi.advanceTimersByTimeAsync(2500);
+    await failed;
+    expect(seen.presses).toEqual([]);
+  });
+
+  it('ends on a stop that comes while an answer is late, not when the answer is there', async () => {
+    const stop = new Error('stop');
+    let stopped = false;
+    setTimeout(() => void (stopped = true), 400);
+    const { press, seen } = fakePress({ enabled: lateAnswer(1500, 1500) }, { halted: () => (stopped ? stop : null) });
+    let outcome: unknown = 'still waiting';
+    pressOnce(press).catch((e: unknown) => void (outcome = e));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(outcome).toBe(stop);
+    expect(seen.presses).toEqual([]);
+  });
+
   it('presses the element the page drew in place of the one that was taken out', async () => {
     const { press, seen } = fakePress({ detached: 1 });
     const done = pressOnce(press);
