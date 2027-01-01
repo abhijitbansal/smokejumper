@@ -94,7 +94,7 @@ describe('the job that runs the Action', () => {
   };
   const at = job.steps.findIndex((step) => step.uses === './action');
 
-  it('runs it on the ways a repository can be set up, one of which must fail with exit code 1', () => {
+  it('runs it on the ways a repository can be set up, one of which must fail with exit code 1 and one with 2', () => {
     const cases = job.strategy.matrix.include.map((c) => [c.case, c.folder, c.outcome, c.exit, c.verdict]);
     expect(cases).toEqual([
       ['clean app', 'action/test-app', 'success', '0', '0'],
@@ -102,10 +102,36 @@ describe('the job that runs the Action', () => {
       ['plain HTML site', 'action/test-site', 'success', '0', '0'],
       ['report only', 'action/test-app/report-only', 'success', '0', '1'],
       ['specs and crawl', 'action/test-app/both', 'success', '0', '0'],
+      ['login', 'action/test-app/login', 'success', '0', '0'],
+      ['login, a variable left out', 'action/test-app/login', 'failure', '2', '2'],
     ]);
     // the config says how the app starts; the fault comes in through the input, which wins over it
     expect(job.strategy.matrix.include.filter((c) => c.start !== undefined).map((c) => c.start)).toEqual(['npm start -- --planted-fault']);
     expect(job.steps[at]?.with).toEqual({ 'working-directory': '${{ matrix.folder }}', 'start-command': '${{ matrix.start }}', 'github-token': "${{ matrix.comment && github.token || '' }}" });
+  });
+
+  // On a pull request of a fork or by Dependabot the sign-in is left out and the job passes (D703), so that no outside contributor
+  // gets a red check for the variable that this case leaves out. Everywhere else it ends with 2, before a run.
+  it('knows in the case without its variable whether GitHub gives this run secrets', () => {
+    expect(job.strategy.matrix.include.at(-1)).toEqual({
+      case: 'login, a variable left out',
+      folder: 'action/test-app/login',
+      email: 'ci@example.test',
+      outcome: 'failure',
+      exit: '2',
+      verdict: '2',
+      run: 'none',
+      withheld: "${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}",
+    });
+  });
+
+  // the step names the variables one by one; a secret that does not exist is an empty text on GitHub too
+  it('gives the account of the login app to the step of the Action alone, and only in the cases with a login', () => {
+    expect(job.steps[at]?.env).toEqual({ SMOKEJUMPER_USER_EMAIL: '${{ matrix.email }}', SMOKEJUMPER_USER_PASSWORD: '${{ matrix.password }}' });
+    expect(job.strategy.matrix.include.filter((c) => c.email !== undefined || c.password !== undefined).map((c) => [c.case, c.email, c.password])).toEqual([
+      ['login', 'ci@example.test', 'not-a-secret-1'],
+      ['login, a variable left out', 'ci@example.test', undefined],
+    ]);
   });
 
   it.each([
@@ -113,6 +139,7 @@ describe('the job that runs the Action', () => {
     ['comment', 'specs and crawl'],
     ['crawl', 'specs and crawl'],
     ['own', 'plain HTML site'],
+    ['held', 'login'],
   ])('sets %s for the case %s alone', (key, name) => {
     expect(job.strategy.matrix.include.filter((c) => c[key] === true).map((c) => c.case)).toEqual([name]);
   });
@@ -136,6 +163,9 @@ describe('the job that runs the Action', () => {
         CRAWL_REPORT: '${{ steps.sj.outputs.crawl-report }}',
         COMMENT: '${{ steps.sj.outputs.comment }}',
         WANT_COMMENT: '${{ matrix.comment && github.event.pull_request.head.repo.full_name == github.repository }}',
+        WANT_RUN: '${{ matrix.run }}',
+        WANT_HELD: '${{ matrix.held }}',
+        WANT_WITHHELD: '${{ matrix.withheld }}',
       },
       run: 'node scripts/ci-action-check.ts',
     });

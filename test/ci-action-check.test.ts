@@ -27,6 +27,9 @@ async function ended(over: Record<string, string> = {}, report: unknown = { run:
     CRAWL_REPORT: '',
     COMMENT: 'skipped',
     WANT_COMMENT: 'false',
+    WANT_RUN: '',
+    WANT_HELD: '',
+    WANT_WITHHELD: '',
     ...over,
   };
 }
@@ -67,6 +70,34 @@ describe('the check of an Action run', () => {
     ['nothing expected at all', { WANT_OUTCOME: '', WANT_EXIT: '' }, /WANT_OUTCOME/],
   ])('fails %s', async (_name, over, message) => {
     expect(problemsOfAction(await ended(over)).join('\n')).toMatch(message);
+  });
+
+  // the cases with a login (0.10.0)
+  const SIGNED_IN = { run: { ci: { ai: 'off' }, crawlAuth: 'user' } };
+  const WITHHELD = { run: { ci: { ai: 'off', withheld: { why: 'fork', signIns: ['user'], specs: [], more: 0 } } } };
+  const GAVE_NO_SECRETS = { WANT_WITHHELD: 'true', WANT_RUN: 'none', OUTCOME: 'success', EXIT_CODE: '0', VERDICT: '0' };
+  const NO_RUN = { WANT_RUN: 'none', RUN_ID: '', ARTIFACT_NAME: '', REPORT: '' };
+
+  it.each<[string, Record<string, string>, unknown]>([
+    ['a signed-in run that was held back', { WANT_HELD: 'true', ARTIFACT_NAME: '' }, SIGNED_IN],
+    ['a job that ended before a run, where that is expected', NO_RUN, undefined],
+    // whatever the row says of an ordinary run: the sign-in is left out, and the job passes
+    ['a run whose sign-in GitHub gave no secrets', GAVE_NO_SECRETS, WITHHELD],
+  ])('finds nothing wrong with %s', async (_name, over, report) => {
+    expect(problemsOfAction(await ended(over, report))).toEqual([]);
+  });
+
+  it.each<[string, Record<string, string>, unknown, string[]]>([
+    ['a signed-in run that was uploaded', { WANT_HELD: 'true' }, SIGNED_IN, ['artifact-name is "smokejumper-ci-20261228-ab12": the signed-in run was uploaded']],
+    ['a run that did not sign in where it had to', { WANT_HELD: 'true', ARTIFACT_NAME: '' }, { run: { ci: { ai: 'off' } } }, ['report: run.crawlAuth is undefined, not "user"']],
+    ['a run that was held back where nothing asks for it', { ARTIFACT_NAME: '' }, SIGNED_IN, ['artifact-name "" is not that of run "ci/20261228-ab12"']],
+    ['a run where none could be', { ...NO_RUN, RUN_ID: 'x', ARTIFACT_NAME: 'smokejumper-x', REPORT: '/r.json' }, undefined, ['run-id is "x", and this case ends before a run', 'artifact-name is "smokejumper-x", and this case ends before a run', 'report is "/r.json", and this case ends before a run']],
+    ['a run without the note of a withheld sign-in', GAVE_NO_SECRETS, SIGNED_IN, ['report: it has no run.ci.withheld, so nothing says that the sign-in was left out']],
+    ['a job that is red for a contributor who cannot correct it', { ...GAVE_NO_SECRETS, OUTCOME: 'failure', EXIT_CODE: '2', VERDICT: '2' }, WITHHELD, ['the Action ended as failure, not success', 'exit-code is "2", not "0"', 'verdict is "2", not "0"']],
+    ['a withheld sign-in that nobody expects', {}, WITHHELD, ['report: it has run.ci.withheld, so the sign-in was left out']],
+    ['a value of WANT_RUN that it does not know', { WANT_RUN: 'no' }, undefined, ['WANT_RUN is "no"; it is "none" or empty']],
+  ])('fails %s', async (_name, over, report, problems) => {
+    expect(problemsOfAction(await ended(over, report))).toEqual(problems);
   });
 
   it.each([

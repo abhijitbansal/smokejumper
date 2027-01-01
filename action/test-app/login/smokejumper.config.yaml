@@ -1,0 +1,13 @@
+# An app with a login: the crawl signs in with the two variables that the workflow gives to the step of the Action.
+baseURL: http://127.0.0.1:3000
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.mjs
+    env: [SMOKEJUMPER_USER_EMAIL, SMOKEJUMPER_USER_PASSWORD]
+crawl:
+  auth: user
+ci:
+  test: crawl
+  app:
+    start: node server.js

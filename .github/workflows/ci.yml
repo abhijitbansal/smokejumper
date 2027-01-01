@@ -166,6 +166,18 @@ jobs:
           - { case: plain HTML site, folder: action/test-site, outcome: success, exit: '0', verdict: '0', own: true }
           - { case: report only, folder: action/test-app/report-only, outcome: success, exit: '0', verdict: '1' }
           - { case: specs and crawl, folder: action/test-app/both, outcome: success, exit: '0', verdict: '0', crawl: true, comment: true }
+          # The account is invented and opens only this app. Signed in, the run is held back: this repository is public.
+          - { case: login, folder: action/test-app/login, email: ci@example.test, password: not-a-secret-1, outcome: success, exit: '0', verdict: '0', held: true }
+          # It ends before a run and names the variable. Where GitHub gives a run no secrets the sign-in is left out instead and the
+          # job passes, so the first pull request of a fork or of Dependabot shows that on a runner (D703).
+          - case: login, a variable left out
+            folder: action/test-app/login
+            email: ci@example.test
+            outcome: failure
+            exit: '2'
+            verdict: '2'
+            run: none
+            withheld: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -184,6 +196,10 @@ jobs:
       - id: sj
         uses: ./action
         continue-on-error: ${{ matrix.outcome == 'failure' }}
+        # On the step, as docs/action.md has it: this is what shows that they reach the sign-in script. Empty in the other cases
+        env:
+          SMOKEJUMPER_USER_EMAIL: ${{ matrix.email }}
+          SMOKEJUMPER_USER_PASSWORD: ${{ matrix.password }}
         with:
           working-directory: ${{ matrix.folder }}
           start-command: ${{ matrix.start }}
@@ -205,6 +221,9 @@ jobs:
           COMMENT: ${{ steps.sj.outputs.comment }}
           # a fork's token cannot write one
           WANT_COMMENT: ${{ matrix.comment && github.event.pull_request.head.repo.full_name == github.repository }}
+          WANT_RUN: ${{ matrix.run }}
+          WANT_HELD: ${{ matrix.held }}
+          WANT_WITHHELD: ${{ matrix.withheld }}
         run: node scripts/ci-action-check.ts
 
   # The one required check of `main`. It waits for every other job and passes only when each one the plan named has passed.
