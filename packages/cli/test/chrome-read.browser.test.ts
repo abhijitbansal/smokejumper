@@ -1,24 +1,30 @@
 // What reading Chrome may not do to the person's browser, over real CDP: answer a dialog of another tab, or run a site's
-// service worker. The "person's Chrome" is the default context of the shared browser.
+// service worker. The "person's Chrome" is the default context of a browser of this file.
 import { chromium, type Browser, type BrowserContext, type Dialog, type Page } from 'playwright';
-import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ATTACH_HOOK_MS, ATTACH_TIMEOUT_MS } from '../../../test/helpers/browser';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { launchOwnBrowser, OWN_BROWSER_HOOK_MS, type OwnBrowser } from '../../../test/helpers/own-browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { connectCdp, type CdpConnect } from '../src/auth/cdp';
 import { endpointOf, importFromChrome } from '../src/auth/chrome-attach';
 
+let started: OwnBrowser;
 let chrome: Browser;
 let person: BrowserContext;
 let endpoint: string;
 beforeAll(async () => {
-  endpoint = `http://127.0.0.1:${inject('cdpPort')}`;
-  chrome = await chromium.connectOverCDP(endpoint, { noDefaults: true, timeout: ATTACH_TIMEOUT_MS });
+  started = await launchOwnBrowser();
+  endpoint = `http://127.0.0.1:${started.cdpPort}`;
+  chrome = await chromium.connectOverCDP(endpoint, { noDefaults: true });
   person = chrome.contexts()[0]!;
-}, ATTACH_HOOK_MS);
+}, OWN_BROWSER_HOOK_MS);
 afterAll(async () => {
   // over CDP this only disconnects; there is nothing to close when the attach failed
-  await chrome?.close();
-});
+  try {
+    await chrome?.close();
+  } finally {
+    await started?.close();
+  }
+}, OWN_BROWSER_HOOK_MS);
 
 const servers: TestServer[] = [];
 const tabs: Page[] = [];
@@ -75,7 +81,7 @@ describe('reading the person’s Chrome', () => {
     await own.evaluate(() => localStorage.setItem('sj_tok', 'v1'));
 
     // this browser refuses the address without a browser id: the one with it, asked for over http, is used
-    const bare = endpointOf({ endpoint: String(inject('cdpPort')), dir: null })!;
+    const bare = endpointOf({ endpoint: String(started.cdpPort), dir: null })!;
     const read = await importFromChrome({ endpoint: bare, origins: [server.url] });
 
     expect(read.origins).toEqual([{ origin: server.url, localStorage: [{ name: 'sj_tok', value: 'v1' }] }]);
