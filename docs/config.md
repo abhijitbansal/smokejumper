@@ -45,7 +45,7 @@ http:
 - The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
 - They are read from the environment that the command was given.
 
-Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key, each only when it has 8 characters or more. Any other setting is stored in the report as its value, so a secret does not belong there.
+Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, the model key, and the values of the variables that [`auth.<name>.env`](#auth-sign-in-states) names, each only when it has 8 characters or more. Any other setting is stored in the report as its value, so a secret does not belong there.
 
 ## Quoting
 
@@ -138,7 +138,7 @@ error: /app/smokejumper.config.yaml: invalid config key "framework": must be one
 error: /app/smokejumper.config.yaml: missing required config key "baseURL"
 ```
 
-An `auth` entry with a key other than `storageState` and `setup` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`).
+An `auth` entry with a key other than `storageState`, `setup` and `env` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`).
 
 A mistake in the YAML itself is also one error that names the file, with the line and the column where there is one:
 
@@ -166,7 +166,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `colorSchemes` | `('light' \| 'dark')[]` | `['light']` | `run`, `crawl`, `baseline`: check in dark mode too (see [`colorSchemes`](#colorschemes)) |
 | `exclude` | string[] | `[]` | `run`, `crawl`, `baseline`, `plan`, `impact`, `routes`: pages to leave out (see [`exclude`](#exclude)) |
 | `ignore` | `{ check, rule?, route?, match?, reason }[]` | `[]` | `run`, `crawl`, `baseline`: findings that are reported but never fail a run (see [`ignore`](#ignore)) |
-| `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
+| `auth` | `Record<string, { storageState: string; setup?: string; env?: string[] }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
@@ -358,7 +358,14 @@ auth:
   user:
     storageState: .auth/user.json
     setup: smokejumper/auth.setup.ts
+    env: [SMOKEJUMPER_USER_EMAIL, SMOKEJUMPER_USER_PASSWORD]
 ```
+
+`env` lists the environment variables that the `setup` script reads, by name and never by value. It is optional, and worth writing:
+
+- Their values are masked like the model key: in the report, the saved page text, the logs and what the app prints. A value shorter than 8 characters is not masked, so give the test account a longer password.
+- An action of a flow that holds such a value is not kept in the cache, so a flow that types the email of the account is worked out again in each run. Let the flow start signed in, or leave the variable of the email out of the list: its value is then not masked.
+- `env` needs `setup`. To use `auth from-chrome` or `auth login` for an entry, delete both lines.
 
 Three ways to get the state file:
 
@@ -366,7 +373,7 @@ Three ways to get the state file:
 2. `npx smokejumper auth login <name>` opens a window where you sign in by hand. Use it for device-bound sessions and for sign-ins kept only in IndexedDB.
 3. A `setup` script signs in by itself. It is the only one of the three that works in CI.
 
-An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` when you sign in with the commands.** The state file is a credential: it is written with mode `0600` (which restricts nothing on Windows), under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
+An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` (and `env` with it) when you sign in with the commands.** The state file is a credential: it is written with mode `0600` (which restricts nothing on Windows), under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
 
 - `storageState`: a Playwright storage state file (cookies and local storage), relative to the config's directory.
 - `setup` (optional): a script that signs in. When the state file is missing, the CLI imports the script, calls its default export with `{ page, context, baseURL }` in a fresh browser context (whose `baseURL` is set, so `page.goto('/login')` also works), then saves the context's storage state to `storageState`, creating folders as needed.

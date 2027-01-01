@@ -102,7 +102,8 @@ export interface ResolvedConfig {
   screens: Screen[];
   exclude: string[];
   ignore: IgnoreRule[];
-  auth: Record<string, { storageState: string; setup?: string }>;
+  /** `env`: the names of the environment variables that the `setup` script reads; their values are masked. */
+  auth: Record<string, { storageState: string; setup?: string; env?: string[] }>;
   loginPaths: string[];
   http: HttpOptions;
   apiOrigins: string[];
@@ -475,6 +476,11 @@ const hiddenSelector = z
 /** A glob of the impact map. An entry with no path would match nothing, and an empty one cannot be read as a glob. */
 const impactGlob = z.string().refine((glob) => /[^!\s]/.test(glob), 'must name a path (put an entry that starts with ! in quotes)');
 
+/** The variables a sign-in script reads, by name. A value is never written here: the config is a committed file. */
+const envNames = z
+  .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be the name of an environment variable, such as SMOKEJUMPER_USER_PASSWORD'))
+  .min(1, 'must list one or more environment variables');
+
 /** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
 export const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
@@ -491,7 +497,7 @@ export const ConfigSchema = z.object({
   colorSchemes: colorSchemesSchema.default(['light']),
   exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
-  auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
+  auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional(), env: envNames.optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   http: httpSchema.prefault({}),
   apiOrigins: z
@@ -637,6 +643,20 @@ function rejectPrototypeNames(data: Record<string, unknown>, where: string): voi
   }
 }
 
+/** `env` is for the script, and holds names: a value taken from `${...}` would be shown as a name when it is missing. */
+function checkSignInEnv(auth: z.infer<typeof ConfigSchema>['auth'], where: string, fromEnv: ReadonlySet<string>): void {
+  for (const [name, { setup, env }] of Object.entries(auth)) {
+    if (env === undefined) continue;
+    const key = `invalid config key "auth.${shownName(name)}.env"`;
+    if (setup === undefined) {
+      throw new ConfigError(`${where}: ${key}: needs setup, for only the sign-in script reads these. Delete env to use smokejumper auth from-chrome`);
+    }
+    if (env.some((_, i) => fromEnv.has(settingId(['auth', name, 'env', i])))) {
+      throw new ConfigError(`${where}: ${key}: write the name of the variable, without \${...}`);
+    }
+  }
+}
+
 /** Checks that span fields (a threshold order, a glob prefix, a named auth), and warns on a framework without an adapter. */
 function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: string[], fromEnv: ReadonlySet<string>): void {
   if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
@@ -648,6 +668,7 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
     const named = isFromEnv ? 'the value from ${...}' : `"${v.perf.longRequests[badLongRequest]}"`;
     throw new ConfigError(`${where}: invalid config key "perf.longRequests": ${named} must be a path glob that starts with /`);
   }
+  checkSignInEnv(v.auth, where, fromEnv);
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);
