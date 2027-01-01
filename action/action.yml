@@ -169,7 +169,7 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        SJ_VERSION: '0.9.1'
+        SJ_VERSION: '0.9.2'
       run: |
         fail() {
           printf '::error::smokejumper: %s\n' "$1"

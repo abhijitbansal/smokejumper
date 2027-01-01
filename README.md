@@ -111,6 +111,13 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.9.2
+
+- **Fixed: CI tells you when your app crashed during the tests,** with its last lines. The message could be missing when it died just before the job ended, or ran under `npm start`.
+- **Fixed: no draft spec for a new page that opens a window on a page you excluded.** One could slip through on a busy computer, or when the window got there by a slow redirect.
+- **Fixed: a journey step no longer gives up early on a slow computer.** It could fail within a second with "Timeout 5000ms exceeded", while it waited for a button to be free.
+- **The AI review is that of 0.8.2,** so there is no new score.
+
 ### 0.9.1
 
 - **New: a CI page on the site.** It shows [how to set up GitHub Actions](https://abhijitbansal.github.io/smokejumper/ci.html) by asking your coding agent, or by hand.

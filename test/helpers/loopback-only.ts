@@ -1,5 +1,5 @@
 /**
- * Chromium's `--host-resolver-rules` for the shared test browser: every host name fails to resolve, except the loopback
+ * Chromium's `--host-resolver-rules` for every browser of the tests: every host name fails to resolve, except the loopback
  * names. `blockNonLoopback` is a route, and Playwright routes neither the later hops of a redirect nor WebSockets, so a
  * page on a loopback server could still send the browser to an outside host. With this rule such a request fails in the
  * browser (`ERR_NAME_NOT_RESOLVED`) before any lookup leaves the machine (D385).

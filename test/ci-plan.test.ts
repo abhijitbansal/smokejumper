@@ -166,6 +166,7 @@ describe('shardsOf splits the browser tests by measured time', () => {
       'packages/checks',
       'packages/cli',
       'test/block-non-loopback.browser.test.ts',
+      'test/shared-browser.browser.test.ts',
       'test/static-server.browser.test.ts',
     ]);
   });

@@ -10,7 +10,7 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.9.1',
+  version: '0.9.2',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
@@ -49,7 +49,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.9.1',
+  kicker: 'smokejumper 0.9.2',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },

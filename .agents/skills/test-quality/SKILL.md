@@ -15,7 +15,7 @@ Every test here is judged on these properties. Give one up only for a property w
 - **Strong oracle**: it asserts the exact outcome the spec pins (`severity: 'high'`, `gating: true`, `target: 'clip:...'`), not "something came back". Studies of LLM-written tests find a happy-path bias and weak oracles: null, negative and empty inputs are checked in only 24-39% of cases, and 15.6% of failures were wrong-oracle (BlindSpotEval, 2026).
 - **Specific**: one behaviour per test. The name states the behaviour and the condition. A failure points at one cause.
 - **Deterministic and isolated**: it gives the same result in any order, alone or in parallel, any day. No wall clock, random values, real network or shared mutable state.
-- **Fast**: unit files take milliseconds; browser files share one browser process; nothing sleeps for a fixed time.
+- **Fast**: unit files take milliseconds; browser files share one browser process (but see `launchOwnBrowser` below); nothing sleeps for a fixed time.
 - **Predictive**: when the suite is green, the code is shippable. That means boundaries and failure paths are covered, not just the happy path.
 
 ## Workflow for every behaviour
@@ -68,7 +68,7 @@ Rules: build inputs whose expected outcome you know (no re-implementing the code
 
 ## Mutation testing
 
-- `npx -y pnpm@12.23.0 mutate` runs StrykerJS (incremental) on the pure modules listed in `stryker.config.json`, through the unit-only `vitest.mutation.config.ts`, so no browser starts. The first full run takes about 13 minutes; incremental runs take about a minute.
+- `npx -y pnpm@12.23.0 mutate` runs StrykerJS (incremental) on the pure modules listed in `stryker.config.json`, through `vitest.mutation.config.ts` (the unit tests of those packages, D698), so no browser starts. A test that reads source text goes into a file of its own that this config leaves out. The first full run takes more than an hour (72 minutes with `--concurrency 6` beside other test runs, 2026-12-31), so start it in the background; later runs reuse what did not change. A file tested only through a program that the test starts shows as not covered.
 - After a change to a mutated module, run it and read the survivors in the files you touched. A survivor is a missing test, or an equivalent mutant (record it with a one-line reason in the decision log). Don't chase 100%: Google mutates changed code only and found that about 70% of real bugs couple to a mutant.
 - Browser-only code (check listener sessions, the page pass) shows as no-coverage in the mutation report. Prove it with the manual single-mutation step above instead.
 
@@ -80,7 +80,7 @@ Rules: build inputs whose expected outcome you know (no re-implementing the code
 
 ## Browser tests (checks, runner, CLI)
 
-- One browser process for the whole run (the browser server from vitest's global setup). Each test opens its own context and its own loopback server on port 0, so files can run in parallel.
+- One browser process for the whole run (the browser server from vitest's global setup). Only a file that attaches a second client to a browser (Lighthouse, `connectOverCDP`) starts its own, with `launchOwnBrowser` (D697). Each test opens its own context and its own loopback server on port 0, so files can run in parallel.
 - Never wait with `waitForTimeout` in a test. Use a deterministic trigger instead, such as a page that changes state when a flag is set or an event fires, or poll for the condition with a bounded timeout. Product code may wait on purpose (settle, re-check); a test must not depend on a margin under one second.
 - Keep fixture pages minimal, one concern per page, named `trigger-*` or `clean-*`, and always as pairs.
 - Block non-loopback traffic in every test context. On failure, print the actual findings so the failure is specific.
