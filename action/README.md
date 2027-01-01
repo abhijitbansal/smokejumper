@@ -34,6 +34,7 @@ It needs no input. An input that is set wins over the config.
 | `working-directory` | no | `.` | Directory that holds `smokejumper.config.yaml` (or `.yml`), or one below it. |
 | `wait-timeout` | no | `''` | Seconds the app may take to answer 2xx or 3xx, from 1 to 3600. Empty: `ci.app.waitSeconds` of the config (300). |
 | `upload-traces` | no | `'false'` | `'true'` also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves the `traces/` folder out. Any other value fails with exit 2. |
+| `upload-signed-in` | no | `'false'` | `'true'` also uploads a run that used a sign-in of the config (`auth`) when the repository is not known to be private. Its screenshots show the account, and other GitHub users can download an artifact of a public repository, so the default holds such a run back. The page of the job and the comment are written all the same. A private repository uploads it either way. Any other value fails with exit 2. |
 | `retention-days` | no | `'7'` | Days the artifact is kept, a whole number from 1 to 90. Any other value fails with exit 2. |
 
 ## Outputs
@@ -43,7 +44,7 @@ It needs no input. An input that is set wins over the config.
 | `exit-code` | What the job ends with (0, 1, 2 or 3, see below). Empty when the run step never ran. |
 | `verdict` | What the runs say, with the same numbers. It differs from `exit-code` only when `ci.gate` is off. |
 | `run-id` | Id of the run this job wrote, relative to the runs folder (with `ci.test: both`, the run of the specs): `<id>` (on a runner the id carries the runner's name, `20261219-221500-runner-7-a1b2`; `runIdHost: false` leaves it out), or `<name>/<id>` when the job names its run (`SMOKEJUMPER_RUN_ID`, for example `pr-${{ github.event.number }}`; a branch name with `/` or capitals breaks the name rule and exits 2). The artifact is `smokejumper-<run-id>`, with `/` written as `-`; read it from `artifact-name`. Empty when it wrote none. |
-| `artifact-name` | Name of the artifact this job uploaded: `smokejumper-<run-id>` with `/` written as `-` (`smokejumper-pr-42-<id>` for the run `pr-42/<id>`). GitHub expressions have no replace function, so a later job that downloads the artifact (`actions/download-artifact`) takes the name from this output, not from `run-id`. Empty when no run directory was written. |
+| `artifact-name` | Name of the artifact this job uploaded: `smokejumper-<run-id>` with `/` written as `-` (`smokejumper-pr-42-<id>` for the run `pr-42/<id>`). GitHub expressions have no replace function, so a later job that downloads the artifact (`actions/download-artifact`) takes the name from this output, not from `run-id`. When only the crawl of `both` is uploaded, the id is that of the crawl. Empty when nothing was uploaded: no run directory was written, or the run was held back (`upload-signed-in`). |
 | `report` | Path of the `report.json` of that run. Empty when there is none. |
 | `crawl-run-id`, `crawl-report` | The same two for the crawl that ran beside the specs (`ci.test: both`). Empty otherwise. |
 | `comment` | How the step that writes the pull request comment ended: `success`, `failure` or `skipped`. A failure there never fails the job. |
@@ -59,7 +60,7 @@ Read them in a later step with `steps.<id>.outputs.<name>`, giving the action st
 5. Restores `~/.cache/ms-playwright` (key: runner OS, runner CPU architecture and the Playwright version, 1.64.1), installs Chromium with `npx playwright@1.64.1 install chromium`, and saves the browser cache when the key was new.
 6. Runs `smokejumper ci`, which starts or serves the app, waits for it, runs the specs, a crawl or both, and stops the app. The step records the exit code instead of failing. The summary goes to the page of the job.
 7. Saves the action cache when the key is new, even after a failing run.
-8. Uploads the run (`report.json`, `report.html`, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run-id>` (`/` written as `-`), kept for `retention-days`. A job that wrote no run uploads nothing.
+8. Uploads the run (`report.json`, `report.html`, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run-id>` (`/` written as `-`), kept for `retention-days`. A job that wrote no run uploads nothing. A run that used a sign-in of the config is uploaded only from a private repository or with `upload-signed-in: 'true'`; the log says so, and with `ci.test: both` each run is decided by itself. A smokejumper older than 0.10.0 does not say whether it used a sign-in: then the run is held back unless its report says that it was not signed in.
 9. On `pull_request` events, runs `smokejumper comment` to create or update the one smokejumper comment.
 10. Exits with the saved code.
 
