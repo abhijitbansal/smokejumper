@@ -5,7 +5,7 @@ import { firstLine } from './first-line';
 const PLAYWRIGHT_VERSION = '1.64.1';
 
 /** Chromium is there and its libraries are not, as in a slim container: installing the browser again does not help. */
-export const MISSING_LIBRARIES = `the system libraries of Chromium are missing. Install them as root with: npx playwright@${PLAYWRIGHT_VERSION} install-deps chromium`;
+export const MISSING_LIBRARIES = `the system libraries of Chromium are missing. Install them as root with: npx playwright@${PLAYWRIGHT_VERSION} install-deps chromium (on Debian or Ubuntu)`;
 
 /** What follows `could not start the browser: `, from the error that Playwright threw. */
 export function launchFault(message: string): string {

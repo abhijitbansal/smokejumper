@@ -39,6 +39,12 @@ describe('scanEarlier: the earlier runs of the group or the site, in one bounded
     expect(scan.runs[0]?.dir).toBe(join(runsDir, GROUP, id(5)));
   });
 
+  // `ci.test: both` files the specs and the crawl of one job under one name, and only one of the two may have been signed in
+  it('ignores the run that the same job did beside it, and takes the one before', async () => {
+    const runsDir = await runsDirWith([id(3), id(5)].map((day) => ({ ref: `${GROUP}/${day}`, report: reportAt(day, { name: GROUP }) })));
+    expect((await scanEarlier(runsDir, current({ beside: id(5) }))).runs.map((r) => r.rec.runId)).toEqual([id(3)]);
+  });
+
   it('ignores a run that is not older than the current one', async () => {
     const runsDir = await runsDirWith([id(3), id(21)].map((day) => ({ ref: `${GROUP}/${day}`, report: reportAt(day, { name: GROUP }) })));
     expect((await scanEarlier(runsDir, current())).runs.map((r) => r.rec.runId)).toEqual([id(3)]);

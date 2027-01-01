@@ -527,7 +527,7 @@ runs:
             esac
             exit 0
             ;;
-          1) echo "::error::smokejumper: gating findings (see the page of this job, the pull request comment or the uploaded run)" ;;
+          1) echo "::error::smokejumper: gating findings (see the page of this job, the pull request comment, or the run if it was uploaded)" ;;
           2) echo "::error::smokejumper: config or infrastructure error (see the Run smokejumper step)" ;;
           3) echo "::error::smokejumper: the run did not complete (the budget ran out, or a check did not finish; see the page of this job)" ;;
           '' | *[!0-9]*)

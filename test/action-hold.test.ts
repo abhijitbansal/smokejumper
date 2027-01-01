@@ -77,6 +77,8 @@ describe('what the Action uploads', () => {
     ['nothing when the report does not say', { run: ONE, event: PUBLIC, reports: { run: { run: {} } } }, NOTHING],
     ['nothing when the report cannot be read', { run: ONE, event: PUBLIC, reports: { run: 'not json' } }, NOTHING],
     ['nothing when the report is gone', { run: ONE, event: PUBLIC }, NOTHING],
+    ['everything with upload-signed-in', { run: ONE, event: PUBLIC, switchedOn: true, reports: { run: { run: { signedIn: true } } } }, THE_RUN],
+    ['nothing of a signed-in crawl whose specs wrote no report', { run: CRAWL_BESIDE_NOTHING, event: PUBLIC, reports: { crawl: { run: { signedIn: true } } } }, NOTHING],
     ['everything in a private repository', { run: ONE, event: PRIVATE, reports: { run: { run: { signedIn: true } } } }, THE_RUN],
   ])('is, for a smokejumper that writes no `signed-in`, %s', async (_what, given, uploaded) => {
     expect((await hold(given)).uploaded).toEqual(uploaded);

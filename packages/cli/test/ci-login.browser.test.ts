@@ -180,6 +180,25 @@ describe('smokejumper ci on an app with a login', () => {
     });
   });
 
+  // the Action uploads the crawl and holds the specs back, so the files of the crawl must quote nothing of them
+  it('does not compare the crawl of both with the signed-in specs of the same job, and does with the job before', async () => {
+    const cwd = await project(
+      { crawl: {}, ci: { test: 'both', gate: false } },
+      { 'smokejumper/specs/account.md': '---\nroute: /account\npurpose: test\nviewports: [1440]\nstatus: approved\nauth: user\n---\n' },
+    );
+    const env = { ...GIVEN, SMOKEJUMPER_RUN_ID: 'pr-7' };
+
+    const before = await ci(cwd, env);
+    const now = await ci(cwd, env);
+
+    const comparedWith = (r: typeof now) => r.reports.map((report) => report.analysisStats.comparedWith);
+    const refs = (r: typeof now) => r.result.runs.map((run) => `pr-7/${basename(run.dir)}`);
+    expect(comparedWith(before)).toEqual([undefined, undefined]);
+    // either run of that job: two that start in the same second have no fixed order
+    expect(refs(before)).toContain(comparedWith(now)[1]);
+    expect(await textOfFiles(before.result.runs[1]!.dir)).not.toContain(basename(before.result.runs[0]!.dir));
+  });
+
   describe('when GitHub gives the run no secrets', () => {
     const FROM = { fork: 'someone/app', own: 'me/app' };
     /** The environment of a pull request whose head is in that repository, with no login. */

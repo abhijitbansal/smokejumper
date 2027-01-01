@@ -168,7 +168,7 @@ jobs:
           - { case: specs and crawl, folder: action/test-app/both, outcome: success, exit: '0', verdict: '0', crawl: true, comment: true }
           # The account is invented and opens only this app. Signed in, the run is held back: this repository is public.
           - { case: login, folder: action/test-app/login, email: ci@example.test, password: not-a-secret-1, outcome: success, exit: '0', verdict: '0', held: true }
-          # It ends before a run and names the variable. Where GitHub gives a run no secrets the sign-in is left out instead and the
+          # It ends before a run; ci-login.browser.test.ts holds the message that names the variable. Where GitHub gives a run no secrets the sign-in is left out instead and the
           # job passes, so the first pull request of a fork or of Dependabot shows that on a runner (D703).
           - case: login, a variable left out
             folder: action/test-app/login

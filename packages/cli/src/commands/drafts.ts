@@ -248,10 +248,12 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
   return made;
 }
 
-export const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+/** How every warning begins that says the browser of the drafts did not start, whatever the cure. */
+export const NOT_STARTED = 'the browser could not be started';
+const NO_BROWSER = `${NOT_STARTED}; is it installed (npx playwright install chromium)?`;
 const MAX_FAULT_CHARS = 500;
 /** Why the browser of the drafts did not start, for a fault in the words of `launchRunBrowser`. Missing libraries have a cure of their own. */
-const notStarted = (fault: string): string => (fault === MISSING_LIBRARIES ? `the browser could not be started: ${fault}` : `${NO_BROWSER} (${fault})`);
+const notStarted = (fault: string): string => (fault === MISSING_LIBRARIES ? `${NOT_STARTED}: ${fault}` : `${NO_BROWSER} (${fault})`);
 // what `launchRunBrowser` puts around the browser's own words: `NO_BROWSER` says both already
 const LAUNCH_WRAPPING = /^could not start the browser: |\. Install it with: npx playwright install chromium$/g;
 

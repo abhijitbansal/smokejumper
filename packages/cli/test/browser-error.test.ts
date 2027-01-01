@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { launchFault } from '../src/browser-error';
 
-const LIBRARIES = 'the system libraries of Chromium are missing. Install them as root with: npx playwright@1.64.1 install-deps chromium';
+const LIBRARIES = 'the system libraries of Chromium are missing. Install them as root with: npx playwright@1.64.1 install-deps chromium (on Debian or Ubuntu)';
 
 const box = (...lines: string[]): string => ['╔══════════════════════════════════════════════════════╗', ...lines.map((line) => `║ ${line.padEnd(52)} ║`), '╚══════════════════════════════════════════════════════╝'].join('\n');
 
@@ -23,10 +23,11 @@ describe('launchFault', () => {
     expect(launchFault(message)).toBe(LIBRARIES);
   });
 
-  it('names the version of the Playwright that the CLI depends on', async () => {
+  it('names the version of the Playwright that the CLI depends on, as docs/cli.md does', async () => {
     const { dependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { dependencies: { playwright: string } };
 
     expect(launchFault('error while loading shared libraries: libnss3.so')).toContain(`npx playwright@${dependencies.playwright} install-deps chromium`);
+    expect(await readFile(new URL('../../../docs/cli.md', import.meta.url), 'utf8')).toContain(`npx playwright@${dependencies.playwright} install-deps chromium`);
   });
 
   it('says how to install a browser that is not there', () => {

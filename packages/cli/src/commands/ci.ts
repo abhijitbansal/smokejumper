@@ -2,7 +2,7 @@
 // that `run` and `crawl` use, tells GitHub the result and always stops the app. A workflow, and a person who wants to know what the
 // workflow will say, call the same command.
 import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { assertSignInEnv, checkedAnyPage, type Report } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, type ResolvedConfig } from '@smokejumper/spec';
@@ -144,8 +144,8 @@ interface OneRun {
 const looksAtPages = async (report: string): Promise<boolean> => checkedAnyPage(JSON.parse(await readFile(report, 'utf8')) as Report);
 
 /** Does one run with facts of its own: with those of the command, a second run would overwrite where the first one is. Its secrets stay shared, so that a later line cannot quote one. */
-async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<OneRun> {
-  const invocation: Invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
+async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>, beside?: CiRunResult): Promise<OneRun> {
+  const invocation: Invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [], ...(beside === undefined ? {} : { beside: basename(beside.dir) }) };
   const exitCode = await start({ ...io, invocation });
   const { runFolder } = invocation;
   const none = { mode, exitCode, looked: exitCode === 0 };
@@ -175,7 +175,7 @@ async function runTests({ settings, withheld }: Job, options: CiOptions, io: Io,
     };
     done.push(await oneRun('run', io, (own) => runRun(run, own, flags.filter((f) => RUN_FLAGS.has(f.flag)))));
   }
-  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag)))));
+  if (settings.test !== 'specs') done.push(await oneRun('crawl', io, (own) => runCrawl(settings.url, { ...shared, project: true }, own, flags.filter((f) => CRAWL_FLAGS.has(f.flag))), done[0]?.run));
   const verdict = worstExit(done.map((d) => d.exitCode));
   const blind = done.filter((d) => !d.looked);
   const exitCode = jobExit(verdict, settings.gate, blind.length === 0);
@@ -230,7 +230,7 @@ export async function runCi(options: CiOptions, io: Io, flags: readonly GivenFla
     const job = await jobOf(options, io);
     if (typeof job === 'number') return job;
     // also before a run: a folder that GitHub cannot take is said before anything is tested
-    await writeGitHubFolders(job.settings.folders, io.env);
+    await writeGitHubFolders(job.settings.folders, io.env, Object.entries(job.config.auth).map(([name, { storageState }]) => ({ name, path: resolve(job.config.root, storageState) })));
     if (options.print) {
       printSettings(job, options.json === true, io);
       return 0;

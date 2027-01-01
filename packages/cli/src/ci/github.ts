@@ -4,7 +4,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { NO_RESULT, PART_HEADING, type JobPart } from '@smokejumper/report';
-import { ConfigError } from '@smokejumper/spec';
+import { ConfigError, shownName } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { CiSettings } from './settings';
 
@@ -65,9 +65,27 @@ async function writeOutputs(file: string, values: Readonly<Record<string, string
   await appendFile(file, Object.entries(values).map(([name, value]) => `${name}=${value}\n`).join(''));
 }
 
+interface SavedSignIn {
+  name: string;
+  /** absolute */
+  path: string;
+}
+
+/**
+ * The job saves the cache folder for later jobs, and GitHub lets a pull request from a fork restore what the default branch saved. So
+ * neither a run, whose screens may show an account, nor a saved sign-in may be in it.
+ */
+function assertNothingPrivateIn(cache: string, runs: string, signIns: readonly SavedSignIn[]): void {
+  const holds = (path: string): boolean => path === cache || path.startsWith(cache.endsWith(sep) ? cache : `${cache}${sep}`);
+  const saved = signIns.find(({ path }) => holds(path));
+  const what = holds(runs) ? `the runs (${runs})` : saved && `the saved sign-in ${shownName(saved.name)} (${saved.path})`;
+  if (what) throw new ConfigError(`cache.dir (${cache}) holds ${what}, and the job keeps it in the cache of the repository, which a pull request from a fork can read. Give cache.dir a folder of its own`);
+}
+
 /** Writes the folders of the settings as outputs: what the job caches and uploads. */
-export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['folders'], env: Env): Promise<void> {
+export async function writeGitHubFolders({ specs, runs, cache }: CiSettings['folders'], env: Env, signIns: readonly SavedSignIn[] = []): Promise<void> {
   if (!env.GITHUB_OUTPUT) return;
+  assertNothingPrivateIn(cache, runs, signIns);
   await writeOutputs(env.GITHUB_OUTPUT, { 'specs-path': inWorkspace(specs, env), 'cache-path': inWorkspace(cache, env), 'runs-path': inWorkspace(runs, env) });
 }
 

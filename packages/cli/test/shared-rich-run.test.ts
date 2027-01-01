@@ -159,8 +159,9 @@ describe('executeAndReport: no page was checked because the browser did not star
     const run = await executeChanged({}, ['/x']);
 
     expect((await run.report()).warnings).toContain(
-      'no draft for /x: the browser could not be started: the system libraries of Chromium are missing. Install them as root with: npx playwright@1.64.1 install-deps chromium',
+      'no draft for /x: the browser could not be started: the system libraries of Chromium are missing. Install them as root with: npx playwright@1.64.1 install-deps chromium (on Debian or Ubuntu)',
     );
+    expect(run.stderr).toMatch(/^smokejumper INCOMPLETE \(exit 3\): no page was checked: the browser could not be started; /);
   });
 
   it('keeps the verdict of a run that did check pages when the browser of the drafts does not start', async () => {
