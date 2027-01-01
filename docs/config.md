@@ -373,7 +373,7 @@ Three ways to get the state file:
 
 1. `npx smokejumper auth from-chrome <name>` copies the sign-in of your running Chrome. It needs no script, and it covers single sign-on and multi-factor sign-in.
 2. `npx smokejumper auth login <name>` opens a window where you sign in by hand. Use it for device-bound sessions and for sign-ins kept only in IndexedDB.
-3. A `setup` script signs in by itself. It is the only one of the three that works in CI.
+3. A `setup` script signs in by itself. It is the only one of the three that works in CI ([an app with a login](action.md#an-app-with-a-login)).
 
 An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` (and `env` with it) when you sign in with the commands.** The state file is a credential: it is written with mode `0600` (which restricts nothing on Windows), under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
 

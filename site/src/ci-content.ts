@@ -94,7 +94,7 @@ export const byHand = {
     {
       label: '4. Try the job on your computer',
       lines: [{ text: 'npx smokejumper ci' }],
-      note: 'Build your app first, and stop your own server.',
+      note: 'Build your app and stop your server first.',
     },
     {
       label: '5. Commit both files and open a pull request',
@@ -124,12 +124,12 @@ export const settings = {
     },
     {
       name: 'Report, or block',
-      body: 'With this line, the job only reports. A new config has it; add it to an older one. Without it, a finding that must be fixed fails the job.',
+      body: 'The job only reports. Without this line, a finding that must be fixed fails it.',
       yaml: ['ci:', '  gate: false'],
     },
     {
       name: 'Start your app',
-      body: 'The command that serves it, and its address.',
+      body: 'Its command and address.',
       yaml: ['ci:', '  app:', '    start: npm start', '    url: http://localhost:3000'],
     },
     {
@@ -138,17 +138,22 @@ export const settings = {
       yaml: ['ci:', '  app:', '    serve: docs'],
     },
     {
+      name: 'An app with a login',
+      body: 'Your script signs in with a test account from GitHub secrets. A public repository does not upload that report.',
+      yaml: ['crawl:', '  auth: user'],
+    },
+    {
       name: 'AI, if you want it',
       body: 'Off by default. It works on approved specs, not in a crawl, and sends page text and screenshots to your provider.',
       yaml: ['model:', '  baseURL: https://openrouter.ai/api/v1', '  name: your-model-id', 'budget:', '  maxUsdPerRun: 0.25', 'ci:', '  ai: "on"'],
     },
     {
       name: 'Its key is a secret',
-      body: 'Type the key when GitHub asks. A pull request from a fork never gets it.',
+      body: 'Type it when GitHub asks. A fork never gets it.',
       lines: ['gh secret set SMOKEJUMPER_API_KEY'],
     },
   ],
-  more: { label: 'Previews, monorepos and every option', href: `${REPO}/blob/main/docs/action.md` },
+  more: { label: 'Logins, previews, monorepos and every option', href: `${REPO}/blob/main/docs/action.md` },
 } as const;
 
 /* ---------------------------------------------------------------- the result */
@@ -162,10 +167,10 @@ export const result = {
   exits: [
     { code: '0', body: 'Passed. With `gate: false`, still read the comment.' },
     { code: '1', body: 'Something must be fixed.' },
-    { code: '2', body: 'The setup is wrong: a bad setting, or the app did not start. This fails the job with `gate: false` too.' },
-    { code: '3', body: 'Not everything was checked; the comment says why. A page did not finish: run the job again. If it comes back, add `concurrency: 1`, outside `ci`. Time ran out: raise `budget.maxMinutes`.' },
+    { code: '2', body: 'A bad setting, a failed sign-in, or an app that did not start. This fails the job with `gate: false` too.' },
+    { code: '3', body: 'Not everything was checked; the comment says why. A page did not finish: run it again. If it comes back, add `concurrency: 1`, outside `ci`. Out of time: raise `budget.maxMinutes`.' },
   ],
-  cost: 'In a private repository the job uses your GitHub Actions minutes.',
+  cost: 'A private repository pays with its GitHub Actions minutes.',
   more: { label: 'Something is wrong? Open an issue', href: `${REPO}/issues` },
 } as const;
 

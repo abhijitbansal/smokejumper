@@ -115,7 +115,7 @@ A spec without `status: approved` is a draft: it runs and reports, but never fai
 
 A spec may also carry `summary`, `criticality` (`high`, `normal` or `low`), `tags` and a `reviewed` stamp: the report shows them and `--tag` picks specs by tag ([docs/specs.md](specs.md#frontmatter-keys)). The AI review refreshes the tool-written fields of a draft in place; a change to an approved spec, to a field you wrote or to `flows` is a proposal that `smokejumper spec proposals` shows and `smokejumper spec accept` applies on your yes ([docs/specs.md](specs.md#refreshing-specs)). `smokejumper plan --refresh` does the same for specs no review covered, and `smokejumper review --no-spec-refresh` leaves the spec files alone.
 
-For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` from the `auth.user` entry first). For a sign-in that cannot be copied, `npx smokejumper auth login user` opens a window where you sign in by hand. See [config.md](config.md#auth-sign-in-states).
+For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` and `env` from the `auth.user` entry first). For a sign-in that cannot be copied, `npx smokejumper auth login user` opens a window where you sign in by hand. See [config.md](config.md#auth-sign-in-states).
 
 ### 6. Run the specs
 
