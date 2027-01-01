@@ -68,7 +68,7 @@ Rules: build inputs whose expected outcome you know (no re-implementing the code
 
 ## Mutation testing
 
-- `npx -y pnpm@12.23.0 mutate` runs StrykerJS (incremental) on the pure modules listed in `stryker.config.json`, through `vitest.mutation.config.ts` (the unit tests of those packages, D698), so no browser starts. A test that reads source text goes into a file of its own that this config leaves out. The first full run takes about 13 minutes; incremental runs take about a minute.
+- `npx -y pnpm@12.23.0 mutate` runs StrykerJS (incremental) on the pure modules listed in `stryker.config.json`, through `vitest.mutation.config.ts` (the unit tests of those packages, D698), so no browser starts. A test that reads source text goes into a file of its own that this config leaves out. The first full run takes more than an hour (72 minutes with `--concurrency 6` beside other test runs, 2026-12-31), so start it in the background; later runs reuse what did not change. A file tested only through a program that the test starts shows as not covered.
 - After a change to a mutated module, run it and read the survivors in the files you touched. A survivor is a missing test, or an equivalent mutant (record it with a one-line reason in the decision log). Don't chase 100%: Google mutates changed code only and found that about 70% of real bugs couple to a mutant.
 - Browser-only code (check listener sessions, the page pass) shows as no-coverage in the mutation report. Prove it with the manual single-mutation step above instead.
 
