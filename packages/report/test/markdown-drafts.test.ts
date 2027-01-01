@@ -143,7 +143,7 @@ describe('renderMarkdown draft size limit', () => {
     // 80 whole lines of 99 characters and 79 line feeds are 7,999 characters; an 81st line would make 8,099
     expect(pre).toBe(lined(80));
     expect((pre as string).length).toBe(7999);
-    expect(md).toContain(`</pre>\n\nThe draft is cut here (the first 8000 characters are shown); the full file is \`${DRAFT}\` in the run artifact.\n\n</details>`);
+    expect(md).toContain(`</pre>\n\nThe draft is cut here (the first 8000 characters are shown); the full file is \`${DRAFT}\` in the run folder.\n\n</details>`);
   });
 
   it('cuts a draft that is one line of 100000 characters at 8000 characters', () => {
@@ -178,7 +178,7 @@ describe('renderMarkdown draft size limit', () => {
   it('names the whole path of a long draft file in the cut note, never clipped', () => {
     const file = `drafts/${'d'.repeat(200)}.md`;
     const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file, drafted: 'model' }] }), { draftTexts: { [file]: lined(1000) } });
-    expect(md).toContain(`the full file is \`${file}\` in the run artifact.`);
+    expect(md).toContain(`the full file is \`${file}\` in the run folder.`);
     expect(md).not.toContain('…');
   });
 

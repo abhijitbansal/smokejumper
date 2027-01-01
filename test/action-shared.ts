@@ -136,6 +136,7 @@ export const ACCEPTED_INPUTS = [
   'runs-dir',
   'specs-dir',
   'start-command',
+  'upload-signed-in',
   'upload-traces',
   'wait-timeout',
   'working-directory',

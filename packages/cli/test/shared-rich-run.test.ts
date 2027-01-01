@@ -153,6 +153,17 @@ describe('executeAndReport: no page was checked because the browser did not star
     expect(report.warnings).toContain(warning);
   });
 
+  it('names the libraries that are missing, and not a browser to install (0.10.0)', async () => {
+    launch.mockRejectedValueOnce(new Error('browserType.launch: \n║ Host system is missing dependencies to run browsers. ║'));
+
+    const run = await executeChanged({}, ['/x']);
+
+    expect((await run.report()).warnings).toContain(
+      'no draft for /x: the browser could not be started: the system libraries of Chromium are missing. Install them as root with: npx playwright@1.64.1 install-deps chromium (on Debian or Ubuntu)',
+    );
+    expect(run.stderr).toMatch(/^smokejumper INCOMPLETE \(exit 3\): no page was checked: the browser could not be started; /);
+  });
+
   it('keeps the verdict of a run that did check pages when the browser of the drafts does not start', async () => {
     runnerThat();
     launch.mockResolvedValueOnce({ close: async () => undefined }).mockRejectedValueOnce(new Error('no second browser'));

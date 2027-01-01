@@ -55,7 +55,7 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
 import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
-import { draftInOwnBrowser, NO_BROWSER } from './drafts';
+import { draftInOwnBrowser, NOT_STARTED } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
 import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
@@ -94,6 +94,7 @@ import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
 import { maskedCi } from '../ci/withheld';
 import { errorText, warnLine } from '../error-text';
+import { launchFault } from '../browser-error';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { anomalyLine, summary } from './summary';
@@ -189,7 +190,7 @@ export async function launchRunBrowser(io: Io, wantCdpPort: boolean): Promise<{ 
     throw new InfraError(
       ws
         ? `could not start the browser: could not connect to SMOKEJUMPER_BROWSER_WS (${connectReason(message)})`
-        : `could not start the browser: ${firstLine(message)}. Install it with: npx playwright install chromium`,
+        : `could not start the browser: ${launchFault(message)}`,
     );
   }
 }
@@ -759,7 +760,7 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
   if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
-  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
+  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null, ...(io.invocation?.beside === undefined ? {} : { beside: io.invocation.beside }) };
   const reads = await readRunReads(runDir, report, place);
   // the report with what the scan flagged (D406): every file and `--json` are written from it. Neither step throws.
   const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
@@ -876,7 +877,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
  */
 function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
   const blind = report.summary.exitCode === 3;
-  const cause = report.warnings.some((w) => w.includes(NO_BROWSER)) ? 'the browser could not be started' : 'no new route could be opened';
+  const cause = report.warnings.some((w) => w.includes(NOT_STARTED)) ? NOT_STARTED : 'no new route could be opened';
   const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];

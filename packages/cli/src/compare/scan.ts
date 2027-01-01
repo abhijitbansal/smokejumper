@@ -29,6 +29,8 @@ export interface CurrentRun {
   name: string | null;
   command: string;
   baseURL: string;
+  /** the id of the run that the same job did beside this one (`ci.test: both`), which is not an earlier run */
+  beside?: string;
 }
 
 /** An earlier run: its digest, and the folder it was read from (only a comparison with it opens its request logs). */
@@ -89,7 +91,7 @@ interface Candidate extends EarlierRun {
  * that is unreadable; a runs folder that is not there has no runs.
  */
 export async function scanEarlier(runsDir: string, current: CurrentRun, limits: ScanLimits = SCAN_LIMITS): Promise<ScanResult> {
-  const older = (await scanRuns(runsDir)).filter((location) => location.id < current.id);
+  const older = (await scanRuns(runsDir)).filter((location) => location.id < current.id && location.id !== current.beside);
   const found: Candidate[] = [];
   const warnings: string[] = [];
   let bytes = 0;

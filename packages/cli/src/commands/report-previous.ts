@@ -17,6 +17,8 @@ export interface RunPlace {
   runsDir: string;
   id: string | null;
   name: string | null;
+  /** the run of the same job (`CurrentRun.beside`) */
+  beside?: string;
 }
 
 /** The place of a run that `resolveRunArg` found: a run folder that is not `<runsDir>/<id>` or `<runsDir>/<name>/<id>` has `id` null. */

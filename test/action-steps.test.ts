@@ -81,6 +81,7 @@ describe('steps (scripts executed with bash, no network)', () => {
     'runs-dir': '',
     'wait-timeout': '',
     'upload-traces': 'false',
+    'upload-signed-in': 'false',
     'retention-days': '7',
   };
 
@@ -137,6 +138,8 @@ describe('steps (scripts executed with bash, no network)', () => {
         [{ 'base-url': 'ftp://example.com' }, 'base-url must be an http:// or https:// URL'],
         [{ 'base-url': 'https://example.com/a b' }, 'base-url must not contain spaces or control characters'],
         [{ 'upload-traces': 'yes' }, 'upload-traces must be one of: true, false'],
+        [{ 'upload-signed-in': 'yes' }, 'upload-signed-in must be one of: true, false'],
+        [{ 'upload-signed-in': '' }, 'upload-signed-in must be one of: true, false'],
         [{ 'retention-days': 'week' }, 'retention-days must be a whole number of days from 1 to 90'],
         [{ 'retention-days': '0' }, 'retention-days must be a whole number of days from 1 to 90'],
         [{ 'retention-days': '91' }, 'retention-days must be a whole number of days from 1 to 90'],
@@ -149,8 +152,8 @@ describe('steps (scripts executed with bash, no network)', () => {
       }
     });
 
-    it('accepts wait-timeout at 1 and 3600, retention-days at 1 and 90 and upload-traces true', async () => {
-      for (const inputs of [{ 'wait-timeout': '1' }, { 'wait-timeout': '3600' }, { 'retention-days': '1' }, { 'retention-days': '90' }, { 'upload-traces': 'true' }]) {
+    it('accepts wait-timeout at 1 and 3600, retention-days at 1 and 90, and the two upload switches at true', async () => {
+      for (const inputs of [{ 'wait-timeout': '1' }, { 'wait-timeout': '3600' }, { 'retention-days': '1' }, { 'retention-days': '90' }, { 'upload-traces': 'true' }, { 'upload-signed-in': 'true' }]) {
         const ran = await runStepScript('validate', { inputs });
         expect(ran.code, JSON.stringify(inputs)).toBe(0);
       }
@@ -382,17 +385,17 @@ describe('steps (scripts executed with bash, no network)', () => {
       const { action } = loadAction();
       const upload = step(action, 'upload');
       expect(upload.uses).toBe(`actions/upload-artifact@${UPLOAD_ARTIFACT_SHA}`);
-      // no artifact name means this job wrote no run
-      expect(upload.if).toBe("always() && steps.run.outputs.artifact-name != ''");
+      // the paths and the name come from `hold`: no name means that no run was written, or that all of it was held back
+      expect(upload.if).toBe("always() && steps.hold.outputs.artifact-name != ''");
       const lines = String(upload.with?.path).split('\n').filter((l) => l.trim() !== '');
       // an empty path is an empty line, never the folder above
       expect(lines.slice(0, 2)).toEqual([
-        "${{ steps.run.outputs.run-path != '' && format('{0}/', steps.run.outputs.run-path) || '' }}",
-        "${{ steps.run.outputs.crawl-run-path != '' && format('{0}/', steps.run.outputs.crawl-run-path) || '' }}",
+        "${{ steps.hold.outputs.run-path != '' && format('{0}/', steps.hold.outputs.run-path) || '' }}",
+        "${{ steps.hold.outputs.crawl-run-path != '' && format('{0}/', steps.hold.outputs.crawl-run-path) || '' }}",
       ]);
       expect(String(upload.with?.['include-hidden-files'])).toBe('true');
       // the artifact name has no `/`, which a named run's id (`<name>/<id>`) has
-      expect(upload.with?.name).toBe('${{ steps.run.outputs.artifact-name }}');
+      expect(upload.with?.name).toBe('${{ steps.hold.outputs.artifact-name }}');
       expect(upload.with?.['retention-days']).toBe('${{ inputs.retention-days }}');
     });
 
@@ -400,8 +403,8 @@ describe('steps (scripts executed with bash, no network)', () => {
       const { action } = loadAction();
       const lines = String(step(action, 'upload').with?.path).split('\n').filter((l) => l.trim() !== '');
       expect(lines.slice(2)).toEqual([
-        "${{ inputs.upload-traces != 'true' && steps.run.outputs.run-path != '' && format('!{0}/traces/**', steps.run.outputs.run-path) || '' }}",
-        "${{ inputs.upload-traces != 'true' && steps.run.outputs.crawl-run-path != '' && format('!{0}/traces/**', steps.run.outputs.crawl-run-path) || '' }}",
+        "${{ inputs.upload-traces != 'true' && steps.hold.outputs.run-path != '' && format('!{0}/traces/**', steps.hold.outputs.run-path) || '' }}",
+        "${{ inputs.upload-traces != 'true' && steps.hold.outputs.crawl-run-path != '' && format('!{0}/traces/**', steps.hold.outputs.crawl-run-path) || '' }}",
       ]);
     });
 
@@ -420,7 +423,8 @@ describe('steps (scripts executed with bash, no network)', () => {
     it('comments on pull requests only, with the token from github-token, without failing the job, and not at all with an empty token', async () => {
       const { action } = loadAction();
       const comment = step(action, 'comment');
-      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && inputs.github-token != '' && steps.run.outputs.artifact-name != ''");
+      // on the reports and not on the artifact: a run that was held back is still commented on
+      expect(comment.if).toBe("always() && github.event_name == 'pull_request' && inputs.github-token != '' && (steps.run.outputs.report != '' || steps.run.outputs.crawl-report != '')");
       expect(comment['continue-on-error']).toBe(true);
       expect(comment.env).toEqual({
         GITHUB_TOKEN: '${{ inputs.github-token }}',

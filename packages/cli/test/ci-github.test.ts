@@ -181,4 +181,21 @@ describe('writeGitHubFolders', () => {
 
     await expect(writeGitHubFolders({ specs: workspace, cache: workspace, runs: outside }, env)).rejects.toThrow(`${outside} is outside the workspace of the job`);
   });
+
+  // the Action saves cache.dir, and a pull request from a fork can restore what the default branch saved
+  it.each([
+    ['the runs', '.smokejumper', '.smokejumper/runs', '.auth/user.json', /^cache\.dir \(.*\.smokejumper\) holds the runs \(.*\.smokejumper\/runs\), and the job keeps it in the cache of the repository/],
+    ['the runs, in the same folder', 'out', 'out', '.auth/user.json', /^cache\.dir \(.*out\) holds the runs/],
+    ['a saved sign-in', '.smokejumper/cache', '.smokejumper/runs', '.smokejumper/cache/user.json', /^cache\.dir \(.*cache\) holds the saved sign-in user \(.*user\.json\)/],
+  ])('refuses a cache folder that holds %s', async (_what, cache, runs, state, message) => {
+    const folders = { specs: join(workspace, 'specs'), cache: join(workspace, cache), runs: join(workspace, runs) };
+
+    await expect(writeGitHubFolders(folders, env, [{ name: 'user', path: join(workspace, state) }])).rejects.toThrow(message);
+  });
+
+  it('takes a cache folder beside them, also when its name begins the same', async () => {
+    await writeGitHubFolders({ specs: workspace, cache: join(workspace, '.sj/run'), runs: join(workspace, '.sj/runs') }, env, [{ name: 'user', path: join(workspace, '.sj/user.json') }]);
+
+    expect((await outputs())['cache-path']).toBe('.sj/run');
+  });
 });
