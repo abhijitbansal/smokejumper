@@ -72,6 +72,7 @@ function fullRun(word: string): { build: (mask?: (report: Report) => Report) => 
     gitReason: pick(word, GIT_REASONS),
     app: { version: '1.2.3', source: pick(word, APP_VERSION_SOURCES) },
     asked: { specs: asked, more: 0 },
+    ci: { ai: 'off', withheld: { why: pick(word, ['fork', 'dependabot'] as const), signIns: ['user'], specs: ['a'], more: 0 } },
     impact: { affected: [], reason: {}, escalated: true, escalations: RULES.map((rule) => ({ file: 'f.ts', rule, detail: 'd' })), changedFiles: [{ path: 'f.ts', status: 'M' }], ignoredFiles: [], newRoutes: [], warnings: [] },
     drafts: [{ route: '/n', file: 'drafts/n.md', drafted: 'skeleton' }],
   };

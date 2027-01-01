@@ -233,6 +233,9 @@ const impact = z.object({
   warnings: z.array(z.string()),
 });
 
+/** What GitHub kept a CI run from (0.10.0). */
+const ciWithheld = z.object({ why: z.enum(['fork', 'dependabot']), signIns: z.array(reportName), specs: z.array(reportName).max(50), more: z.number().int().min(0) });
+
 export const ReportSchema = z.object({
   schemaVersion: z.literal(1),
   tool: z.object({ name: z.literal('smokejumper'), version: reportName }),
@@ -246,7 +249,7 @@ export const ReportSchema = z.object({
     baseURL: z.string(),
     devServer: z.boolean(),
     changed: z.object({ base: z.string() }).optional(),
-    ci: z.object({ ai: z.enum(['off', 'on', 'no-key']), gate: z.literal(false).optional() }).optional(),
+    ci: z.object({ ai: z.enum(['off', 'on', 'no-key']), gate: z.literal(false).optional(), withheld: ciWithheld.optional() }).optional(),
     judge: z.enum(['off', 'advisory']),
     safety: z.object({ skippedPaths: z.array(reportName).max(50), more: z.number().int().min(0) }).optional(),
     crawlAuth: z.string().optional(),

@@ -92,6 +92,7 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
+import { maskedCi } from '../ci/withheld';
 import { errorText, warnLine } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
@@ -533,7 +534,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     targets: args.targets,
     ...(args.crawl ? { crawl: args.crawl } : {}),
     screens: args.screens ?? config.screens,
-    specs: args.specs,
+    specs: args.specs.filter((spec) => !args.crawl?.withheld?.specs.includes(spec)),
     excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
     ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
     excludeQuery: config.crawl.excludeQuery,
@@ -664,7 +665,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
   // what the specs asked for (D419); a crawl's own exclude is in its pass, a run's in `args.exclusion`
   const asked = runAskedOf(
-    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
+    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig, withheld: args.crawl?.withheld?.specs },
     (text) => setup.log.warn(text),
   );
   const secrets = savedTextScrubberOf(config, io.env);
@@ -693,7 +694,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
-      ...(args.ci ? { ci: args.ci } : {}),
+      ...(args.ci ? { ci: maskedCi(args.ci, own.scrub) } : {}),
       ...(crash ? { crash: crash.message } : {}),
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),

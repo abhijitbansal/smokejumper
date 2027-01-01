@@ -89,6 +89,11 @@ export interface PagePassInput {
   turnedAway?: (url: string) => Promise<boolean>;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
+  /**
+   * The page would have been asked for with a sign-in that GitHub withheld (0.10.0), so a landing on the login page is no finding: the start
+   * of the crawl is checked where it landed (`check`), and another page is left out (`leave`, `PagePassResult.needsSignIn`).
+   */
+  signedOut?: 'check' | 'leave';
   /** See `LandingFindingOptions.crawlSignIns`. */
   crawlSignIns?: readonly string[];
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
@@ -155,6 +160,8 @@ export interface PagePassResult {
    * nothing: its page entry, findings and links are not to be recorded.
    */
   movedTo?: string;
+  /** The login page (its path, masked) that a page with `signedOut: 'leave'` ended on: nothing of it is to be recorded either. */
+  needsSignIn?: string;
   /** Set when `links` are not the page's links: it did not load, landed elsewhere, stalled, or the read failed. */
   linksUnread?: true;
   /** Set when a link of the page was too long to be kept in `links`. */
@@ -209,11 +216,13 @@ async function navigate(st: PagePassState): Promise<void> {
 
 // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
 // the spec asked for: record that and run no check on it (D141).
-const classify = (st: PagePassState): LandingProblem | null =>
-  classifyLanding(st.input.url, st.page.url(), {
+const classify = (st: PagePassState): LandingProblem | null => {
+  const problem = classifyLanding(st.input.url, st.page.url(), {
     loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS,
     signedIn: signedInOf(st.input),
   });
+  return problem === 'redirected-to-login' && st.input.signedOut === 'check' ? null : problem;
+};
 
 /** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
 const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
@@ -494,9 +503,10 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const redirected = await redirectedAsExpected(st);
   if (redirected !== undefined) return redirected;
   const movedTo = movedToLeftOut(st);
-  if (movedTo !== undefined) {
+  const needsSignIn = input.signedOut === 'leave' && st.landing === 'redirected-to-login' ? redirectPlace(st.page.url()) : undefined;
+  if (movedTo !== undefined || needsSignIn !== undefined) {
     const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
-    return { page, findings: [], links: [], movedTo, warnings: st.warnings };
+    return { page, findings: [], links: [], ...(movedTo === undefined ? { needsSignIn } : { movedTo }), warnings: st.warnings };
   }
   await collectChecks(st);
 

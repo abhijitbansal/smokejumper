@@ -1,12 +1,15 @@
 // `smokejumper ci` on an app with a login (0.10.0), through the built command: the app sends every page to /login until the sign-in
 // script of the config has signed in with the two variables that it names.
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { commitAll, git, scrubGitEnv } from './git-repo';
 import { configYaml, page, runCli, tempProject } from './helpers';
+
+scrubGitEnv();
 
 const EMAIL = 'ci@example.test';
 const PASSWORD = 'not-a-secret-1';
@@ -128,5 +131,127 @@ describe('smokejumper ci on an app with a login', () => {
     const r = await ci(await project({ crawl: {} }), GIVEN);
 
     expect(pageFindings(r.reports[0])).toEqual([expect.stringContaining('(set crawl.auth: user in the config)')]);
+  });
+
+  describe('when GitHub gives the run no secrets', () => {
+    const FROM = { fork: 'someone/app', own: 'me/app' };
+    /** The environment of a pull request whose head is in that repository, with no login. */
+    async function pullFrom(cwd: string, head: keyof typeof FROM, over: Record<string, string> = {}): Promise<Record<string, string>> {
+      const path = join(cwd, '..', `${basename(cwd)}-event.json`);
+      await writeFile(path, JSON.stringify({ pull_request: { head: { repo: { full_name: FROM[head] } }, base: { repo: { full_name: 'me/app' } } } }));
+      return { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_ACTOR: 'someone', GITHUB_EVENT_PATH: path, APP_EMAIL: '', APP_PASSWORD: '', ...over };
+    }
+    const spec = (route: string, rest = '') => `---\nroute: ${route}\npurpose: test\nviewports: [1440]\nstatus: approved\n${rest}---\n`;
+    const SIGNED = 'auth: user\n';
+    const NOTE = 'signed-in pages were not checked, because GitHub gives this pull request no secrets';
+    const summaryOf = (r: Awaited<ReturnType<typeof ci>>, run = 0) => readFile(join(r.result.runs[run]!.dir, 'summary.md'), 'utf8');
+
+    it('checks the login page in place of an app behind it, and says what it did not check', async () => {
+      const cwd = await project();
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork'));
+
+      expect(r.code, r.stderr).toBe(0);
+      expect(routes(r.reports[0])).toEqual(['/login']);
+      expect(pageFindings(r.reports[0])).toEqual([]);
+      expect(r.reports[0].run).not.toHaveProperty('crawlAuth');
+      expect(r.reports[0].run.ci.withheld).toEqual({ why: 'fork', signIns: ['user'], specs: [], more: 0 });
+      expect(await summaryOf(r)).toContain(NOTE);
+      expect(r.stderr).toContain('ci: GitHub gives a pull request from a fork no secrets, so what needs the sign-in user is left out\n');
+    });
+
+    it('signs in for a fork that has both variables (control)', async () => {
+      const cwd = await project();
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork', GIVEN));
+
+      expect(r.reports[0].run.crawlAuth).toBe('user');
+      expect(r.reports[0].run.ci).not.toHaveProperty('withheld');
+    });
+
+    it('fails a branch of the same repository for the same missing variables (control)', async () => {
+      const cwd = await project();
+
+      const r = await ci(cwd, await pullFrom(cwd, 'own'));
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('sign-in "user" needs APP_EMAIL and APP_PASSWORD, which are not set');
+    });
+
+    it('never asks for the page of a spec that signs in, and checks the public ones', async () => {
+      const open = await startServer({
+        routes: {
+          '/': (_req, res) => send(res, page('<h1>Shop</h1><a href="/about">About</a> <a href="/account">Account</a>', '', 'Shop')),
+          '/about': (_req, res) => send(res, page('<h1>About</h1><a href="/">Shop</a>', '', 'About')),
+          '/account': (_req, res) => go(res, '/'),
+        },
+      });
+      try {
+        const cwd = await project({ baseURL: open.url, crawl: {}, ci: { app: { url: open.url }, test: 'crawl' } }, { 'smokejumper/specs/account.md': spec('/account', SIGNED) });
+
+        const r = await ci(cwd, await pullFrom(cwd, 'fork'));
+
+        expect(routes(r.reports[0])).toEqual(['/', '/about']);
+        expect(r.reports[0].run.ci.withheld).toEqual({ why: 'fork', signIns: ['user'], specs: ['account'], more: 0 });
+        expect(r.reports[0].run.asked.specs.map((s: { id: string; run: string }) => [s.id, s.run])).toEqual([['account', 'not-chosen']]);
+      } finally {
+        await open.close();
+      }
+    });
+
+    it('runs the specs that need no sign-in, and names the others', async () => {
+      const cwd = await project({ crawl: {} }, { 'smokejumper/specs/login.md': spec('/login'), 'smokejumper/specs/account.md': spec('/account', SIGNED) });
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork'));
+
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.result.runs.map((run) => run.mode)).toEqual(['run']);
+      expect(routes(r.reports[0])).toEqual(['/login']);
+      expect(r.reports[0].run.ci.withheld.specs).toEqual(['account']);
+      expect(await summaryOf(r)).toContain('1 spec that needs a sign-in did not run, because GitHub gives this pull request no secrets');
+    });
+
+    it('fails when every spec needs one and no crawl was asked for, with the command for Dependabot', async () => {
+      const cwd = await project({ crawl: {}, ci: { gate: false } }, { 'smokejumper/specs/account.md': spec('/account', SIGNED) });
+
+      const r = await ci(cwd, await pullFrom(cwd, 'own', { GITHUB_ACTOR: 'dependabot[bot]' }));
+
+      expect(r.result).toEqual({ exitCode: 2, verdict: 2, test: 'specs', runs: [] });
+      expect(r.stderr).toContain('error: every spec needs a sign-in, and GitHub gives this pull request no secrets, so nothing could be tested\n');
+      expect(r.stderr).toContain('Dependabot has secrets of its own: gh secret set APP_EMAIL --app dependabot && gh secret set APP_PASSWORD --app dependabot\n');
+    });
+
+    it('does only the crawl of both when every spec needs one, and does not say that the specs broke', async () => {
+      const cwd = await project({ ci: { test: 'both' } }, { 'smokejumper/specs/account.md': spec('/account', SIGNED) });
+      const output = join(cwd, 'output.txt');
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork', { GITHUB_OUTPUT: output, GITHUB_WORKSPACE: cwd }));
+
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.result.runs.map((run) => run.mode)).toEqual(['crawl']);
+      expect(r.reports[0].run.ci.withheld.specs).toEqual(['account']);
+      expect(await readFile(output, 'utf8')).not.toContain('missing=');
+    });
+
+    it('passes when the change affects only specs that need one, and says that nothing was tested', async () => {
+      const cwd = await project({ crawl: {}, ci: { scope: 'changed' } }, {
+        'smokejumper/specs/account.md': spec('/account', `${SIGNED}sources:\n  - src/account.txt\n`),
+        'smokejumper/specs/login.md': spec('/login', 'sources:\n  - src/login.txt\n'),
+        'src/account.txt': 'one\n',
+        'src/login.txt': 'one\n',
+        '.gitignore': '.smokejumper/\nlogs/\n',
+      });
+      git(cwd, 'init', '-q', '-b', 'main');
+      commitAll(cwd, 'base');
+      git(cwd, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+      await writeFile(join(cwd, 'src/account.txt'), 'two\n');
+      commitAll(cwd, 'change');
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork', { GITHUB_BASE_REF: 'main' }));
+
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.reports[0].pages).toEqual([]);
+      expect(await summaryOf(r)).toContain('nothing was tested: the specs this change affects need a sign-in, and GitHub gives this pull request no secrets');
+    });
   });
 });

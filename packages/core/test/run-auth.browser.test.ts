@@ -182,6 +182,35 @@ describe('executeRun', () => {
       expect(pageFindings(outcome)).toEqual([['/spa', 'redirected-elsewhere']]);
     });
 
+    // a single-page app answers 200 for every page, and its script sends the visitor to the login page
+    it('a crawl whose sign-in was withheld checks the start page where its script lands, and no other page that lands there', async () => {
+      const app = await startServer({
+        routes: {
+          '/': page("<h1>App</h1><a href='/open'>Open</a><a href='/inside'>Inside</a><script>history.replaceState({}, '', '/login')</script>"),
+          '/open': page('<h1>Open</h1>'),
+          '/inside': page("<h1>Inside</h1><script>history.replaceState({}, '', '/login')</script>"),
+        },
+      });
+      try {
+        const plan = (withheld?: { crawl: boolean; specs: Spec[] }): RunPlan =>
+          basePlan({ mode: 'crawl', baseURL: app.url, specs: [], crawl: { startURL: `${app.url}/`, maxPages: 50, excludes: [], viewports: [1440], ...(withheld ? { withheld } : {}) } });
+
+        await fresh();
+        const outcome = await executeRun(plan({ crawl: true, specs: [] }), { checks: [], log: silentLogger, browser });
+
+        expect(pageFindings(outcome)).toEqual([]);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/open']);
+        expect(outcome.warnings).toContain('/@1440: landed on /login instead of /; checked where it landed');
+        expect(outcome.warnings).toContain('/inside@1440: landed on /login instead of /inside: it needs the sign-in that this run does not have; not checked');
+
+        await fresh();
+        const gated = await executeRun(plan(), { checks: [], log: silentLogger, browser });
+        expect(pageFindings(gated)).toEqual([['/', 'redirected-to-login']]);
+      } finally {
+        await app.close();
+      }
+    });
+
     it('a crawl.auth sign-in the server rejects is a redirected-to-login finding (an expired sign-in is seen)', async () => {
       const auth = await withStates('0');
       const outcome = await executeRun(crawlPlan({ auth: 'user' }), { checks: [], log: silentLogger, browser, auth });

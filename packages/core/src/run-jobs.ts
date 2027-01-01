@@ -9,6 +9,8 @@ import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
 import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { turnedAway } from './turned-away';
+import { lacksSignIn } from './withheld';
+import { redirectPlace } from './landing';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { addressWithPassword, httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -77,6 +79,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
   const { plan, deps } = s;
   return {
     ...(signInAgain !== undefined ? { signInAgain } : {}),
+    ...(lacksSignIn(plan, job.url) ? { signedOut: job.url === s.startPage ? ('check' as const) : ('leave' as const) } : {}),
     ...(plan.crawl?.signIns && job.spec?.frontmatter.auth === undefined ? { crawlSignIns: plan.crawl.signIns } : {}),
     browser: s.browser,
     route: job.route,
@@ -193,6 +196,12 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
     s.pageFacts.push({ facts: [] });
     recordLeftOut(s, job.url, { route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
     if (job.startsCrawl === true) s.droppedStartLinks = { route: job.route, url: job.url, width: job.width };
+    return;
+  }
+  if (result.needsSignIn !== undefined) {
+    s.pageFacts.push({ facts: [] });
+    const message = `landed on ${result.needsSignIn} instead of ${redirectPlace(job.url)}: it needs the sign-in that this run does not have; not checked`;
+    s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
     return;
   }
   const scheme = job.colorScheme ? { colorScheme: job.colorScheme } : {};

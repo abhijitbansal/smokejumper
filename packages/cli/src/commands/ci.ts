@@ -10,6 +10,7 @@ import { openApp } from '../ci/app';
 import { KEY_ENV, appEnv, runEnv } from '../ci/env';
 import { withoutJobCommands, writeGitHubFiles, writeGitHubFolders, type CiExit, type CiResult, type CiRunResult } from '../ci/github';
 import { ciSettings, type CiFlags, type CiSettings } from '../ci/settings';
+import { needsWithheld, withheldOf, withheldWords, type Withheld } from '../ci/withheld';
 import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -31,6 +32,8 @@ export interface CiOptions extends GlobalOptions, CiFlags {
 interface Job {
   config: ResolvedConfig;
   settings: CiSettings;
+  /** the sign-ins that are left out, because GitHub gives this job no secrets */
+  withheld?: Withheld;
 }
 
 /** The order in which one result of two hides the other: a broken setup, then a failure, then a run that did not complete. */
@@ -71,7 +74,13 @@ async function jobOf(options: CiOptions, io: Io): Promise<Job | number> {
     io.err(`error: ${errorText(settings.error)}\n`);
     return 2;
   }
-  return { config, settings };
+  const used = [...loaded.specs.flatMap((spec) => spec.frontmatter.auth ?? []), ...(settings.test === 'specs' || config.crawl.auth === undefined ? [] : [config.crawl.auth])];
+  const withheld = (await withheldOf(config, used, io.env)) ?? undefined;
+  if (withheld === undefined) return { config, settings };
+  // beside a crawl, specs of which none can run are no broken part of the job. With a diff the run says itself that it tested nothing
+  const narrows = settings.scope === 'changed' && Boolean(options.base ?? io.env.GITHUB_BASE_REF);
+  const onlyCrawl = settings.test === 'both' && !narrows && loaded.specs.every((spec) => needsWithheld(withheld, spec));
+  return { config, settings: onlyCrawl ? { ...settings, test: 'crawl', why: 'every spec needs a sign-in, so only the crawl runs' } : settings, withheld };
 }
 
 function appWords({ app }: CiSettings): string {
@@ -143,10 +152,10 @@ const RUN_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--base', '--scope
 /** Those that a crawl obeys. */
 const CRAWL_FLAGS: ReadonlySet<string> = new Set(['--base-url', '--checks']);
 
-async function runTests({ settings }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
+async function runTests({ settings, withheld }: Job, options: CiOptions, io: Io, flags: readonly GivenFlag[]): Promise<CiResult> {
   const checks = checkList(settings.checks);
   if (isError(checks) || checks === undefined) throw new Error(`checks that were settled are refused: ${settings.checks}`);
-  const ciJob: CiJob = { gate: settings.gate, checks };
+  const ciJob: CiJob = { gate: settings.gate, checks, ...(withheld === undefined ? {} : { withheld }) };
   const { config, cwd, quiet, verbose } = options;
   const shared = { ...(config === undefined ? {} : { config }), ...(cwd === undefined ? {} : { cwd }), ...(quiet ? { quiet } : {}), ...(verbose ? { verbose } : {}), ciJob };
   const done: OneRun[] = [];
@@ -177,6 +186,8 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   const env = runEnv(io.env, config);
   const withHeaders = applyEnvHeaders(config, env);
   say(withoutJobCommands(`${settings.why}; the app ${appWords(settings)}`));
+  // also with `--quiet`: it is the reason when nothing could be tested
+  if (job.withheld !== undefined) io.err(`ci: ${withoutJobCommands(plainLine(withheldWords(job.withheld)))}\n`);
   if (callsNoModel(settings)) say('ci.ai is on, but a crawl calls no model: AI works on approved specs');
   const app = await openApp({
     plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
