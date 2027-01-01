@@ -14,7 +14,7 @@ describe.each([
   ['credentialSecrets', credentialSecrets],
 ])('%s', (_name, secretsOf) => {
   it('holds the value of every variable that a sign-in names, and of no other', () => {
-    expect(secretsOf(config, env).sort()).toEqual(['ci@example.test', 'long-password-1', 'other-password-2']);
+    expect(secretsOf(config, env).sort()).toEqual(['CI@EXAMPLE.TEST', 'ci@example.test', 'long-password-1', 'other-password-2']);
   });
 });
 
@@ -29,6 +29,18 @@ describe('a text that holds them', () => {
   it('is masked when the app shows the email in lower case', () => {
     const lower = scrubberFor(knownSecrets(config, { USER_EMAIL: 'CI.Bot@Example.test' }));
     expect(lower('CI.Bot@Example.test is ci.bot@example.test')).toBe('REDACTED is REDACTED');
+  });
+
+  // a menu of the account in capitals: the text of a page is read as it is shown
+  it('is masked when the app shows the email in capitals', () => {
+    const upper = scrubberFor(knownSecrets(config, { USER_EMAIL: 'ci@example.test' }));
+    expect(upper('Hello CI@EXAMPLE.TEST')).toBe('Hello REDACTED');
+  });
+
+  // pasted into the box of GitHub with a space or a line break around it; the app cuts that off
+  it.each(['long-password-1 ', ' long-password-1', '  long-password-1\n'])('is masked without the white space around the secret %j', (value) => {
+    const trimmed = scrubberFor(knownSecrets(config, { USER_PW: value }));
+    expect(trimmed('pw=long-password-1.')).toBe('pw=REDACTED.');
   });
 
   // the limit that docs/config.md and docs/action.md name beside the variables
