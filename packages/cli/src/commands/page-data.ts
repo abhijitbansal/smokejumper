@@ -20,7 +20,7 @@ import {
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions, type Screen } from '@smokejumper/spec';
-import type { Browser, BrowserContext, Page, Request } from 'playwright';
+import type { Browser, BrowserContext, CDPSession, Frame, Page, Request } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -176,13 +176,34 @@ async function readCrawled(page: Page, final: URL, links: string[], withScreensh
   };
 }
 
+/** How often the browser is asked again for the windows it has. */
+const WINDOWS_POLL_MS = 25;
+
+/**
+ * How many windows beside `page` have an address that was not told yet. The browser has an entry for a window before the script that
+ * opened it goes on, and tells of its first request when it comes to it; the entry has no address until the window shows a page, so
+ * one whose request was answered with nothing stays without (D693).
+ */
+async function windowsWithNoAddress(session: CDPSession): Promise<number> {
+  const { targetInfo: own } = await session.send('Target.getTargetInfo');
+  const { targetInfos } = await session.send('Target.getTargets');
+  return targetInfos.filter((t) => t.type === 'page' && t.browserContextId === own.browserContextId && t.targetId !== own.targetId && t.url === '').length;
+}
+
+/** What `keepOffExcluded` gives: `settle` waits until every window the page opened has asked for its address, `ms` at most. */
+interface KeptOff {
+  watch(page: Page): void;
+  settle(page: Page, ms: number): Promise<void>;
+  refusal(): string | undefined;
+}
+
 /**
  * Keeps a visit off the excluded paths of `origin` (D424). No document of one is loaded, in the page or a frame; and the
  * first one that was asked for, or that the page showed as its address, is remembered, so a script cannot hide it again with
  * `history.replaceState`. A redirect hop reaches no route, so every request is looked at as well. A `fetch` or an image is no
  * document and stays as it was (D412).
  */
-async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<{ watch(page: Page): void; refusal(): string | undefined }> {
+async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<KeptOff> {
   let first: string | undefined;
   let visited: Page | undefined;
   // `beside`: the page did not go there itself; it holds it in a frame or opened a window on it (D427)
@@ -193,21 +214,38 @@ async function keepOffExcluded(context: BrowserContext, origin: string, globs: r
     first ??= beside ? excludedBeside(at.pathname) : redirectsIntoExcluded(at.pathname);
     return true;
   };
-  const isBeside = (request: Request): boolean => {
+  /** The frame of a request; null for the first one of a new window, until the window shows a page. */
+  const frameOf = (request: Request): Frame | null => {
     try {
-      return request.frame().parentFrame() !== null || request.frame().page() !== visited;
+      return request.frame();
     } catch {
-      return true; // the first request of a new window has no frame yet
+      return null;
     }
   };
+  const isBeside = (request: Request): boolean => {
+    const frame = frameOf(request);
+    return frame === null || frame.parentFrame() !== null || frame.page() !== visited;
+  };
+  /** The first requests of new windows that were heard. */
+  const firstRequests = new Set<Request>();
   const isRefused = (request: Request): boolean => request.resourceType() === 'document' && isExcluded(request.url(), isBeside(request));
-  context.on('request', isRefused);
+  context.on('request', (request) => {
+    if (frameOf(request) === null) firstRequests.add(request);
+    isRefused(request);
+  });
   // registered last, so asked first; an empty answer leaves the page or the frame as it was
   await context.route('**/*', (route) => (isRefused(route.request()) ? route.fulfill({ status: 204 }) : route.fallback()));
   return {
     watch: (page) => {
       visited = page;
       page.on('framenavigated', (frame) => isExcluded(frame.url(), frame.parentFrame() !== null));
+    },
+    settle: async (page, ms) => {
+      if (globs.length === 0) return;
+      const session = await context.newCDPSession(page);
+      const end = Date.now() + ms;
+      const heard = (): number => [...firstRequests].filter((request) => frameOf(request) === null).length;
+      while (first === undefined && (await windowsWithNoAddress(session)) > heard() && Date.now() < end) await new Promise((done) => setTimeout(done, WINDOWS_POLL_MS));
     },
     refusal: () => first,
   };
@@ -288,6 +326,9 @@ export async function visit(
         if (hidden !== undefined) return hidden;
         const crawled = await readCrawled(page, final, links, withScreenshot, read);
         const marks = screens === undefined ? {} : await narrowed(page, screens, read);
+        // a window that the page opened may be told of only now: the page is judged once each has said where it goes (#36)
+        // it ends by itself; the outer limit is for a browser that gives no answer at all
+        await bounded(kept.settle(page, readMs), 2 * readMs);
         // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
         return excluded() ?? { ...crawled, ...marks };
       } catch (e) {
