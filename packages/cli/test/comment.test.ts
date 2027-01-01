@@ -1,6 +1,6 @@
 import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { chosenRun, type CompareExtras, type ComparedRun, type CoverageDiff } from '@smokejumper/report';
@@ -261,7 +261,7 @@ describe('smokejumper comment', () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();
     expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
-    expect(gh.comments[0]?.body).toContain(`\nFull report and screenshots: [workflow run](<${link}>)\n`);
+    expect(gh.comments[0]?.body).toContain(`\nFull report and screenshots, when the run was uploaded: [workflow run](<${link}>)\n`);
   });
 
   it.each([
@@ -795,6 +795,25 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, real);
     expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
     expect(chosen).toBe(refOf(3));
+  });
+
+  // both runs of `ci.test: both` are in one folder, and the older of them is no earlier run of the other (D704)
+  it('does not compare the two runs of one job with each other', async () => {
+    const over = { drafts: [], newRoutes: [] };
+    const world = await writeDays([{ day: 2, over }, { day: 3, over }, { day: 9, findings: [overflow(1)], over }]);
+    await writeFile(join(world.runsDir, 'latest.txt'), `${refOf(9)}\n`);
+    const chosen: Record<string, string | undefined> = {};
+    const compare: CommentOptions['compare'] = async (...args) => {
+      const made = await compareBeside(...args);
+      chosen[basename(args[1])] = chosenRun(made)?.ref;
+      return made;
+    };
+    const [specs, crawl] = [3, 9].map((day) => join(world.dirs.get(day) as string, 'report.json')) as [string, string];
+    const gh = fakeGitHub();
+    const r = await comment(world.cwd, { report: [specs, crawl], pr: '7', fetch: gh.fetch, compare }, { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' });
+
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(chosen).toEqual({ [basename(dirname(specs))]: refOf(2), [basename(dirname(crawl))]: refOf(2) });
   });
 
   it('redacts what the comparison says, since a comment may be public', async () => {

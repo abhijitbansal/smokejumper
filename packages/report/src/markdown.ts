@@ -449,7 +449,8 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
   // the check ids of the note come from the report, a file anybody can edit
   const ci = ciNote(report);
   if (ci !== null) blocks.push([escapeMarkdown(oneLine(ci))]);
-  if (runHref !== null) blocks.push([`Full report and screenshots: [workflow run](<${runHref}>)`]);
+  // the Action holds the run of a sign-in back, and this package cannot know whether it did
+  if (runHref !== null) blocks.push([`Full report and screenshots, when the run was uploaded: [workflow run](<${runHref}>)`]);
 }
 
 /** The routes a line of the Site-wide section names; `report.json` and the page name more. */

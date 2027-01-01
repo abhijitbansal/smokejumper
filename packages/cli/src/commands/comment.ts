@@ -146,10 +146,10 @@ async function placeFromFolders(runDir: string): Promise<RunPlace> {
 /**
  * The run in `runDir` compared with the earlier runs beside it, as the page of the report does it, without the request logs (what
  * was checked does not need them). The runs directory comes from the folders, not from the config: a run folder can be a download
- * from another project, and the config that stands here says nothing about it.
+ * from another project, and the config that stands here says nothing about it. `beside` is the other run of the same job, which is no earlier run.
  */
-export async function compareBeside(report: Report, runDir: string): Promise<CompareExtras> {
-  const place = await placeFromFolders(runDir);
+export async function compareBeside(report: Report, runDir: string, beside?: string): Promise<CompareExtras> {
+  const place = { ...(await placeFromFolders(runDir)), ...(beside === undefined ? {} : { beside }) };
   const scan = await scanFor(place, report);
   const chosen = await resolveChoice({ runsDir: place.runsDir, runDir, now: { runId: report.run.id }, scan, warn: () => undefined });
   return buildCompareExtras({ report, place, stats: null, scan, chosen });
@@ -160,11 +160,11 @@ export async function compareBeside(report: Report, runDir: string): Promise<Com
  * `report.json` of a folder named like a run; undefined for any other file and for whatever cannot be read, so that the comment is
  * posted either way and nothing is printed about it.
  */
-async function comparisonOf(report: Report, file: string, options: CommentOptions): Promise<ComparedRun | undefined> {
+async function comparisonOf(report: Report, file: string, beside: string | undefined, options: CommentOptions): Promise<ComparedRun | undefined> {
   const runDir = dirname(file);
   if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(runDir))) return undefined;
   try {
-    const chosen = chosenRun(await (options.compare ?? compareBeside)(report, runDir));
+    const chosen = chosenRun(await (options.compare ?? compareBeside)(report, runDir, beside));
     return chosen === undefined ? undefined : redactDeep(chosen);
   } catch {
     return undefined;
@@ -223,15 +223,15 @@ function targetOf(options: CommentOptions, io: Io, fail: Fail): { repo: string; 
   return { repo, issueNumber };
 }
 
-/** The report in `path` with what its text needs beside it; an exit code when it cannot be read. */
-async function readForComment(path: string, options: CommentOptions, io: Io, fail: Fail): Promise<{ report: Report; opts: MarkdownOptions } | number> {
+/** The report in `path` with what its text needs beside it; an exit code when it cannot be read. `other` is the report of the other run of the job. */
+async function readForComment(path: string, other: string | undefined, options: CommentOptions, io: Io, fail: Fail): Promise<{ report: Report; opts: MarkdownOptions } | number> {
   const file = resolve(io.cwd, options.cwd ?? '.', path);
   const report = await readReportFile(file, fail);
   if (typeof report === 'number') return report;
   const runUrl = runUrlFrom(io.env);
   const draftOptions = await draftOptionsFor(report, file, options, io, fail);
   if (typeof draftOptions === 'number') return draftOptions;
-  const comparison = await comparisonOf(report, file, options);
+  const comparison = await comparisonOf(report, file, other === undefined ? undefined : basename(dirname(resolve(io.cwd, options.cwd ?? '.', other))), options);
   const pullCommit = pullCommitOf(report, io.env);
   return { report, opts: { ...(pullCommit === undefined ? {} : { pullCommit }), ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) } };
 }
@@ -239,8 +239,8 @@ async function readForComment(path: string, options: CommentOptions, io: Io, fai
 /** The text of the comment: of one run, or of the specs and the crawl of a job. */
 async function bodyOf(paths: readonly string[], options: CommentOptions, io: Io, fail: Fail): Promise<string | number> {
   const runs: Array<{ report: Report; opts: MarkdownOptions }> = [];
-  for (const path of paths) {
-    const run = await readForComment(path, options, io, fail);
+  for (const [i, path] of paths.entries()) {
+    const run = await readForComment(path, paths[1 - i], options, io, fail);
     if (typeof run === 'number') return run;
     runs.push(run);
   }
