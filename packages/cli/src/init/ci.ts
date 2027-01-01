@@ -9,10 +9,10 @@ import { loadProjectConfig } from '../project-config';
 import { plainLine } from '../text';
 import { cliVersion } from '../version';
 import { blockLines, blockValues, ciAppFor, pageFolders, pathLines, whyNoApp, type CiApp } from './ci-app';
-import { loginOf, secretsLine } from './ci-login';
+import { loginOf, secretsLine, type CiLogin } from './ci-login';
 import { create, exists } from './files';
 import { refusedTarget } from './targets';
-import { renderWorkflow, WORKFLOW_FILE, type Trigger } from './workflow';
+import { loginToAdd, renderWorkflow, WORKFLOW_FILE, type Trigger } from './workflow';
 import { readProject, rel, textOf, type Project } from './workflow-project';
 
 /** A workflow under the other ending is the same one: `init` writes no second beside it. */
@@ -104,18 +104,40 @@ async function sayMissingApp(request: CiRequest, app: CiApp | null, say: (line: 
   for (const line of hasBlock && app !== null ? pathLines(app) : blockLines(app)) say(line);
 }
 
+/** What a workflow that is there lacks of the login that the config uses. The names are looked for in the whole file: where they stand is up to its owner. */
+function sayMissingLogin({ names, live, check }: CiLogin, workflow: string, file: string, say: (line: string) => void): void {
+  if (live && names.some((name) => !new RegExp(`\\b${name}\\b`).test(workflow))) {
+    say(`fill in the login: add these lines to the step of the Action in ${file}, which init does not change:`);
+    for (const line of loginToAdd(names)) say(line);
+  }
+  for (const line of check) say(`check ${line}`);
+  if (live) say(secretsLine({ names, live, check }));
+}
+
+const setsTheApp = (config: ResolvedConfig | null): boolean => config !== null && (config.ci.app.start ?? config.ci.app.serve ?? config.ci.app.url) !== undefined;
+
+/** A workflow of an earlier version: it stays as it is, and what the config and the login still need is printed. */
+async function sayForOldWorkflow(there: string, place: CiPlace, request: CiRequest, file: string, io: Io, say: (line: string) => void): Promise<void> {
+  say(`skipped ${file} (already exists)`);
+  if (!request.configExisted) return say(GATE_IS_OFF);
+  const config = await configOf(io, request.cwdOption, request.configName);
+  if (config === null) return;
+  const { project, folders } = request.plan;
+  if (!setsTheApp(config)) await sayMissingApp(request, ciAppFor(project, folders, config.baseURL), say);
+  sayMissingLogin(await loginOf(config, io), (await textOf(join(place.root, there))) ?? '', file, say);
+}
+
 export async function writeCiWorkflow(place: CiPlace, request: CiRequest, io: Io, say: (line: string) => void): Promise<void> {
   const shown = (file: string): string => plainLine(relative(request.cwd, join(place.root, file)).split('\\').join('/'));
   const there = await workflowThere(place);
   if (there !== null) {
-    say(`skipped ${shown(there)} (already exists)`);
-    if (!request.configExisted) say(GATE_IS_OFF);
+    await sayForOldWorkflow(there, place, request, shown(there), io, say);
     return;
   }
   const config = await configOf(io, request.cwdOption, request.configName);
   const { project, folders, trigger } = request.plan;
   const app = ciAppFor(project, folders, config?.baseURL ?? null);
-  const isSet = config !== null && (config.ci.app.start ?? config.ci.app.serve ?? config.ci.app.url) !== undefined;
+  const isSet = setsTheApp(config);
   const login = await loginOf(config, io);
   const workflow = renderWorkflow({
     version: cliVersion(),

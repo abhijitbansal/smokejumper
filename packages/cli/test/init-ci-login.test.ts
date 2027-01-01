@@ -34,8 +34,8 @@ async function init(files: Record<string, string>, env: Record<string, string> =
 }
 
 function envOfAction(workflow: string): unknown {
-  const { jobs } = parse(workflow) as { jobs: { smokejumper: { steps: Array<{ uses?: string; env?: unknown }> } } };
-  return jobs.smokejumper.steps.find((step) => step.uses?.startsWith('abhijitbansal/smokejumper/action@'))?.env;
+  const { jobs } = parse(workflow) as { jobs: { smokejumper?: { steps: Array<{ uses?: string; env?: unknown }> } } };
+  return jobs.smokejumper?.steps.find((step) => step.uses?.startsWith('abhijitbansal/smokejumper/action@'))?.env;
 }
 
 /** What a person does to switch the login on: the mark comes off the `env:` line and the lines below it. */
@@ -116,5 +116,44 @@ describe('init --ci and the login of the app', () => {
 
     expect(r.env).toBeUndefined();
     expect(r.stderr).toContain(warning);
+  });
+
+  it('says that GitHub takes no secret with the name of a variable that starts with GITHUB_', async () => {
+    const r = await init({ [CONFIG]: config({ auth: { shop: { ...SHOP, env: ['GITHUB_USER', 'SHOP_PW'] } }, crawl: { auth: 'shop' } }) });
+
+    expect(r.stdout).toContain('check auth.shop: GitHub takes no secret with a name that starts with GITHUB_, so rename GITHUB_USER in its env and its script');
+  });
+});
+
+// whoever set CI up with an earlier version has the workflow, and runs init --ci again for what is new
+describe('init --ci with a workflow that is there', () => {
+  const MINE = 'name: mine\non: push\njobs: {}\n';
+  const LINES = '        env:\n          SHOP_USER: ${{ secrets.SHOP_USER }}\n          SHOP_PW: ${{ secrets.SHOP_PW }}';
+
+  it('changes nothing in it, and prints the lines of the login to add and the commands for the secrets', async () => {
+    const r = await init({ [WORKFLOW]: MINE, [CONFIG]: config({ auth: { shop: SHOP }, crawl: { auth: 'shop' } }) });
+
+    expect(r.text).toBe(MINE);
+    expect(r.stdout).toContain(`fill in the login: add these lines to the step of the Action in ${WORKFLOW}, which init does not change:\n${LINES}\n`);
+    expect(r.stdout).toContain('gh secret set SHOP_USER && gh secret set SHOP_PW');
+  });
+
+  it('prints no line to add when the workflow names every variable', async () => {
+    const r = await init({ [WORKFLOW]: `${MINE}# SHOP_USER SHOP_PW\n`, [CONFIG]: config({ auth: { shop: SHOP }, crawl: { auth: 'shop' } }) });
+
+    expect(r.stdout).not.toContain('fill in the login');
+  });
+
+  it('prints the whole ci block for a config that has none, and what keeps the sign-in from working', async () => {
+    const r = await init({ [WORKFLOW]: MINE, [CONFIG]: config({ auth: { shop: { storageState: SHOP.storageState, setup: SHOP.setup } }, crawl: { auth: 'shop' } }) });
+
+    expect(r.stdout).toContain(`fill in ci.app: add these lines to ${CONFIG}, which init does not change:\nci:\n`);
+    expect(r.stdout).toContain('check auth.shop: it has no env');
+  });
+
+  it('asks for nothing when the config has a ci block and no sign-in is used', async () => {
+    const r = await init({ [WORKFLOW]: MINE, [CONFIG]: config({ ci: { app: { start: 'npm start' } } }) });
+
+    expect(r.stdout).not.toMatch(/fill in|gh secret set/);
   });
 });

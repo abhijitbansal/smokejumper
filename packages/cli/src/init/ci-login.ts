@@ -32,9 +32,14 @@ async function approvedSignIns(config: ResolvedConfig, io: Io): Promise<string[]
 
 const variablesOf = (auth: SignIns, names: readonly string[]): string[] => [...new Set(names.flatMap((name) => auth[name]?.env ?? []))];
 
+/** GitHub refuses a secret with such a name. */
+const RESERVED = /^GITHUB_/i;
+
 function whyNotReady(name: string, { setup, env }: SignIns[string]): string[] {
   if (setup === undefined) return [`auth.${plainLine(name)}: it has no setup script, and the saved sign-in of this computer is not in CI`];
-  return env === undefined ? [`auth.${plainLine(name)}: it has no env, so the workflow cannot pass what its script reads`] : [];
+  if (env === undefined) return [`auth.${plainLine(name)}: it has no env, so the workflow cannot pass what its script reads`];
+  const reserved = env.filter((variable) => RESERVED.test(variable));
+  return reserved.length === 0 ? [] : [`auth.${plainLine(name)}: GitHub takes no secret with a name that starts with GITHUB_, so rename ${reserved.join(' and ')} in its env and its script`];
 }
 
 export async function loginOf(config: ResolvedConfig | null, io: Io): Promise<CiLogin> {

@@ -84,8 +84,13 @@ function installSteps(parts: Parts, project: Project): void {
 }
 
 /** The `env:` of the step, and not of the job, so that the install and the build of the project do not see it. */
+const envLines = (names: readonly string[]): string[] => ['env:', ...names.map((name) => `  ${name}: \${{ secrets.${name} }}`)];
+
+/** The lines of the login as they stand on the step of the Action, for a workflow that `init` does not change. */
+export const loginToAdd = (names: readonly string[]): string[] => envLines(names).map((line) => `        ${line}`);
+
 function loginLines({ names, live }: WorkflowInput['login']): string[] {
-  const lines = ['env:', ...names.map((name) => `  ${name}: \${{ secrets.${name} }}`)];
+  const lines = envLines(names);
   if (live) return ['        # the login of the app, for the script in auth of the config: always a secret, never the value itself', ...lines.map((line) => `        ${line}`)];
   return ['        # the login of the app: switch these lines on when crawl.auth or an approved spec uses a sign-in, and create the secrets', ...lines.map((line) => `        # ${line}`)];
 }
