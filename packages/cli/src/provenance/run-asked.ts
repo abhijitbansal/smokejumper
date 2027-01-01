@@ -16,6 +16,8 @@ export interface RunAskedInput {
   mode: 'run' | 'crawl';
   /** the route globs this run leaves out */
   excludes: readonly string[];
+  /** the specs a crawl took no page of, because GitHub gives the run no secrets for their sign-in */
+  withheld?: readonly Spec[];
   baseURL: string;
   scrub: Scrub;
   /** a crawl of another site: none of this project's specs are its specs */
@@ -71,7 +73,8 @@ function digestOf(content: Content, { url, auth, crossOrigin }: ReturnType<typeo
 function runOf(spec: Spec, input: RunAskedInput, chosen: ReadonlySet<string>): AskedSpec['run'] {
   const { route, url } = spec.frontmatter;
   if (excludesAddress(input.excludes, route, new URL(resolveSpecUrl(input.baseURL, url ?? route)))) return 'excluded';
-  return input.mode === 'crawl' || chosen.has(spec.id) ? 'yes' : 'not-chosen';
+  if (input.mode === 'crawl') return input.withheld?.includes(spec) ? 'not-chosen' : 'yes';
+  return chosen.has(spec.id) ? 'yes' : 'not-chosen';
 }
 
 function askedOf(input: RunAskedInput): RunAsked {

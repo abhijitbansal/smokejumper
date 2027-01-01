@@ -117,7 +117,7 @@ describe('CONFIG_REFERENCE defaults', () => {
 
   it.each([
     ['baseURL', 'http://localhost:3000'],
-    ['auth', { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }],
+    ['auth', { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs', env: ['ADMIN_EMAIL', 'ADMIN_PASSWORD'] } }],
     ['http.headers', { 'x-vercel-protection-bypass': '${PREVIEW_BYPASS}' }],
     ['http.credentials', { username: 'ci', password: '${PREVIEW_PASSWORD}' }],
     ['app.version', '1.4.2'],

@@ -143,3 +143,36 @@ describe('reportOnlyNote', () => {
     expect(reportOnlyNote(built(over, {}, findings))).toBeNull();
   });
 });
+
+describe('a run that GitHub gave no secrets (0.10.0)', () => {
+  const withheld = (specs: string[], more = 0) => ({ why: 'fork' as const, signIns: ['user'], specs, more });
+  const said = (over: Partial<ReportMeta>, run: Partial<RunOutcome> = {}) => ciNote(built({ changed: { base: 'origin/main' }, ...over }, { ...everyCheck, ...run }));
+  const affected = (ids: string[]) => ({ changedFiles: [], ignoredFiles: [], affected: ids, reason: {}, escalated: false, escalations: [], newRoutes: [], warnings: [] });
+
+  it('is stored in a report that the schema takes, with at most 50 specs', () => {
+    const ci = { ai: 'off' as const, withheld: withheld(['a'], 3) };
+    expect(ReportSchema.parse(built({ ci })).run.ci).toEqual(ci);
+    const many = Array.from({ length: 51 }, (_, i) => `s${i}`);
+    expect(() => built({ ci: { ai: 'off', withheld: withheld(many) } })).toThrow('expected array to have <=50 items');
+  });
+
+  it.each([
+    ['one spec', withheld(['a']), '1 spec that needs a sign-in did not run, because GitHub gives this pull request no secrets'],
+    ['several, some not listed', withheld(['a', 'b'], 2), '4 specs that need a sign-in did not run, because GitHub gives this pull request no secrets'],
+  ])('counts what was left out of a run: %s', (_what, left, says) => {
+    expect(said({ ci: { ai: 'off', withheld: left }, impact: affected(['a', 'b', 'c', 'd', 'e']) })).toContain(says);
+  });
+
+  it('says that nothing was tested when no other spec is affected', () => {
+    const note = said({ ci: { ai: 'off', withheld: withheld(['a']) }, impact: affected(['a']) }, { pages: [] });
+    expect(note).toContain('nothing was tested: the specs this change affects need a sign-in, and GitHub gives this pull request no secrets');
+    expect(note).not.toContain('no spec is affected');
+    expect(note).not.toContain('only the specs the change affects ran');
+  });
+
+  it('says of a crawl that the pages behind the sign-in were not checked', () => {
+    expect(ciNote(built({ mode: 'crawl', ci: { ai: 'off', withheld: withheld([]) } }, everyCheck))).toBe(
+      'CI did not run everything: signed-in pages were not checked, because GitHub gives this pull request no secrets; a crawl calls no model.',
+    );
+  });
+});

@@ -431,7 +431,22 @@ export interface RunPlan {
   /** How long a page or a link that could not be reached rests before it is asked for again (D633). Default 30 s. */
   lostWaitMs?: number;
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; colorSchemes?: ColorScheme[]; auth?: string; obeyRobots?: boolean };
+  crawl?: {
+    startURL: string;
+    maxPages: number;
+    excludes: string[];
+    viewports: number[];
+    colorSchemes?: ColorScheme[];
+    auth?: string;
+    /** the sign-ins of the config, when the crawl uses none of them: a page that is sent to the login page names them */
+    signIns?: string[];
+    /**
+     * What a run that GitHub gives no secrets lacks: the sign-in of the crawl itself (`crawl`), and the specs that sign in, which `specs`
+     * of the plan does not hold. `all` has both kinds in the order of the project, which decides between two patterns.
+     */
+    withheld?: { crawl: boolean; specs: Spec[]; all: Spec[] };
+    obeyRobots?: boolean;
+  };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
@@ -690,6 +705,11 @@ export interface RunCi {
   ai: 'off' | 'on' | 'no-key';
   /** Only ever `false` (`ci.gate`): the job passes whatever the run found, and `summary.exitCode` keeps its own verdict (D677). */
   gate?: false;
+  /**
+   * What was left out because GitHub gives the run no secrets (0.10.0): a pull request from a fork, or Dependabot. The sign-ins by name,
+   * and the specs that need one of them (at most 50; `more` counts the rest). A crawl that lacks its own sign-in may name no spec.
+   */
+  withheld?: { why: 'fork' | 'dependabot'; signIns: string[]; specs: string[]; more: number };
 }
 
 /**

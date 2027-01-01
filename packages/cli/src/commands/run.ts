@@ -12,7 +12,8 @@ import {
   type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
-import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
+import { assertSignInEnv, type ImpactSummary, type SpecTarget } from '@smokejumper/core';
+import { needsWithheld, withheldInReport } from '../ci/withheld';
 import { collectExclude, everySpecLeftOut, EXCLUDE_OPTION, excludeProblem, exclusionOf, leaveOutSpecs, type Exclusion } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -310,13 +311,21 @@ export async function prepareRun(typed: RunOptions, io: Io, session?: Session, f
   const left = exclusion === undefined ? undefined : withoutExcluded(options, io, exclusion, narrowed.specs, baseURL);
   if (typeof left === 'number') return left;
 
-  const targets: SpecTarget[] = (left?.specs ?? narrowed.specs).map((spec) => ({
+  const wanted = left?.specs ?? narrowed.specs;
+  const withheld = wanted.filter((spec) => needsWithheld(options.ciJob?.withheld, spec));
+  // with a diff nothing is left to test, which the report says; without one the project was to be tested, and was not
+  if (withheld.length > 0 && withheld.length === wanted.length && changed === undefined) {
+    io.err('error: every spec needs a sign-in, and GitHub gives this pull request no secrets, so nothing could be tested\n');
+    return 2;
+  }
+  const targets: SpecTarget[] = wanted.filter((spec) => !withheld.includes(spec)).map((spec) => ({
     spec,
     url: spec.frontmatter.url ?? spec.frontmatter.route,
     viewports: spec.frontmatter.viewports ?? config.screens.map((s) => s.width),
     ...darkAsked(spec.frontmatter.colorSchemes ?? config.colorSchemes),
     flowViewport: null,
   }));
+  assertSignInEnv(config, targets.flatMap(({ spec }) => spec.frontmatter.auth ?? []), io.env);
   return {
     io,
     opts: options,
@@ -329,7 +338,7 @@ export async function prepareRun(typed: RunOptions, io: Io, session?: Session, f
     targets,
     ...(left ? { exclusion: left.exclusion } : {}),
     ...(changed ? { changed } : {}),
-    ...(made.ci ? { ci: made.ci } : {}),
+    ...(made.ci ? { ci: { ...made.ci, ...withheldInReport(options.ciJob?.withheld, withheld) } } : {}),
     ...(options.spec !== undefined || options.tag !== undefined || changed ? { narrowed: true } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),

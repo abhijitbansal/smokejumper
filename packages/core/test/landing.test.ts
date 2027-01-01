@@ -279,3 +279,21 @@ describe('isSignInAddress', () => {
     expect(isSignInAddress(`${base}/members/enter`, DEFAULT_LOGIN_PATHS)).toBe(false);
   });
 });
+
+describe('the login redirect of a crawl that uses no sign-in of the config', () => {
+  const found = (crawlSignIns?: string[]) => landingFinding('redirected-to-login', `${base}/`, `${base}/login`, { crawl: true, ...(crawlSignIns ? { crawlSignIns } : {}) });
+
+  it.each([
+    ['one sign-in', ['user'], '(set crawl.auth: user in the config)'],
+    ['two sign-ins', ['admin', 'user'], '(set crawl.auth in the config to one of: admin, user)'],
+    ['none', undefined, '(give the spec an auth state, or refresh the saved one if it expired)'],
+  ])('names the setting when the config has %s', (_what, names, says) => {
+    expect(found(names).message).toBe(`Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have ${says}`);
+  });
+
+  it('is the same finding, whatever it advises', () => {
+    const { message: _a, ...withName } = found(['user']);
+    const { message: _b, ...without } = found();
+    expect(withName).toEqual(without);
+  });
+});

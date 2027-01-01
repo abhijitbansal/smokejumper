@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
+import { assertSignInEnv } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, resolveConfig, sayingWhy, shownName, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { needsWithheld, withheldInReport } from '../ci/withheld';
 import { errorText } from '../error-text';
 import { collectExclude, EXCLUDE_OPTION, excludeProblem, exclusionOf } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
@@ -60,8 +62,16 @@ async function signInFor(name: string | undefined, found: ResolvedConfig | null,
     io.err(`crawl: the saved sign-in "${name}" has no cookies for ${start.origin}; pages there are requested without it\n`);
     return undefined;
   }
+  assertSignInEnv(found, [name], io.env);
   io.err(`crawling signed in as "${name}"\n`);
   return name;
+}
+
+/** The sign-in of the crawl, or the names of those it could use. */
+function signInsOf(auth: string | undefined, config: ResolvedConfig): { auth?: string; signIns?: string[] } {
+  if (auth !== undefined) return { auth };
+  const signIns = Object.keys(config.auth);
+  return signIns.length > 0 ? { signIns } : {};
 }
 
 /** The URL to crawl from; an exit code when it is no http(s) URL. */
@@ -169,12 +179,15 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const unusedCrawlAuth = foreign && found.crawl.auth !== undefined ? ` (crawl.auth "${found.crawl.auth}" is not used)` : '';
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
-  const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
   const { ciJob } = options;
+  const wanted = foreign ? undefined : (options.auth ?? found?.crawl.auth);
+  const isWithheld = wanted !== undefined && ciJob?.withheld?.signIns.includes(wanted) === true;
+  const crawlAuth = isWithheld ? undefined : await signInFor(wanted, found, start, io);
   const config = onlyChecks(crawlConfig(found, start, foreign, cwd, io), ciJob?.checks ?? 'all');
   const known = found && !foreign ? await readSpecs(config, io) : [];
   // a finding on a page with a draft spec does not gate, so in CI a draft would hide what is wrong with its page (D678)
   const specs = ciJob === undefined ? known : known.filter((s) => s.frontmatter.status === 'approved');
+  const withheldSpecs = specs.filter((spec) => needsWithheld(ciJob?.withheld, spec));
   const exclusion = exclusionOf(config, options.exclude, { crawl: true, anonymous: foreign });
 
   return {
@@ -192,14 +205,15 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     ...(foreign && found ? { anonymous: true, notices: [notice] } : {}),
     ...(found === null ? { noConfig: true } : {}),
     // a crawl never calls a model, whatever `ci.ai` says
-    ...(ciJob === undefined ? {} : { ci: { ai: 'off' as const, ...reportOnly(ciJob) } }),
+    ...(ciJob === undefined ? {} : { ci: { ai: 'off' as const, ...reportOnly(ciJob), ...withheldInReport(ciJob.withheld, withheldSpecs, isWithheld ? wanted : undefined) } }),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
       excludes: [...config.crawl.exclude, ...(exclusion?.globs ?? [])],
       viewports: (screens ?? config.screens).map((s) => s.width),
       ...darkAsked(config.colorSchemes),
-      ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
+      ...signInsOf(crawlAuth, config),
+      ...(isWithheld || withheldSpecs.length > 0 ? { withheld: { crawl: isWithheld, specs: withheldSpecs, all: specs } } : {}),
       ...(obeysRobots(config, options, found !== null && !foreign) ? { obeyRobots: true } : {}),
     },
     ...(screens ? { screens } : {}),

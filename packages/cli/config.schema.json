@@ -216,6 +216,22 @@
           "setup": {
             "type": "string",
             "minLength": 1
+          },
+          "env": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                {
+                  "type": "string",
+                  "pattern": "\\$\\{"
+                }
+              ]
+            }
           }
         },
         "required": [
@@ -223,7 +239,7 @@
         ],
         "additionalProperties": false
       },
-      "description": "Saved sign-ins by name: a state file, and an optional script that makes it."
+      "description": "Saved sign-ins by name: a state file, an optional script that makes it, and the variables that the script reads."
     },
     "loginPaths": {
       "default": [

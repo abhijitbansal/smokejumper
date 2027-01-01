@@ -60,9 +60,9 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('colorSchemes', 'value', 'same', 'The schemes every page is checked in: light, dark or both. Beside light, dark runs at the end screens only.', { default: ['light'] }),
   row('exclude', 'value', 'count', 'Path globs that no command visits or checks.', { default: [] }),
   row('ignore', 'value', 'none', 'Findings to list as ignored, each with a check, a reason and a rule, route or match.', { default: [] }),
-  row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, and an optional script that makes it.', {
+  row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, an optional script that makes it, and the variables that the script reads.', {
     noDefault: true,
-    example: { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } },
+    example: { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs', env: ['ADMIN_EMAIL', 'ADMIN_PASSWORD'] } },
   }),
   row('loginPaths', 'value', 'count', 'Paths that mean the app sent the page to sign in.', { default: [...DEFAULT_LOGIN_PATHS] }),
   row('http.headers', 'names', 'none', 'Headers for a protected preview. Set the variable first, or every command exits 2.', {

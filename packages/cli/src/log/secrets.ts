@@ -224,6 +224,13 @@ function plainlyNoSecret(baseURL: string): (name: string, value: string) => bool
   };
 }
 
+/** The values of the variables that the sign-in scripts read (`auth.<name>.env`): a page of the account may show them. */
+function signInSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Array<string | undefined> {
+  const values = Object.values(config.auth).flatMap((entry) => (entry.env ?? []).map((name) => env[name]));
+  // an app that keeps an email in lower case shows it so
+  return [...values, ...values.filter((value) => value?.includes('@') && value !== value.toLowerCase()).map((value) => value?.toLowerCase())];
+}
+
 /** The secrets the addresses of the config hold: of the app and of the model, which a key can be written into the same way. */
 const addressSecrets = (config: ResolvedConfig): string[] => [...baseURLSecrets(config.baseURL), ...baseURLSecrets(config.model.baseURL)];
 
@@ -231,13 +238,13 @@ const addressSecrets = (config: ResolvedConfig): string[] => [...baseURLSecrets(
  * The values that a run replaces in the request logs and the page text it saves (D416 8): the values of the headers whose name says
  * they are secrets (`isSecretHeader`) with the forms of `headerSecrets`, the password of `http.credentials` and the model key. Not
  * the value of `origin`, `x-forwarded-host`, `accept` or any header whose name does not say so: those are ordinary words of an address,
- * a header or a page, and replacing them would empty the log. It never throws.
+ * a header or a page, and replacing them would empty the log. The values of `auth.<name>.env` are in it as well. It never throws.
  */
 export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
     [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
-  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...addressSecrets(config), env[config.model.apiKeyEnv]];
+  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...addressSecrets(config), env[config.model.apiKeyEnv], ...signInSecrets(config, env)];
   const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), ...own];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
@@ -253,13 +260,13 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
 /**
  * Every value that no log line may hold: the values of `config.http.headers` and of the headers the environment adds (a config
  * value they replace is still a secret), the values of each cookie of a `Cookie` header, the password of `http.credentials`, and the
- * value of the environment variable that names the model key. Empty values are left out. It never throws: a malformed
+ * values of the environment variables that name the model key and the sign-ins (`auth.<name>.env`). Empty values are left out. It never throws: a malformed
  * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
   const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), ...addressSecrets(config)];
   const key = env[config.model.apiKeyEnv];
-  values.push(key);
+  values.push(key, ...signInSecrets(config, env));
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
     try {

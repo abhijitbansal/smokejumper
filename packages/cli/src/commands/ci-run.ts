@@ -3,6 +3,7 @@
 import type { RunCi } from '@smokejumper/core';
 import { CI_AI, CI_SCOPES, CONFIG_CHECK_IDS, type CiAi, type CiScope, type ConfigCheckId, type ResolvedConfig } from '@smokejumper/spec';
 import { warnLine } from '../error-text';
+import type { Withheld } from '../ci/withheld';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
 import type { RunOptions } from './run';
@@ -13,6 +14,8 @@ export interface CiJob {
   /** false: `ci.gate` is off, and the report says that its result does not count */
   gate: boolean;
   checks: 'all' | ConfigCheckId[];
+  /** the sign-ins that GitHub gives this job no secrets for (0.10.0) */
+  withheld?: Withheld;
 }
 
 /** What a report says of a run of a job that does not gate. */
