@@ -65,18 +65,21 @@ function statusOf(url: string, ms: number, { headers = {}, ignoreHTTPSErrors = f
   });
 }
 
-/** Whether a program takes connections at `url`, whatever it would answer: a slow page or a refused certificate is somebody all the same. */
-function isTaken(url: string): Promise<boolean> {
+/** What a connection to `url` meets. `silent`: nothing came in time, so somebody may be there who is too busy to take it. */
+function knock(url: string): Promise<'taken' | 'refused' | 'silent'> {
   const { hostname, port, protocol } = new URL(url);
   return new Promise((done) => {
     const socket = connect({ host: hostname.replace(/^\[|\]$/g, ''), port: Number(port || (protocol === 'https:' ? 443 : 80)), timeout: PROBE_MS });
-    const say = (taken: boolean): void => {
+    const say = (met: 'taken' | 'refused' | 'silent'): void => {
       socket.destroy();
-      done(taken);
+      done(met);
     };
-    socket.once('connect', () => say(true)).once('timeout', () => say(false)).once('error', () => say(false));
+    socket.once('connect', () => say('taken')).once('timeout', () => say('silent')).once('error', () => say('refused'));
   });
 }
+
+/** Whether a program takes connections at `url`, whatever it would answer: a slow page or a refused certificate is somebody all the same. */
+const isTaken = async (url: string): Promise<boolean> => (await knock(url)) === 'taken';
 
 const isUp = (status: number | null): boolean => status !== null && status >= 200 && status < 400;
 
@@ -205,11 +208,12 @@ function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child
  * How an app that was up had ended before anything stopped it; null when it had not. An app that died a moment ago is gone from its
  * address before its exit is heard here, and the command around it (`npm start`) ends later still, so the address is asked first.
  */
-async function endedByItself(url: string, watched: Watched, exited: Promise<void>): Promise<string | null> {
-  const isGone = !(await isTaken(url));
+async function endedByItself(url: string, shownUrl: string, watched: Watched, exited: Promise<void>): Promise<string | null> {
+  const isGone = (await knock(url)) === 'refused';
   if (isGone && watched.ended === null) await Promise.race([exited, sleep(GRACE_MS)]);
-  if (watched.failed !== null) return `the app ended while it was tested, ${watched.ended}`;
-  return isGone ? `the app ended while it was tested: nothing answered at ${redactTyped(url)} when it was to be stopped` : null;
+  // a command may start the app beside it and fail later: the app is then stopped here, and did not end
+  if (watched.failed !== null) return isGone ? `the app ended while it was tested, ${watched.ended}` : `the command in ci.app.start ended while the app was tested, ${watched.ended}; the app was still there`;
+  return isGone ? `the app ended while it was tested: nothing answered at ${shownUrl} when it was to be stopped` : null;
 }
 
 async function openCommand(command: string, input: OpenAppInput): Promise<RunningApp | Failed> {
@@ -219,9 +223,10 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
     if (lines.length > 0) input.say('the last lines that the app printed:');
     for (const line of lines) input.say(line);
   };
+  const shownUrl = withoutJobCommands(input.mask(redactTyped(input.url)));
   let isReady = false;
   const end = async (): Promise<void> => {
-    const crash = isReady ? await endedByItself(input.url, watched, exited) : null;
+    const crash = isReady ? await endedByItself(input.url, shownUrl, watched, exited) : null;
     await endGroup(child);
     await Promise.race([read, sleep(READ_MS)]);
     // a process that left the group may hold the pipes for ever, and with them this process
@@ -233,7 +238,7 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
       tell();
     }
     if (await isTaken(input.url)) {
-      input.say(`${redactTyped(input.url)} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`);
+      input.say(`${shownUrl} still answers after the app was stopped. A program that ci.app.start leaves behind outside its own processes, such as a container or a daemon, needs a step that stops it`);
     }
   };
   const app = runningApp(end, () => void (isWindows ? child.kill() : signalGroup(child.pid, 'SIGKILL')));

@@ -52,6 +52,14 @@ const isFree = (port: number): Promise<boolean> =>
     server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
   });
 
+const isProcess = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+
 async function eventually(what: () => Promise<boolean> | boolean, ms = 15_000): Promise<boolean> {
   for (const end = Date.now() + ms; Date.now() < end; ) {
     if (await what()) return true;
@@ -259,7 +267,22 @@ require('node:http').get(process.argv[1] + 'die').on('error', () => undefined);
 
     expect(said).toEqual([`the app ended while it was tested: nothing answered at ${url} when it was to be stopped`, 'the last lines that the app printed:', 'out of memory']);
     const pid = Number(await readFile(join(cwd, 'pid'), 'utf8'));
-    expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+    expect(isProcess(pid)).toBe(false);
+  });
+
+  it('says that the command failed, and not that the app ended, when the app still answers', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'dies.mjs'), dies(port));
+    const { opened, said } = await open({ plan: { kind: 'start', command: `echo $$ > pid; ${NODE} dies.mjs & until [ -f ready ]; do sleep 0.1; done; echo seed failed; exit 3` }, url, cwd });
+    await writeFile(join(cwd, 'ready'), '');
+    const pid = Number(await readFile(join(cwd, 'pid'), 'utf8'));
+    // gone for good only once this process has heard of its end
+    expect(await eventually(() => !isProcess(pid))).toBe(true);
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual(['the command in ci.app.start ended while the app was tested, with exit code 3; the app was still there', 'the last lines that the app printed:', 'seed failed']);
+    expect(await isFree(port)).toBe(true);
   });
 
   it('says nothing of an app that it stopped itself, whatever exit code that gives', async () => {

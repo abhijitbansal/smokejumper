@@ -29,6 +29,13 @@ beforeAll(async () => {
       '/blank-and-opens': opens('window.open(""); window.open("/admin/landing")'),
       '/opens-ok': opens('window.open("/ok")'),
       '/blank': opens('window.open("")'),
+      '/two': opens('window.open("/ok"); window.open("/admin/landing")'),
+      '/redirects': opens('window.open("/go")'),
+      '/sent-on': opens('const w = window.open(""); w.location = "/go"'),
+      // longer than the rest of a visit takes
+      '/go': (_q, r) => void setTimeout(() => r.writeHead(302, { location: '/admin/landing' }).end(), HELD_MS),
+      '/downloads': opens('window.open("/file")'),
+      '/file': (_q, r) => void r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="a.bin"' }).end('x'),
       '/no-address': opens('window.open("javascript:void 0")'),
     },
   });
@@ -47,9 +54,10 @@ const isOfNewWindow = (request: Request): boolean => {
   }
 };
 
-/** The same browser, whose contexts hear of the first request of a new window `HELD_MS` late. */
-const hearsLate = (real: Browser): Browser => {
-  const later = (request: Request, tell: () => unknown): unknown => (isOfNewWindow(request) ? new Promise((done) => setTimeout(done, HELD_MS)).then(tell) : tell());
+/** The same browser, whose contexts hear `HELD_MS` late of the first request of a new window, when its path is one of `paths`. */
+const hearsLate = (real: Browser, paths: string[]): Browser => {
+  const isHeld = (request: Request): boolean => paths.includes(new URL(request.url()).pathname) && isOfNewWindow(request);
+  const later = (request: Request, tell: () => unknown): unknown => (isHeld(request) ? new Promise((done) => setTimeout(done, HELD_MS)).then(tell) : tell());
   const late = (context: BrowserContext): BrowserContext =>
     new Proxy(context, {
       get(target, name) {
@@ -62,7 +70,7 @@ const hearsLate = (real: Browser): Browser => {
   return { newContext: async (options: Parameters<Browser['newContext']>[0]) => late(await real.newContext(options)) } as unknown as Browser;
 };
 
-const visited = (path: string, readMs = READ_MS) => visit(hearsLate(browser), `${site.url}${path}`, false, undefined, [], ['/admin/**'], undefined, readMs);
+const visited = (path: string, { readMs = READ_MS, late = ['/admin/landing', '/ok'] } = {}) => visit(hearsLate(browser, late), `${site.url}${path}`, false, undefined, [], ['/admin/**'], undefined, readMs);
 
 describe('a visit that hears late of a window its page opened', () => {
   it.each([
@@ -74,18 +82,34 @@ describe('a visit that hears late of a window its page opened', () => {
     expect(site.requests.filter((request) => request.url === '/admin/landing')).toEqual([]);
   });
 
+  it('refuses a page that opens a window on an allowed page, told of at once, and one on an excluded page', async () => {
+    expect(await visited('/two', { late: ['/admin/landing'] })).toMatchObject({ status: null, error: 'it has a frame or opens a window on the excluded path /admin/landing' });
+  });
+
+  it.each([
+    ['a window', '/redirects'],
+    ['a blank window that it then sends on', '/sent-on'],
+  ])('refuses a page that opens %s on an address that redirects to an excluded page slowly', async (_how, path) => {
+    expect(await visited(path)).toMatchObject({ status: null, error: 'it has a frame or opens a window on the excluded path /admin/landing' });
+  });
+
   it('hands on a page that opens a window on an allowed page', async () => {
     expect(await visited('/opens-ok')).toMatchObject({ pathname: '/opens-ok', ariaSnapshot: expect.stringContaining('opener') });
   });
 
-  it('hands on a page that opens a blank window, and waits for nothing', async () => {
+  it.each([
+    ['a blank window', '/blank'],
+    ['a window that starts a download', '/downloads'],
+  ])('hands on a page that opens %s, and does not wait for the time of a read', async (_how, path) => {
     const start = performance.now();
-    expect(await visited('/blank')).toMatchObject({ pathname: '/blank', ariaSnapshot: expect.stringContaining('opener') });
+    expect(await visited(path)).toMatchObject({ pathname: path, ariaSnapshot: expect.stringContaining('opener') });
     expect(performance.now() - start).toBeLessThan(READ_MS / 2);
   });
 
   // nothing ever comes of such a window, so this one test takes the whole time of a read
   it('hands on a page whose window never gets an address, once the time of a read is over', async () => {
-    expect(await visited('/no-address', 4_000)).toMatchObject({ pathname: '/no-address', ariaSnapshot: expect.stringContaining('opener') });
+    const start = performance.now();
+    expect(await visited('/no-address', { readMs: 4_000 })).toMatchObject({ pathname: '/no-address', ariaSnapshot: expect.stringContaining('opener') });
+    expect(performance.now() - start).toBeGreaterThan(4_000);
   });
 });

@@ -113,8 +113,8 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.9.2
 
-- **Fixed: CI always tells you when your app crashed during the tests,** with its last lines. The message could be missing when it died just before the job ended, or ran under `npm start`.
-- **Fixed: no draft spec for a new page that opens a window on a page you excluded.** On a busy computer one could slip through. The excluded page itself was never loaded.
+- **Fixed: CI tells you when your app crashed during the tests,** with its last lines. The message could be missing when it died just before the job ended, or ran under `npm start`.
+- **Fixed: no draft spec for a new page that opens a window on a page you excluded.** One could slip through on a busy computer, or when the window got there by a slow redirect.
 - **The AI review is that of 0.8.2,** so there is no new score.
 
 ### 0.9.1
