@@ -65,7 +65,7 @@ function statusOf(url: string, ms: number, { headers = {}, ignoreHTTPSErrors = f
   });
 }
 
-/** What a connection to `url` meets. `silent`: nothing came in time, so somebody may be there who is too busy to take it. */
+/** What a connection to `url` meets. `silent`: neither, so somebody may be there who is too busy to take it. */
 function knock(url: string): Promise<'taken' | 'refused' | 'silent'> {
   const { hostname, port, protocol } = new URL(url);
   return new Promise((done) => {
@@ -74,7 +74,7 @@ function knock(url: string): Promise<'taken' | 'refused' | 'silent'> {
       socket.destroy();
       done(met);
     };
-    socket.once('connect', () => say('taken')).once('timeout', () => say('silent')).once('error', () => say('refused'));
+    socket.once('connect', () => say('taken')).once('timeout', () => say('silent')).once('error', (error: NodeJS.ErrnoException) => say(error.code === 'ECONNREFUSED' ? 'refused' : 'silent'));
   });
 }
 
@@ -223,7 +223,7 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
     if (lines.length > 0) input.say('the last lines that the app printed:');
     for (const line of lines) input.say(line);
   };
-  const shownUrl = withoutJobCommands(input.mask(redactTyped(input.url)));
+  const shownUrl = input.mask(redactTyped(input.url));
   let isReady = false;
   const end = async (): Promise<void> => {
     const crash = isReady ? await endedByItself(input.url, shownUrl, watched, exited) : null;
@@ -264,8 +264,13 @@ async function openFolder(folder: string, input: OpenAppInput): Promise<RunningA
   }
 }
 
-/** Brings the app of the job up at `url`. The caller stops it in a `finally`. */
+/** Brings the app of the job up at `url`. The caller stops it in a `finally`. An error names the address, so it is masked as well. */
 export async function openApp(input: OpenAppInput): Promise<RunningApp | Failed> {
+  const opened = await bringUp(input);
+  return 'error' in opened ? { error: input.mask(opened.error) } : opened;
+}
+
+async function bringUp(input: OpenAppInput): Promise<RunningApp | Failed> {
   const { plan, url } = input;
   if (plan.kind === 'running') {
     const error = await waitFor(input);

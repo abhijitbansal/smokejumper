@@ -36,6 +36,10 @@ beforeAll(async () => {
       '/go': (_q, r) => void setTimeout(() => r.writeHead(302, { location: '/admin/landing' }).end(), HELD_MS),
       '/downloads': opens('window.open("/file")'),
       '/file': (_q, r) => void r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="a.bin"' }).end('x'),
+      // both downloads are of one window, so they say nothing of the other
+      '/downloads-and-opens': opens('window.open("/file", "one"); setTimeout(() => window.open("/file?again", "one"), 200); window.open("/admin/landing")'),
+      '/closes': opens('const w = window.open("/silent"); setTimeout(() => w.close(), 200)'),
+      '/silent': () => undefined,
       '/no-address': opens('window.open("javascript:void 0")'),
     },
   });
@@ -77,6 +81,7 @@ describe('a visit that hears late of a window its page opened', () => {
     ['opens a window on an excluded page', '/opens'],
     ['clicks a link that opens one', '/clicks'],
     ['opens a blank window beside it', '/blank-and-opens'],
+    ['starts two downloads in another window', '/downloads-and-opens'],
   ])('refuses a page that %s', async (_how, path) => {
     expect(await visited(path)).toEqual({ status: null, error: 'it has a frame or opens a window on the excluded path /admin/landing', opened: true });
     expect(site.requests.filter((request) => request.url === '/admin/landing')).toEqual([]);
@@ -100,6 +105,7 @@ describe('a visit that hears late of a window its page opened', () => {
   it.each([
     ['a blank window', '/blank'],
     ['a window that starts a download', '/downloads'],
+    ['a window that it closes before the server answered', '/closes'],
   ])('hands on a page that opens %s, and does not wait for the time of a read', async (_how, path) => {
     const start = performance.now();
     expect(await visited(path)).toMatchObject({ pathname: path, ariaSnapshot: expect.stringContaining('opener') });

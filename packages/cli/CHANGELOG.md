@@ -5,7 +5,7 @@
 ### Patch Changes
 
 - 33637c2: - `smokejumper ci` tells of an app that was gone before the job stopped it, with the last lines it printed. The message was lost when the app died just before the stop, when a command such as `npm start` was still ending after it, and when the app ended with exit code 0. When only the command in `ci.app.start` failed and the app stayed, it says that instead of "the app ended" (#37).
-- 7eb0082: - A new page that opens a window on an excluded page gets no draft spec, also when the browser tells of the window only after the page was read, or when the window gets there through a slow redirect. As before, a redirect of the server can request the excluded page once (#36).
+- 7eb0082: - A new page that opens a window on an excluded page gets no draft spec, also when the browser tells of the window only after the page was read, or when the window gets there through a slow redirect of the server. A window that a script sends on later can still be missed. As before, a redirect of the server can request the excluded page once (#36).
 
 ## 0.9.1
 

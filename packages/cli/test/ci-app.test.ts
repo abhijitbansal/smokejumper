@@ -202,6 +202,12 @@ const server = spawn(process.execPath, ['app.mjs'], { detached: true, stdio: 'in
     }
   });
 
+  it('masks a known secret in the address when the app does not come up', async () => {
+    const { cwd, url } = await appFolder();
+    const { error } = await open({ plan: { kind: 'start', command: 'exit 4' }, url: `${url}?preview=Zq7Zq7`, cwd, mask: (text) => text.replaceAll('Zq7Zq7', '***') });
+    expect(error).toBe(`the command in ci.app.start ended with exit code 4 before ${url}?preview=*** answered`);
+  });
+
   it('says that a server which left the group still answers, and does not wait for it', async () => {
     const { cwd, port, url } = await appFolder();
     await writeFile(join(cwd, 'leaves.mjs'), LEAVES);

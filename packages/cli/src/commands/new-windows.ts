@@ -42,16 +42,22 @@ export function watchNewWindows(context: BrowserContext, own: () => Page | undef
     for (let next = last.redirectedTo(); next !== null; next = last.redirectedTo()) last = next;
     return answered.has(last);
   };
-  /** Whether the chain belongs to a window that shows nothing: no page came of it, or one with no address, as of a download. */
-  const showsNothing = (chain: Request): boolean => {
-    const page = frameOf(chain)?.page();
-    return page === undefined || (!page.isClosed() && page.url() === '');
+  /** The windows that show nothing and asked for something: no page came of it yet, or one with no address, as of a download. */
+  const showingNothing = (): number => {
+    const windows = new Set<Page | Request>();
+    for (const chain of chains) {
+      const page = frameOf(chain)?.page();
+      // one window may ask more than once
+      if (page === undefined) windows.add(chain);
+      else if (!page.isClosed() && page.url() === '') windows.add(page);
+    }
+    return windows.size;
   };
   const isKnown = (page: Page, addresses: readonly string[]): boolean => {
     const shown = addresses.filter((address) => address !== '').length;
     const pages = context.pages().filter((one) => one !== page && one.url() !== '').length;
     // the pages first: until the page of a window is told of, its request would be taken for the one of a window that shows nothing
-    return pages >= shown && [...chains].filter(showsNothing).length >= addresses.length - shown && [...chains].every(isOver);
+    return pages >= shown && showingNothing() >= addresses.length - shown && [...chains].every(isOver);
   };
   return {
     settle: async (page, ms, isDone) => {
