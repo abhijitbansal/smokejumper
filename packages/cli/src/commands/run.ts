@@ -12,7 +12,7 @@ import {
   type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
-import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
+import { assertSignInEnv, type ImpactSummary, type SpecTarget } from '@smokejumper/core';
 import { collectExclude, everySpecLeftOut, EXCLUDE_OPTION, excludeProblem, exclusionOf, leaveOutSpecs, type Exclusion } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -317,6 +317,7 @@ export async function prepareRun(typed: RunOptions, io: Io, session?: Session, f
     ...darkAsked(spec.frontmatter.colorSchemes ?? config.colorSchemes),
     flowViewport: null,
   }));
+  assertSignInEnv(config, targets.flatMap(({ spec }) => spec.frontmatter.auth ?? []), io.env);
   return {
     io,
     opts: options,

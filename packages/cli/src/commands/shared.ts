@@ -254,7 +254,7 @@ export interface ExecuteArgs {
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  crawl?: RunPlan['crawl'];
   /** the screens `--viewports` named; absent, the run's are the config's */
   screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
@@ -560,7 +560,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   const { io, config, session } = args;
   const launched = setup.nothingToRun ? null : await launchRunBrowser(io, setup.lighthouse !== null && !setup.blockedByHttp);
   const browser = launched?.browser ?? null;
-  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL })) : undefined;
+  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL, env: io.env })) : undefined;
   const auth = signIn?.states;
   const ai = args.mode === 'run' && !setup.nothingToRun ? buildAi(args, folder.runDir, setup.log) : null;
   let outcome: RunOutcome;

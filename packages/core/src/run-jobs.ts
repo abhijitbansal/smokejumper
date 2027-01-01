@@ -77,6 +77,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
   const { plan, deps } = s;
   return {
     ...(signInAgain !== undefined ? { signInAgain } : {}),
+    ...(plan.crawl?.signIns && job.spec?.frontmatter.auth === undefined ? { crawlSignIns: plan.crawl.signIns } : {}),
     browser: s.browser,
     route: job.route,
     url: job.url,

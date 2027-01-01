@@ -89,6 +89,8 @@ export interface PagePassInput {
   turnedAway?: (url: string) => Promise<boolean>;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
+  /** See `LandingFindingOptions.crawlSignIns`. */
+  crawlSignIns?: readonly string[];
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
   /** CSS selectors of boxes that the full-page picture and its slices leave out (`capture.hide`). */
@@ -325,7 +327,7 @@ async function collectChecks(st: PagePassState): Promise<void> {
 function pageFindings(st: PagePassState): Array<{ finding: RawFinding }> {
   const { input, refused, landing } = st;
   const raw: Array<{ finding: RawFinding }> = [];
-  const hints = { crawl: input.crawl === true, signInAgain: input.signInAgain, expected: input.redirectsTo };
+  const hints = { crawl: input.crawl === true, signInAgain: input.signInAgain, crawlSignIns: input.crawlSignIns, expected: input.redirectsTo };
   if (refused?.kind === 'redirected-offsite') {
     raw.push({ finding: landingFinding('redirected-offsite', input.url, refused.landed, hints) });
   } else if (!st.navigated) {

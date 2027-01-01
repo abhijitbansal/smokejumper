@@ -5,15 +5,21 @@ import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { ConfigError, sayingWhy, shownName, type ResolvedConfig } from '@smokejumper/spec';
 import { STATE_FILE_MODE, writeStorageState } from './auth-state';
+import { maskPath } from './destructive-paths';
+import { InfraError } from './errors';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import type { AuthStates } from './types';
 
 type SetupFn = (input: { page: Page; context: BrowserContext; baseURL: string }) => Promise<void>;
 
 type AuthConfig = Pick<ResolvedConfig, 'auth' | 'root'> & Partial<Pick<ResolvedConfig, 'http'>>;
-type AuthOptions = { browser: Browser; baseURL: string };
+type Env = Readonly<Record<string, string | undefined>>;
+/** Without `env` the variables of `auth.<name>.env` are not looked at. */
+type AuthOptions = { browser: Browser; baseURL: string; env?: Env };
+/** What to throw for an error of the script itself, which left the browser at `at`. */
+type OnFailure = (error: unknown, at: string) => unknown;
 
-function entryFor(config: AuthConfig, name: string): { storageState: string; setup?: string } {
+function entryFor(config: AuthConfig, name: string): ResolvedConfig['auth'][string] {
   // own keys only: every object answers to `constructor` and `__proto__`
   const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
   if (!entry) {
@@ -21,6 +27,41 @@ function entryFor(config: AuthConfig, name: string): { storageState: string; set
     throw new ConfigError(sayingWhy(`unknown auth state "${name}"; accepted names (config.auth keys): ${accepted}`));
   }
   return entry;
+}
+
+/**
+ * The variables of `auth.<name>.env` that are not set, when the script would run: the state file is not there. An empty value counts as
+ * not set, for that is what GitHub gives for a secret that does not exist.
+ */
+export function missingSignInEnv(config: AuthConfig, name: string, env: Env): string[] {
+  const entry = entryFor(config, name);
+  if (existsSync(resolve(config.root, entry.storageState))) return [];
+  return unsetOf(entry.env, env);
+}
+
+const unsetOf = (names: readonly string[] | undefined, env: Env): string[] => (names ?? []).filter((name) => !env[name]);
+
+/** Which variables a sign-in lacks; in a job on GitHub also how to give them to it. Names only: a value is never in it. */
+function missingEnvMessage(name: string, missing: readonly string[], env: Env): string {
+  const needs = `sign-in "${shownName(name)}" needs ${missing.join(' and ')}, which ${missing.length === 1 ? 'is' : 'are'} not set`;
+  if (env.GITHUB_ACTIONS !== 'true') return needs;
+  const lines = missing.map((variable) => `${variable}: \${{ secrets.${variable} }}`).join(', ');
+  return `${needs}. Give it to the step of the Action under env (${lines}) and create the secret with: ${missing.map((variable) => `gh secret set ${variable}`).join(' && ')}`;
+}
+
+/** Throws a `ConfigError` (exit 2) for the first of the sign-ins whose script would run without a variable it reads. */
+export function assertSignInEnv(config: AuthConfig, names: Iterable<string>, env: Env): void {
+  for (const name of names) {
+    const missing = missingSignInEnv(config, name, env);
+    if (missing.length > 0) throw new ConfigError(sayingWhy(missingEnvMessage(name, missing, env)));
+  }
+}
+
+/** Where a page is, for a message: its path, or for another site its origin and path. Never the query, which a sign-in fills with codes. */
+function placeOf(address: string, baseURL: string): string {
+  if (!/^https?:/.test(address)) return '';
+  const { origin, pathname } = new URL(address);
+  return `; the browser was at ${origin === new URL(baseURL).origin ? '' : origin}${maskPath(pathname)}`;
 }
 
 /** The setup script's absolute path; a script that does not exist is a config error (exit 2). */
@@ -31,7 +72,7 @@ function setupPathFor(config: AuthConfig, name: string, setup: string): string {
 }
 
 /** Runs the setup script in a fresh context and writes its storage state to `statePath`. */
-async function runSetup(config: AuthConfig, opts: AuthOptions, name: string, setup: string, statePath: string): Promise<void> {
+async function runSetup(config: AuthConfig, opts: AuthOptions, name: string, setup: string, statePath: string, onFailure: OnFailure = (error) => error): Promise<void> {
   const setupPath = setupPathFor(config, name, setup);
   const mod = (await import(pathToFileURL(setupPath).href)) as { default?: SetupFn };
   if (typeof mod.default !== 'function') {
@@ -43,7 +84,11 @@ async function runSetup(config: AuthConfig, opts: AuthOptions, name: string, set
   try {
     await sendAccessTo(context, config.http, origin);
     const page = await context.newPage();
-    await mod.default({ page, context, baseURL: opts.baseURL });
+    try {
+      await mod.default({ page, context, baseURL: opts.baseURL });
+    } catch (e) {
+      throw onFailure(e, page.url());
+    }
     await writeStorageState(statePath, await context.storageState());
   } finally {
     await context.close();
@@ -75,8 +120,12 @@ async function resolveState(config: AuthConfig, opts: AuthOptions, createdThisRu
       `auth state "${name}": ${entry.storageState} does not exist and no setup script is configured. Run smokejumper auth from-chrome ${name} to save one, or add a setup script`,
     );
   }
+  if (opts.env !== undefined) assertSignInEnv(config, [name], opts.env);
   createdThisRun.add(name);
-  await runSetup(config, opts, name, entry.setup, statePath);
+  // an error of the script is said in full here; on a refresh it is the reason in a warning that names the sign-in (D206)
+  const failed: OnFailure = (e, at) =>
+    new InfraError(`sign-in "${shownName(name)}" failed in ${entry.setup}: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}${placeOf(at, opts.baseURL)}`);
+  await runSetup(config, opts, name, entry.setup, statePath, failed);
   return statePath;
 }
 
@@ -109,6 +158,9 @@ export function createAuthStates(config: AuthConfig, opts: AuthOptions): AuthSta
           const entry = entryFor(config, name);
           if (!entry.setup) return null;
           if (createdThisRun.has(name)) return null;
+          const missing = opts.env === undefined ? [] : unsetOf(entry.env, opts.env);
+          // no ConfigError, which would end the run: the pages of an expired sign-in gate (D206)
+          if (missing.length > 0) throw new Error(missingEnvMessage(name, missing, opts.env ?? {}));
           const statePath = resolve(config.root, entry.storageState);
           await runSetup(config, opts, name, entry.setup, statePath);
           return statePath;

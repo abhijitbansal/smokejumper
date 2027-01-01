@@ -431,7 +431,17 @@ export interface RunPlan {
   /** How long a page or a link that could not be reached rests before it is asked for again (D633). Default 30 s. */
   lostWaitMs?: number;
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; colorSchemes?: ColorScheme[]; auth?: string; obeyRobots?: boolean };
+  crawl?: {
+    startURL: string;
+    maxPages: number;
+    excludes: string[];
+    viewports: number[];
+    colorSchemes?: ColorScheme[];
+    auth?: string;
+    /** the sign-ins of the config, when the crawl uses none of them: a page that is sent to the login page names them */
+    signIns?: string[];
+    obeyRobots?: boolean;
+  };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
