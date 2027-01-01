@@ -133,6 +133,39 @@ describe('smokejumper ci on an app with a login', () => {
     expect(pageFindings(r.reports[0])).toEqual([expect.stringContaining('(set crawl.auth: user in the config)')]);
   });
 
+  describe('what the job is told of the sign-in', () => {
+    /** The output `signed-in` of the step. */
+    async function told(cwd: string, env: Record<string, string>): Promise<string | undefined> {
+      const output = join(cwd, 'output.txt');
+      await ci(cwd, { ...env, GITHUB_OUTPUT: output, GITHUB_WORKSPACE: cwd });
+      return /^signed-in=(.*)$/m.exec(await readFile(output, 'utf8'))?.[1];
+    }
+
+    it('is the crawl that signed in', async () => {
+      expect(await told(await project(), GIVEN)).toBe('crawl');
+    });
+
+    it('is none for an app behind basic auth with no sign-in of its own', async () => {
+      const open = await startServer({ routes: { '/': (_req, res) => send(res, page('<h1>Shop</h1>', '', 'Shop')) } });
+      try {
+        const http = { credentials: { username: 'preview', password: 'not-a-secret-2' } };
+        expect(await told(await project({ baseURL: open.url, auth: {}, crawl: {}, http, ci: { app: { url: open.url } } }), {})).toBe('none');
+      } finally {
+        await open.close();
+      }
+    });
+
+    // the pages of the account that were read before the run stopped are in its partial report
+    it('is the specs also when the run stopped after a signed-in page', async () => {
+      const spec = (route: string, auth: string) => `---\nroute: ${route}\npurpose: test\nviewports: [1440]\nstatus: approved\nauth: ${auth}\n---\n`;
+      const cwd = await project(
+        { crawl: {}, concurrency: 1, auth: { ...AUTH, gone: { storageState: '.auth/gone.json' } } },
+        { 'smokejumper/specs/a-account.md': spec('/account', 'user'), 'smokejumper/specs/b-home.md': spec('/', 'gone') },
+      );
+      expect(await told(cwd, GIVEN)).toBe('specs');
+    });
+  });
+
   describe('when GitHub gives the run no secrets', () => {
     const FROM = { fork: 'someone/app', own: 'me/app' };
     /** The environment of a pull request whose head is in that repository, with no login. */

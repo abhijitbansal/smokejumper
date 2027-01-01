@@ -15,7 +15,7 @@ import { errorText } from '../error-text';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { knownSecrets } from '../log/secrets';
-import { newInvocation, setOutcome } from '../outcome';
+import { newInvocation, setOutcome, type Invocation } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { scrubberFor } from '../provenance/known-secrets';
 import { jsonText, plainLine, redactTyped } from '../text';
@@ -136,7 +136,7 @@ const looksAtPages = async (report: string): Promise<boolean> => checkedAnyPage(
 
 /** Does one run with facts of its own: with those of the command, a second run would overwrite where the first one is. Its secrets stay shared, so that a later line cannot quote one. */
 async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Promise<number>): Promise<OneRun> {
-  const invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
+  const invocation: Invocation = { ...newInvocation(), secrets: io.invocation?.secrets ?? [] };
   const exitCode = await start({ ...io, invocation });
   const { runFolder } = invocation;
   const none = { mode, exitCode, looked: exitCode === 0 };
@@ -144,7 +144,7 @@ async function oneRun(mode: CiRunResult['mode'], io: Io, start: (io: Io) => Prom
   const report = join(runFolder.runDir, 'report.json');
   // a run that stopped early has a partial report, or none when that could not be written either; its summary is written last
   if (!(await isFile(report)) || !(await isFile(join(runFolder.runDir, 'summary.md')))) return none;
-  return { mode, exitCode, looked: exitCode === 0 || (await looksAtPages(report)), run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode } };
+  return { mode, exitCode, looked: exitCode === 0 || (await looksAtPages(report)), run: { mode, id: runFolder.runRef, dir: runFolder.runDir, report, exitCode, signedIn: invocation.usedSignIn === true } };
 }
 
 /** The flags of `ci` that `run` has too, for the setup that the report of the run stores. */

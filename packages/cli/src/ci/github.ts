@@ -20,6 +20,8 @@ export interface CiRunResult {
   /** the report.json of the run, absolute */
   report: string;
   exitCode: number;
+  /** it opened pages with a sign-in of `auth`, so its screens may show an account */
+  signedIn: boolean;
 }
 
 /** Takes the two forms that GitHub reads as a command of the job out of a line whose text comes from the app or the config. */
@@ -76,6 +78,13 @@ function missingPart({ test, runs }: CiResult): JobPart | null {
   return only.mode === 'run' ? 'crawl' : 'specs';
 }
 
+/** Which runs used a sign-in: the Action uploads none of them from a public repository. */
+function signedInPart(runs: readonly CiRunResult[]): 'none' | 'both' | JobPart {
+  const [first, second] = runs.filter((run) => run.signedIn);
+  if (first === undefined) return 'none';
+  return second === undefined ? partOf(first) : 'both';
+}
+
 /** The run of the job is the specs, or the crawl where only that was asked for; a crawl beside the specs has names of its own, also when the specs wrote no report. */
 function outputsOf(result: CiResult, env: Env): Record<string, string> {
   const { exitCode, verdict, test, runs } = result;
@@ -91,6 +100,7 @@ function outputsOf(result: CiResult, env: Env): Record<string, string> {
     ...(named === undefined ? {} : { 'artifact-name': `smokejumper-${named.id.replaceAll('/', '-')}` }),
     ...(beside === undefined ? {} : { 'crawl-run-id': beside.id, 'crawl-report': beside.report, 'crawl-run-path': inWorkspace(beside.dir, env) }),
     ...(missing === null ? {} : { missing }),
+    ...(runs.length === 0 ? {} : { 'signed-in': signedInPart(runs) }),
   };
 }
 

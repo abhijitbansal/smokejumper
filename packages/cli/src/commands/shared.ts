@@ -596,6 +596,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   } finally {
     // the area is gone before the lines that follow the run (the summary, a partial report path)
     session?.stopLive();
+    if (io.invocation !== undefined) io.invocation.usedSignIn = signIn?.opened() === true;
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
   return { outcome, crash, ai, openedSignIn: signIn?.opened ?? (() => false) };
