@@ -363,10 +363,10 @@ auth:
 
 `env` lists the environment variables that the `setup` script reads, by name and never by value. It is optional, and worth writing:
 
-- Their values are masked like the model key: in the report, the saved page text, the logs and what the app prints. A value shorter than 8 characters is not masked, so give the test account a longer password. Screenshots and Playwright traces are not masked: they show what the page shows.
+- Their values are masked like the model key: in the report, the saved page text, the logs and what the app prints. A value shorter than 8 characters is not masked, so give the test account a longer password. An email is also masked in lower case and in capitals. Screenshots and Playwright traces are not masked: they show what the page shows.
 - List what is secret and nothing else. A value that is an ordinary word, or the address of the app, would be replaced everywhere in the report.
 - An action of a flow that holds such a value is not kept in the cache, so a flow that types the email of the account is worked out again in each run. Let the flow start signed in, or leave the variable of the email out of the list: its value is then not masked.
-- When one is unset or empty and the script would run, the command exits 2 before it starts a browser, and names the sign-in and the variable. For a saved sign-in that has expired during a run, the pages gate as below and the warning names the variable.
+- When one is unset or empty and the script would run, the command exits 2 and names the sign-in and the variable. It does so before it starts a browser, but for a crawl without `crawl.auth`: that signs in only when it reaches a page whose spec has `auth`. For a saved sign-in that has expired during a run, the pages gate as below and the warning names the variable.
 - `env` needs `setup`. To use `auth from-chrome` or `auth login` for an entry, delete both lines.
 
 Three ways to get the state file:

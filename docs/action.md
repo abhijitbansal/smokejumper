@@ -130,7 +130,7 @@ gh secret set SMOKEJUMPER_USER_PASSWORD
 
 To set it up:
 
-1. `npx smokejumper init --ci` writes the script, the `auth` entry and the `env:` lines. Change the script to match your sign-in page.
+1. `npx smokejumper init --ci` writes the script `smokejumper/auth.setup.ts` (or `.mts`) and, in a new config, the `auth` entry that names it. A new workflow gets the `env:` lines. For a config that you have already, copy the entry above and give it the name of your script; for a workflow that you have already, `init --ci` prints the lines to add once the config uses the sign-in. Change the script to match your sign-in page.
 2. Set `crawl.auth: user`, write `auth: user` in each spec of a page behind the login, or do both. A spec does not take its sign-in from `crawl.auth`. A signed-in crawl sees what a signed-in person sees: when your app sends a member away from its public pages, check those with specs that have no `auth`, and set `ci.test: both`.
 3. Try it on your computer: set the two variables in your terminal, delete `.auth/user.json` if it is there, and run `npx smokejumper ci`. Look in the report for a page behind the login: a saved sign-in that the app no longer knows, or a script that ends before the app has signed in, can leave you with the public pages only.
 4. In the workflow, remove the `# ` in front of the `env:` lines. `init --ci` writes them switched on when the config uses the sign-in already.
@@ -138,10 +138,10 @@ To set it up:
 The account has to exist in the app that the job tests. An app that the job starts gets the same variables, so its start or seed script can create the account from them.
 
 - **Pass a secret, never the value itself** and never a variable of `vars`. GitHub prints the `env:` of the step in the log and masks only what is a secret. It also gives the `env:` to every step inside the Action, such as the install of Chromium; on the step and not on the job, your own install and build do not see it.
-- **Smokejumper masks the values** in the report, the saved page text, the logs and the comment, when they have 8 characters or more. Give the test account a longer password. Screenshots are not masked.
+- **Smokejumper masks the values** in the report, the saved page text, the logs and the comment, when they have 8 characters or more. Give the test account a longer password. An email is also masked in lower case and in capitals. Screenshots are not masked.
 - **The email is masked too,** so a step of a flow that holds it is not kept in the action cache and needs a model in each run. Let the flow use another name of the button, or write an address that is no secret into the script and leave it out of `env` ([config.md](config.md#auth-sign-in-states)).
 - **Several users:** one entry of `auth` for each, with its own state file, script and variables. Each spec names its own, such as `auth: admin`; the crawl uses the one of `crawl.auth`.
-- **A variable that is not set,** or a secret that does not exist, ends the job with exit 2 before the browser starts, also with `ci.gate: false`. The message names the sign-in and the variable. So does a script that fails: `sign-in "user" failed in smokejumper/auth.setup.mjs: ...`.
+- **A variable that is not set,** or a secret that does not exist, ends the job with exit 2, also with `ci.gate: false`. The message names the sign-in and the variable. That is before the browser starts. Only a crawl without `crawl.auth` signs in only when it reaches a page whose spec has `auth`, and stops there. GitHub takes no secret with a name that starts with `GITHUB_`. So does a script that fails: `sign-in "user" failed in smokejumper/auth.setup.mjs: ...`.
 - **Single sign-on, multi-factor sign-in and one-time codes** do not work in CI. Use a test account with a password, or a sign-in route of your app that exists only in test. A saved session in a secret is no way out: it expires, and whoever gets it is signed in.
 
 ### Forks and Dependabot
@@ -157,10 +157,11 @@ To check the pull requests of Dependabot signed in, give it secrets of its own: 
 
 ### The uploaded run
 
-The screenshots and the page text of a signed-in run show the account, and in a public repository other GitHub users can download an artifact. So a run that used a sign-in of `auth` is not uploaded, unless the repository is private or you set the input `upload-signed-in: 'true'`. The log says so; the page of the job and the comment are written all the same.
+The screenshots and the page text of a signed-in run show the account, and in a public repository other GitHub users can download an artifact. So a run that used a sign-in of `auth` is not uploaded, unless the repository is private or you set the input `upload-signed-in: 'true'`. The log says so; the page of the job and the comment are written all the same. In a public repository everyone can read those two, and a finding in them can quote a page behind the login, such as the name of the account or an order.
 
 - In an internal repository, which counts as private, everyone in the enterprise can download the run.
 - The Action reads whether the repository is private from the event of the job. That of a scheduled job may not say it: then the run is held back.
+- A runner that keeps its files may hold an old `.auth/user.json`. When it holds nothing for the address of the app, the job ends with exit 2 and asks you to delete it.
 - Artifacts that are there when you make a private repository public can be downloaded too. Delete them first.
 - A login that a flow does by itself, with no `auth` in the config, is not known as a sign-in, and its run is uploaded. So is a run that only sends `http.headers` or basic auth: that opens a preview, not an account.
 - With `ci.test: both` each of the two runs is decided by itself.
