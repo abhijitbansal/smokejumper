@@ -95,7 +95,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - Every check ships with a fixture page that triggers it and one that must not, under `packages/checks/test/fixtures/pages/<check>/` (`trigger-*.html` and `clean-*.html`).
 - Never weaken a planted-trap expectation to make a test pass; fix the check.
 - No network in unit tests: `vitest.setup.ts` blocks `fetch` to any host that is not loopback, and test browser contexts abort requests to other hosts.
-- Each browser test run connects to the one browser server that vitest's global setup starts, and at most five browser runs go at a time (AGENTS.md). Check `pgrep -fl chrome-headless-shell` and count the browsers before a browser run.
+- Each browser test run connects to the one browser server that vitest's global setup starts. A test file that attaches a second client to a browser (Lighthouse, `connectOverCDP`) starts its own with `launchOwnBrowser` (`test/helpers/own-browser.ts`): on the shared one it would let new windows of other tests load before their routes are set (D697). So one run shows as one to four browsers. At most five browser runs go at a time (AGENTS.md). Check `pgrep -fl chrome-headless-shell` and count the browsers before a browser run.
 - The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
 - Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
 - Test first: write the failing test, see it fail, then write the code.
@@ -104,9 +104,9 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 ## Tests
 
 - `unit` runs `*.test.ts` with no browser. `browser` runs `*.browser.test.ts`; its global setup (`test/browser-server.ts`) builds the CLI and launches one browser server, and test files run in parallel against it. Unit-only runs never build, so in a fresh clone run `build` once.
-- CLI tests run the built `packages/cli/dist/cli.js` in a child process, connected to the shared browser through `SMOKEJUMPER_BROWSER_WS` (D84).
+- CLI tests run the built `packages/cli/dist/cli.js` in a child process, connected to the shared browser (the Lighthouse tests: to their own) through `SMOKEJUMPER_BROWSER_WS` (D84).
 - Write and review tests with the test-quality skill, [.agents/skills/test-quality/SKILL.md](.agents/skills/test-quality/SKILL.md) (also linked as `.claude/skills/test-quality`): behaviour over structure, exact oracles, the edge-case pass, a failing run seen first, and every guardrail shown firing.
-- Property tests use `fast-check` and `@fast-check/vitest`. Mutation testing (`npx -y pnpm@12.23.0 mutate`) uses the unit-only `vitest.mutation.config.ts`, so it starts no browser; its incremental state and reports are in `.stryker-tmp/`.
+- Property tests use `fast-check` and `@fast-check/vitest`. Mutation testing (`npx -y pnpm@12.23.0 mutate`) uses `vitest.mutation.config.ts`, which holds only the unit tests of the packages it mutates, so it starts no browser; a test that reads source text is left out there, since Stryker rewrites that text (D698); its incremental state and reports are in `.stryker-tmp/`.
 
 ## Continuous integration
 

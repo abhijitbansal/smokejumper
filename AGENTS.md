@@ -14,7 +14,7 @@ smokejumper is a QA agent for web apps (CLI, Claude Code skill and GitHub Action
 - Every check ships with a fixture page that triggers it and one that must not.
 - Never weaken a planted-trap expectation to make a test pass; fix the check.
 - No network in unit tests: `vitest.setup.ts` blocks `fetch` to any non-loopback host, and test browser contexts abort non-loopback requests.
-- At most five browser runs at a time on this machine (owner, 2026-12-20; was one): each browser test run connects to one browser server from vitest `globalSetup`; check `pgrep -fl chrome-headless-shell` and count the browsers (processes without `--type=`) before a browser run. Two `eval` runs at once need different `FIXTURE_PORT` values.
+- At most five browser runs at a time on this machine (owner, 2026-12-20; was one): each browser test run connects to one browser server from vitest `globalSetup`, and a test file that attaches a second client to a browser (Lighthouse, `connectOverCDP`) starts its own with `launchOwnBrowser`, never on the shared one (D697), so one run shows as one to four browsers; check `pgrep -fl chrome-headless-shell` and count the browsers (processes without `--type=`) before a browser run. Two `eval` runs at once need different `FIXTURE_PORT` values.
 - Agent-facing CLI: unknown flags, commands and config keys are errors that list the accepted ones (exit 2). No prompts.
 - Exact dependency versions (D6); a new dependency needs a DECISIONS.md entry first. Install scripts stay off (D41).
 - TDD: a failing test first, seen failing, then the code.
@@ -38,7 +38,7 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 test:changed`: every unit test, and the browser tests your branch needs (CI picks by the same rule). Use it while you work; run `eval` beside it after a change of code.
 - `npx -y pnpm@12.23.0 build`
 - `npx -y pnpm@12.23.0 eval`
-- `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
+- `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules, on the unit tests of their packages only (`vitest.mutation.config.ts`, D698; incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
 - The showcase site in `site/` is outside the workspace (D375): the commands above never reach it. In `site/`, run `npx -y pnpm@12.23.0 install --ignore-workspace --frozen-lockfile`, then `npm run build`, `npm run check:commands` (every command and prompt on its two pages against `docs/cli.md`, `docs/review.md` and the skill) and `npm run check:build` (after the build). The `site` workflow runs the same on a pull request that touches `site/`, and then the Action on the built site (`site/smokejumper.config.yaml`, gate on); `pages` deploys it from `main`.
 
 ## Commits

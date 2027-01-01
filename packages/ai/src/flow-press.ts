@@ -147,7 +147,7 @@ class Approach {
         this.why = coveredBy(seen.other);
       }
       if (late) return 'not yet';
-      await this.pause(until + 1);
+      await this.rest(until);
     }
   }
 
@@ -162,10 +162,18 @@ class Approach {
 
   /** A short wait, no longer than until `end`; a stop, or a time that is out, ends the way. */
   private async pause(end: number): Promise<void> {
+    if (Date.now() >= end && this.press.halted() === null) throw Object.assign(new Error('the time is out'), { name: 'TimeoutError' });
+    await this.rest(end);
+  }
+
+  /**
+   * A short wait, no longer than until `end`; only a stop ends the way. An answer of the page can come after the end of a
+   * round of looks: that is the time for one more look, and the limit of the step is not out (D699).
+   */
+  private async rest(end: number): Promise<void> {
     const stop = this.press.halted();
     if (stop !== null) throw stop;
-    if (Date.now() >= end) throw Object.assign(new Error('the time is out'), { name: 'TimeoutError' });
-    await sleep(Math.min(POLL_MS, end - Date.now()));
+    await sleep(Math.max(1, Math.min(POLL_MS, end - Date.now())));
   }
 }
 

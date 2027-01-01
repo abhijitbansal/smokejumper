@@ -1,11 +1,8 @@
 /**
  * `run.looked.rulesOff` (v0.4 design, section 4): each check says which of its rules the run leaves out, from the lists and
  * conditions it applies itself. The tests compare what a rule does with `--dev-server` on and off against what the check declares,
- * so a condition added to a rule without a declaration fails here.
+ * so a condition added to a rule without a declaration fails here. `rules-off-source.test.ts` catches a condition nobody listed.
  */
-import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
 import { describe, expect, it, vi } from 'vitest';
 import { lookedOf, type CheckContext, type RequestLogEntry, type RunScope } from '@smokejumper/core';
@@ -14,8 +11,6 @@ import { defaultChecks, perf, security } from '../src/index';
 import { auditRequests } from '../src/perf-audits';
 import { auditDocumentHeaders, DEV_SERVER_HEADER_RULES, documentFacts } from '../src/security-audits';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const srcDir = join(here, '..', 'src');
 const switches = (off: string[]) => ({ rules: { ...DEFAULT_SECURITY_RULES, ...Object.fromEntries(off.map((rule) => [rule, false])) } }) as RunScope['security'];
 
 describe('security rulesOff', () => {
@@ -145,51 +140,5 @@ describe('the other checks', () => {
         'uncompressed-text',
       ].sort(),
     });
-  });
-});
-
-/**
- * The places where a check reads `devServer`, each with what it is. A line that is not here is a new condition: a rule that a dev
- * server skips must be declared in the check's `rulesOff` (and have a differential test above), and a line that only changes
- * `gating` or hands the flag on is added here with that reason. The test fails on a line it does not know.
- */
-describe('every place a check reads devServer', () => {
-  const KNOWN: Record<string, string[]> = {
-    // gating only: a repeated request on a dev server is advisory, and no rule is skipped
-    'duplicate-requests.ts': ['details: { count: g.count, phase: g.phase, devServer: this.ctx.devServer, atMs: g.times.map((t) => t - t0) },', 'gating: !this.ctx.devServer && g.suppressedBy === undefined,'],
-    // the details of a finding; gating only; the flag handed to the audits (DEV_SERVER_SKIPPED); the JS coverage of unused-js, which is in DEV_SERVER_SKIPPED
-    'perf.ts': [
-      'devServer: ctx.devServer,',
-      'devServer: this.ctx.devServer,',
-      'gating: (gatesByRule || issue.gates === true) && !ctx.devServer,',
-      "if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;",
-      // no second load of a slow page on a dev server, where its time gates nothing: no rule is left out
-      "if (this.load === null || this.ctx.devServer) return;",
-      // the declaration itself
-      'rulesOff: (run) => (run.devServer ? [...DEV_SERVER_SKIPPED] : []),',
-    ],
-    'perf-audits.ts': ['devServer: boolean;', 'const skipped: readonly PerfRuleId[] = opts.devServer ? DEV_SERVER_SKIPPED : [];'],
-    // the flag handed to the header rules, which skip the parts that are `skippedOnDevServer`; the details of a finding
-    'security-audits.ts': ['devServer: boolean;', 'return HEADER_RULES.filter((rule) => !(page.devServer && rule.skippedOnDevServer) && rule.isMissing(doc, page)).map((rule) => ({'],
-    // the declaration itself is the `parts` line
-    'security.ts': ["const parts = run.devServer && !switchedOff.includes('missing-headers') ? DEV_SERVER_HEADER_RULES.map((subject) => `missing-headers:${subject}`) : [];", 'const page = { isHttps, devServer: this.ctx.devServer };', 'const details: SecurityFindingDetails = { ruleId: issue.ruleId, subject: issue.subject, ...issue.extra, devServer: this.ctx.devServer };'],
-  };
-
-  const codeLinesWithDevServer = (file: string): string[] =>
-    readFileSync(join(srcDir, file), 'utf8')
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.includes('devServer') && !/^(\/\/|\/\*|\*)/.test(line))
-      .sort();
-
-  it('knows each one, so a new condition has to be declared before this test passes', () => {
-    const found = Object.fromEntries(
-      readdirSync(srcDir)
-        .filter((file) => file.endsWith('.ts'))
-        .map((file) => [file, codeLinesWithDevServer(file)] as const)
-        .filter(([, lines]) => lines.length > 0),
-    );
-    const expected = Object.fromEntries(Object.entries(KNOWN).map(([file, lines]) => [file, [...lines].sort()]));
-    expect(found).toEqual(expected);
   });
 });

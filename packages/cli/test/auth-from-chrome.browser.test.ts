@@ -1,16 +1,16 @@
-// `auth from-chrome` against a real browser over CDP. The "person's Chrome" is the default context of the shared
-// browser, reached through its DevTools port. Only one test seeds a cookie, on `localhost`: another file (the Lighthouse
-// run) clears the cookies of that context, so the app of these tests signs in through localStorage.
+// `auth from-chrome` against a real browser over CDP. The "person's Chrome" is the default context of a browser
+// of this file, reached through its DevTools port. The app of these tests signs in through localStorage.
 // A read that reaches the sign-in check runs in this process, with the shared browser as the check browser: the command
-// refuses SMOKEJUMPER_BROWSER_WS, so the built CLI would launch a second Chromium. The built CLI has only the rows that
+// refuses SMOKEJUMPER_BROWSER_WS, so the built CLI would launch one more Chromium. The built CLI has only the rows that
 // launch none.
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createTcpServer, type AddressInfo, type Server } from 'node:net';
 import { dirname, join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ATTACH_HOOK_MS, ATTACH_TIMEOUT_MS, connectBrowser } from '../../../test/helpers/browser';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { launchOwnBrowser, OWN_BROWSER_HOOK_MS, type OwnBrowser } from '../../../test/helpers/own-browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { connectCdp, type CdpConnect } from '../src/auth/cdp';
@@ -26,21 +26,25 @@ const MARKER = 'SJ-MARKER-7f3a9c';
 const NO_DIALOG = 'This browser may show no Allow dialog; the copy starts now.';
 const OLD = '{"old":true}';
 
+let started: OwnBrowser;
 let chrome: Browser;
 let person: BrowserContext;
 let ENDPOINT: string;
 beforeAll(async () => {
   // the headless browser gives its browser path at /json/version; the bare-port form is Chrome's remote-debugging toggle
-  ENDPOINT = `http://127.0.0.1:${inject('cdpPort')}`;
-  chrome = await chromium.connectOverCDP(ENDPOINT, { noDefaults: true, timeout: ATTACH_TIMEOUT_MS });
+  started = await launchOwnBrowser();
+  ENDPOINT = `http://127.0.0.1:${started.cdpPort}`;
+  chrome = await chromium.connectOverCDP(ENDPOINT, { noDefaults: true });
   person = chrome.contexts()[0]!;
-  // this client sees the tabs of every other file: without a listener it would dismiss the dialog chrome-read holds open
-  person.on('dialog', () => {});
-}, ATTACH_HOOK_MS);
+}, OWN_BROWSER_HOOK_MS);
 afterAll(async () => {
   // over CDP this only disconnects; there is nothing to close when the attach failed
-  await chrome?.close();
-});
+  try {
+    await chrome?.close();
+  } finally {
+    await started?.close();
+  }
+}, OWN_BROWSER_HOOK_MS);
 
 const servers: TestServer[] = [];
 const tcpServers: Server[] = [];
@@ -80,7 +84,7 @@ async function project(server: TestServer, more: Record<string, unknown> = {}, p
 
 /**
  * For a row of the built CLI that ends before the check: baseURL is a login path, so neither the preflight nor the check
- * starts a browser (the built CLI refuses the shared one, and a second Chromium beside it is not allowed).
+ * starts a browser (the built CLI refuses the shared one, and a test starts no Chromium it does not need).
  */
 const projectWithoutVisit = async (server: TestServer): Promise<string> => project(server, {}, '/login');
 
@@ -152,9 +156,8 @@ describe('auth from-chrome against a real browser', () => {
     expect(server.requests.filter((r) => r.url === '/seed')).toHaveLength(2);
     expect(own.isClosed()).toBe(false);
     expect(own.url()).toBe(`${server.url}/seed`);
-    const context = await (await connectBrowser()).newContext();
-    expect(await (await context.newPage()).evaluate('1 + 1')).toBe(2);
-    await context.close();
+    // asked of the page itself, not read from what this client remembers: the person's Chrome is still there
+    expect(await own.evaluate('1 + 1')).toBe(2);
   });
 
   it('saves the session as the check left it, for a site that rotates its token on a visit', async () => {
@@ -258,7 +261,6 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
 
   it('the preflight visit sends no cookie, though the person and the old state file have one; the check after the copy sends the copied one', async () => {
     const server = await startApp();
-    // `localhost`, not 127.0.0.1: the Lighthouse file resets the storage of 127.0.0.1 pages in this shared browser
     const base = `http://localhost:${server.port}`;
     const cwd = await project(server, {}, '/app', base);
     const file = join(cwd, '.auth', 'user.json');
@@ -413,7 +415,7 @@ describe('a tab that opens after the read limit, over real CDP', () => {
       // Chrome answers a close before the tab has left its list, so the list is read until it has
       await expect.poll(isOpen, { timeout: 10_000, message: 'the tab stays open in Chrome' }).toBe(false);
     } finally {
-      // leave the shared browser clean; the tab may be gone by now
+      // leave the browser clean for the next test; the tab may be gone by now
       if (await isOpen()) await session.send('Target.closeTarget', { targetId }).catch(() => undefined);
       await session.detach();
     }

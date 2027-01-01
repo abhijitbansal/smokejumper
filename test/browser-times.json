@@ -124,5 +124,6 @@
   "packages/core/test/screens.browser.test.ts": 15,
   "packages/core/test/stopped-navigation.browser.test.ts": 1,
   "test/block-non-loopback.browser.test.ts": 1,
+  "test/shared-browser.browser.test.ts": 1,
   "test/static-server.browser.test.ts": 1
 }

@@ -92,6 +92,15 @@ const ROUTES = {
     setTimeout(() => { box.disabled = false; }, 2000);
     box.addEventListener('mouseenter', () => { box.disabled = true; setTimeout(() => { box.disabled = false; }, 2000); }, { once: true });
   </script>`),
+  // disabled by the pointer, then busy from 300 ms to 1100 ms, over the end of the first round of looks (500 ms), and free at 1500 ms
+  '/busy-on-hover': page(`<button id="b">Next</button><script>
+    const button = document.querySelector('#b');
+    button.addEventListener('mouseenter', () => {
+      button.disabled = true;
+      setTimeout(() => { const end = performance.now() + 800; while (performance.now() < end); }, 300);
+      setTimeout(() => { button.disabled = false; }, 1500);
+    }, { once: true });
+  </script>`),
   '/mixed': page(`<div id="c" role="checkbox" aria-checked="mixed" tabindex="0" onclick="this.setAttribute('aria-checked', 'false')">Terms</div>`),
   '/radio-text': page('<label><input id="c" type="radio" checked><span id="s">Express</span></label>'),
   '/ticked': page(BOX('checked')),
@@ -193,6 +202,12 @@ describe('a step sends one press', () => {
 
   it('to a button that becomes enabled a moment later', async () => {
     const { result, heard } = await run('/enabled-later', 'Click "Next"', { actionMs: 5000 });
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    expect(heard).toEqual(press('b'));
+  });
+
+  it('to a button of a page that answers one look late, long before the limit of the step', async () => {
+    const { result, heard } = await run('/busy-on-hover', 'Click "Next"', { actionMs: 5000 });
     expect(result).toMatchObject({ status: 'passed', attempts: 1, steps: [{ status: 'passed', resolvedBy: 'rules' }] });
     expect(heard).toEqual(press('b'));
   });
