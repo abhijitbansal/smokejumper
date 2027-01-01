@@ -282,5 +282,20 @@ describe('createAuthStates', () => {
       expect(error).toBeInstanceOf(InfraError);
       expect((error as Error).message).toBe(`sign-in "user" failed in setup.mjs: no field "Email"${at}`);
     });
+
+    it.each([
+      ['throws while it is loaded', "throw new Error('no account');\nexport default async () => {};", 'no account'],
+      // an address in an error of Playwright: a sign-in puts codes in its query
+      ['names an address', "export default async () => { throw new Error('net::ERR_ABORTED at http://x.test/cb?state=abc123&code=9#frag while loading'); };", 'net::ERR_ABORTED at http://x.test/cb while loading'],
+      ['begins its error with an empty line', "export default async () => { throw new Error('\\n  no field'); };", 'no field'],
+    ])('names the script and the reason when it %s', async (_what, script, reason) => {
+      const { root, states } = await project();
+      await writeFile(join(root, 'setup.mjs'), script);
+
+      const error = await states(SET).storageStatePath('user').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(InfraError);
+      expect((error as Error).message).toBe(`sign-in "user" failed in setup.mjs: ${reason}`);
+    });
   });
 });

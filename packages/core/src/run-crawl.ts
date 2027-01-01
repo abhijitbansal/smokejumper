@@ -7,7 +7,7 @@ import { destructiveRoute, isDestructivePath, maskPath } from './destructive-pat
 import { InfraError } from './errors';
 import { hasHttpAccess } from './http-access';
 import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl } from './hash-page';
-import { isWithheldPage, lacksSignIn, specForRoute } from './withheld';
+import { isWithheldPage, lacksSignIn, noPageWithoutSignIn, specForRoute } from './withheld';
 import { classifyLanding, isLoginPath, isSameSiteMove, isSignInAddress } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
@@ -139,6 +139,7 @@ async function moveOrigin(c: Crawler, a: Admission, m: MoveState, to: string): P
     m.reprobed = null;
   }
   if (!isSameSiteMove(m.probedFrom, to)) {
+    if (lacksSignIn(s.plan, a.url)) throw new InfraError(noPageWithoutSignIn(a.url, `${new URL(to).origin}${maskPath(new URL(to).pathname)}`));
     throw new InfraError(`cannot crawl ${a.url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
   }
   if (m.moves === MAX_ORIGIN_MOVES) {

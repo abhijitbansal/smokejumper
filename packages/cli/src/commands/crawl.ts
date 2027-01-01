@@ -213,7 +213,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       viewports: (screens ?? config.screens).map((s) => s.width),
       ...darkAsked(config.colorSchemes),
       ...signInsOf(crawlAuth, config),
-      ...(isWithheld || withheldSpecs.length > 0 ? { withheld: { crawl: isWithheld, specs: withheldSpecs } } : {}),
+      ...(isWithheld || withheldSpecs.length > 0 ? { withheld: { crawl: isWithheld, specs: withheldSpecs, all: specs } } : {}),
       ...(obeysRobots(config, options, found !== null && !foreign) ? { obeyRobots: true } : {}),
     },
     ...(screens ? { screens } : {}),

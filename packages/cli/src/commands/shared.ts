@@ -881,7 +881,9 @@ function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report:
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
   const ci = ciNote(report);
-  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
+  const range = `${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}`;
+  const what = report.run.ci?.withheld === undefined ? `no specs affected by ${range}` : `nothing was tested: every spec affected by ${range} needs a sign-in`;
+  return `smokejumper ${word} ${what}${routes}\n${why.join('')}${ci === null ? '' : `${plainLine(ci)}\n`}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);

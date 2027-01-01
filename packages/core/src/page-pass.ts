@@ -5,12 +5,14 @@ import type { Browser, BrowserContext } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
+import { guardDestructiveRequests, maskPath, stoppedRequestWarning } from './destructive-paths';
 import { REFUSED } from './pass-warnings';
 import { isAnonymousCrawl, isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { pageUrl } from './hash-page';
-import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
+import { InfraError } from './errors';
+import { classifyExpectedLanding, classifyLanding, isExpectedRedirect, isSameSiteMove, landedNote, landingFinding, movedPlace, redirectPlace, type LandingProblem } from './landing';
+import { noPageWithoutSignIn } from './withheld';
 import { movedToExcluded } from './left-out';
 import { probeSessions } from './page-pass-probe';
 import { readPlaces, savePlaces, steadyRead } from './page-places';
@@ -223,6 +225,15 @@ const classify = (st: PagePassState): LandingProblem | null => {
   });
   return problem === 'redirected-to-login' && st.input.signedOut === 'check' ? null : problem;
 };
+
+/** Where a page without its withheld sign-in was sent to log in, as a message names it, or undefined: a login page, or another site. */
+function signInWall(st: PagePassState): string | undefined {
+  if (st.input.signedOut === undefined) return undefined;
+  const landed = st.page.url();
+  if (st.landing === 'redirected-to-login') return redirectPlace(landed);
+  if (st.landing !== 'redirected-offsite' || isSameSiteMove(st.input.url, landed)) return undefined;
+  return `${new URL(landed).origin}${maskPath(new URL(landed).pathname)}`;
+}
 
 /** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
 const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
@@ -503,7 +514,9 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const redirected = await redirectedAsExpected(st);
   if (redirected !== undefined) return redirected;
   const movedTo = movedToLeftOut(st);
-  const needsSignIn = input.signedOut === 'leave' && st.landing === 'redirected-to-login' ? redirectPlace(st.page.url()) : undefined;
+  const needsSignIn = signInWall(st);
+  // the start of a crawl is checked on the login page of the app; the page of another site is none of it
+  if (needsSignIn !== undefined && input.signedOut === 'check') throw new InfraError(noPageWithoutSignIn(input.url, needsSignIn));
   if (movedTo !== undefined || needsSignIn !== undefined) {
     const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
     return { page, findings: [], links: [], ...(movedTo === undefined ? { needsSignIn } : { movedTo }), warnings: st.warnings };

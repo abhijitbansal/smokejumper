@@ -770,7 +770,7 @@ describe('a crawl of addresses that are one page', () => {
 
 describe('a crawl whose sign-in GitHub withheld (0.10.0)', () => {
   const account = (rest = '') => mkSpecIn(root, 'account', `route: /account\npurpose: p\nstatus: approved${rest}`);
-  const withheld = (start: string, crawl: boolean, specs: ReturnType<typeof account>[] = []): RunPlan['crawl'] => ({ startURL: absolute(start), maxPages: 30, excludes: [], viewports: [1440], withheld: { crawl, specs } });
+  const withheld = (start: string, crawl: boolean, specs: ReturnType<typeof account>[] = [], all = specs): RunPlan['crawl'] => ({ startURL: absolute(start), maxPages: 30, excludes: [], viewports: [1440], withheld: { crawl, specs, all } });
   const toSignIn = (res: ServerResponse) => void res.writeHead(302, { location: '/signin' }).end();
 
   it('loads the login page that its start is sent to, not the start, which would gate', async () => {
@@ -798,6 +798,17 @@ describe('a crawl whose sign-in GitHub withheld (0.10.0)', () => {
     const about = mkSpecIn(root, 'about', 'route: /about\npurpose: p\nauth: user\nstatus: approved');
     await crawl({ crawl: withheld('/', false, [about]), specs: [account()] });
     expect(loaded.sort()).toEqual(['/', '/account']);
+  });
+
+  it.each([
+    ['visits a page that an earlier pattern of a public spec covers', true],
+    ['leaves it when the pattern of the withheld spec comes first', false],
+  ])('%s', async (_what, isPublicFirst) => {
+    answers['/'] = { links: ['/about'] };
+    const open = mkSpecIn(root, 'open', 'route: /[page]\nurl: /about\npurpose: p\nstatus: approved');
+    const rest = mkSpecIn(root, 'rest', 'route: /[...rest]\nurl: /x/y\npurpose: p\nauth: user\nstatus: approved');
+    await crawl({ crawl: withheld('/', false, [rest], isPublicFirst ? [open, rest] : [rest, open]), specs: [open] });
+    expect(loaded.sort()).toEqual(isPublicFirst ? ['/', '/about'] : ['/']);
   });
 
   it('asks the server for no page of a withheld spec, also when another link leads to it', async () => {

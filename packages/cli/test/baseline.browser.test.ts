@@ -330,7 +330,7 @@ describe('baseline command and baseline-aware runs', () => {
     const recorded = async (cwd: string) =>
       (JSON.parse(await readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8')).entries as { source: string; route: string }[]).map((e) => `${e.source} ${e.route}`);
     const LOGIN_REDIRECT =
-      'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)';
+      'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (set crawl.auth: user in the config)';
     const pageMessages = (report: { findings: { source: string; message: string }[] }) => report.findings.filter((f) => f.source === 'page').map((f) => f.message);
 
     it('records what the signed-in pages hold and finds no redirected-to-login', async () => {

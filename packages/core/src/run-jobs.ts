@@ -9,7 +9,7 @@ import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
 import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { turnedAway } from './turned-away';
-import { lacksSignIn } from './withheld';
+import { lacksSignIn, withoutWithheld } from './withheld';
 import { redirectPlace } from './landing';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { addressWithPassword, httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
@@ -140,7 +140,7 @@ const LINK_CHECK = 'broken-links';
  */
 async function pageAttempt(s: RunSession, job: Job, cache: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): Promise<PagePassResult> {
   let unasked = false;
-  const links = untilStopped(s, cache, () => {
+  const links = untilStopped(s, withoutWithheld(s.plan, cache), () => {
     unasked = true;
   });
   const result = await runPagePass(pagePassInput(s, job, links, signInAgain, state));

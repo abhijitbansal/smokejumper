@@ -35,7 +35,8 @@ export function ciNote(report: Report): string | null {
   // a run that stopped before its first page has affected specs and no page
   const noPage = changed !== undefined && report.pages.length === 0;
   const affected = (report.impact?.affected ?? []).length;
-  const allWithheld = noPage && ci.withheld !== undefined && affected <= ci.withheld.specs.length + ci.withheld.more;
+  // with a spec left to run, a run without a page did not complete
+  const allWithheld = noPage && ci.withheld !== undefined && report.summary.exitCode === 0;
   parts.push(...withheldParts(mode, ci.withheld, allWithheld));
   if (allWithheld) {
     // said above, with the reason

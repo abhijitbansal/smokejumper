@@ -25,6 +25,12 @@ describe('a text that holds them', () => {
     expect(scrub('signed in as ci@example.test with eight-ch')).toBe('signed in as REDACTED with REDACTED');
   });
 
+  // many apps store an email in lower case and show it so
+  it('is masked when the app shows the email in lower case', () => {
+    const lower = scrubberFor(knownSecrets(config, { USER_EMAIL: 'CI.Bot@Example.test' }));
+    expect(lower('CI.Bot@Example.test is ci.bot@example.test')).toBe('REDACTED is REDACTED');
+  });
+
   // the limit that docs/config.md and docs/action.md name beside the variables
   it('keeps a value under 8 characters', () => {
     expect(scrub('pw hunter2')).toBe('pw hunter2');

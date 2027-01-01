@@ -20,7 +20,7 @@ export interface Withheld {
 const MAX_SPECS = 50;
 
 interface PullEvent {
-  pull_request?: { head?: { repo?: { full_name?: string } | null }; base?: { repo?: { full_name?: string } } };
+  pull_request?: null | { head?: { repo?: { full_name?: string } | null }; base?: { repo?: { full_name?: string } } };
 }
 
 /** The event of the job; null when there is none that can be read, which withholds nothing. */
@@ -34,13 +34,23 @@ async function eventOf(path: string | undefined): Promise<PullEvent | null> {
   }
 }
 
+/** The events in which a pull request from a fork gets no secrets. `pull_request_target` gets those of the repository, for a fork too. */
+const PULL_EVENTS = new Set(['pull_request', 'pull_request_review', 'pull_request_review_comment']);
+/**
+ * The events in which Dependabot gets none of the secrets of Actions, as GitHub lists them
+ * (docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions). Any other event, such as `workflow_run`
+ * after one of Dependabot's, has the secrets: a variable that is missing there is a mistake.
+ */
+const DEPENDABOT_EVENTS = new Set([...PULL_EVENTS, 'push', 'create', 'deployment', 'deployment_status']);
+
 export async function secretsWithheld(env: Env): Promise<WithheldWhy | null> {
-  // `pull_request_target` runs with the secrets of the repository, for a fork too
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME === 'pull_request_target') return null;
-  if (env.GITHUB_ACTOR === 'dependabot[bot]') return 'dependabot';
+  const event = env.GITHUB_EVENT_NAME ?? '';
+  if (env.GITHUB_ACTIONS !== 'true') return null;
+  if (env.GITHUB_ACTOR === 'dependabot[bot]' && DEPENDABOT_EVENTS.has(event)) return 'dependabot';
+  if (!PULL_EVENTS.has(event)) return null;
   const pull = (await eventOf(env.GITHUB_EVENT_PATH))?.pull_request;
   // the repository of a fork that was deleted is null
-  return pull !== undefined && pull.head?.repo?.full_name !== pull.base?.repo?.full_name ? 'fork' : null;
+  return pull != null && pull.head?.repo?.full_name !== pull.base?.repo?.full_name ? 'fork' : null;
 }
 
 /** The sign-ins of `used` that lack a variable in a job that GitHub gives no secrets; null when there is none, or the job has its secrets. */

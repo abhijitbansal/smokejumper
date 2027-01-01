@@ -51,7 +51,7 @@ async function ci(cwd: string, env: Record<string, string>, args: string[] = [])
 const routes = (report: { pages: Array<{ route: string }> }) => [...new Set(report.pages.map((p) => p.route))].sort();
 const pageFindings = (report: { findings: Array<{ source: string; message: string }> }) => report.findings.filter((f) => f.source === 'page').map((f) => f.message);
 
-/** Every file of the project but the sign-in state itself, whose cookie is no value of a variable. */
+/** Every file of the project as text. What a zip holds is packed, so this says nothing of a trace. */
 async function textOfFiles(dir: string): Promise<string> {
   const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
   return (await Promise.all(files.map((f) => readFile(join(f.parentPath, f.name), 'latin1')))).join('\n');
@@ -131,6 +131,20 @@ describe('smokejumper ci on an app with a login', () => {
     const r = await ci(await project({ crawl: {} }), GIVEN);
 
     expect(pageFindings(r.reports[0])).toEqual([expect.stringContaining('(set crawl.auth: user in the config)')]);
+  });
+
+  // the app gets the variables too, so that it can make the account: without them it would be the first to fail
+  it.each([
+    ['the crawl', {}, {}],
+    ['a spec', { crawl: {} }, { 'smokejumper/specs/account.md': '---\nroute: /account\npurpose: test\nstatus: approved\nauth: user\n---\n' }],
+  ])('names the missing variable of %s before it starts the app', async (_what, settings, files) => {
+    const cwd = await project({ ...settings, ci: { app: { url: app.url, start: 'touch started; exit 1' } } }, files);
+
+    const r = await ci(cwd, { ...GIVEN, APP_PASSWORD: '' });
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('sign-in "user" needs APP_PASSWORD, which is not set');
+    expect(await readdir(cwd)).not.toContain('started');
   });
 
   describe('what the job is told of the sign-in', () => {
@@ -225,11 +239,67 @@ describe('smokejumper ci on an app with a login', () => {
         const r = await ci(cwd, await pullFrom(cwd, 'fork'));
 
         expect(routes(r.reports[0])).toEqual(['/', '/about']);
+        // neither the crawl nor the check of the links asks for it
+        expect(open.requests.map((request) => request.url)).not.toContain('/account');
         expect(r.reports[0].run.ci.withheld).toEqual({ why: 'fork', signIns: ['user'], specs: ['account'], more: 0 });
         expect(r.reports[0].run.asked.specs.map((s: { id: string; run: string }) => [s.id, s.run])).toEqual([['account', 'not-chosen']]);
       } finally {
         await open.close();
       }
+    });
+
+    it.each([
+      ['fork', 0, []],
+      // with its login the app answers 200, so here the 403 is a fault
+      ['signed in', 1, ['Link to /admin returns 403']],
+    ])('takes a link that answers 403 for a page behind the login, and for a fault only when signed in: %s', async (who, code, broken) => {
+      const open = await startServer({
+        routes: {
+          '/': (_req, res) => send(res, page('<h1>Shop</h1><a href="/admin">Admin</a>', '', 'Shop')),
+          '/admin': (_req, res) => void res.writeHead(403, { 'content-type': 'text/html' }).end(page('<h1>No</h1>', '', 'No')),
+          '/login': (_req, res) => send(res, LOGIN),
+          '/session': (_req, res) => go(res, '/'),
+        },
+      });
+      try {
+        const cwd = await project({ baseURL: open.url, auth: { user: { ...AUTH.user, setup: 'none.mjs' } }, ci: { app: { url: open.url } } }, { 'none.mjs': 'export default async () => {};' });
+
+        const r = await ci(cwd, await pullFrom(cwd, 'fork', who === 'fork' ? {} : GIVEN));
+
+        expect(r.code, r.stderr).toBe(code);
+        expect(r.reports[0].findings.filter((f: { source: string }) => f.source === 'broken-links').map((f: { message: string }) => f.message)).toEqual(broken);
+      } finally {
+        await open.close();
+      }
+    });
+
+    it.each([
+      ['the server', (to: string) => (_req: unknown, res: ServerResponse) => go(res, to)],
+      ['a script', (to: string) => (_req: unknown, res: ServerResponse) => send(res, page(`<h1>App</h1><script>location.replace('${to}')</script>`, '', 'App'))],
+    ])('ends with 2 and the reason when %s sends the start page to a login on another origin', async (_who, answer) => {
+      const provider = await startServer({ routes: { '/authorize': (_req, res) => send(res, page('<h1>Sign in</h1>', '', 'Sign in')) } });
+      const hosted = await startServer({ routes: { '/': answer(`${provider.url}/authorize?state=abc`) } });
+      try {
+        const cwd = await project({ baseURL: hosted.url, ci: { gate: false, app: { url: hosted.url } } });
+
+        const r = await ci(cwd, await pullFrom(cwd, 'fork'));
+
+        expect(r.code, r.stderr).toBe(2);
+        expect(r.stderr).toContain('so what needs the sign-in user is left out\n');
+        expect(r.stderr).toContain(`cannot crawl ${hosted.url}/: without the sign-in it goes to ${provider.url}/authorize, so there is no page to check`);
+        expect(r.stderr).not.toContain('state=abc');
+      } finally {
+        await Promise.all([hosted.close(), provider.close()]);
+      }
+    });
+
+    it('does only the crawl of both when exclude leaves out the one spec that needs no sign-in', async () => {
+      const cwd = await project({ exclude: ['/promo'], ci: { test: 'both' } }, { 'smokejumper/specs/account.md': spec('/account', SIGNED), 'smokejumper/specs/promo.md': spec('/promo') });
+
+      const r = await ci(cwd, await pullFrom(cwd, 'fork'));
+
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.result.runs.map((run) => run.mode)).toEqual(['crawl']);
     });
 
     it('runs the specs that need no sign-in, and names the others', async () => {
@@ -284,6 +354,8 @@ describe('smokejumper ci on an app with a login', () => {
 
       expect(r.code, r.stderr).toBe(0);
       expect(r.reports[0].pages).toEqual([]);
+      expect(r.stderr).toContain('smokejumper PASS (exit 0): nothing was tested: every spec affected by origin/main...HEAD needs a sign-in\n');
+      expect(r.stderr).not.toContain('no specs affected');
       expect(await summaryOf(r)).toContain('nothing was tested: the specs this change affects need a sign-in, and GitHub gives this pull request no secrets');
     });
   });

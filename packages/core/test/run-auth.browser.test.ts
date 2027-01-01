@@ -183,6 +183,32 @@ describe('executeRun', () => {
     });
 
     // a single-page app answers 200 for every page, and its script sends the visitor to the login page
+    it.each([
+      ['leaves out a page whose script goes to a login on another origin', true, []],
+      ['reports it when nothing was withheld (control)', false, [['/inside', 'redirected-offsite']]],
+    ])('a crawl whose sign-in was withheld %s', async (_what, isWithheld, findings) => {
+      const provider = await startServer({ routes: { '/authorize': page('<h1>Sign in</h1>') } });
+      const app = await startServer({
+        routes: {
+          '/': page("<h1>App</h1><a href='/inside'>Inside</a>"),
+          '/inside': page(`<h1>Inside</h1><script>location.replace('${provider.url}/authorize?state=abc')</script>`),
+        },
+      });
+      try {
+        const withheld = isWithheld ? { withheld: { crawl: true, specs: [], all: [] } } : {};
+        await fresh();
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: app.url, specs: [], crawl: { startURL: `${app.url}/`, maxPages: 50, excludes: [], viewports: [1440], ...withheld } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(pageFindings(outcome)).toEqual(findings);
+        const left = `/inside@1440: landed on ${provider.url}/authorize instead of /inside: it needs the sign-in that this run does not have; not checked`;
+        expect(outcome.warnings.includes(left)).toBe(isWithheld);
+      } finally {
+        await Promise.all([app.close(), provider.close()]);
+      }
+    });
+
     it('a crawl whose sign-in was withheld checks the start page where its script lands, and no other page that lands there', async () => {
       const app = await startServer({
         routes: {
@@ -192,11 +218,11 @@ describe('executeRun', () => {
         },
       });
       try {
-        const plan = (withheld?: { crawl: boolean; specs: Spec[] }): RunPlan =>
+        const plan = (withheld?: { crawl: boolean; specs: Spec[]; all: Spec[] }): RunPlan =>
           basePlan({ mode: 'crawl', baseURL: app.url, specs: [], crawl: { startURL: `${app.url}/`, maxPages: 50, excludes: [], viewports: [1440], ...(withheld ? { withheld } : {}) } });
 
         await fresh();
-        const outcome = await executeRun(plan({ crawl: true, specs: [] }), { checks: [], log: silentLogger, browser });
+        const outcome = await executeRun(plan({ crawl: true, specs: [], all: [] }), { checks: [], log: silentLogger, browser });
 
         expect(pageFindings(outcome)).toEqual([]);
         expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/open']);

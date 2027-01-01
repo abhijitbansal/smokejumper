@@ -30,6 +30,7 @@ describe('secretsWithheld', () => {
     ['a push', { ref: 'refs/heads/main' }, null],
     ['a file that is no JSON', '{', null],
     ['a file that holds no object', 'null', null],
+    ['a file whose pull request is null', { pull_request: null }, null],
   ])('reads the event of %s', async (_what, body, expected) => {
     expect(await secretsWithheld(await onGitHub(body))).toBe(expected);
   });
@@ -39,6 +40,14 @@ describe('secretsWithheld', () => {
     ['a push to its branch', { ref: 'refs/heads/dependabot/npm/x' }, 'push'],
   ])('knows Dependabot by the actor, in %s', async (_what, body, name) => {
     expect(await secretsWithheld(await onGitHub(body, { GITHUB_ACTOR: 'dependabot[bot]', GITHUB_EVENT_NAME: name }))).toBe('dependabot');
+  });
+
+  // the events for which GitHub says that Dependabot gets none of the secrets of Actions; every other event gets them
+  it.each([
+    ['pull_request_review', 'dependabot'], ['pull_request_review_comment', 'dependabot'], ['create', 'dependabot'], ['deployment', 'dependabot'], ['deployment_status', 'dependabot'],
+    ['workflow_run', null], ['workflow_dispatch', null], ['schedule', null], ['issue_comment', null], ['', null],
+  ])('of Dependabot in the event %s is %s, so a renamed secret stays an error where there are secrets', async (name, expected) => {
+    expect(await secretsWithheld(await onGitHub({}, { GITHUB_ACTOR: 'dependabot[bot]', GITHUB_EVENT_NAME: name }))).toBe(expected);
   });
 
   it('withholds nothing in pull_request_target, which gets the secrets for a fork too', async () => {

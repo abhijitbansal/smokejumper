@@ -64,6 +64,12 @@ function placeOf(address: string, baseURL: string): string {
   return `; the browser was at ${origin === new URL(baseURL).origin ? '' : origin}${maskPath(pathname)}`;
 }
 
+/** The first line that says something, without the query and the hash of an address in it: a sign-in fills them with codes. */
+function reasonOf(error: unknown): string {
+  const lines = (error instanceof Error ? error.message : String(error)).split('\n').map((line) => line.trim());
+  return (lines.find((line) => line !== '') ?? 'no reason given').replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/g, '$1');
+}
+
 /** The setup script's absolute path; a script that does not exist is a config error (exit 2). */
 function setupPathFor(config: AuthConfig, name: string, setup: string): string {
   const setupPath = resolve(config.root, setup);
@@ -74,7 +80,9 @@ function setupPathFor(config: AuthConfig, name: string, setup: string): string {
 /** Runs the setup script in a fresh context and writes its storage state to `statePath`. */
 async function runSetup(config: AuthConfig, opts: AuthOptions, name: string, setup: string, statePath: string, onFailure: OnFailure = (error) => error): Promise<void> {
   const setupPath = setupPathFor(config, name, setup);
-  const mod = (await import(pathToFileURL(setupPath).href)) as { default?: SetupFn };
+  const mod = await (import(pathToFileURL(setupPath).href) as Promise<{ default?: SetupFn }>).catch((e: unknown) => {
+    throw onFailure(e, '');
+  });
   if (typeof mod.default !== 'function') {
     throw new ConfigError(`auth setup ${setup} must export a default async function ({ page, context, baseURL })`);
   }
@@ -124,7 +132,7 @@ async function resolveState(config: AuthConfig, opts: AuthOptions, createdThisRu
   createdThisRun.add(name);
   // an error of the script is said in full here; on a refresh it is the reason in a warning that names the sign-in (D206)
   const failed: OnFailure = (e, at) =>
-    new InfraError(`sign-in "${shownName(name)}" failed in ${entry.setup}: ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}${placeOf(at, opts.baseURL)}`);
+    new InfraError(`sign-in "${shownName(name)}" failed in ${entry.setup}: ${reasonOf(e)}${placeOf(at, opts.baseURL)}`);
   await runSetup(config, opts, name, entry.setup, statePath, failed);
   return statePath;
 }

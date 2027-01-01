@@ -440,8 +440,11 @@ export interface RunPlan {
     auth?: string;
     /** the sign-ins of the config, when the crawl uses none of them: a page that is sent to the login page names them */
     signIns?: string[];
-    /** What a run that GitHub gives no secrets lacks: the sign-in of the crawl itself (`crawl`), and the specs that sign in, which `specs` of the plan does not hold. */
-    withheld?: { crawl: boolean; specs: Spec[] };
+    /**
+     * What a run that GitHub gives no secrets lacks: the sign-in of the crawl itself (`crawl`), and the specs that sign in, which `specs`
+     * of the plan does not hold. `all` has both kinds in the order of the project, which decides between two patterns.
+     */
+    withheld?: { crawl: boolean; specs: Spec[]; all: Spec[] };
     obeyRobots?: boolean;
   };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
