@@ -43,7 +43,7 @@ const REQUEST_MS = 30_000;
 const PROBE_MS = 2_000;
 /** What is left of the output once the app has ended is read within this time. */
 const READ_MS = 1_000;
-/** How long the app may take to end by itself before it is killed. */
+/** How long the app may take to end by itself before it is killed, and its command when the app is already gone. */
 const GRACE_MS = 5_000;
 /** The last lines of the app's output that an error shows, and how much of the output is kept. */
 const SHOWN_LINES = 50;
@@ -182,7 +182,7 @@ function runningApp(end: () => Promise<void>, killNow?: () => void): RunningApp 
 }
 
 /** Starts the command and keeps what it prints and how it ends. */
-function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child: ChildProcess; watched: Watched; output: () => string; read: Promise<void> } {
+function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child: ChildProcess; watched: Watched; output: () => string; exited: Promise<void>; read: Promise<void> } {
   const child = startCommand(command, cwd, env);
   const watched: Watched = { failed: null, ended: null };
   let output = '';
@@ -195,12 +195,25 @@ function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child
     // a command that ends well may have left the app behind it, as `docker compose up -d` does
     if (code !== 0) watched.failed ??= `the command in ci.app.start ended ${watched.ended} before ${url} answered`;
   });
+  // after the handler above, so `watched` says how by then
+  const exited = new Promise<void>((done) => child.once('exit', () => done()));
   // the output has been read to the end by then; never when a process it left behind still holds the pipe
-  return { child, watched, output: () => output, read: new Promise((done) => child.once('close', () => done())) };
+  return { child, watched, output: () => output, exited, read: new Promise((done) => child.once('close', () => done())) };
+}
+
+/**
+ * How an app that was up had ended before anything stopped it; null when it had not. An app that died a moment ago is gone from its
+ * address before its exit is heard here, and the command around it (`npm start`) ends later still, so the address is asked first.
+ */
+async function endedByItself(url: string, watched: Watched, exited: Promise<void>): Promise<string | null> {
+  const isGone = !(await isTaken(url));
+  if (isGone && watched.ended === null) await Promise.race([exited, sleep(GRACE_MS)]);
+  if (watched.failed !== null) return `the app ended while it was tested, ${watched.ended}`;
+  return isGone ? `the app ended while it was tested: nothing answered at ${redactTyped(url)} when it was to be stopped` : null;
 }
 
 async function openCommand(command: string, input: OpenAppInput): Promise<RunningApp | Failed> {
-  const { child, watched, output, read } = startWatched(command, input);
+  const { child, watched, output, exited, read } = startWatched(command, input);
   const tell = (): void => {
     const lines = shownOutput(output(), input.mask);
     if (lines.length > 0) input.say('the last lines that the app printed:');
@@ -208,7 +221,7 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
   };
   let isReady = false;
   const end = async (): Promise<void> => {
-    const crash = isReady && watched.failed !== null ? watched.ended : null;
+    const crash = isReady ? await endedByItself(input.url, watched, exited) : null;
     await endGroup(child);
     await Promise.race([read, sleep(READ_MS)]);
     // a process that left the group may hold the pipes for ever, and with them this process
@@ -216,7 +229,7 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
     child.stderr?.destroy();
     child.unref();
     if (crash !== null) {
-      input.say(`the app ended while it was tested, ${crash}`);
+      input.say(crash);
       tell();
     }
     if (await isTaken(input.url)) {

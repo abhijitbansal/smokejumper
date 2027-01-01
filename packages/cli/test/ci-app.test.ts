@@ -1,6 +1,6 @@
 // The app of a CI job (`ci.app`): started, waited for and always stopped, with every process it started. What it printed is shown when
 // it does not come up, with the secrets masked and nothing in it that GitHub would read as a command.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -207,18 +207,70 @@ const server = spawn(process.execPath, ['app.mjs'], { detached: true, stdio: 'in
     }
   });
 
-  it('tells of an app that failed while it was tested, with what it printed', async () => {
+  /** A server that prints a line and ends with `code` when `/die` is asked for. */
+  const dies = (port: number, code = 7): string => `import { createServer } from 'node:http';
+createServer((req, res) => { res.end('ok'); if (req.url === '/die') { console.log('out of memory'); setImmediate(() => process.exit(${code})); } }).listen(${port}, '127.0.0.1');`;
+
+  /**
+   * Makes the app end, and comes back once nothing listens there. This process runs no event in between, so it cannot have heard
+   * how the app ended: what `stop` meets when the app dies just before it.
+   */
+  const dieUnheard = (url: string): void => {
+    const waits = `const { connect } = require('node:net'); const { hostname, port } = new URL(process.argv[1]);
+require('node:http').get(process.argv[1] + 'die').on('error', () => undefined);
+(function look() { const s = connect(port, hostname); s.on('connect', () => { s.destroy(); setTimeout(look, 10); }); s.on('error', () => process.exit(0)); })();`;
+    execFileSync(process.execPath, ['-e', waits, url], { timeout: 15_000 });
+  };
+
+  it.each([
+    ['ended just before the stop', (run: string) => run],
+    // as `npm start` does: the server is gone, and the command that started it ends a little later
+    ['ended under a command that outlives it', (run: string) => `${run}; code=$?; sleep 0.3; exit $code`],
+  ])('tells of an app that %s, with what it printed', async (_how, command) => {
     const { cwd, port, url } = await appFolder();
-    const dies = `import { createServer } from 'node:http';
-createServer((req, res) => { res.end('ok'); if (req.url === '/die') { console.log('out of memory'); setImmediate(() => process.exit(7)); } }).listen(${port}, '127.0.0.1');`;
-    await writeFile(join(cwd, 'dies.mjs'), dies);
-    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} dies.mjs` }, url, cwd });
-    await fetch(`${url}die`).catch(() => undefined);
-    expect(await eventually(() => isFree(port))).toBe(true);
+    await writeFile(join(cwd, 'dies.mjs'), dies(port));
+    const { opened, said } = await open({ plan: { kind: 'start', command: command(`${NODE} dies.mjs`) }, url, cwd });
+    dieUnheard(url);
 
     await (opened as RunningApp).stop();
 
     expect(said).toEqual(['the app ended while it was tested, with exit code 7', 'the last lines that the app printed:', 'out of memory']);
+  });
+
+  it('tells of an app that ended with exit code 0 while it was tested', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'dies.mjs'), dies(port, 0));
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} dies.mjs` }, url, cwd });
+    dieUnheard(url);
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual([`the app ended while it was tested: nothing answered at ${url} when it was to be stopped`, 'the last lines that the app printed:', 'out of memory']);
+  });
+
+  // the command gets five seconds to end by itself, so this one test takes that long
+  it('tells of an app that ended under a command that goes on, and ends the command', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'dies.mjs'), dies(port));
+    const { opened, said } = await open({ plan: { kind: 'start', command: `echo $$ > pid; ${NODE} dies.mjs; while :; do sleep 1; done` }, url, cwd });
+    dieUnheard(url);
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual([`the app ended while it was tested: nothing answered at ${url} when it was to be stopped`, 'the last lines that the app printed:', 'out of memory']);
+    const pid = Number(await readFile(join(cwd, 'pid'), 'utf8'));
+    expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+  });
+
+  it('says nothing of an app that it stopped itself, whatever exit code that gives', async () => {
+    const { cwd, port, url } = await appFolder();
+    await writeFile(join(cwd, 'dies.mjs'), `${dies(port)}\nprocess.on('SIGTERM', () => process.exit(7));`);
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} dies.mjs` }, url, cwd });
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual([]);
+    expect(await isFree(port)).toBe(true);
   });
 
   it('says that the command had ended when nothing came up after it', async () => {
