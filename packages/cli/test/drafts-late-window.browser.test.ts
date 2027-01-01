@@ -60,7 +60,8 @@ const isOfNewWindow = (request: Request): boolean => {
 
 /** The same browser, whose contexts hear `HELD_MS` late of the first request of a new window, when its path is one of `paths`. */
 const hearsLate = (real: Browser, paths: string[]): Browser => {
-  const isHeld = (request: Request): boolean => paths.includes(new URL(request.url()).pathname) && isOfNewWindow(request);
+  // not the request that a redirect led to: Playwright tells of it before its answer, and an answer that came first would be a made-up order (D700)
+  const isHeld = (request: Request): boolean => request.redirectedFrom() === null && paths.includes(new URL(request.url()).pathname) && isOfNewWindow(request);
   const later = (request: Request, tell: () => unknown): unknown => (isHeld(request) ? new Promise((done) => setTimeout(done, HELD_MS)).then(tell) : tell());
   const late = (context: BrowserContext): BrowserContext =>
     new Proxy(context, {
