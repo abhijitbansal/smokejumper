@@ -113,10 +113,10 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.10.0
 
-- **This can leave you without an artifact:** when your CI signs in and the repository is public, the run is no longer uploaded, because its screenshots show the account. The comment and the page of the job stay. To upload it all the same, set `upload-signed-in: 'true'` in the workflow.
+- **This can leave you without an artifact:** a public repository no longer uploads a run that signed in, because its screenshots show the account. `upload-signed-in: 'true'` in the workflow does.
 - **New: CI can check an app with a login.** Your script signs in with a test account, and the email and password are GitHub secrets ([how](docs/action.md#an-app-with-a-login)).
 - **New: `auth.<name>.env` in the config names the variables of your sign-in script.** Smokejumper hides their values in the report and the logs, and says at once which one is missing.
-- **New: pull requests from forks and Dependabot get your public pages checked.** GitHub gives them no secrets, so the signed-in pages are left out, and the report says so. This was not yet shown on a real fork.
+- **New: pull requests from forks and Dependabot get your public pages checked.** GitHub gives them no secrets, so the signed-in pages are left out. Not yet tried on a real fork.
 - **New: `init --ci` writes every CI setting with its default,** so you see what you can change.
 - **New: your agent can set up the login in CI** when you say "set up CI". It never asks for the password.
 - **Fixed: a sign-in that fails says why.** Before, the run waited and ended with "unexpected failure".
