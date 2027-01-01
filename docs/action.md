@@ -131,8 +131,8 @@ gh secret set SMOKEJUMPER_USER_PASSWORD
 To set it up:
 
 1. `npx smokejumper init --ci` writes the script, the `auth` entry and the `env:` lines. Change the script to match your sign-in page.
-2. Set `crawl.auth: user`, write `auth: user` in each spec of a page behind the login, or do both. A spec does not take its sign-in from `crawl.auth`.
-3. Try it on your computer: set the two variables in your terminal, delete `.auth/user.json` if it is there, and run `npx smokejumper ci`.
+2. Set `crawl.auth: user`, write `auth: user` in each spec of a page behind the login, or do both. A spec does not take its sign-in from `crawl.auth`. A signed-in crawl sees what a signed-in person sees: when your app sends a member away from its public pages, check those with specs that have no `auth`, and set `ci.test: both`.
+3. Try it on your computer: set the two variables in your terminal, delete `.auth/user.json` if it is there, and run `npx smokejumper ci`. Look in the report for a page behind the login: a saved sign-in that the app no longer knows, or a script that ends before the app has signed in, can leave you with the public pages only.
 4. In the workflow, remove the `# ` in front of the `env:` lines. `init --ci` writes them switched on when the config uses the sign-in already.
 
 The account has to exist in the app that the job tests. An app that the job starts gets the same variables, so its start or seed script can create the account from them.
