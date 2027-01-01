@@ -46,7 +46,7 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run build
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
 ```
 
 - A project with an approved spec runs the specs that the pull request affects. One without is crawled. `ci.test` sets `specs`, `crawl` or `both`.
@@ -59,7 +59,7 @@ jobs:
 
 ## A plain HTML site
 
-`npx --yes smokejumper@0.9.2 init --ci` writes both files here too, with the starter files of [`init`](cli.md#init), and adds nothing to install.
+`npx --yes smokejumper@0.10.0 init --ci` writes both files here too, with the starter files of [`init`](cli.md#init), and adds nothing to install.
 
 A repository with no `package.json` needs no install and no build. The Action installs its own version of Smokejumper outside your files, and Smokejumper serves the folder the way GitHub Pages does:
 
@@ -78,7 +78,7 @@ ci:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
 ```
 
 The same works for a site that a build writes into a folder: build it in a step before, and name the folder in `ci.app.serve`.
@@ -115,7 +115,7 @@ export default async function setup({ page, baseURL }) {
 ```
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
         env:
           SMOKEJUMPER_USER_EMAIL: ${{ secrets.SMOKEJUMPER_USER_EMAIL }}
           SMOKEJUMPER_USER_PASSWORD: ${{ secrets.SMOKEJUMPER_USER_PASSWORD }}
@@ -183,7 +183,7 @@ ci:
 ```
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
         with:
           api-key: ${{ secrets.SMOKEJUMPER_API_KEY }}
 ```
@@ -208,7 +208,7 @@ Your workflow keeps working: its inputs win over the config. Update the package 
 Pass the preview's URL as `base-url`, and leave `ci.app` out of the config. The URL is asked until it answers 2xx or 3xx, for at most `ci.app.waitSeconds` (300, or the input `wait-timeout`), so the job can start before the deploy finishes. Chromium is installed before that, so the install overlaps the deploy.
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
         with:
           base-url: https://deploy-preview-${{ github.event.pull_request.number }}--my-site.netlify.app
           wait-timeout: '600'
@@ -235,7 +235,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
@@ -256,7 +256,7 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 A preview behind Vercel's Deployment Protection answers 401 until a request carries the project's Protection Bypass for Automation secret in the `x-vercel-protection-bypass` header. Create the secret in the Vercel project's settings, store it as the repository secret `VERCEL_AUTOMATION_BYPASS_SECRET`, and pass it in the `headers` input:
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@v0.9.2
+      - uses: abhijitbansal/smokejumper/action@v0.10.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
