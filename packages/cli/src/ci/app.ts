@@ -84,6 +84,7 @@ const isUp = (status: number | null): boolean => status !== null && status >= 20
 interface Watched {
   failed: string | null;
   ended: string | null;
+  signal?: NodeJS.Signals | null;
 }
 
 /** Waits until `url` answers 2xx or 3xx; resolves to why it did not. A command that failed is a failure whoever answers. */
@@ -184,13 +185,14 @@ function runningApp(end: () => Promise<void>, killNow?: () => void): RunningApp 
 /** Starts the command and keeps what it prints and how it ends. */
 function startWatched(command: string, { cwd, env, url }: OpenAppInput): { child: ChildProcess; watched: Watched; output: () => string; read: Promise<void> } {
   const child = startCommand(command, cwd, env);
-  const watched: Watched = { failed: null, ended: null };
+  const watched: Watched = { failed: null, ended: null, signal: null };
   let output = '';
   const keep = (chunk: string): void => void (output = (output + chunk).slice(-KEPT_CHARS));
   child.stdout?.setEncoding('utf8').on('data', keep);
   child.stderr?.setEncoding('utf8').on('data', keep);
   child.on('error', (error) => (watched.failed = `the command in ci.app.start could not be run: ${error.message}`));
   child.on('exit', (code, signal) => {
+    watched.signal = signal;
     watched.ended = code === null ? `with signal ${signal}` : `with exit code ${code}`;
     // a command that ends well may have left the app behind it, as `docker compose up -d` does
     if (code !== 0) watched.failed ??= `the command in ci.app.start ended ${watched.ended} before ${url} answered`;
@@ -208,9 +210,15 @@ async function openCommand(command: string, input: OpenAppInput): Promise<Runnin
   };
   let isReady = false;
   const end = async (): Promise<void> => {
-    const crash = isReady && watched.failed !== null ? watched.ended : null;
+    const alreadyEnded = watched.ended !== null;
     await endGroup(child);
     await Promise.race([read, sleep(READ_MS)]);
+    const crash =
+      isReady &&
+      watched.failed !== null &&
+      (alreadyEnded || (watched.signal !== 'SIGTERM' && watched.signal !== 'SIGKILL'))
+        ? watched.ended
+        : null;
     // a process that left the group may hold the pipes for ever, and with them this process
     child.stdout?.destroy();
     child.stderr?.destroy();

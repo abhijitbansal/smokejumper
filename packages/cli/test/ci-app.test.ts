@@ -221,6 +221,22 @@ createServer((req, res) => { res.end('ok'); if (req.url === '/die') { console.lo
     expect(said).toEqual(['the app ended while it was tested, with exit code 7', 'the last lines that the app printed:', 'out of memory']);
   });
 
+  it('reports a crash even when stop() runs before the child exit event arrives', async () => {
+    const { cwd, port, url } = await appFolder();
+    const dies = `import { createServer } from 'node:http';
+createServer((req, res) => { res.end('ok'); if (req.url === '/die') { console.log('fatal crash'); setImmediate(() => process.exit(7)); } }).listen(${port}, '127.0.0.1');`;
+    await writeFile(join(cwd, 'dies-race.mjs'), dies);
+    const { opened, said } = await open({ plan: { kind: 'start', command: `${NODE} dies-race.mjs` }, url, cwd });
+    await fetch(`${url}die`, { headers: { connection: 'close' } }).catch(() => undefined);
+    while (!(await isFree(port))) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    await (opened as RunningApp).stop();
+
+    expect(said).toEqual(['the app ended while it was tested, with exit code 7', 'the last lines that the app printed:', 'fatal crash']);
+  });
+
   it('says that the command had ended when nothing came up after it', async () => {
     const { cwd, url } = await appFolder();
     const { error } = await open({ plan: { kind: 'start', command: 'true' }, url, cwd, waitSeconds: 2 });
