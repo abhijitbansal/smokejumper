@@ -226,9 +226,11 @@ function plainlyNoSecret(baseURL: string): (name: string, value: string) => bool
 
 /** The values of the variables that the sign-in scripts read (`auth.<name>.env`): a page of the account may show them. */
 function signInSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Array<string | undefined> {
-  const values = Object.values(config.auth).flatMap((entry) => (entry.env ?? []).map((name) => env[name]));
-  // an app that keeps an email in lower case shows it so
-  return [...values, ...values.filter((value) => value?.includes('@') && value !== value.toLowerCase()).map((value) => value?.toLowerCase())];
+  const values = Object.values(config.auth).flatMap((entry) => (entry.env ?? []).map((name) => env[name] ?? ''));
+  // a secret may be saved with a space or a line break around it, which the app cuts off
+  const spellings = values.flatMap((value) => [value, value.trim()]);
+  // an app that keeps an email in lower case shows it so, and its menu may show it in capitals
+  return [...new Set(spellings.flatMap((value) => (value.includes('@') ? [value, value.toLowerCase(), value.toUpperCase()] : [value])))];
 }
 
 /** The secrets the addresses of the config hold: of the app and of the model, which a key can be written into the same way. */

@@ -57,6 +57,18 @@ describe('smokejumper ci --print', () => {
     expect(json.stdout + json.stderr + text.stdout + text.stderr).not.toContain('sekret-value-1');
   });
 
+  it('masks the value of a sign-in variable that the config puts into the address', async () => {
+    const auth = { user: { storageState: '.auth/user.json', setup: 'sign-in.mjs', env: ['U_PW'] } };
+    const files = config({ auth, ci: { app: { url: `${NOBODY}/\${U_PW}/` } } });
+
+    for (const more of [[], ['--json']]) {
+      const r = await ci(['ci', '--print', ...more], files, { U_PW: 'not-a-secret-1' });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(`${NOBODY}/REDACTED/`);
+      expect(r.stdout + r.stderr).not.toContain('not-a-secret-1');
+    }
+  });
+
   it('says that a crawl calls no model when AI is on, in the settings and in the job', async () => {
     const files = config({ ci: { ai: 'on', app: { start: MARKS } } });
 
@@ -120,6 +132,21 @@ describe('the start command of a config', () => {
     expect(r.stderr).toContain('the command in ci.app.start ended with exit code 1 before');
     expect(JSON.parse(r.stdout)).toEqual({ exitCode: 2, verdict: 2, test: 'specs', runs: [] });
     expect(r.outcome).toEqual({ command: 'ci', code: 2, hasConfig: true, runs: 0 });
+  });
+
+  // on a runner that keeps its files: the crawl would go on signed out and could be green (owner's rule: no mistake checks less in silence)
+  it('is not run when the saved sign-in of the crawl holds nothing for the address of the app', async () => {
+    const auth = { user: { storageState: 'user.json', setup: 'sign-in.mjs', env: ['U_PW'] } };
+    const state = (domain: string) => JSON.stringify({ cookies: [{ name: 's', value: 'v', domain, path: '/' }], origins: [] });
+    const project = config({ baseURL: 'https://shop.example', auth, crawl: { auth: 'user' }, ci: { app: { start: MARKS, url: NOBODY } } });
+
+    const other = await ci(['ci'], { ...project, 'user.json': state('shop.example') }, { U_PW: 'not-a-secret-1' });
+    const own = await ci(['ci'], { ...project, 'user.json': state('127.0.0.1') }, { U_PW: 'not-a-secret-1' });
+
+    expect(other.code).toBe(2);
+    expect(other.stderr).toContain(`error: the saved sign-in "user" (user.json) holds nothing for ${NOBODY}, so the crawl would not be signed in. Delete the file, and its script signs in again`);
+    expect(existsSync(join(other.cwd, 'started'))).toBe(false);
+    expect(existsSync(join(own.cwd, 'started'))).toBe(true);
   });
 
   it.each([['run'], ['run', '--ci', '--scope', 'all'], ['crawl', NOBODY], ['baseline']])('is never run by %s %s', async (...args) => {

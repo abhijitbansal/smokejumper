@@ -5,6 +5,8 @@
  */
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { CONFIG_REFERENCE } from '@smokejumper/spec';
+import { scalar } from './config-template';
 import type { Project } from './workflow-project';
 
 export interface CiApp {
@@ -97,9 +99,24 @@ export function appValues({ start, serve, url, marks }: CiApp): Record<string, s
   };
 }
 
-/** What to add to a config that exists: a whole block to paste, or for a block that is there each key by its path, since that block may be written in any way and hold an `app`. */
-export function linesToAdd(app: CiApp, hasBlock: boolean): string[] {
-  const values = Object.entries(appValues(app));
-  if (hasBlock) return values.map(([key, value]) => `  ci.app.${key}: ${value}`);
-  return ['ci:', `  gate: false  # ${REPORT_ONLY}`, '  app:', ...values.map(([key, value]) => `    ${key}: ${value}`)];
+/**
+ * The `ci` block that `init --ci` writes or prints, by the path below `ci`, each value as it stands in the file (D706): every setting
+ * with a default, from the table, so that a new one shows up by itself; report only; and how the app starts when the project says it.
+ */
+export function blockValues(app: CiApp | null): Record<string, string> {
+  const values: Record<string, string> = app === null ? {} : Object.fromEntries(Object.entries(appValues(app)).map(([key, value]) => [`app.${key}`, value]));
+  for (const row of CONFIG_REFERENCE) {
+    if (row.section === 'ci' && row.default !== undefined) values[row.path.slice('ci.'.length)] = row.path === 'ci.gate' ? `false  # ${REPORT_ONLY}` : scalar(row.default);
+  }
+  return values;
 }
+
+/** The whole block, to paste into a config that has none. */
+export function blockLines(app: CiApp | null): string[] {
+  const values = Object.entries(blockValues(app));
+  const ofApp = values.filter(([path]) => path.startsWith('app.'));
+  return ['ci:', ...values.filter((entry) => !ofApp.includes(entry)).map(([key, value]) => `  ${key}: ${value}`), '  app:', ...ofApp.map(([path, value]) => `    ${path.slice('app.'.length)}: ${value}`)];
+}
+
+/** For a block that is there, each key by its path, since that block may be written in any way and hold an `app`. */
+export const pathLines = (app: CiApp): string[] => Object.entries(appValues(app)).map(([key, value]) => `  ci.app.${key}: ${value}`);

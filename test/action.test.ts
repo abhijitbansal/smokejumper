@@ -218,8 +218,19 @@ describe('config examples of the Action', () => {
   const text = readFileSync(join(root, 'docs', 'action.md'), 'utf8');
   const blocks = [...text.matchAll(/```yaml\n(# smokejumper\.config\.yaml\n[\s\S]*?)```/g)].map((m) => m[1] as string);
 
-  it('are there: a Node.js app, a plain HTML site and a provider', () => {
-    expect(blocks).toHaveLength(3);
+  it('are there: a Node.js app, a plain HTML site, an app with a login and a provider', () => {
+    expect(blocks).toHaveLength(4);
+  });
+
+  it('pass every variable of the login as a secret, read it in the script and say how to create it', () => {
+    const names = blocks.flatMap((block) => Object.values(resolveConfig(parse(block), root, null).auth).flatMap((entry) => entry.env ?? []));
+
+    expect(names).toEqual(['SMOKEJUMPER_USER_EMAIL', 'SMOKEJUMPER_USER_PASSWORD']);
+    for (const name of names) {
+      expect(text).toContain(`          ${name}: \${{ secrets.${name} }}\n`);
+      expect(text).toContain(`.fill(process.env.${name});`);
+      expect(text).toContain(`\ngh secret set ${name}\n`);
+    }
   });
 
   it.each(blocks)('is a config that smokejumper accepts:\n%s', (block) => {

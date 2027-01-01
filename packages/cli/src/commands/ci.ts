@@ -22,6 +22,7 @@ import { scrubberFor } from '../provenance/known-secrets';
 import { jsonText, plainLine, redactTyped } from '../text';
 import { checkList, isError, type CiJob } from './ci-run';
 import { runCrawl } from './crawl';
+import { stateCoversOrigin } from './crawl-auth';
 import { reportSpecProblems, runRun } from './run';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -99,7 +100,8 @@ function appWords({ app }: CiSettings): string {
 
 /** What `--print` shows: each setting with its source. The start command is printed as it is written, never with the value of a variable. */
 function printSettings({ config, settings }: Job, json: boolean, io: Io): void {
-  const url = plainLine(redactTyped(settings.url));
+  // the config may put the value of a variable into the address
+  const url = plainLine(redactTyped(scrubberFor(knownSecrets(config, io.env))(settings.url)));
   if (json) return io.out(`${jsonText({ config: config.file, ...settings, url })}\n`);
   const { from, folders } = settings;
   const rows: Array<[string, string, string?]> = [
@@ -184,6 +186,20 @@ async function runTests({ settings, withheld }: Job, options: CiOptions, io: Io,
   return { exitCode, verdict, test: settings.test, runs: done.flatMap((d) => (d.run === undefined ? [] : [d.run])) };
 }
 
+/**
+ * Why the crawl of this job would go on signed out, or null. `crawl` says it in one line and goes on, which is right for a person who
+ * looks at another site; a job would be green for checking less. A new runner has no such file: the script signs in there.
+ */
+async function lostSignIn({ config, settings, withheld }: Job): Promise<string | null> {
+  const name = settings.test === 'specs' ? undefined : config.crawl.auth;
+  if (name === undefined || !Object.hasOwn(config.auth, name) || withheld?.signIns.includes(name)) return null;
+  const { storageState, setup } = config.auth[name] as ResolvedConfig['auth'][string];
+  const { origin } = new URL(settings.url);
+  if (new URL(config.baseURL).origin === origin || (await stateCoversOrigin(resolve(config.root, storageState), new URL(settings.url))) !== false) return null;
+  const next = setup === undefined ? 'Save the sign-in for this address' : 'Delete the file, and its script signs in again';
+  return `the saved sign-in "${name}" (${storageState}) holds nothing for ${origin}, so the crawl would not be signed in. ${next}`;
+}
+
 const NOTHING_TESTED: CiResult = { exitCode: 2, verdict: 2, test: null, runs: [] };
 
 /** Brings the app up, runs the tests and stops the app, whatever happens in between. */
@@ -200,6 +216,11 @@ async function testApp(job: Job, options: CiOptions, io: Io, flags: readonly Giv
   if (callsNoModel(settings)) say('ci.ai is on, but a crawl calls no model: AI works on approved specs');
   // before the app starts: it gets these variables too and may be the first to fail without one
   assertSignInEnv(config, job.signIns, io.env);
+  const lost = await lostSignIn(job);
+  if (lost !== null) {
+    io.err(`error: ${errorText(lost)}\n`);
+    return { ...NOTHING_TESTED, test: settings.test };
+  }
   const app = await openApp({
     plan: settings.app, url: settings.url, waitSeconds: settings.waitSeconds, headers: waitHeaders(withHeaders), cwd: config.root, env: appEnv(io.env, config),
     ...(config.http.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),

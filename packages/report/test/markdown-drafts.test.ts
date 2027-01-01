@@ -294,7 +294,7 @@ describe('the AI review line (D317)', () => {
     const start = lines.indexOf(REVIEW_START);
     expect(lines[start - 2]).toMatch(/^\*\*No gating findings\.\*\* Crawl of /);
     expect(lines.slice(start, start + 3)).toEqual([REVIEW_START, 'AI review (advisory): 2 routes in the pack, 1 suggestion', REVIEW_END]);
-    expect(lines.findIndex((l) => l.startsWith('Full report and screenshots:'))).toBeGreaterThan(start);
+    expect(lines.findIndex((l) => l.startsWith('Full report and screenshots, when the run was uploaded:'))).toBeGreaterThan(start);
   });
 
   it('a size cut never keeps one marker without the other', () => {

@@ -53,8 +53,8 @@ npm i -D smokejumper
 
 In a pnpm or Yarn project, use your own manager (`pnpm add -D smokejumper`, `yarn add -D smokejumper`). When the project has its lockfile but that program is not on the computer, npm is enough:
 
-- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.9.2`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
-- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.9.2`. Another major version can rewrite the lockfile.
+- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.10.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`. Your lockfile does not list Smokejumper then: run your own manager's install before you commit `package.json`.
+- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead, in the version of the `packageManager` field or the one that made the lockfile: `npx -y pnpm@<version> add -D smokejumper@0.10.0`. Another major version can rewrite the lockfile.
 - **`workspace:` versions in `package.json`:** npm cannot read them and stops with `EUNSUPPORTEDPROTOCOL`. Run pnpm or Yarn.
 
 To try an unreleased build instead, build it from source and install the tarball into your app: see [CONTRIBUTING.md](../CONTRIBUTING.md#use-a-local-build-in-your-app).
@@ -115,7 +115,7 @@ A spec without `status: approved` is a draft: it runs and reports, but never fai
 
 A spec may also carry `summary`, `criticality` (`high`, `normal` or `low`), `tags` and a `reviewed` stamp: the report shows them and `--tag` picks specs by tag ([docs/specs.md](specs.md#frontmatter-keys)). The AI review refreshes the tool-written fields of a draft in place; a change to an approved spec, to a field you wrote or to `flows` is a proposal that `smokejumper spec proposals` shows and `smokejumper spec accept` applies on your yes ([docs/specs.md](specs.md#refreshing-specs)). `smokejumper plan --refresh` does the same for specs no review covered, and `smokejumper review --no-spec-refresh` leaves the spec files alone.
 
-For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` from the `auth.user` entry first). For a sign-in that cannot be copied, `npx smokejumper auth login user` opens a window where you sign in by hand. See [config.md](config.md#auth-sign-in-states).
+For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` and `env` from the `auth.user` entry first). For a sign-in that cannot be copied, `npx smokejumper auth login user` opens a window where you sign in by hand. See [config.md](config.md#auth-sign-in-states).
 
 ### 6. Run the specs
 

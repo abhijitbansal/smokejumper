@@ -7,7 +7,7 @@
 import type { Head } from './content';
 
 /** The release this page describes. check-commands fails when it is not the pin of try-content.ts. */
-export const HOW_PIN = '0.9.2';
+export const HOW_PIN = '0.10.0';
 
 export const howMeta = {
   title: `How smokejumper ${HOW_PIN} works`,
@@ -273,8 +273,8 @@ export const config = {
     },
     {
       name: 'Sign-in',
-      body: 'A spec with `auth: user` uses this sign-in. `storageState` is the saved state: keep it out of git. `setup` is a script that makes it. To sign in with `auth from-chrome` or `auth login` instead, leave `setup` out.',
-      yaml: ['auth:', '  user:', '    storageState: .auth/user.json', '    setup: smokejumper/auth.setup.ts'],
+      body: 'A spec with `auth: user` uses this sign-in. `storageState` is the saved state: keep it out of git. `setup` is a script that makes it, and `env` names the variables it reads. To sign in with `auth from-chrome` or `auth login` instead, leave both out.',
+      yaml: ['auth:', '  user:', '    storageState: .auth/user.json', '    setup: smokejumper/auth.setup.ts', '    env: [SMOKEJUMPER_USER_EMAIL, SMOKEJUMPER_USER_PASSWORD]'],
     },
     {
       name: 'A protected preview and an API',

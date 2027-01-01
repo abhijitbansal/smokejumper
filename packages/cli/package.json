@@ -1,6 +1,6 @@
 {
   "name": "smokejumper",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "A QA agent for web apps: it crawls or spec-runs your app in Chromium, code checks decide pass or fail, and AI only advises. Guide: https://abhijitbansal.github.io/smokejumper/ Source: https://github.com/abhijitbansal/smokejumper",
   "keywords": [
     "qa",

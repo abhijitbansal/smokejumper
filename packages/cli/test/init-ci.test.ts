@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { CONFIG_REFERENCE, loadConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runInit, type InitOptions } from '../src/commands/init';
 import { runCli } from '../src/program';
@@ -13,7 +14,27 @@ import { cliVersion } from '../src/version';
 import { fakeIo } from './fake-io';
 
 const WORKFLOW = '.github/workflows/smokejumper.yml';
-const CI_YML = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const CI_YML = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+
+/** Each input of the Action: written into the workflow with its default, or left out with the reason. A new input has to be sorted in. */
+const WRITTEN = { 'working-directory': '.', 'upload-traces': 'false', 'upload-signed-in': 'false', 'retention-days': '7' };
+const LEFT_OUT = {
+  'base-url': 'wins over ci.app.url',
+  'start-command': 'wins over ci.app',
+  mode: 'wins over ci.scope',
+  judge: 'wins over ci.ai',
+  'wait-timeout': 'wins over ci.app.waitSeconds',
+  'base-ref': 'GitHub says it',
+  'github-token': 'GitHub gives it',
+  headers: 'only for a protected preview',
+  'specs-dir': 'no longer needed',
+  'runs-dir': 'no longer needed',
+};
+const API_KEY = { 'api-key': '${{ secrets.SMOKEJUMPER_API_KEY }}' };
+/** What `ci` holds in a new config besides `app`, and what `app` holds besides how the app starts. */
+const CI = { test: 'auto', gate: false, checks: 'all', scope: 'changed', ai: 'off' };
+const WAIT = { waitSeconds: 300 };
 
 /** the pin of an action as this repository's own workflow writes it */
 function pinned(action: string): string {
@@ -79,10 +100,49 @@ describe('init --ci', () => {
     const w = await workflow(dir);
     expect(w.runs).toEqual(['npm ci', 'npm run build']);
     // how the app starts and what counts is in the config, so the workflow has nothing to keep in step with it
-    expect(w.action).toEqual({ 'api-key': '${{ secrets.SMOKEJUMPER_API_KEY }}' });
+    expect(w.action).toEqual({ ...WRITTEN, ...API_KEY });
     expect(w.steps.at(-1)?.uses).toBe(`abhijitbansal/smokejumper/action@v${cliVersion()}`);
-    expect(await ciOf(dir)).toEqual({ gate: false, app: { start: 'npm start', url: 'http://localhost:3000' } });
+    expect(await ciOf(dir)).toEqual({ ...CI, app: { start: 'npm start', url: 'http://localhost:3000', ...WAIT } });
     expect(r.stdout).toContain('ci.gate is false, so CI only reports: look at the first results, then remove that line');
+  });
+
+  it('writes every ci setting that has a default, on and with its explanation, so that the file shows what CI does', async () => {
+    const dir = await repo(NPM);
+    await init(dir);
+    const text = await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8');
+    const { ci } = (await loadConfig(dir, undefined, { env: {} })) ?? {};
+
+    const rows = CONFIG_REFERENCE.filter((row) => row.section === 'ci' && row.default !== undefined);
+    const valueAt = (path: string): unknown => path.split('.').slice(1).reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], ci);
+    expect(rows.length).toBeGreaterThan(0);
+    // the gate is the one that is not at its default: a new setup only reports
+    expect(rows.filter((row) => valueAt(row.path) !== row.default).map((row) => row.path)).toEqual(['ci.gate']);
+    expect(rows.filter((row) => !new RegExp(`\\n *# ${row.doc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n *${row.path.split('.').at(-1)}: `).test(text)).map((row) => row.path)).toEqual([]);
+    // a reader of YAML 1.1 takes a bare off for false
+    expect(text).toContain("\n  ai: 'off'\n");
+  });
+
+  it('writes a config that smokejumper ci accepts', async () => {
+    const dir = await repo(NPM);
+    await init(dir);
+    const f = fakeIo(dir);
+
+    expect(await runCli(['ci', '--print'], f.io), f.stderr()).toBe(0);
+    expect(f.stdout()).toMatch(/^gate .*\[config\]$/m);
+  });
+
+  it('sorts every input of the Action: written with its default, or left to the config', async () => {
+    const { inputs } = parse(readFileSync(join(ROOT, 'action', 'action.yml'), 'utf8')) as { inputs: Record<string, { default?: string }> };
+
+    expect(Object.keys(inputs).sort()).toEqual([...Object.keys(WRITTEN), ...Object.keys(LEFT_OUT), ...Object.keys(API_KEY)].sort());
+    expect(Object.fromEntries(Object.keys(WRITTEN).map((name) => [name, inputs[name]?.default]))).toEqual(WRITTEN);
+  });
+
+  it('says above runs-on why the job takes ubuntu-latest', async () => {
+    const dir = await repo(NPM);
+    await init(dir);
+
+    expect((await workflow(dir)).text).toContain('\n    # the Action is tested on ubuntu-latest, which has what Chromium needs\n    runs-on: ubuntu-latest\n');
   });
 
   it('gives the job no more than it needs, on pull requests only, and pins what it uses as this repository does', async () => {
@@ -100,8 +160,8 @@ describe('init --ci', () => {
     expect(w.steps[0]?.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
     expect(w.text).toContain(`uses: ${pinned('actions/checkout')}`);
     expect(w.text).toContain(`uses: ${pinned('actions/setup-node')}`);
-    // the one expression with a secret is the model key, and no run script holds an expression
-    expect(w.text.match(/secrets\.\w+/g)).toEqual(['secrets.SMOKEJUMPER_API_KEY']);
+    // the one expression with a secret that is on is the model key, and no run script holds an expression
+    expect(JSON.stringify(w.yaml).match(/secrets\.\w+/g)).toEqual(['secrets.SMOKEJUMPER_API_KEY']);
     expect(w.runs.filter((run) => run.includes('${{'))).toEqual([]);
   });
 
@@ -194,7 +254,7 @@ describe('init --ci', () => {
     const r = await init(dir);
     const text = await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8');
 
-    expect((await ciOf(dir)).app).toEqual({ start, url });
+    expect((await ciOf(dir)).app).toEqual({ start, url, ...WAIT });
     expect(r.stdout.includes('check ci.app.url')).toBe(check);
     expect(/ url: \S+ +# CHECK/.test(text)).toBe(check);
   });
@@ -221,7 +281,7 @@ describe('init --ci', () => {
     const w = await workflow(dir);
 
     expect(r.stdout).toContain('fill in ci.app in smokejumper.config.yaml: package.json has no start or preview script');
-    expect(await ciOf(dir)).toEqual({ gate: false });
+    expect(await ciOf(dir)).toEqual({ ...CI, app: WAIT });
     expect(w.runs.at(-1)).toMatch(/^echo '[^']*fill in ci\.app in smokejumper\.config\.yaml[^']*' && exit 1$/);
     expect(w.runs.join('\n')).not.toContain('dev');
   });
@@ -268,7 +328,7 @@ describe('init --ci', () => {
     const dir = await repo({ ...NPM, 'smokejumper.config.yaml': 'baseURL: http://localhost:3000\nspecsDir: qa/specs\nrunsDir: qa/runs\n' });
     await init(dir);
 
-    expect(Object.keys((await workflow(dir)).action)).toEqual(['api-key']);
+    expect((await workflow(dir)).action).toEqual({ ...WRITTEN, ...API_KEY });
   });
 
   it.each([WORKFLOW, '.github/workflows/smokejumper.yaml'])('never overwrites a workflow that is there (%s)', async (there) => {
@@ -332,7 +392,7 @@ describe('init --ci for a site of plain files', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain('fill in');
     expect(r.stdout).toContain('check ci.app.serve: docs holds an index.html');
-    expect(await ciOf(dir)).toEqual({ gate: false, app: { serve: 'docs', url: 'http://localhost:4173' } });
+    expect(await ciOf(dir)).toEqual({ ...CI, app: { serve: 'docs', url: 'http://localhost:4173', ...WAIT } });
     // what is set is no example
     expect(await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8')).toContain('\n    # For smokejumper ci: a folder of ready pages to serve, instead of start.\n    serve: docs  # CHECK: ');
     const w = await workflow(dir);
@@ -357,8 +417,8 @@ describe('init --ci for a site of plain files', () => {
     const r = await init(dir);
 
     expect(r.stdout).toContain('fill in ci.app in smokejumper.config.yaml: there is no package.json, and no index.html in docs, site, public or this folder');
-    expect(await ciOf(dir)).toEqual({ gate: false });
-    expect(await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8')).toMatch(/^ {2}# app:\n(?: {2}#.*\n)* {2}# {3}# serve: /m);
+    expect(await ciOf(dir)).toEqual({ ...CI, app: WAIT });
+    expect(await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8')).toMatch(/^ {2}app:\n(?: {4}#.*\n)* {4}# serve: /m);
     expect((await workflow(dir)).runs).toEqual([expect.stringMatching(/fill in ci\.app.* && exit 1$/)]);
   });
 
@@ -374,7 +434,7 @@ describe('init --ci for a site of plain files', () => {
     const dir = await repo({ 'package.json': manifest({ scripts: { build: 'vite build' } }), 'package-lock.json': '{}', 'index.html': PAGE });
     const r = await init(dir);
 
-    expect((await ciOf(dir)).app).toBeUndefined();
+    expect((await ciOf(dir)).app).toEqual(WAIT);
     expect(r.stdout).toContain('fill in ci.app');
   });
 
@@ -405,7 +465,7 @@ describe('the step after init --ci', () => {
 
 describe('init --ci with a config that exists', () => {
   it.each([
-    ['no ci block', 'baseURL: http://localhost:3000\n', ['ci:', '  gate: false  # report only: look at the first results, then remove this line', '  app:', '    start: npm start', '    url: http://localhost:3000  # CHECK: next serves 3000 by default']],
+    ['no ci block', 'baseURL: http://localhost:3000\n', ['ci:', '  test: auto', '  gate: false  # report only: look at the first results, then remove this line', '  checks: all', '  scope: changed', "  ai: 'off'", '  app:', '    start: npm start', '    url: http://localhost:3000  # CHECK: next serves 3000 by default', '    waitSeconds: 300']],
     // named by their path, which is right for every way to write the block, and for an `app` that has other keys
     ['a ci block without an app', 'baseURL: http://localhost:3000\nci:\n  scope: all\n', ['  ci.app.start: npm start', '  ci.app.url: http://localhost:3000  # CHECK: next serves 3000 by default']],
     ['a ci block on one line', 'baseURL: http://localhost:3000\nci: { app: { waitSeconds: 20 } }\n', ['  ci.app.start: npm start', '  ci.app.url: http://localhost:3000  # CHECK: next serves 3000 by default']],
@@ -416,6 +476,24 @@ describe('init --ci with a config that exists', () => {
     expect(await readFile(join(dir, 'smokejumper.config.yaml'), 'utf8')).toBe(config);
     const what = config.includes('ci:') ? 'set these in the ci block of' : 'add these lines to';
     expect(r.stdout).toContain(`fill in ci.app: ${what} smokejumper.config.yaml, which init does not change:\n${lines.join('\n')}\n`);
+  });
+
+  it('prints a ci block that loads with the values of a new config once it is pasted in', async () => {
+    const dir = await repo({ ...NPM, 'smokejumper.config.yaml': 'baseURL: http://localhost:3000\n' });
+    const r = await init(dir);
+    const block = /^ci:\n(?: .*\n)+/m.exec(r.stdout)?.[0] ?? '';
+    await writeFile(join(dir, 'smokejumper.config.yaml'), `baseURL: http://localhost:3000\n${block}`);
+
+    expect((await loadConfig(dir, undefined, { env: {} }))?.ci).toEqual({ ...CI, app: { start: 'npm start', url: 'http://localhost:3000', ...WAIT } });
+  });
+
+  it('prints the block also when the project does not say how the app starts, beside the line that asks for it', async () => {
+    const dir = await repo({ 'README.md': '# x', 'smokejumper.config.yaml': 'baseURL: http://localhost:3000\n' });
+    const r = await init(dir);
+
+    expect(r.stdout).toContain('fill in ci.app in smokejumper.config.yaml: there is no package.json');
+    expect(r.stdout).toContain("add these lines to smokejumper.config.yaml, which init does not change:\nci:\n  test: auto\n");
+    expect(r.stdout).toContain("\n  ai: 'off'\n  app:\n    waitSeconds: 300\n");
   });
 
   it.each(['start: node server.js', 'serve: web', 'url: https://preview.example.test'])('asks for nothing when the config has ci.app.%s', async (setting) => {
